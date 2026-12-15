@@ -1,0 +1,29 @@
+# Build artifacts
+build/
+*.o
+*.a
+*.so
+cortex-mk3
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Eval outputs / large artifacts (keep only .gitkeep)
+runs/*
+!runs/.gitkeep
+
+# Local caches
+*.log
+*.tmp
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editors / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
