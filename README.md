@@ -186,10 +186,13 @@ Footer (live): RUNNING badge · NOW line · context pressure bar · turn/iter/to
 
 ```bash
 make -j"$(nproc)"              # cortex-mk3
-make install                   # ~/.local/bin/cortex-mk3
+make install                   # ~/.local/bin/cortex-mk3 (+ leviathan → cortex-mk3 link)
 make test-parser test-ui-model test-chat-scene
 make test-protocol             # fixture suite when available
 ```
+
+`leviathan` is the MK4 alias for the runtime binary; the full identifier rename
+lands after the contest (see [`docs/decisions/0003-rebrand-leviathan.md`](docs/decisions/0003-rebrand-leviathan.md)).
 
 inkcell is a sibling checkout (`../inkcell` or `INKCELL_ROOT`).
 
