@@ -9,7 +9,7 @@ Split of work:
 - **`agent-lib-cpp`** — primary harness development: Savant provider row,
   `contextmax` mode, Snap decision layer, manifests, context meter, dev-dump
   report. Runtime commits land there first.
-- **`cortex-4m`** (this repo, fork of `agent-lib-cpp`) — the public competition
+- **`leviathan`** (this repo, fork of `agent-lib-cpp`) — the public competition
   build: harness source synced from `agent-lib-cpp` + scenarios, runners,
   baselines, measurements, demo captures, docs, submission text. Harness edits
   can also land directly here for the contest and be synced back.
@@ -23,7 +23,7 @@ Split of work:
 - [x] Architecture and integration surfaces → [`ARCHITECTURE.md`](ARCHITECTURE.md).
 - [x] Demo specs → [`DEMOS.md`](DEMOS.md), eval protocol → [`EVALS.md`](EVALS.md).
 - [x] Submission + launch-post drafts → [`SUBMISSION.md`](SUBMISSION.md), [`LAUNCH_POST.md`](LAUNCH_POST.md).
-- [x] Public repo `Trafexofive/cortex-4m` pushed; entry registered in substrate `projects/`.
+- [x] Public repo `Trafexofive/leviathan` pushed; entry registered in substrate `projects/`.
 - [x] Pointer plan in `agent-lib-cpp/docs/CONTEXTMAXXING.md`.
 - [ ] Confirm `SUBQ_API_KEY` works and Savant/Snap are reachable from the box
       (one tiny request each — no quota probing).

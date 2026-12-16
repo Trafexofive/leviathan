@@ -24,8 +24,8 @@ repo the entry package.
    `contextmax` mode, Snap decision layer, manifests, tests — all land there.
    This aligns with the operator's goal: an unreasonably good daily-driver
    harness that also competes.
-2. **New public repo `Trafexofive/cortex-4m`** (located at
-   `substrate/projects/cortex-4m/`) is the competition entry package: thesis,
+2. **New public repo `Trafexofive/leviathan`** (located at
+   `substrate/projects/leviathan/`) is the competition entry package: thesis,
    scenarios, eval runners, baselines, measurements, demo captures, launch and
    submission text. It does not fork harness source; it credits and pins
    `agent-lib-cpp`.
@@ -46,5 +46,5 @@ repo the entry package.
   (rules requirement).
 - Measurements must record the `agent-lib-cpp` commit SHA + `cortex-mk3`
   version so results remain traceable as the harness improves.
-- Substrate's `projects/cortex-4m` is a nested git repo (gitlink in substrate),
+- Substrate's `projects/leviathan` is a nested git repo (gitlink in substrate),
   following the existing `projects/apify/services/apify-scraper` pattern.

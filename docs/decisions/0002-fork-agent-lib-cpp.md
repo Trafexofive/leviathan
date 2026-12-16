@@ -1,4 +1,4 @@
-# ADR 0002 — cortex-4m is a fork of agent-lib-cpp
+# ADR 0002 — leviathan is a fork of agent-lib-cpp
 
 - **Status:** accepted
 - **Date:** 2026-12-16
@@ -17,7 +17,7 @@ signals, nothing more.
 
 ## Decision
 
-1. `Trafexofive/cortex-4m` is a **fork** of
+1. `Trafexofive/leviathan` is a **fork** of
    `Trafexofive/agent-lib-cpp`, based on the active
    `feat/inkcell-agentshell` branch tip, merged with the competition scaffold
    (harness history preserved).
@@ -43,7 +43,7 @@ signals, nothing more.
 - Judges clone one repo and can build `cortex-mk3` (`make -j"$(nproc)" install`).
 - Results record the fork commit SHA (and the upstream `agent-lib-cpp` SHA when
   synced).
-- Syncing from `agent-lib-cpp` → `cortex-4m` is explicit; `.gitignore` and
+- Syncing from `agent-lib-cpp` → `leviathan` is explicit; `.gitignore` and
   `README.md` conflicts are expected and resolved keeping the competition
   README + merged ignore list.
 - Files intentionally excluded from the fork (`tests/context_block_test`,

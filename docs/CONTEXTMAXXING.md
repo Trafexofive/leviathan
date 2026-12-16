@@ -1,8 +1,8 @@
-# Contextmaxxing — CORTEX 4M competition track (pointer)
+# Contextmaxxing — LEVIATHAN competition track (pointer)
 
 **Status:** planning (2026-12-15). Competition repo:
-[`Trafexofive/cortex-4m`](https://github.com/Trafexofive/cortex-4m) (local:
-`~/repos/active/substrate/projects/cortex-4m/`) is a **fork** of this repo —
+[`Trafexofive/leviathan`](https://github.com/Trafexofive/leviathan) (local:
+`~/repos/active/substrate/projects/leviathan/`) is a **fork** of this repo —
 harness source + entry package. Develop here, sync the fork for the entry.
 
 ## What and why

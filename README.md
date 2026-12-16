@@ -1,4 +1,4 @@
-# CORTEX 4M
+# LEVIATHAN
 
 **The uncompacted agent harness for [SubQ Savant](https://subq.ai).**
 

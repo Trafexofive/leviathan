@@ -1,6 +1,6 @@
-# Architecture — CORTEX 4M on `cortex-mk3`
+# Architecture — LEVIATHAN on `cortex-mk3`
 
-This repository (`Trafexofive/cortex-4m`) is the **competition fork** of
+This repository (`Trafexofive/leviathan`) is the **competition fork** of
 [`Trafexofive/agent-lib-cpp`](https://github.com/Trafexofive/agent-lib-cpp): it
 carries the full `cortex-mk3` harness source (XML protocol, agent loop,
 providers, tools, sub-agents, sessions, compaction economy, inkcell TUI) plus

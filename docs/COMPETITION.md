@@ -74,7 +74,7 @@ An entry is complete only when **both** the X post and the entry form are in.
 | Requirement | Our situation |
 |---|---|
 | Entrant's original work; third-party/OSS allowed if license permits and credited | cortex-mk3 is the author's own; third-party deps credited in agent-lib-cpp |
-| Code in a **public** repository until winners are announced | `Trafexofive/cortex-4m` public; `agent-lib-cpp` is already public |
+| Code in a **public** repository until winners are announced | `Trafexofive/leviathan` public; `agent-lib-cpp` is already public |
 | **README must explain how the project uses Savant** | Top of [`../README.md`](../README.md) — "How this project uses SubQ Savant" |
 | Meaningful use of Savant for the project's core long-context work | The entire thesis: one-request 4M context; no chunking/RAG |
 | Other models allowed alongside Savant | SubQ Snap (decisions), other models only for non-long-context side work |
@@ -94,7 +94,7 @@ the contest and marketing.
 
 | # | Item | Owner | Status |
 |---|---|---|---|
-| 1 | Public repo `Trafexofive/cortex-4m` exists with README explaining Savant use | agent | ✅ scaffold (push 2026-12-15) |
+| 1 | Public repo `Trafexofive/leviathan` exists with README explaining Savant use | agent | ✅ scaffold (push 2026-12-15) |
 | 2 | Harness integration in `agent-lib-cpp`: Savant provider + contextmax mode + Snap decisions | agent + operator | ⬜ |
 | 3 | Demo 1 — Whole-Repo X-Ray (Savant 4M vs retrieval baseline) | agent | ⬜ |
 | 4 | Demo 2 — The Uncompacted Agent (full history vs compacted baseline) | agent | ⬜ |

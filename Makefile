@@ -747,6 +747,8 @@ install: $(BIN_CLI)
 	@mkdir -p $(DESTDIR)$(BINDIR)
 	install -m 755 $(BIN_CLI) $(DESTDIR)$(BINDIR)/$(BIN_CLI)
 	@echo "✓ installed $(BIN_CLI) → $(DESTDIR)$(BINDIR)/$(BIN_CLI)"
+	ln -sf $(BIN_CLI) $(DESTDIR)$(BINDIR)/leviathan
+	@echo "✓ linked leviathan → $(DESTDIR)$(BINDIR)/leviathan"
 	@if [ -f $(BIN_SERVER) ]; then install -m 755 $(BIN_SERVER) $(DESTDIR)$(BINDIR)/$(BIN_SERVER); echo "✓ installed $(BIN_SERVER) → $(DESTDIR)$(BINDIR)/$(BIN_SERVER)"; fi
 	@if [ -f share/applications/cortex-mk3.desktop ]; then \
 	  mkdir -p $(HOME)/.local/share/applications; \
@@ -759,6 +761,7 @@ reinstall: install
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/$(BIN_CLI)
+	rm -f $(DESTDIR)$(BINDIR)/leviathan
 	rm -f $(DESTDIR)$(BINDIR)/$(BIN_SERVER)
 	@echo "✓ uninstalled from $(DESTDIR)$(BINDIR)"
 
