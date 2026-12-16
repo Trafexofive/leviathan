@@ -1,14 +1,16 @@
 # Architecture — CORTEX 4M on `cortex-mk3`
 
-Two repositories, one system:
+This repository (`Trafexofive/cortex-4m`) is the **competition fork** of
+[`Trafexofive/agent-lib-cpp`](https://github.com/Trafexofive/agent-lib-cpp): it
+carries the full `cortex-mk3` harness source (XML protocol, agent loop,
+providers, tools, sub-agents, sessions, compaction economy, inkcell TUI) plus
+the competition entry package (thesis, scenarios, eval runners, baselines,
+measurements, demo captures, submission text).
 
-| Repo | Role |
-|---|---|
-| [`Trafexofive/agent-lib-cpp`](https://github.com/Trafexofive/agent-lib-cpp) | The harness: `cortex-mk3` C++17 runtime — XML protocol, agent loop, providers, tools, sub-agents, sessions, compaction economy, inkcell TUI. **All runtime code changes land here.** |
-| `Trafexofive/cortex-4m` (this repo) | Competition entry package: thesis, scenarios, eval runners, baselines, measurements, demo captures, submission text. |
-
-No source is forked into this repo. It pins the harness commit it was measured
-against in [`../evals/runs.md`](../evals/README.md) (filled per run).
+Day-to-day harness development stays in `agent-lib-cpp`; competition-ready
+changes are synced/merged here so the public entry builds and runs on its own.
+Every result records the harness commit SHA it was measured against (see
+[`../evals/README.md`](../evals/README.md)).
 
 ---
 
@@ -47,7 +49,7 @@ PDFs/Word).
 
 ---
 
-## 2. `.cortex-mk3` components to touch (in agent-lib-cpp)
+## 2. `cortex-mk3` components to touch (paths under `src/`, `manifests/`)
 
 | Area | Files (indicative) | Change |
 |---|---|---|
@@ -59,7 +61,7 @@ PDFs/Word).
 | Dumps | dev dump (`CORTEX_DEV_MODE=1`) | Add `context-report.json`: prompt/cached tokens per turn, decisions with probabilities, phase timings. |
 
 Nothing here is claimed done yet; [`PLAN.md`](PLAN.md) sequences the work and
-`docs/DECISIONS`/commits in `agent-lib-cpp` track the actual state.
+Commits in `agent-lib-cpp` (mirrored on this fork) track the actual state.
 
 ### Decision layer contract (planned)
 

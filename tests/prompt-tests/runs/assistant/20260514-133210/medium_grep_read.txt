@@ -1,4 +1,0 @@
-
-
-[STDERR]
-free(): invalid pointer

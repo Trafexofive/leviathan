@@ -87,3 +87,4 @@ libjsoncpp.so*
 # Local infra environment overrides
 infra/env/.env
 infra/env/.env.local
+tests/prompt-tests/runs/

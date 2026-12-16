@@ -1,6 +1,6 @@
 # Compaction & Filtering — Trust Plan
 
-Status: active plan. Owner: operator. Implementer: agent.
+Status: complete (2026-12-12) — see TODO.md §1 and this plan for the design/decisions.
 Scope: `src/economy/compaction.hpp`, `CompactionConfig` / `TrimConfig`
 (`src/core/types.hpp`), `Agent::applyCtxEconomyInPlace` (`src/core/agent_prompts.cpp`),
 `resolveHistoryWindowStart`, the ctx meter, and the manifest surface.

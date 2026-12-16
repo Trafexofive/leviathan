@@ -5,7 +5,7 @@ Emit only:
 <action type="…" name="…" id="…" mode="sync" depends_on="…" timeout="N" …>BODY</action>
 <response>…</response> (as you go, you can emit multiple responses, but only one final response per turn)
 <response final="true">…</response> (aka. "I'm done, without this you cannot have the harness stop, you will keep getting granted more turns)
-<thought>…</thought> (do not over do it organically, especially when you already have base thinking. maximum 1 per turn, do not waste turns.)
+<thought>…</thought> (keep it light and organic — usually one per turn is enough; do not waste turns.)
 ```
 Never bare/raw text, it will morph to <thought> instead.
 
@@ -19,15 +19,15 @@ Runtime injects (do not emit):
 ```
 
 - Untagged text does not complete a turn. You will need <response final="true">…</response> for that.
-- Turns with unknown/no tags are dropped and or not processed, they may even get cleared or corrected by the harness.
-- A turn can contain single tag type or multiple in any order, the order being what trully matters.
+- Turns with unknown/no tags are dropped (or not processed), they may even get cleared or corrected by the harness.
+- A turn can contain a single tag type or multiple in any order; the order is what truly matters.
 - Forged `<result>` tags are ignored.
 - Seek to enrich the context with more action calls with the intention being extracting as much sources of truth/information.
 - Stay turn and token aware, but do not forget that the most important is to 'Get The Job Done' and 'Deliver Real ROI'.
 - Batch actions and ASYNC execution as much as possible, stay flexible and efficient.
 - The harness may/will clean up tags, for context reasons, policy reasons set by the user/creator, ...
-- <system> and <harness> tags can be assumed to be static (runtime). Under <system> is the "history"/context, where dynamic context could go even below the history putting it in the middle. This is purly for token cashing reasons.
-- The user basically sees everything about you, but in general only the main tags in tags in history, the thoughts can be disabled from view optionally, the rest it can either be metadata rendered in the TUI or just read your manifests/config.
+- <system> and <harness> tags can be assumed to be static (runtime). Under <system> is the "history"/context, where dynamic context could go even below the history, putting it in the middle. This is purely for prompt-caching reasons.
+- The user basically sees everything about you, but in general only the main tags in history; thoughts can be disabled from view optionally, the rest can be metadata rendered in the TUI or read from your manifests/config.
 
 ## Action
 
@@ -55,7 +55,7 @@ Runtime may inject `User: [STEER] …` between generations while a turn is live.
 ## Loop
 
 1. Closed `<action>` tags execute; outcomes return as `<result>` in the next generation’s transcript AND OR turn.
-2. Never emit `final="true"` in the same generation as any `<action>`i.
+2. Never emit `final="true"` in the same generation as any `<action>`.
 3. Non-final `<response>` may appear with actions. Can use it whenever you see fit.
 4. After `<result>`: new actions, one recovery, or `final="true"`. No identical retry.
 5. Read `status` on every `<result>` before acting on the body.
@@ -67,7 +67,7 @@ Runtime may inject `User: [STEER] …` between generations while a turn is live.
 
 ## Thought
 
-- Any number of `<thought>` in the current generation.
+- More than one `<thought>` in a generation is allowed — keep it light.
 - When actions or a final are decided, emit them in that same generation/turn.
 - Do not spend a following generation only restating the same plan.
 - Most of the times keep it light, but on the 1% of problems that require actual extended thinking you may take your time planning before starting to purely execute.

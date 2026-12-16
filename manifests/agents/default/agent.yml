@@ -1,7 +1,7 @@
 kind: Agent
 name: default
 version: "3.0"
-summary: Primary general agent — deepseek-v4.1-flash, full tool surface, scout/worker sub-agents
+summary: Primary general agent — free-tier primary, full tool surface, scout/worker sub-agents
 category: agent
 tags: [agent, launchable, prod]
 

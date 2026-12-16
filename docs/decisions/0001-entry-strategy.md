@@ -1,8 +1,10 @@
 # ADR 0001 — Entry strategy: separate public package, harness development stays in agent-lib-cpp
 
-- **Status:** accepted
+- **Status:** accepted; decision 2 superseded by [ADR 0002](0002-fork-agent-lib-cpp.md)
 - **Date:** 2026-12-15
 - **Context:** SubQ Contextmaxxing Competition (deadline 2026-12-18 23:59 PT)
+- **Note (2026-12-16):** the competition repo is now a fork of `agent-lib-cpp`
+  carrying the harness source; see ADR 0002. Decisions 1, 3 and 4 stand.
 
 ## Context
 

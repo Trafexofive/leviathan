@@ -6,11 +6,13 @@ Fri 2026-12-18 23:59 PT). Submission target: **Fri 2026-12-18 18:00 UTC**
 
 Split of work:
 
-- **`agent-lib-cpp`** — harness code: Savant provider row, `contextmax` mode,
-  Snap decision layer, manifests, context meter, dev-dump report. *All runtime
-  commits land there.*
-- **`cortex-4m`** (this repo) — scenarios, runners, baselines, measurements,
-  demo captures, docs, submission text.
+- **`agent-lib-cpp`** — primary harness development: Savant provider row,
+  `contextmax` mode, Snap decision layer, manifests, context meter, dev-dump
+  report. Runtime commits land there first.
+- **`cortex-4m`** (this repo, fork of `agent-lib-cpp`) — the public competition
+  build: harness source synced from `agent-lib-cpp` + scenarios, runners,
+  baselines, measurements, demo captures, docs, submission text. Harness edits
+  can also land directly here for the contest and be synced back.
 
 ---
 

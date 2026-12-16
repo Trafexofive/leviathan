@@ -13,7 +13,7 @@ An entry is complete only when **both** the X post and the entry form are in.
 - [ ] `Trafexofive/cortex-4m` is public (created 2026-12-15).
 - [ ] README explains how the project uses Savant (top section, required).
 - [ ] README has the demo (video link or committed screenshots), results, quickstart.
-- [ ] `agent-lib-cpp` (cortex-mk3) is public and credited; harness commit SHA pinned in README/results.
+- [ ] Fork carries the harness source (from `agent-lib-cpp`, credited in README); harness commit SHA pinned in README/results.
 - [ ] No secrets, no `.env`, no personal data, no confidential material in git history.
 - [ ] Repo stays public until winners are announced (week of 2026-12-21).
 

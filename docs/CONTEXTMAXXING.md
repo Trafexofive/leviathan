@@ -1,8 +1,9 @@
 # Contextmaxxing — CORTEX 4M competition track (pointer)
 
-**Status:** planning (2026-12-15). Competition entry package:
+**Status:** planning (2026-12-15). Competition repo:
 [`Trafexofive/cortex-4m`](https://github.com/Trafexofive/cortex-4m) (local:
-`~/repos/active/substrate/projects/cortex-4m/`).
+`~/repos/active/substrate/projects/cortex-4m/`) is a **fork** of this repo —
+harness source + entry package. Develop here, sync the fork for the entry.
 
 ## What and why
 
@@ -16,7 +17,7 @@ Read first (in the entry repo):
 
 1. `docs/THESIS.md` — context as memory / workspace / decision layer; inverted P1–P8 invariants.
 2. `docs/ARCHITECTURE.md` — exact integration surfaces in this repo.
-3. `docs/PLAN.md` — 72-hour plan (Phase 1 is the work in `agent-lib-cpp`).
+3. `docs/PLAN.md` — 72-hour plan (Phase 1 is the harness work in this repo, mirrored to the fork).
 4. `docs/DEMOS.md`, `docs/EVALS.md` — the proofs the harness must enable.
 5. `docs/RESEARCH.md` — SubQ API facts (limits, params, caching).
 
