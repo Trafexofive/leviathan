@@ -1,0 +1,36 @@
+{
+  "$comment": "Headless harness evals. Each case is one real turn against a live provider; expect[] are substrings that must all appear, forbid[] must not. Keep cases cheap: they are a smoke gate, not a benchmark suite. Run with: make eval",
+  "model": "deepseek-v4.1-flash",
+  "provider": "opencode-go",
+  "timeout_sec": 120,
+  "cases": [
+    {
+      "id": "plain_reply",
+      "why": "Baseline: the harness can complete a turn and render a final response.",
+      "prompt": "Reply with exactly: OK",
+      "expect": ["OK"],
+      "forbid": ["[THOUGHT_STALL]", "provider error"]
+    },
+    {
+      "id": "tool_call_executes",
+      "why": "The action loop dispatches a tool and feeds the result back.",
+      "prompt": "Use the list tool on the current directory. Then reply with only the number of entries you saw.",
+      "expect": ["[action tool", "[result ok]", "dir "],
+      "forbid": ["[THOUGHT_STALL]"]
+    },
+    {
+      "id": "protocol_no_bare_text",
+      "why": "The model emits protocol tags, not raw text. Bare text would be dropped by the harness.",
+      "prompt": "What is 2+2? Answer in one word.",
+      "expect": ["[response]"],
+      "forbid": ["bare text", "protocol_error"]
+    },
+    {
+      "id": "tool_result_fidelity",
+      "why": "A tool result the model reads must survive to the transcript unmodified (no silent elision on a short body).",
+      "prompt": "Use the list tool on the current directory, then name the first three entries exactly as printed.",
+      "expect": ["[result ok]"],
+      "forbid": ["[elided"]
+    }
+  ]
+}

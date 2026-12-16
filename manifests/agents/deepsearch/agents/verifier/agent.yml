@@ -1,0 +1,71 @@
+kind: Agent
+name: verifier
+version: "1.0"
+summary: DeepSearch stage 3 — cross-check claims, per-claim verdicts.
+description: |
+  Judge evidence on a different model than the fetcher. Confirm only
+  across >=2 independent sources; label single-source/contradicted/stale.
+category: agent
+tags: [specialist, deepsearch, verifier, read-only]
+
+cognitive_engine:
+  primary:
+    provider: opencode-go
+    model: muse-ember-1.1-free
+    parameters:
+      temperature: 0.35
+      max_tokens: 16384
+  fallback:
+    provider: opencode-go
+    model: iceman-contributor-free
+    parameters:
+      temperature: 0.35
+      max_tokens: 16384
+
+context:
+  harness: ../../../../harness/default.md
+  system: ./system.md
+  persona: ./persona.md
+
+runtime:
+  max_iterations: 400
+  mode: normal
+  # Free Go tier closes turns with a thought instead of final=true. These
+  # stages are read-only (artifacts only), so promote is safe.
+  completion_policy: promote
+
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+      return_schemas: false
+      usage_examples: true
+
+  trim:
+    enabled: true
+    tail:
+      cap: 2400
+      every_turns: 15
+
+  compaction:
+    enabled: true
+    profile: balanced
+    trigger:
+      context_tokens: 190k
+      context_pct: 0.65
+      turns: 15
+    cooldown:
+      min_turns: 2
+      min_seconds: 30
+
+import:
+  tools:
+    - ../../tools/web_search/tool.yml
+    - ../../tools/web_fetch/tool.yml
+    - fs_read
+  feeds:
+    - working_directory
+  skills:
+    - ../../skills/evidence-first
+    - ../../skills/claim-verification
+  agents: []
+  env: []

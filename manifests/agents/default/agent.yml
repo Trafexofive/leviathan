@@ -1,0 +1,93 @@
+kind: Agent
+name: default
+version: "3.0"
+summary: Primary general agent — deepseek-v4.1-flash, full tool surface, scout/worker sub-agents
+category: agent
+tags: [agent, launchable, prod]
+
+
+cognitive_engine:
+  primary:
+    provider: opencode-go
+    model: muse-ember-1.1-free
+    parameters:
+      temperature: 0.80
+      max_tokens: 65536
+    thinking: true # enables provider test-time compute / reasoning tokens
+    thinking_level: minimal
+  fallback:
+    provider: opencode-go
+    model: muse-ember-1.1-free
+    parameters:
+      temperature: 0.75
+      max_tokens: 32768
+
+context:
+  harness: ../../harness/default.md
+  system: ../../system/default.md
+  persona: ../../persona/default.md
+  # Operator ground-truth (USER.md). Injected as <user_context> in the system block.
+  user: ./USER.md
+
+import:
+  tools:
+    - exec
+    - grep
+    - list
+    - fs_read
+    - fs_write
+    - json
+    - sleep
+    - squeezer
+    - artifact
+    - ask_tool
+    - context_peek
+    - context_pin
+    - context_unpin
+    - ../../tools/tree/tool.yml
+    - ../../tools/squeezer/tool.yml
+    - ../deepsearch/tools/web_search/tool.yml
+    - ../deepsearch/tools/web_fetch/tool.yml
+    - ../../../playground/diagram-junky/manifests/tools/diagram-render/tool.yml
+    - ./tools/term/tool.yml
+  agents: ["./agents/scout/agent.yml", "./agents/worker/agent.yml"]
+  feeds:
+    - working_directory
+  skills: []
+  env: []
+
+runtime:
+  # Seatbelt — 1800 was a silent compute furnace in the footer (i 1/1800).
+  max_iterations: 100
+  mode: normal
+  # Free-tier fallback may thought-close; promote salvages a final answer.
+  completion_policy: promote
+
+  # Prompt assembly knobs (also accepted top-level as legacy prompt_building:).
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true # full JSON input schemas (default off = cards)
+      return_schemas: false # controls <returns>
+      usage_examples: true # controls <examples>
+
+  # ── Context economy (nested under runtime) ─────────────────────────────
+  # trim: docs/manifests/trim.md   compaction: docs/manifests/compaction.md
+  trim:
+    enabled: true
+    tail:
+      cap: 1700
+      every_turns: 15
+
+  compaction:
+    enabled: true
+    # Recoverable by default: elisions archive with ctx:// addresses the
+    # ledger advertises and context_peek can retrieve.
+    profile: archive_first
+
+    trigger:
+      context_tokens: 30k # also: context_window
+      # context_pct: 0.65 # needs model_context_tokens
+
+    cooldown:
+      min_turns: 2
+      min_seconds: 30

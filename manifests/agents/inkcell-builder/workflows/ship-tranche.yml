@@ -1,0 +1,49 @@
+kind: Workflow
+version: "1.0"
+name: ship-tranche
+summary: "Gate spine for one inkcell/calendar tranche: pulse → core tests → warning gate → diff review (parent implements + deploys)"
+description: |
+  Evidence rails before the parent (inkcell-builder) calls a tranche
+  done. Parent performs writes itself; this workflow only gathers
+  gate evidence: tree pulse (inkcell repo), make test, the -Werror
+  warning-budget (calendar TU must be clean — the tower-of-babel
+  example may fail on operator WIP, judge by whose TU failed), and a
+  severity-only diff review by coder-worker's reviewer. Live TUI
+  verification and both-binaries deploy stay parent duties per the
+  inkcell-gates skill — this workflow does not replace them.
+steps:
+  - id: pulse
+    type: tool
+    name: "Inkcell tree pulse"
+    tool: git_status
+    params: {cwd: "/home/mlamkadm/repos/active/inkcell", short: true}
+    on_error: skip
+
+  - id: core_tests
+    type: tool
+    name: "make test (inkcell)"
+    tool: project_test
+    params: {cwd: "/home/mlamkadm/repos/active/inkcell", command: "make test", timeout_sec: 300}
+    on_error: skip
+
+  - id: warn_gate
+    type: tool
+    name: "warning-budget (-Werror; calendar TU must pass)"
+    tool: project_test
+    params: {cwd: "/home/mlamkadm/repos/active/inkcell", command: "make warning-budget", timeout_sec: 300}
+    on_error: skip
+
+  - id: diff_review
+    type: agent
+    name: "Reviewer diff pass"
+    agent: reviewer
+    params:
+      instruction: "Severity-only review of the current uncommitted diff in /home/mlamkadm/repos/active/inkcell (git diff HEAD). Ticket format per prompts/review-tranche.md. No edits."
+    on_error: skip
+
+import:
+  agents: ["../../coder/agents/coder-worker/agents/reviewer/agent.yml"]
+  tools:
+    - "../../coder/agents/coder-worker/tools/git_status/tool.yml"
+    - "../../coder/agents/coder-worker/tools/project_test/tool.yml"
+tags: [inkcell, ship, gates, review]

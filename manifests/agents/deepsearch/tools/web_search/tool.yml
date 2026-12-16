@@ -1,0 +1,34 @@
+kind: Tool
+name: web_search
+version: "1.0"
+summary: "Web search over Brave API (primary) with DDG scrape fallback"
+description: |
+  Search the web for one query. Primary driver is the Brave Search API
+  (BRAVE_API_KEY from env or ~/.config/zsh/secrets.zsh). Falls back to a
+  DuckDuckGo HTML scrape when no key is configured. Returns ranked results
+  as title | url | snippet lines. Bounded output; never infinite.
+category: research
+tags: [web, search, brave, read-only]
+implementation:
+  runtime: bash
+  entrypoint: run.sh
+  timeout: 60
+input_schema:
+  type: object
+  properties:
+    query:
+      type: string
+      description: "Search query"
+    count:
+      type: integer
+      description: "Max results (default 8, cap 20)"
+      default: 8
+output_schema:
+  type: object
+  properties:
+    success: {type: boolean}
+    output: {type: string}
+    error: {type: string}
+examples:
+  - description: "Official release notes lookup"
+    params: {query: "Rust 1.85 release notes site:blog.rust-lang.org", count: 5}

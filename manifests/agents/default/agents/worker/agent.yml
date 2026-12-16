@@ -1,0 +1,75 @@
+kind: Agent
+name: worker
+version: "1.0"
+summary: Default-agent worker — implementation (edit + build + verify).
+description: |
+  Implements a scoped change end-to-end: reads first, edits surgically,
+  builds/tests, and reports exactly what changed with evidence.
+category: agent
+tags: [specialist, default, worker, implementation]
+
+cognitive_engine:
+  primary:
+    provider: opencode-go
+    model: deepseek-v4.1-flash
+    parameters:
+      temperature: 0.35
+      max_tokens: 32768
+    thinking: true
+    thinking_level: minimal
+  fallback:
+    provider: opencode-go
+    model: muse-ember-1.1-free
+    parameters:
+      temperature: 0.35
+      max_tokens: 16384
+
+context:
+  harness: ../../../../harness/default.md
+  system: ./system.md
+  persona: ./persona.md
+
+runtime:
+  max_iterations: 400
+  mode: normal
+
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+      return_schemas: false
+      usage_examples: true
+
+  trim:
+    enabled: true
+    tail:
+      cap: 2400
+      every_turns: 15
+
+  compaction:
+    enabled: true
+    profile: balanced
+    trigger:
+      context_tokens: 190k
+      context_pct: 0.65
+      turns: 15
+    cooldown:
+      min_turns: 2
+      min_seconds: 30
+
+import:
+  tools:
+    - exec
+    - grep
+    - list
+    - fs_read
+    - fs_write
+    - json
+    - sleep
+    - squeezer
+    - artifact
+    - context_peek
+  feeds:
+    - working_directory
+  skills: []
+  agents: []
+  env: []

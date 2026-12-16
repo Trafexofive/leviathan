@@ -1,0 +1,114 @@
+# TODO — live backlog (entry point)
+
+Single entry point. If you are picking this repo back up after a context reset,
+read this, then follow the pointers. Do not re-derive facts that live here.
+
+## Where truth lives
+
+| Question | File |
+|----------|------|
+| What is the runtime, how do layers separate | `docs/CONTINUATION.md` |
+| Current status + session history + open decisions | `docs/AGENDA.md` |
+| Compaction/filtering design, invariants, decisions | `docs/COMPACTION_PLAN.md` |
+| Idea-level backlog (unscheduled) | `manifests/PLANNED.md` |
+| Ticket-level (scheduled, evidence-linked) | `docs/TICKETS.md` |
+| Keybinds | `docs/TUI_KEYBINDS.md` |
+| Perf notes | `docs/CORTEX_PERFORMANCE.md` |
+
+## Verify before you claim anything
+
+```
+make all -j$(nproc) && make install
+make test-compaction && make test-pill && make eval
+```
+
+`make install` is mandatory — the operator runs `cortex-mk3` from PATH, not the
+repo binary. "My change did nothing" has been the install step every time.
+
+---
+
+## 1. Compaction trust (active plan) — COMPLETE 2026-12-12
+
+All 57 subtasks landed (A1-A8, B1-B4, C1-C3, D1-D3, E1/E2, F1-F3); gate:
+`make test-compaction` (invariants + 10k fuzz). Live eval:
+`make eval-compaction` (planted fact elides to archive; ledger ctx:// +
+context_peek recovers it; archive_first/balanced verified live, aggressive
+honestly loses). Elided originals archive too (A8.1); fail-closed gates.
+Design/decisions: `docs/COMPACTION_PLAN.md`.
+
+## 2. TUI / chat
+
+- [ ] **Chat alt/WIP view** — clone the main chat view, iterate on the copy.
+      Not started.
+- [ ] Sessions page: shipped the redesign (ordering, columns, armed rows, hints);
+      still wants an eye pass while live.
+- [ ] Manifests page: same treatment as Sessions — not done.
+- [x] Drop cost: MEASURED 2026-12-13 — all sections avg 0-2ms draw, max
+      <=8ms (tour frame log); first-entry spikes eliminated (discovery-free
+      draw + seeded cache + async relic health). Was 12-19ms avg.
+- [x] Chat context powers: pop/undo, multi-select, pipe-to-composer, /ask staging (cf73bea; QA chatpowers).
+- [x] Artifacts frontend/UX: Ctrl-A browser overlay + preview (b5b0bc6); pi-side diff/export tools.
+- [x] Alt views: Ctrl-O stream/compact/alt inspector (615cebf); Ctrl-G infinite 2D context canvas (f946656).
+- [ ] Remove remaining box-corner chrome anywhere it still exists (pill and help
+      card are already flat).
+
+## 3. Harness / agents
+
+- [x] **exec default timeout raised 30s -> 300s** (948fb3b) — too low for builds. The coder agent hit
+      it and diagnosed it as a harness limitation. Raise it or make it warn.
+- [x] **Model-switch persistence** (verified 2026-12-11): no code path writes
+      provider/model into manifest YAML (grep: no ofstream-to-yml in src/ui).
+      `/model` persists to the SESSION file (agent_scene handleModelCommand:
+      sm.load/save with provider/model metadata), so --continue keeps the
+      switch while manifests stay untouched. Decision: session-scoped.
+- [x] `web_search` end-to-end via Brave API transport (deepsearch module
+      tools, loud HTTP errors); default agent imports them. SearXNG/DDG
+      scrape transports are upstream-dead from this IP (fallback only).
+- [ ] Coder agent: shipped as first-class (`manifests/agents/coder`), live model
+      ids, scouts on the free tier. Next: real work through it on `sql-master`
+      (inkcell example) and fix whatever it trips over.
+- [x] Evals: `make eval` (4 live cases) + `make eval-compaction` (3 profiles,
+      live). Wider suite (protocol compliance, tool fidelity) still wanted.
+
+## 4. Known-good facts (do not re-derive)
+
+- opencode-go requires `x-opencode-session`; rejects `top_k`; the model window
+  is `limit.context`; `OPENCODE_GO_API_KEY` must beat the Zen key.
+- Free Go tier: `beam-free` never emits an action (unusable);
+  `iceman-contributor-free` works but closes with a thought → needs
+  `completion_policy: promote` (now implemented in the stall path).
+- Sessions: unnamed bare launches stay file-less; an explicit `--name`
+  mints+persists a metadata shell immediately (0 turns until first prompt) —
+  named test sessions stay visible in the list. Armed row is synthetic.
+- FPS counts presents, not smoothness. Idle correctly presents little.
+- `make test-pill` exists because pill misalignment is a colour-only difference
+  that terminal captures cannot show. Same reasoning for `make test-compaction`.
+
+## 5. Frontend backlog (operator steers — NEVER DROP, verify visually)
+
+- [x] **Chat alt view**: Ctrl-O cycles stream/compact/alt (2-pane inspector), persisted.
+- [x] **Chat context powers**: pop (Ctrl-Z), multi-select (Space), pipe (p), /ask staging (a).
+- [x] **Artifacts frontend/UX**: Ctrl-A overlay browser/preview in TUI + pi diff/export.
+- [x] **Infinite 2D context canvas**: Ctrl-G grid canvas (pan/zoom/cursor, Enter→reader).
+- [x] **Per-page composition overhaul** (Manifests unified detail painter, Relics inspector, Workflows inputs/run, Settings rows): Sessions-standard tiers.
+      no box-corner chrome. Settings + per-page composition done (see above).
+- [x] **Relics deep inspector**: structured endpoints + live curl probe (p/P), config rows (7f2b720).
+- [x] **Workflows power**: in-place run (r), last-run status, editable inputs panel (i).
+- [ ] **Selection animation everywhere**: landed for manifest/session/kind
+      lists (120ms bg ease); extend to any remaining list surfaces.
+
+## 6. Platform backlog
+
+- [x] **Pi harness Phases 1–10**: landed in ~/.pi/agent (OVERHAUL_PLAN.md
+      synced; residuals: ask-cards native-select layout limits by pi design).
+- [x] **DeepSearch**: --deepsearch entry; diagram-in-answer verified live
+      (dsex11: mandate v6 two-column layout, overlap guardrail, clean
+      4-row render); renderer: shorthand, multiline labels, overlap errors.
+- [x] **Compaction B1/B2/B3/B4, C3, D, F**: complete (plan steps 11-15).
+- [ ] **Coder on sql-master**: real improvement pass via coder agent on
+      inkcell/examples/sql-master (diagnostics done previously; edits pending).
+- [x] **Draw first-entry spikes**: eliminated (see §2 measurement).
+- [ ] **Terminal management / spawn TUIs from within** (deferred by operator
+      2026-12-12): shared terminal surface where LLM and operator can run
+      interactive TUIs in the same terminal. Decide before building (builds
+      in now vs later); bang shell escape is the stepping stone.

@@ -1,0 +1,117 @@
+#pragma once
+// section_help.hpp — contextual key help, ported from the calendar's '?' card.
+//
+// The calendar does not show one generic key dump: its help rows are chosen per
+// active view (Month / Week / Daily / Tasks ...). That is the point — help is
+// only useful if it describes where the operator actually is.
+//
+// Cortex covered chat with its own registry, but the hub had no help at all and
+// the chat card listed unrelated commands. This builds a registry per surface
+// from the keys the handlers really implement, so the card cannot drift into
+// documentation of features that do not exist.
+
+#include <string>
+#include <vector>
+
+#include "inkcell/input/command.hpp"
+#include "src/ui/model/dashboard_model.hpp"
+
+namespace cortex::mk3::ui::model {
+
+inline void addHelp(inkcell::CommandRegistry& reg, const char* category, const char* key,
+                    const char* title, const char* description = "") {
+    inkcell::Command c;
+    c.id = std::string("help.") + category + "." + key + "." + title;
+    c.category = category;
+    c.default_key = key;
+    c.title = title;
+    c.description = description;
+    c.visible = true;
+    c.enabled = true;
+    reg.add(std::move(c));
+}
+
+// Keys that work on the hub regardless of section.
+inline void addHubGlobalHelp(inkcell::CommandRegistry& reg) {
+    // The pill already shows every nav key; repeating them here would eat the
+    // space the contextual rows need. Only keys the pill does NOT advertise.
+    addHelp(reg, "GLOBAL", "Tab", "Next section", "ctrl-j / ctrl-k move the pill");
+    addHelp(reg, "GLOBAL", "z", "Zen", "retract header and footer");
+    addHelp(reg, "GLOBAL", "T", "Theme", "graphite / neon");
+    addHelp(reg, "GLOBAL", "b", "Field", "toggle animated backdrop");
+    addHelp(reg, "GLOBAL", "R", "Refresh", "re-read manifests and sessions");
+    addHelp(reg, "GLOBAL", "F1", "This card", "? or Esc closes");
+    addHelp(reg, "GLOBAL", "q", "Quit", "state is saved on the way out");
+}
+
+// Display name for the card title, so help announces where it is.
+inline const char* sectionDisplayName(DashboardSection s) {
+    switch (s) {
+        case DashboardSection::Home: return "Home";
+        case DashboardSection::Sessions: return "Sessions";
+        case DashboardSection::Manifests: return "Manifests";
+        case DashboardSection::Workflows: return "Workflows";
+        case DashboardSection::Tools: return "Tools";
+        case DashboardSection::Relics: return "Relics";
+        case DashboardSection::Settings: return "Settings";
+        default: return "Hub";
+    }
+}
+// Per-section keys, mirroring what each draw/handler actually implements.
+inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
+    inkcell::CommandRegistry reg;
+    switch (section) {
+        case DashboardSection::Home:
+            addHelp(reg, "THIS VIEW", "j/k", "Move", "over actions and recents");
+            addHelp(reg, "THIS VIEW", "Enter", "Act", "open the focused action");
+            addHelp(reg, "THIS VIEW", "n", "New session", "arm a session and open chat");
+            addHelp(reg, "THIS VIEW", "/", "Sessions", "jump to the session list with a filter");
+            break;
+        case DashboardSection::Sessions:
+            addHelp(reg, "THIS VIEW", "j/k", "Move", "session rows");
+            addHelp(reg, "THIS VIEW", "Enter", "Resume", "load the selected session");
+            addHelp(reg, "THIS VIEW", "n", "New", "arm a new session");
+            addHelp(reg, "THIS VIEW", "f", "Fork", "copy the session and continue");
+            addHelp(reg, "THIS VIEW", "d", "Delete", "remove the session record");
+            addHelp(reg, "THIS VIEW", "e", "Export", "write the session out");
+            addHelp(reg, "THIS VIEW", "k", "Kill live", "stop the running turn");
+            addHelp(reg, "THIS VIEW", "u", "Sub-sessions", "toggle sub-agent sessions (nested under parents)");
+            addHelp(reg, "THIS VIEW", "*", "Favorite", "star session (pinned first)");
+            addHelp(reg, "THIS VIEW", "/", "Filter", "type to narrow the list");
+            break;
+        case DashboardSection::Manifests:
+            addHelp(reg, "THIS VIEW", "j/k", "Move", "manifest rows");
+            addHelp(reg, "THIS VIEW", "Enter", "Open", "launch agent / page");
+            addHelp(reg, "THIS VIEW", "Tab", "Canvas", "toggle workflow canvas focus");
+            addHelp(reg, "THIS VIEW", "r", "Resume", "resume last workflow");
+            addHelp(reg, "THIS VIEW", ".", "Frame", "fit canvas to selection");
+            addHelp(reg, "THIS VIEW", "[ ]", "Node", "step canvas node");
+            addHelp(reg, "THIS VIEW", "0-9", "Facet", "filter by kind");
+            addHelp(reg, "THIS VIEW", "/", "Filter", "search manifests");
+            break;
+        case DashboardSection::Workflows:
+            addHelp(reg, "THIS VIEW", "j/k", "Move", "workflow rows");
+            addHelp(reg, "THIS VIEW", "Enter", "Open", "workflow page");
+            addHelp(reg, "THIS VIEW", "x", "Cancel", "stop the running workflow");
+            break;
+        case DashboardSection::Tools:
+        case DashboardSection::Relics:
+            addHelp(reg, "THIS VIEW", "j/k", "Move", "entry rows");
+            addHelp(reg, "THIS VIEW", "Enter", "Open", "entry page");
+            addHelp(reg, "THIS VIEW", "/", "Filter", "search entries");
+            break;
+        case DashboardSection::Settings:
+            addHelp(reg, "THIS VIEW", "j/k", "Sections", "walk LOOK/CHAT/CHROME/...");
+            addHelp(reg, "THIS VIEW", "l/Enter", "Enter rows", "move into the value list");
+            addHelp(reg, "THIS VIEW", "h", "Back", "return to the section list");
+            addHelp(reg, "THIS VIEW", "/", "Search", "filter settings");
+            addHelp(reg, "THIS VIEW", "Enter", "Toggle", "flip a boolean or open an enum");
+            break;
+        default:
+            break;
+    }
+    addHubGlobalHelp(reg);
+    return reg;
+}
+
+}  // namespace cortex::mk3::ui::model

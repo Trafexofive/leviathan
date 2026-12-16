@@ -1,0 +1,2 @@
+/home/mlamkadm/repos/active/agent-lib-cpp/cortex-mk3: unrecognized option '--version'
+Try 'cortex-mk3 --help'

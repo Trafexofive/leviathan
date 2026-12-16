@@ -1,0 +1,35 @@
+kind: Workflow
+name: deep-dive
+version: "1.0"
+summary: Scout the territory (read-only), then worker implements with the map in hand.
+topology: sequential
+
+inputSchema:
+  type: object
+  properties:
+    question:
+      type: string
+      description: What to investigate, then act on.
+    target:
+      type: string
+      description: Optional path/area to focus on.
+  required: [question]
+
+steps:
+  - id: scout
+    type: agent
+    agent: scout
+    prompt: |
+      Investigate: {{input.question}}
+      Focus: {{input.target}}
+      Return a ranked map: key files/sources with paths, what each contains,
+      and where the change should happen. Read-only.
+  - id: worker
+    type: agent
+    agent: worker
+    prompt: |
+      Original task: {{input.question}}
+      Scout map:
+      {{steps.scout.output}}
+      Implement the smallest verified change these findings call for.
+      Build/test and report evidence.

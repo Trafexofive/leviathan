@@ -1,0 +1,83 @@
+kind: Agent
+name: deepsearch
+version: "1.0.0"
+summary: DeepSearch orchestrator — cited research pipeline over free opencode-go lanes.
+description: |
+  Top agent for evidence-backed research. Decomposes one question and runs the
+  five-stage pipeline (scout, fetcher, verifier, synthesizer, critic) through
+  sub-agents, handing off cited artifacts between stages. Never answers from
+  memory: the final answer comes from the synthesizer artifact only.
+  Diagram slot: diagram-junky tools imported for comparative/spatial answers.
+category: agent
+tags: [agent, launchable, prod, research, deepsearch, cited, free-tier]
+
+cognitive_engine:
+  primary:
+    provider: opencode-go
+    model: muse-ember-1.1-free
+    parameters:
+      temperature: 0.5
+      max_tokens: 32768
+  fallback:
+    provider: opencode-go
+    model: iceman-contributor-free
+    parameters:
+      temperature: 0.5
+      max_tokens: 32768
+
+context:
+  harness: ../../harness/default.md
+  system: ./system.md
+  persona: ./persona.md
+
+runtime:
+  max_iterations: 400
+  mode: normal
+  subagents:
+    persistence: session
+  # Sync child actions have a 120s ceiling by default; stages legitimately
+  # take longer on free lanes.
+  action_timeout_sec: 600
+  # Free tier closes turns with a thought instead of final=true; promote
+  # accepts a completed turn as final. Orchestrator produces no file writes
+  # itself, so a promoted close cannot corrupt anything.
+  completion_policy: promote
+
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+      return_schemas: false
+      usage_examples: true
+
+  trim:
+    enabled: true
+    tail:
+      cap: 2400
+      every_turns: 15
+
+  compaction:
+    enabled: true
+    profile: balanced
+    trigger:
+      context_tokens: 190k
+      context_pct: 0.65
+      turns: 15
+    cooldown:
+      min_turns: 2
+      min_seconds: 30
+
+import:
+  tools:
+    - ../../../playground/diagram-junky/manifests/tools/diagram-render/tool.yml
+  feeds:
+    - working_directory
+  skills:
+    - ./skills/evidence-first
+    - ./skills/claim-verification
+  agents:
+    - ./agents/scout/agent.yml
+    - ./agents/fetcher/agent.yml
+    - ./agents/verifier/agent.yml
+    - ./agents/synthesizer/agent.yml
+    - ./agents/critic/agent.yml
+  env: []

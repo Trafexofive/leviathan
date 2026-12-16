@@ -1,0 +1,188 @@
+kind: Tool
+name: ask_tool
+version: "1.0"
+summary: "Blocking structured user questions (cards); returns results map"
+description: |
+  WHEN: material ambiguity, destructive confirmation, or operator-requested structured input.
+  WHY: one sharp question beats wrong assumptions or interview spam.
+  HOW: specific title; message with why; minimal cards; process results and continue — do not re-ask the same thing.
+  ANTI: not small talk; not questions tools can answer; not multi-card interrogations when one choice suffices.
+  TURN ECONOMY: at most one ask chain when blocked; otherwise act.
+
+runtime: builtin
+
+input_schema:
+  type: object
+  required: [title]
+  properties:
+    title:
+      type: string
+      description: >
+        The main question or dialog title shown at the top. Make this specific
+        and actionable. The user should understand what you need from them just
+        from this title. Good: "Confirm production deployment". Bad: "Question".
+    message:
+      type: string
+      description: >
+        Body text that explains WHY you are asking. Give the user context so
+        they can give you a good answer. For destructive actions, explain the
+        consequences clearly. For clarifications, explain what you understood
+        and what you're unsure about. For data gathering, explain what you'll
+        do with the answer. This field is optional but strongly recommended —
+        users make better decisions with context.
+    cards:
+      type: array
+      description: >
+        An ordered list of cards, each asking one question. Cards are shown to
+        the user sequentially. If the user submits an empty answer, the chain
+        stops immediately and remaining cards receive empty string values.
+        Each card has an id (used as the key in the results map), a type
+        (text for free-form, confirm for yes/no, choice for pick-one, number
+        for numeric), a title (the question text), an optional message (body
+        text), and an optional defaultValue (pre-filled answer).
+      items:
+        type: object
+        properties:
+          id:
+            type: string
+            description: >
+              Unique key for this card's answer in the results map. Use short
+              descriptive snake_case names: "user_name", "target_branch",
+              "delete_confirm". These become the keys in the returned "results"
+              object. Example: if id is "env", then results.env contains the
+              user's answer.
+          type:
+            type: string
+            enum:
+              - text
+              - textarea
+              - secret
+              - number
+              - confirm
+              - type_confirm
+              - choice
+              - multi_choice
+              - ranker
+              - key_value
+              - note
+              - info
+              - section_header
+            default: text
+            description: >
+              Input kind. Prefer structured types when the answer space is
+              known: choice/multi_choice over free text; type_confirm for
+              destructive gates (exact word); confirm for y/n; number for
+              bounds-checked ints/floats; secret masks input in the TUI.
+              note/info/section_header are non-interactive (auto-advance).
+              Unsupported legacy: treat unknown types as text only if you must.
+          title:
+            type: string
+            description: >
+              The question displayed to the user. Keep it under one line.
+              Be direct: "Your name" not "Please enter your name". The
+              prompt character ">" is appended automatically.
+          message:
+            type: string
+            description: >
+              Optional additional context shown below the title. Use this for
+              instructions, examples, or warnings specific to this question.
+          defaultValue:
+            type: string
+            description: >
+              A value pre-filled for the user. They can press Enter to accept
+              it or type something different. Use this when you have a
+              reasonable default: the current branch name, "staging" for
+              environment, the detected project name.
+
+output_schema:
+  type: object
+  properties:
+    success:
+      type: boolean
+      description: true if the operator submitted; false on cancel or timeout.
+    cancelled:
+      type: boolean
+      description: Operator hit Esc / cancelled. Do not re-ask the same chain.
+    timed_out:
+      type: boolean
+      description: Wait exceeded timeout_sec (default 120). Treat as cancel.
+    results:
+      type: object
+      description: >
+        Map of card id → answer (string, bool, number, or array for multi_choice).
+        Do not call ask_tool again for the same ids.
+    answered:
+      type: array
+      items: { type: string }
+    count:
+      type: integer
+    error:
+      type: string
+
+examples:
+  - description: >
+      Confirm a destructive action before proceeding. Prefer type_confirm so
+      the runtime enforces the exact word (case-sensitive).
+    params:
+      title: "Confirm production deployment"
+      message: >
+        You are about to deploy to the live production environment at
+        api.example.com. This will replace the currently running version.
+        All active user sessions will be terminated. Database migrations
+        will run automatically. There is no automatic rollback.
+      cards:
+        - id: "confirm_deploy"
+          type: type_confirm
+          title: "Type DEPLOY to proceed"
+          confirmWord: "DEPLOY"
+          message: "Any other input is rejected until you type the exact word."
+
+  - description: >
+      Pick a specialist sub-agent before delegating. Use choice so the operator
+      cannot typo the name.
+    params:
+      title: "Pick specialist"
+      message: "Which sub-agent should handle this task?"
+      cards:
+        - id: "worker"
+          type: choice
+          title: "Worker"
+          options: [reader, tester, reviewer]
+
+  - description: >
+      Gather structured project configuration. The agent needs a project name
+      and language to scaffold correctly. Defaults are provided based on what
+      the agent detected in the workspace.
+    params:
+      title: "New project configuration"
+      message: >
+        I'll scaffold a new service module. I've detected some defaults
+        based on your workspace — you can accept them or change them.
+      cards:
+        - id: "name"
+          type: text
+          title: "Service name"
+          defaultValue: "my-service"
+        - id: "language"
+          type: text
+          title: "Primary language"
+          defaultValue: "python"
+
+  - description: >
+      Clarify an ambiguous user request. The user said something that could
+      be interpreted multiple ways. Rather than guessing, the agent asks for
+      clarification with a single card.
+    params:
+      title: "Clarify your request"
+      message: >
+        Your request could mean a few different things and I want to make sure
+        I do the right one. Be as specific as possible — instead of "fix auth",
+        try "add JWT token refresh to the /auth endpoint in auth_service.py".
+      cards:
+        - id: "clarification"
+          type: text
+          title: "What specifically should I do?"
+          message: "A specific description helps me get it right the first time."
+
+on_error: skip
+timeout: 120

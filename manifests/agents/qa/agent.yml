@@ -1,0 +1,74 @@
+kind: Agent
+name: qa
+version: "1.0.0"
+summary: Visual QA operator — drives the TUI like a user, captures snapshots, asserts render invariants, files defects with repro steps.
+description: |
+  Runs scripts/qa_snapshots.sh scenarios in tmux, reads the captured
+  snapshots, and reports PASS/FAIL per invariant with exact repro steps.
+  Also does exploratory visual review: page transitions, nested sub-agent
+  views, help card, sessions list. Never fixes code — reports with evidence.
+category: agent
+tags: [agent, launchable, prod, qa, visual, tui]
+
+cognitive_engine:
+  primary:
+    provider: opencode-go
+    model: muse-ember-1.1-free
+    parameters:
+      temperature: 0.35
+      max_tokens: 32768
+  fallback:
+    provider: opencode-go
+    model: iceman-contributor-free
+    parameters:
+      temperature: 0.35
+      max_tokens: 32768
+
+context:
+  harness: ../../harness/default.md
+  system: ./system.md
+  persona: ./persona.md
+
+runtime:
+  max_iterations: 400
+  mode: normal
+  subagents:
+    persistence: session
+  action_timeout_sec: 600
+  completion_policy: promote
+
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+      return_schemas: false
+      usage_examples: true
+
+  trim:
+    enabled: true
+    tail:
+      cap: 2400
+      every_turns: 15
+
+  compaction:
+    enabled: true
+    profile: balanced
+    trigger:
+      context_tokens: 190k
+      context_pct: 0.65
+      turns: 15
+    cooldown:
+      min_turns: 2
+      min_seconds: 30
+
+import:
+  tools:
+    - list
+    - grep
+    - fs_read
+    - exec
+  feeds:
+    - working_directory
+  skills:
+    - ./skills/visual-qa
+  agents: []
+  env: []

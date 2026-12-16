@@ -1,0 +1,780 @@
+#pragma once
+// Dashboard model — tight IA, operable facets, dock focus.
+// Sections (pill): Home · Sessions · Manifests · Settings
+// Harness/Runtime live on Home (not peer tabs).
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <cstdlib>
+#include <ctime>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+#include "src/manifest/agent_catalog.hpp"
+#include "src/session/controller.hpp"
+#include "src/session/manager.hpp"
+
+namespace cortex::mk3::ui::model {
+
+// Enum values are identity, not dock slots.
+// Visual pill (Home is the capsule center):
+//   Manifests · Tools · Relics · Home · Sessions · Workflows · Settings
+enum class DashboardSection {
+    Home = 0,
+    Sessions = 1,
+    Manifests = 2,
+    Tools = 3,      // tool registry list → ↵ tool page
+    Relics = 4,     // relic registry list → ↵ relic page
+    Workflows = 5,  // canvas + run (not jammed into cards)
+    Settings = 6
+};
+
+inline constexpr DashboardSection kPillOrder[7] = {
+    DashboardSection::Manifests, DashboardSection::Tools, DashboardSection::Relics,
+    DashboardSection::Home,      DashboardSection::Sessions, DashboardSection::Workflows,
+    DashboardSection::Settings,
+};
+inline int pillSlotOf(DashboardSection s) {
+    for (int i = 0; i < 7; ++i)
+        if (kPillOrder[i] == s) return i;
+    return 3;
+}
+inline DashboardSection sectionAtPill(int slot) {
+    if (slot < 0) slot = 6;
+    if (slot > 6) slot = 0;
+    return kPillOrder[slot];
+}
+
+// ISO-8601 UTC (`%Y-%m-%dT%H:%M:%SZ`) → relative. Garbage in → original.
+inline std::string relativeTimeAgo(const std::string& iso) {
+    if (iso.size() < 19) return iso.empty() ? std::string("—") : iso;
+    std::tm tm{};
+    tm.tm_year = std::atoi(iso.substr(0, 4).c_str()) - 1900;
+    tm.tm_mon = std::atoi(iso.substr(5, 2).c_str()) - 1;
+    tm.tm_mday = std::atoi(iso.substr(8, 2).c_str());
+    tm.tm_hour = std::atoi(iso.substr(11, 2).c_str());
+    tm.tm_min = std::atoi(iso.substr(14, 2).c_str());
+    tm.tm_sec = std::atoi(iso.substr(17, 2).c_str());
+#if defined(_WIN32)
+    std::time_t then = _mkgmtime(&tm);
+#else
+    std::time_t then = timegm(&tm);
+#endif
+    if (then <= 0) return iso;
+    long long sec = static_cast<long long>(std::time(nullptr) - then);
+    if (sec < 0) sec = 0;
+    if (sec < 60) return std::to_string(sec) + "s ago";
+    if (sec < 3600) return std::to_string(sec / 60) + "m ago";
+    if (sec < 86400) return std::to_string(sec / 3600) + "h ago";
+    if (sec < 86400 * 14) return std::to_string(sec / 86400) + "d ago";
+    return iso.substr(0, 10);
+}
+// Alias — older call sites / muscle memory
+constexpr DashboardSection Help = DashboardSection::Settings;
+
+// Back-compat names used by older call sites / tests.
+constexpr DashboardSection Overview = DashboardSection::Home;
+constexpr DashboardSection Agents = DashboardSection::Manifests;
+constexpr DashboardSection Harness = DashboardSection::Home;
+constexpr DashboardSection Runtime = DashboardSection::Home;
+
+enum class DashboardFocus { Dock, Content };
+
+struct DashboardState {
+    DashboardSection section = DashboardSection::Home;
+    DashboardFocus focus = DashboardFocus::Content;
+    int navigationIndex = 3;  // Home is pill center (kPillOrder[3])
+    int sessionIndex = 0;
+    int manifestIndex = 0;
+    // Home launchpad: 0 OPEN · 1 NEW · 2 SESS · 3 REG, then 4+ = recent rows.
+    int homeCursor = 0;
+    static constexpr int kHomeActionN = 4;
+
+    // Facets — kind is primary; tag secondary; search tertiary.
+    std::string manifestFilter;  // empty = all kinds
+    std::string tagFilter;
+    std::string searchQuery;
+    bool searchMode = false;
+
+    // Last actionable yank (launch cmd) — `y` re-emits to notice.
+    std::string yankBuffer;
+    // Restored from ui.json; consumed once by refreshSessions() so the Sessions
+    // page reopens on the row the operator left. Id, not index: the list is
+    // re-sorted live-first every launch.
+    std::string pendingSessionCursorId;
+    // Sessions page: hide sub-agent sessions by default; toggle with u.
+    // Persisted in ui.json (show_sub_sessions).
+    bool showSubSessions = true;
+    std::set<std::string> favoriteSessionIds;  // starred: pinned above recency
+    // Selection-move animation clock (bg highlight ease, 120ms).
+    int64_t selAnimStartMs = 0;
+    int selAnimKey = -1;
+    std::map<std::string, std::string> lastCompaction;  // D2.1 per-session one-liner
+    // Relics live-health cache (2s TTL; 'p' on Relics page forces re-probe).
+    std::map<std::string, bool> relicHealth;
+    int64_t relicHealthAtMs = 0;
+    // Async health refresh (isHealthy may shell out to curl — never in draw).
+    std::atomic<bool> relicHealthBusy{false};
+    std::atomic<bool> relicHealthReady{false};
+    std::map<std::string, bool> pendingRelicHealth;
+
+    std::vector<session::SessionManager::SessionInfo> sessions;
+    std::vector<catalog::ManifestEntry> manifests;
+    std::vector<catalog::AgentEntry> agents;
+    std::string notice;
+    // 0 = sticky context (counts/filters). >0 = flash deadline (steady ms).
+    int64_t noticeExpireAtMs = 0;
+    static constexpr int64_t noticeFlashMs = 2800;
+    std::string manifestDir;
+
+    // Ephemeral operator flash — auto-clears. Context lines use bumpNotice().
+    void flashNotice(std::string msg, int64_t ttlMs = noticeFlashMs) {
+        notice = std::move(msg);
+        noticeExpireAtMs = nowMs() + std::max<int64_t>(400, ttlMs);
+    }
+
+    // Call once per frame from hub draw/update.
+    void tickNotice() {
+        if (noticeExpireAtMs <= 0) return;
+        if (nowMs() >= noticeExpireAtMs) {
+            notice.clear();
+            noticeExpireAtMs = 0;
+        }
+    }
+
+    // Section pill anim (thumb slide between sections)
+    int navPrevIndex = 0;
+    int navAnimDir = 1;
+    int64_t navAnimStartMs = 0;
+    static constexpr int navAnimDurationMs = 280;
+    static constexpr int sectionCount = 7;
+
+    // Floating pill visibility (zen auto-hide + master enable live on ShellModel).
+    // lastNavActivityMs bumped on section change / dock focus / nav binds.
+    int64_t lastNavActivityMs = 0;
+    // Slide progress 0=hidden below, 1=fully up. Animated each draw.
+    float pillReveal = 1.f;
+    int64_t pillRevealAnimStartMs = 0;
+    float pillRevealFrom = 1.f;
+    float pillRevealTo = 1.f;
+    static constexpr int pillRevealAnimMs = 220;
+
+    // Hub cold-start entry: stage/chrome slide up from below (once per enter).
+    int64_t hubEntryStartMs = 0;
+    static constexpr int hubEntryMs = 480;
+
+    void startHubEntry() {
+        // Snapshot / non-TTY (tests, pipes): settle immediately so layout asserts.
+        const char* snap = std::getenv("MK3_TUI_SNAPSHOT");
+        if ((snap && snap[0]) || !isatty(STDOUT_FILENO)) {
+            hubEntryStartMs = 0;
+            return;
+        }
+        hubEntryStartMs = nowMs();
+    }
+
+    float hubEntryT() const {
+        if (hubEntryStartMs <= 0) return 1.f;
+        float t = static_cast<float>(nowMs() - hubEntryStartMs) /
+                  static_cast<float>(hubEntryMs);
+        if (t < 0.f) return 0.f;
+        if (t > 1.f) return 1.f;
+        // ease-out cubic — settles soft
+        float u = 1.f - t;
+        return 1.f - u * u * u;
+    }
+
+    bool hubEntering() const { return hubEntryT() < 1.f; }
+
+    // Settings focus = row index into kSettingsRows (headers not focusable).
+    // See settings_table.hpp. Scroll offset for the cabinet list.
+    // Newly created but not yet persisted session. Sessions are lazy: the file
+    // appears only once a turn has content. Without this the operator presses n,
+    // lands on an empty chat, and the Sessions page shows nothing at all.
+    std::string armedSessionId;
+    std::string renameSessionId;  // non-empty = rename edit active
+    std::string renameBuffer;
+    std::string armedAgent;
+    std::string armedModel;
+
+    int settingsFocus = 1;  // first item under LOOK
+    int settingsScroll = 0;
+    // Legacy name kept for a few call sites — equals kSettingsRowN.
+    // Legacy alias — keep ≥ SettingsOpt::Count; real layout is kSettingsRowN.
+    static constexpr int settingsOptionCount = 64;
+
+    // Inline edit buffer for CWD setting. Entered via `e` on the CWD row.
+    // Captures next chars; Backspace deletes; Enter commits (~ expanded);
+    // Esc cancels. Mirrors the manifest search-mode pattern.
+    bool cwdEditMode = false;
+    std::string cwdEditBuffer;
+
+    // Tool-run state — populated when the operator presses Enter on a tool
+    // manifest. Displayed in the manifest detail panel.
+    struct ToolRunResult {
+        std::string toolName;     // empty = no run yet
+        std::string output;        // stdout / result text
+        std::string error;         // error message if any
+        bool success = false;
+        int64_t elapsedMs = 0;
+    };
+    ToolRunResult toolRun;
+
+    // Relic-run state — populated when Enter is pressed on a relic manifest.
+    // Lists endpoints parsed from relic.yml + the last-called endpoint.
+    struct RelicRunResult {
+        std::string relicName;
+        std::vector<std::string> endpoints;
+        std::string endpoint;      // last invoked endpoint
+        std::string output;        // last endpoint response (best-effort)
+        bool healthy = false;
+    };
+    RelicRunResult relicRun;
+
+    // Manifest card swipe (j/k) — curved dual-card transition
+    int cardPrevIndex = -1;
+    int cardAnimDir = 1;  // +1 next (j down list), -1 prev
+    int64_t cardAnimStartMs = 0;
+    static constexpr int cardAnimDurationMs = 480;  // longer = less rigid at 30fps
+
+    // Workflow infinite canvas (Manifests detail when kind=workflow)
+    float wfCamX = 0.f;
+    float wfCamY = 0.f;
+    float wfCamZoom = 1.f;
+    int wfFocusNode = 0;
+    bool wfCanvasFocus = false;  // true: keys pan/select on canvas; false: list
+    bool wfCanvasExpanded = false;  // list collapses; canvas owns the stage
+    std::string wfCanvasPath;  // path graph was built for (invalidate on change)
+    // Camera intent pending (consumed in draw): zoom step, animated reframes.
+    float wfZoomStep = 0.f;         // +1/-1 pending zoom hop; 0 = none
+    bool wfAnimFramePending = false;  // '.' → animated frame graph
+    bool wfAnimNodePending = false;   // '['/']' → animated focus-node center
+    bool wfAnimActive = false;        // a camera animation is mid-flight
+    float wfAnimFromX = 0.f, wfAnimFromY = 0.f, wfAnimFromZ = 1.f;
+    float wfAnimToX = 0.f, wfAnimToY = 0.f, wfAnimToZ = 1.f;
+    float wfAnimT0 = 0.f;
+    float wfAnimDur = 0.f;
+
+    // Kind facet order for 1-9 binding (0/all is unnumbered / `f` or `0`)
+    static const std::vector<std::string>& kindFacets() {
+        static const std::vector<std::string> k = {
+            "", "agent", "tool", "feed", "workflow", "harness", "prompt", "skill", "relic",
+        };
+        return k;
+    }
+
+    static int64_t nowMs() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
+    float navAnimT() const {
+        if (navAnimStartMs <= 0) return 1.f;
+        float t = static_cast<float>(nowMs() - navAnimStartMs) /
+                  static_cast<float>(navAnimDurationMs);
+        if (t < 0.f) return 0.f;
+        if (t > 1.f) return 1.f;
+        return t;
+    }
+
+    bool navAnimating() const { return navAnimT() < 1.f; }
+
+    void beginNavAnim(int fromIdx, int dir) {
+        navPrevIndex = fromIdx;
+        navAnimDir = dir >= 0 ? 1 : -1;
+        navAnimStartMs = nowMs();
+    }
+
+    // Always slide-up magnitude (caller may abs).
+    int pageSlideRows(int maxRows) const {
+        float t = navAnimT();
+        if (t >= 1.f || maxRows <= 0) return 0;
+        float u = 1.f - t;
+        float e = u * u * u;
+        return static_cast<int>(e * static_cast<float>(maxRows));
+    }
+
+    void syncSection() { section = sectionAtPill(navigationIndex); }
+
+    // Kind-scoped hub pages keep the manifest list filtered to that kind so
+    // j/k + ↵ share the same index space as Manifests.
+    void applySectionFacet() {
+        switch (section) {
+            case DashboardSection::Tools:
+                manifestFilter = "tool";
+                break;
+            case DashboardSection::Relics:
+                manifestFilter = "relic";
+                break;
+            case DashboardSection::Workflows:
+                manifestFilter = "workflow";
+                break;
+            case DashboardSection::Manifests:
+                // Leave filter alone — operator may have set 1-9 / f.
+                break;
+            default:
+                break;
+        }
+        if (section == DashboardSection::Tools || section == DashboardSection::Relics ||
+            section == DashboardSection::Workflows)
+            refreshManifests();
+    }
+
+    void moveNavigation(int delta) {
+        int from = navigationIndex;
+        int next = navigationIndex + delta;
+        if (next < 0) next = sectionCount - 1;
+        if (next >= sectionCount) next = 0;
+        if (next == navigationIndex) return;
+        beginNavAnim(from, delta >= 0 ? 1 : -1);
+        navigationIndex = next;
+        syncSection();
+        applySectionFacet();
+        bumpNavActivity();
+    }
+
+    // Set when zen is switched on: hide the chrome immediately instead of
+    // waiting out the nav-hide window. Any real nav activity clears it, which
+    // is what makes the bar and pill come back when the operator moves.
+    bool chromeHiddenNow = false;
+    void bumpNavActivity() {
+        chromeHiddenNow = false;
+        lastNavActivityMs = nowMs();
+    }
+
+    void requestPillReveal(float target) {
+        target = target < 0.f ? 0.f : (target > 1.f ? 1.f : target);
+        // Snap current anim position as new from.
+        float cur = pillRevealT();
+        if (std::fabs(cur - target) < 0.01f) {
+            pillReveal = target;
+            pillRevealFrom = target;
+            pillRevealTo = target;
+            pillRevealAnimStartMs = 0;
+            return;
+        }
+        pillRevealFrom = cur;
+        pillRevealTo = target;
+        pillRevealAnimStartMs = nowMs();
+        pillReveal = target;  // logical target; draw uses pillRevealT()
+    }
+
+    float pillRevealT() const {
+        if (pillRevealAnimStartMs <= 0) return pillRevealTo;
+        float t = static_cast<float>(nowMs() - pillRevealAnimStartMs) /
+                  static_cast<float>(pillRevealAnimMs);
+        if (t < 0.f) t = 0.f;
+        if (t > 1.f) t = 1.f;
+        // ease in-out cubic
+        float e = t < 0.5f ? 4.f * t * t * t : 1.f - std::pow(-2.f * t + 2.f, 3.f) / 2.f;
+        return pillRevealFrom + (pillRevealTo - pillRevealFrom) * e;
+    }
+
+    void select(DashboardSection next) {
+        int from = navigationIndex;
+        int idx = pillSlotOf(next);
+        if (idx < 0 || idx >= sectionCount) return;
+        if (idx != navigationIndex) beginNavAnim(from, idx > from ? 1 : -1);
+        section = next;
+        navigationIndex = idx;
+        focus = DashboardFocus::Content;
+        applySectionFacet();
+        bumpNavActivity();
+    }
+
+    // Host clears sticky launchError when operator moves on (section change).
+
+    void toggleFocus() {
+        focus = (focus == DashboardFocus::Dock) ? DashboardFocus::Content
+                                                : DashboardFocus::Dock;
+        bumpNavActivity();
+    }
+
+    void moveHome(int delta) {
+        int recentN = std::min(6, static_cast<int>(sessions.size()));
+        int maxI = kHomeActionN + recentN - 1;
+        if (maxI < 0) maxI = 0;
+        homeCursor = std::max(0, std::min(maxI, homeCursor + delta));
+    }
+
+    void moveSession(int delta) {
+        if (sessions.empty()) {
+            sessionIndex = 0;
+            return;
+        }
+        sessionIndex =
+            std::max(0, std::min(static_cast<int>(sessions.size()) - 1, sessionIndex + delta));
+    }
+
+    float cardAnimT() const {
+        if (cardAnimStartMs <= 0) return 1.f;
+        float t = static_cast<float>(nowMs() - cardAnimStartMs) /
+                  static_cast<float>(cardAnimDurationMs);
+        if (t < 0.f) return 0.f;
+        if (t > 1.f) return 1.f;
+        return t;
+    }
+
+    bool cardAnimating() const { return cardAnimT() < 1.f && cardPrevIndex >= 0; }
+    // Row/card animations are time-driven: tick must mark live or idle-skip
+    // parks them at frame 0 (same class as zen/help freeze bugs).
+    bool rowAnimActive() const {
+        if (cardAnimating()) return true;
+        return selAnimStartMs > 0 && nowMs() - selAnimStartMs < 150;
+    }
+
+    void beginCardAnim(int fromIdx, int dir) {
+        cardPrevIndex = fromIdx;
+        cardAnimDir = dir >= 0 ? 1 : -1;
+        cardAnimStartMs = nowMs();
+    }
+
+    void moveManifest(int delta) {
+        if (manifests.empty()) {
+            manifestIndex = 0;
+            return;
+        }
+        int from = manifestIndex;
+        int next =
+            std::max(0, std::min(static_cast<int>(manifests.size()) - 1, manifestIndex + delta));
+        if (next != from) beginCardAnim(from, delta >= 0 ? 1 : -1);
+        manifestIndex = next;
+    }
+
+    void moveAgent(int delta) { moveManifest(delta); }
+
+    void refreshSessions(const session::SessionManager& manager = session::SessionManager(),
+                         bool globalScope = false) {
+        // Preserve cursor BY ID across rebuilds: list order is live-first /
+        // recency, so keeping the numeric index alone made selection jump
+        // to a different session whenever files changed under us.
+        std::string keepId = pendingSessionCursorId;
+        if (keepId.empty() && sessionIndex >= 0 &&
+            sessionIndex < static_cast<int>(sessions.size()))
+            keepId = sessions[static_cast<size_t>(sessionIndex)].id;
+        // Global view is store-only (identical from any CWD); per-project
+        // keeps the CWD-local fallback then filters by current-CWD slug.
+        sessions = manager.list(!globalScope);
+        if (!globalScope) {
+            std::vector<session::SessionManager::SessionInfo> scoped;
+            scoped.reserve(sessions.size());
+            for (auto& s : sessions)
+                if (session::sessionInCurrentProject(s.id))
+                    scoped.push_back(std::move(s));
+            sessions = std::move(scoped);
+        }
+        // Surface the armed session ahead of the disk list. It has no file yet,
+        // so a plain refresh would hide it and the operator would conclude that
+        // "n" did nothing.
+        if (!armedSessionId.empty()) {
+            bool present = false;
+            for (const auto& s : sessions)
+                if (s.id == armedSessionId) { present = true; break; }
+            if (!present) {
+                session::SessionManager::SessionInfo armed;
+                armed.id = armedSessionId;
+                armed.agentName = armedAgent;
+                armed.model = armedModel;
+                armed.title = "(new session)";
+                armed.turnCount = 0;
+                sessions.insert(sessions.begin(), std::move(armed));
+            }
+        }
+
+        if (!showSubSessions) {
+            std::vector<session::SessionManager::SessionInfo> roots;
+            roots.reserve(sessions.size());
+            for (auto& s : sessions)
+                if (!s.isSubagent()) roots.push_back(std::move(s));
+            sessions = std::move(roots);
+        }
+
+        if (!searchQuery.empty()) {
+            std::vector<session::SessionManager::SessionInfo> hit;
+            for (auto& s : sessions) {
+                if (containsFold(s.id, searchQuery) || containsFold(s.title, searchQuery) ||
+                    containsFold(s.agentName, searchQuery) || containsFold(s.model, searchQuery))
+                    hit.push_back(std::move(s));
+            }
+            sessions = std::move(hit);
+        }
+        // Group: roots (recency), sub-agent sessions nested directly under
+        // their parent, orphans trail. The VECTOR order becomes display
+        // order so sessionIndex (flat) and the painted order agree —
+        // previously j/k traversed flat order while draw painted grouped
+        // order, making selection jump/loop across sub-agent groups.
+        {
+            std::vector<session::SessionManager::SessionInfo> grouped;
+            grouped.reserve(sessions.size());
+            std::vector<char> placed(sessions.size(), 0);
+            std::vector<size_t> roots;
+            for (size_t i = 0; i < sessions.size(); ++i)
+                if (!sessions[i].isSubagent()) roots.push_back(i);
+            auto byUpdated = [&](size_t a, size_t b) {
+                const bool fa = favoriteSessionIds.count(sessions[a].id);
+                const bool fb = favoriteSessionIds.count(sessions[b].id);
+                if (fa != fb) return fa;
+                return sessions[a].updated > sessions[b].updated;
+            };
+            std::stable_sort(roots.begin(), roots.end(), byUpdated);
+            for (size_t ri : roots) {
+                const std::string pid = sessions[ri].id;  // before move!
+                grouped.push_back(std::move(sessions[ri]));
+                placed[ri] = 1;
+                std::vector<size_t> kids;
+                for (size_t i = 0; i < sessions.size(); ++i)
+                    if (sessions[i].isSubagent() && sessions[i].parentId == pid)
+                        kids.push_back(i);
+                std::stable_sort(kids.begin(), kids.end(), byUpdated);
+                for (size_t ki : kids) {
+                    grouped.push_back(std::move(sessions[ki]));
+                    placed[ki] = 1;
+                }
+            }
+            std::vector<size_t> orphans;
+            for (size_t i = 0; i < sessions.size(); ++i)
+                if (!placed[i]) orphans.push_back(i);
+            std::stable_sort(orphans.begin(), orphans.end(), byUpdated);
+            for (size_t oi : orphans) grouped.push_back(std::move(sessions[oi]));
+            sessions = std::move(grouped);
+        }
+
+        // Restore: land on the preserved session (pending pref wins, else
+        // the pre-rebuild selection by id), then forget the one-shot pref.
+        if (!keepId.empty()) {
+            pendingSessionCursorId.clear();
+            bool found = false;
+            for (int i = 0; i < static_cast<int>(sessions.size()); ++i) {
+                if (sessions[static_cast<size_t>(i)].id == keepId) {
+                    sessionIndex = i;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+                sessionIndex = sessions.empty()
+                    ? 0
+                    : std::max(0, std::min(sessionIndex,
+                                           static_cast<int>(sessions.size()) - 1));
+        }
+        if (!pendingSessionCursorId.empty()) {
+            for (int i = 0; i < static_cast<int>(sessions.size()); ++i) {
+                if (sessions[static_cast<size_t>(i)].id == pendingSessionCursorId) {
+                    sessionIndex = i;
+                    break;
+                }
+            }
+            pendingSessionCursorId.clear();
+        }
+        if (sessions.empty())
+            sessionIndex = 0;
+        else
+            sessionIndex =
+                std::max(0, std::min(static_cast<int>(sessions.size()) - 1, sessionIndex));
+        // D2.1: last-compaction one-liner per session (records/index tail).
+        lastCompaction.clear();
+        for (const auto& s : sessions) {
+            if (s.isSubagent()) continue;
+            const std::filesystem::path dir =
+                session::cortexDataRoot() / "compact" / s.id;
+            std::string last;
+            for (const char* fname : {"records.jsonl", "index.jsonl"}) {
+                std::ifstream in(dir / fname);
+                if (!in) continue;
+                std::string line, tail;
+                while (std::getline(in, line))
+                    if (!line.empty()) tail = line;
+                if (!tail.empty()) { last = tail; break; }
+            }
+            if (last.empty()) continue;
+            auto numAfter = [&](const char* key, int& out) -> bool {
+                const size_t p = last.find(key);
+                if (p == std::string::npos) return false;
+                try { out = std::stoi(last.substr(p + std::string(key).size())); }
+                catch (...) { return false; }
+                return true;
+            };
+            int turn = -1, droppedN = 0, tb = 0, ta = 0;
+            const bool okT = numAfter("\"turn\":", turn);
+            numAfter("\"dropped\":", droppedN);
+            numAfter("\"tokens_before\":", tb);
+            numAfter("\"tokens_after\":", ta);
+            if (!okT) continue;
+            std::string summary = "t" + std::to_string(turn);
+            if (droppedN > 0) summary += " \u00b7 " + std::to_string(droppedN) + " dropped";
+            if (tb > 0) {
+                long long pct = (long long)(tb - ta) * 100 / tb;
+                summary += " \u00b7 " + std::string(pct >= 0 ? "-" : "+") +
+                           std::to_string(pct >= 0 ? pct : -pct) + "% tok";
+            }
+            lastCompaction[s.id] = summary;
+        }
+    }
+
+    static bool containsFold(const std::string& hay, const std::string& needle) {
+        if (needle.empty()) return true;
+        auto lower = [](std::string s) {
+            for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return s;
+        };
+        return lower(hay).find(lower(needle)) != std::string::npos;
+    }
+
+    // Unfiltered counts cache for chip strip (draw stays discovery-free).
+    std::map<std::string, int> kindCountsCache;
+    int allManifestsTotal = 0;
+
+    void applyManifestFilters(std::vector<catalog::ManifestEntry> all) {
+        kindCountsCache.clear();
+        allManifestsTotal = static_cast<int>(all.size());
+        for (const auto& m : all) kindCountsCache[m.kind]++;
+        manifests.clear();
+        for (auto& m : all) {
+            if (!manifestFilter.empty() && m.kind != manifestFilter) continue;
+            if (!tagFilter.empty()) {
+                bool hit = (m.category == tagFilter);
+                for (const auto& t : m.tags)
+                    if (t == tagFilter) {
+                        hit = true;
+                        break;
+                    }
+                if (!hit) continue;
+            }
+            if (!searchQuery.empty()) {
+                bool hit = containsFold(m.name, searchQuery) || containsFold(m.summary, searchQuery) ||
+                           containsFold(m.relPath, searchQuery) || containsFold(m.category, searchQuery);
+                if (!hit) {
+                    for (const auto& t : m.tags)
+                        if (containsFold(t, searchQuery)) {
+                            hit = true;
+                            break;
+                        }
+                }
+                if (!hit) continue;
+            }
+            manifests.push_back(std::move(m));
+        }
+        if (manifests.empty())
+            manifestIndex = 0;
+        else
+            manifestIndex =
+                std::max(0, std::min(static_cast<int>(manifests.size()) - 1, manifestIndex));
+    }
+
+    void refreshManifests() {
+        auto all = catalog::discoverManifests(manifestDir);
+        catalog::seedManifestCache(manifestDir, all);
+        applyManifestFilters(std::move(all));
+        agents = catalog::discoverAgents(manifestDir);
+    }
+
+    void refreshAgents() { refreshManifests(); }
+
+    void refreshAll(bool globalScope = false) {
+        refreshSessions(session::SessionManager(), globalScope);
+        refreshManifests();
+    }
+
+    void setKindFilter(const std::string& kind) {
+        manifestFilter = kind;
+        refreshManifests();
+    }
+
+    // Cycle kind facet forward.
+    void cycleManifestFilter() {
+        const auto& facets = kindFacets();
+        int idx = 0;
+        for (int i = 0; i < static_cast<int>(facets.size()); ++i)
+            if (facets[static_cast<size_t>(i)] == manifestFilter) {
+                idx = i;
+                break;
+            }
+        setKindFilter(facets[static_cast<size_t>((idx + 1) % facets.size())]);
+    }
+
+    // Digit 1..9 → kind facet (1=agent). 0 clears.
+    bool applyKindDigit(int digit) {
+        if (digit == 0) {
+            setKindFilter("");
+            return true;
+        }
+        const auto& facets = kindFacets();
+        // facets[0] is "", so digit 1 → facets[1]
+        if (digit < 1 || digit >= static_cast<int>(facets.size())) return false;
+        setKindFilter(facets[static_cast<size_t>(digit)]);
+        return true;
+    }
+
+    void cycleTagFilter() {
+        auto all = catalog::discoverManifests(manifestDir);
+        std::vector<std::string> tags;
+        auto add = [&](const std::string& t) {
+            if (t.empty()) return;
+            if (std::find(tags.begin(), tags.end(), t) == tags.end()) tags.push_back(t);
+        };
+        add("");
+        for (const auto& m : all) {
+            add(m.category);
+            for (const auto& t : m.tags) {
+                if (t == m.kind || t == "launchable" || t == "prod") continue;
+                add(t);
+            }
+        }
+        if (tags.size() > 20) tags.resize(20);
+        int idx = 0;
+        for (int i = 0; i < static_cast<int>(tags.size()); ++i)
+            if (tags[static_cast<size_t>(i)] == tagFilter) {
+                idx = i;
+                break;
+            }
+        tagFilter = tags[static_cast<size_t>((idx + 1) % tags.size())];
+        refreshManifests();
+    }
+
+    const session::SessionManager::SessionInfo* selectedSession() const {
+        if (sessionIndex < 0 || sessionIndex >= static_cast<int>(sessions.size())) return nullptr;
+        return &sessions[static_cast<size_t>(sessionIndex)];
+    }
+
+    bool isSessionActive(const std::string& id, const std::string& activeSessionId) const {
+        return !id.empty() && id == activeSessionId;
+    }
+
+    const catalog::ManifestEntry* selectedManifest() const {
+        if (manifestIndex < 0 || manifestIndex >= static_cast<int>(manifests.size()))
+            return nullptr;
+        return &manifests[static_cast<size_t>(manifestIndex)];
+    }
+
+    const catalog::AgentEntry* selectedAgent() const {
+        if (const auto* m = selectedManifest()) {
+            if (m->kind == "agent") {
+                for (const auto& a : agents)
+                    if (a.manifestPath == m->path) return &a;
+            }
+        }
+        return nullptr;
+    }
+};
+
+inline const char* dashboardSectionName(DashboardSection section) {
+    switch (section) {
+        case DashboardSection::Home: return "Home";
+        case DashboardSection::Sessions: return "Sessions";
+        case DashboardSection::Manifests: return "Manifests";
+        case DashboardSection::Tools: return "Tools";
+        case DashboardSection::Relics: return "Relics";
+        case DashboardSection::Workflows: return "Workflows";
+        case DashboardSection::Settings: return "Settings";
+    }
+    return "Home";
+}
+
+}  // namespace cortex::mk3::ui::model

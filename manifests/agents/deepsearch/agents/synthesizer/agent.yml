@@ -1,0 +1,70 @@
+kind: Agent
+name: synthesizer
+version: "1.0"
+summary: DeepSearch stage 4 — final cited answer from verified claims only.
+description: |
+  Write the answer using ONLY verifier-confirmed material. Every
+  assertion cited. Unverified gaps named, never smoothed over.
+category: agent
+tags: [specialist, deepsearch, synthesizer, read-only]
+
+cognitive_engine:
+  primary:
+    provider: opencode-go
+    model: muse-ember-1.1-free
+    parameters:
+      temperature: 0.5
+      max_tokens: 32768
+  fallback:
+    provider: opencode-go
+    model: iceman-contributor-free
+    parameters:
+      temperature: 0.5
+      max_tokens: 32768
+
+context:
+  harness: ../../../../harness/default.md
+  system: ./system.md
+  persona: ./persona.md
+
+runtime:
+  max_iterations: 400
+  mode: normal
+  # Free Go tier closes turns with a thought instead of final=true. These
+  # stages are read-only (artifacts only), so promote is safe.
+  completion_policy: promote
+
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+      return_schemas: false
+      usage_examples: true
+
+  trim:
+    enabled: true
+    tail:
+      cap: 2400
+      every_turns: 15
+
+  compaction:
+    enabled: true
+    profile: balanced
+    trigger:
+      context_tokens: 190k
+      context_pct: 0.65
+      turns: 15
+    cooldown:
+      min_turns: 2
+      min_seconds: 30
+
+import:
+  tools:
+    - fs_read
+    - context_peek
+  feeds:
+    - working_directory
+  skills:
+    - ../../skills/evidence-first
+    - ../../skills/claim-verification
+  agents: []
+  env: []

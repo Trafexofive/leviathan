@@ -1,14 +1,19 @@
 # Build artifacts
 build/
 *.o
+*.d
 *.a
 *.so
 cortex-mk3
+cortex-mk3-server
+cortex-mk3-asan
 
 # Secrets
 .env
 .env.*
 !.env.example
+.keys.env
+.pi/
 
 # Eval outputs / large artifacts (keep only .gitkeep)
 runs/*
@@ -25,5 +30,60 @@ venv/
 # Editors / OS
 .DS_Store
 *.swp
+*.swo
 .idea/
 .vscode/
+
+# Test binaries (never commit build artifacts)
+tests/tui/*_test
+tests/tui/*_demo
+tests/tui/pipe_demo
+tests/sandbox/run.sh
+tests/scenario-runner
+tests/context_block_test
+# Runtime artifacts
+manifests/_session/
+
+# Temp/garbage files
+tmp*.py
+full_context.md
+iterations.xml
+context.jsonl
+tests/bench.py
+
+# Experimental/scratch
+modules/
+config/
+libs/
+playground/model-lab/
+manifests/stage/
+docs/architecture/
+docs/design/
+docs/manifests/
+
+# Test results
+tests/results/
+
+# Staged manifests (config/ migration)
+staged-manifests/
+
+# POC/archive — graduated patterns only in manifests/
+poc/
+
+# Python virtualenvs + model weights (never commit large/regenerable binaries)
+*.onnx
+playground/local-transcription/wake-model/
+playground/local-transcription/wake-refs/
+
+# Session handoff / audit artifacts (per-session, never commit)
+.artifacts/
+
+# Example compiled binaries (never commit build artifacts)
+examples/*_example
+examples/c_agent
+
+# Local jsoncpp shared lib (never commit binaries; use system -ljsoncpp)
+libjsoncpp.so*
+# Local infra environment overrides
+infra/env/.env
+infra/env/.env.local

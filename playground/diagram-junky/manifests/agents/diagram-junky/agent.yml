@@ -1,0 +1,50 @@
+kind: Agent
+name: diagram-junky
+version: "0.1"
+summary: "Starter agent for diagram-junky playground — diagram render, inspect, validate, and workspace storage."
+
+cognitive_engine:
+  primary:
+    # provider: deepseek
+    # model: deepseek-v4-pro
+    # provider: opencode-go
+    # model: nvidia/nemotron-3-ultra-550b-a55b
+    provider: openrouter
+    model: minimax/minimax-m3
+    parameters:
+      temperature: 0.9
+      max_tokens: 65536
+
+persona:
+  agent: ./system-prompts/agent.md
+
+context:
+  harness: ../../../../../manifests/harness/default.md
+  system: ../../../../../manifests/system/default.md
+
+prompt_building:
+  runtime_capabilities:
+    return_schemas: false # controls <returns>
+    usage_examples: false # controls <examples>
+
+import:
+  tools:
+    - ../../tools/diagram-render/tool.yml
+    - ../../tools/diagram-workspace/tool.yml
+    - exec
+    - grep
+    - list
+  relics:
+    - ../../relics/diagram-workspace
+
+# retry:
+#   # Resilience for OpenRouter free models that intermittently emit empty
+#   # content. Three attempts total (1 + 2 retries) with exponential backoff.
+#   empty_response_max_retries: 2
+#   empty_response_initial_backoff_ms: 1000
+#   empty_response_max_backoff_ms: 15000
+#   empty_response_backoff_multiplier: 3.0
+#   retry_on_finish_reason_length: true
+#   retry_on_finish_reason_content_filter: true
+#   retry_on_finish_reasons:
+#     - refusal

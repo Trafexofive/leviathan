@@ -1,0 +1,13 @@
+# Test 10: Bare text outside tags
+# CANON §2: bare text is NOT a final answer. Parser emits TEXT events.
+# Turn completion is the agent loop's job (protocol retry) — not the parser's.
+
+<thought>
+Simple question, simple answer.
+</thought>
+
+The answer is 42. There is no more to say.
+
+---EXPECTATIONS---
+events: THOUGHT, TEXT
+output_contains: "42"

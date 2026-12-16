@@ -1,0 +1,47 @@
+kind: Workflow
+version: "1.0"
+name: deep-research
+summary: "Five-stage cited research spine (scout -> fetcher -> verifier -> synthesizer -> critic)"
+description: |
+  One question in, one cited answer out. Each stage is a sub-agent step
+  handing off artifacts by slug. Critic is on_error: skip (optional stage).
+steps:
+  - id: scout
+    type: agent
+    name: "Scout: decompose + rank sources"
+    agent: scout
+    params:
+      instruction: "Question: ${input.question}. Mode: ${input.mode}. Search, rank, artifact ds-scout-<topic>."
+    on_error: abort
+
+  - id: fetch
+    type: agent
+    name: "Fetcher: extract atomic claims"
+    agent: fetcher
+    params:
+      instruction: "Candidates: ${scout.output}. Fetch top 3-6, atomic claims with quotes, artifact ds-fetch-<topic>."
+    on_error: abort
+
+  - id: verify
+    type: agent
+    name: "Verifier: per-claim verdicts"
+    agent: verifier
+    params:
+      instruction: "Evidence: ${fetch.output}. Verdict per claim (confirmed/single/contradicted/stale), artifact ds-verify-<topic>."
+    on_error: abort
+
+  - id: synthesize
+    type: agent
+    name: "Synthesizer: final cited answer"
+    agent: synthesizer
+    params:
+      instruction: "Verdicts: ${verify.output}. Write ds-answer-<topic>: TL;DR, cited sections/table, unknowns, sources."
+    on_error: abort
+
+  - id: critique
+    type: agent
+    name: "Critic: adversarial pass"
+    agent: critic
+    params:
+      instruction: "Draft: ${synthesize.output}. Attack uncited/stale/overconfident claims, artifact ds-critique-<topic> or CLEAN."
+    on_error: skip

@@ -1,0 +1,50 @@
+Usage: cortex-mk3 [global-flags] <command> [command-flags]
+
+Global flags:
+  --config <path>      Config file (default: ~/.config/cortex-mk3/config)
+  --manifest-dir <dir> Extra manifests/ root (global surface is manifests/ only)
+  -m, --manifest [name|path]  Agent under manifests/agents; bare -m opens the manifest browser
+  --agent [name|path]  Alias for --manifest
+  --iterations <n>     Max turns before forced response (default: 20)
+  --provider <name>    LLM provider (deepseek, openrouter, xai, x-ai, xai-auth, grok, openai-codex, codex-provider, groq, zen, opencode-go, opencode, together, fireworks, sambanova, cerebras, hyperbolic, llm7, nvidia, ollama, ollama-cloud, llamacpp)
+  --model <name>       Model name
+  --sandbox            Enable sandbox mode (tool restrictions)
+  --sandbox-ro         Read-only sandbox (no writes, restricted exec)
+  --verbose, -V        Verbose: dump full prompts each iteration
+  --debug              Enable debug output
+  --raw                Pipe-clean output (no formatting, no banner)
+  --no-tool-ansi       Strip ANSI/color escapes from tool result rendering
+  --no-ansi            Strip ANSI from headless --ephemeral output (implies --no-tool-ansi)
+  -c, --continue       Continue previous session
+  -r, --resume         Select a session to resume
+  --session <id>       Use specific session id
+  --name <name>        Human-readable session label (persisted in metadata)
+  --fork <id>          Copy an existing session and continue under a new id
+  --show-history N     Render the last N records of the resumed session on startup
+  --quiet-session      Suppress the resume banner (printed to stderr)
+  --no-session         Don't load/save a session record
+  --ephemeral          Exit when the agent turn finishes
+  --headless           Alias of --ephemeral (stdout stream, no interactive hub)
+  --tui <experimental|inkcell>
+                       TUI backend (env: MK3_TUI). Default: experimental.
+                       inkcell = alias of experimental (native inkcell App).
+  --dry-run            Validate config + prompt without calling LLM
+  --help               Show this help
+
+Commands:
+  run                  Run agent (default if no command given)
+  serve                Start HTTP server
+  list                 List providers, models, tools
+  config               Show, set, or init configuration
+  completions <shell>  Generate shell completions (bash, zsh, fish)
+  version              Show version
+  help [command]       Show help for a command
+
+Examples:
+  cortex-mk3 run -p "List files"
+  cortex-mk3 --provider groq run -p "Search for TODOs"
+  cortex-mk3 --sandbox run -p "Run make" --harness config/harness/default.md
+  cortex-mk3 serve --port 9090 --api-key my-secret
+  cortex-mk3 list --providers
+  cortex-mk3 list --models deepseek
+  cortex-mk3 completions bash > /etc/bash_completion.d/cortex-mk3

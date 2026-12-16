@@ -1,0 +1,657 @@
+#pragma once
+// Hub keyboard routing — out-of-line MainScene::on_key.
+
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "inkcell/key.hpp"
+#include "src/ui/model/settings_table.hpp"
+
+namespace cortex::mk3::ui::scenes {
+
+inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
+    using inkcell::KeyCode;
+    auto& dash = model_->dashboard;
+
+    // Settings is a widget-owned surface. Dispatch here, before the global
+    // shortcuts below, so no hub key can shadow text entry or row editing
+    // inside the page. Previously "s" cycled the shader and digits 0-9 picked
+    // shaders while Settings was open, which collided with typing.
+    // Ctrl chords belong to global chrome (ctrl-j/ctrl-k drive the nav pill),
+    // never to the settings page. SettingsPage's sidebar branch matches a bare
+    // 'j'/'k' and does not test ctrl(), so dispatching blindly made ctrl-j move
+    // the settings section instead of the pill.
+    if (dash.section == model::DashboardSection::Settings && !event.ctrl() &&
+        !model_->cmdPalette.open) {
+        if (!model_->settingsPageReady) {
+            model::initSettingsPage(model_->settingsPage, *model_);
+            model_->settingsPageReady = true;
+        }
+        if (event.code == KeyCode::Escape &&
+            model_->settingsPage.on_key(event)) {
+            return true;
+        }
+        if (model_->settingsPage.on_key(event)) return true;
+    }
+
+    // Palette has priority when open / closing input sink
+    if (model_->cmdPalette.open && !model_->cmdPalette.closing) {
+        std::string action;
+        if (components::handleCmdPaletteKey(model_->cmdPalette, event, &action)) {
+            if (!action.empty()) runPaletteAction(action);
+            return true;
+        }
+    }
+
+    // Ctrl-P opens palette
+    if (event.code == KeyCode::Character && event.ctrl() &&
+        (event.ch == 'p' || event.ch == 'P')) {
+        model_->cmdPalette.toggle(components::hubCommands());
+        return true;
+    }
+
+    // ── Sessions rename edit mode (N) ────────────────────────────
+    if (!dash.renameSessionId.empty()) {
+        if (event.code == KeyCode::Escape) {
+            dash.renameSessionId.clear();
+            dash.renameBuffer.clear();
+            return true;
+        }
+        if (event.code == KeyCode::Enter) {
+            session::SessionManager sm;
+            std::string id = dash.renameSessionId;
+            bool ok = sm.rename(id, dash.renameBuffer);
+            dash.renameSessionId.clear();
+            dash.renameBuffer.clear();
+            if (ok) {
+                dash.pendingSessionCursorId = id;
+                dash.refreshSessions();
+                dash.flashNotice("session renamed");
+            } else {
+                dash.flashNotice("rename failed");
+            }
+            return true;
+        }
+        if (event.code == KeyCode::Backspace) {
+            auto& rb = dash.renameBuffer;
+            while (!rb.empty() &&
+                   (static_cast<unsigned char>(rb.back()) & 0xC0) == 0x80)
+                rb.pop_back();
+            if (!rb.empty()) rb.pop_back();
+            return true;
+        }
+        if (event.code == KeyCode::Character && event.ctrl() && event.ch == 'u') {
+            dash.renameBuffer.clear();  // Ctrl-U: clear line
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() && !event.alt())
+            if (dash.renameBuffer.size() < 80) dash.renameBuffer.push_back(event.ch);
+        return true;
+    }
+
+    // ── Search mode ──────────────────────────────────────────────
+    if (dash.searchMode) {
+        if (event.code == KeyCode::Escape) {
+            dash.searchMode = false;
+            dash.searchQuery.clear();
+            dash.refreshManifests();
+            dash.refreshSessions(session::SessionManager(), model_->globalSessions);
+            bumpNotice();
+            return true;
+        }
+        if (event.code == KeyCode::Enter) {
+            dash.searchMode = false;
+            bumpNotice();
+            return true;
+        }
+        if (event.code == KeyCode::Backspace) {
+            if (!dash.searchQuery.empty()) dash.searchQuery.pop_back();
+            dash.refreshManifests();
+            dash.refreshSessions(session::SessionManager(), model_->globalSessions);
+            bumpNotice();
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() && event.ch >= 32) {
+            dash.searchQuery.push_back(static_cast<char>(event.ch));
+            dash.refreshManifests();
+            dash.refreshSessions(session::SessionManager(), model_->globalSessions);
+            bumpNotice();
+            return true;
+        }
+        return true;
+    }
+
+    // ── CWD inline edit mode (Settings · CWD · e) ─────────────────
+    // Mirrors searchMode: char buffer, backspace, enter commits (~ expanded),
+    // esc cancels. Only active when settings page is on the CWD row.
+    if (dash.cwdEditMode) {
+        if (event.code == KeyCode::Escape) {
+            dash.cwdEditMode = false;
+            dash.cwdEditBuffer.clear();
+            bumpNotice();
+            return true;
+        }
+        if (event.code == KeyCode::Enter) {
+            dash.cwdEditMode = false;
+            std::string raw = dash.cwdEditBuffer;
+            dash.cwdEditBuffer.clear();
+            // Empty buffer clears the setting (process CWD).
+            if (raw.empty()) {
+                model_->sessionCwd.clear();
+                dash.flashNotice("cwd · cleared (process default)");
+            } else {
+                std::string resolved = expandHome(raw);
+                // Validate before committing — operator can fix typos without
+                // a surprise chdir to a non-existent path.
+                struct stat st {};
+                if (::stat(resolved.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+                    model_->sessionCwd = resolved;
+                    // Actually chdir now so Main/Sessions pages reflect the
+                    // new CWD immediately. applySessionCwd also soft-kills any
+                    // live session before the workspace switch.
+                    std::string actual = applySessionCwd();
+                    dash.flashNotice(actual.empty()
+                                         ? std::string("cwd · invalid: ") + resolved
+                                         : "cwd · " + actual);
+                } else {
+                    dash.flashNotice("cwd · invalid: " + resolved);
+                }
+            }
+            persistUiPrefs(*model_);
+            return true;
+        }
+        if (event.code == KeyCode::Backspace) {
+            if (!dash.cwdEditBuffer.empty()) dash.cwdEditBuffer.pop_back();
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() && event.ch >= 32) {
+            dash.cwdEditBuffer.push_back(static_cast<char>(event.ch));
+            return true;
+        }
+        return true;
+    }
+
+    // Tab walks sections. It must NEVER park focus on the pill dock: the dock
+    // is navigation, not a focus target, and hijacking Tab there made the
+    // Settings section unreachable by keyboard. (Same rule the calendar
+    // shell documents: "never hijack Tab to highlight the nav pill".)
+    // ctrl-j / ctrl-k still move the dock cursor directly.
+    // F1 opens the contextual help card (the calendar help card, hub edition).
+    // ? toggles the same card (operator directive: help on ?, Settings via pill).
+    if (event.code == KeyCode::Function && event.function == 1) {
+        model_->helpVisible = !model_->helpVisible;
+        if (model_->helpVisible) model_->helpOpenedAtMs = model::DashboardState::nowMs();
+        return true;
+    }
+    if (model_->helpVisible) {
+        if (event.code == KeyCode::Escape ||
+            (event.code == KeyCode::Character && event.ch == 63)) {
+            model_->helpVisible = false;
+            return true;
+        }
+    }
+    // Tab cycles CONTENT focus only. It must never move the section cursor
+    // (ctrl-j / ctrl-k own the dock) and must never park focus on the pill:
+    // while focus was Dock, the section keys below were unreachable, which is
+    // why Settings felt untabbable. Forcing Content here is the whole fix.
+    if (event.code == KeyCode::Tab) {
+        dash.focus = model::DashboardFocus::Content;
+        if (dash.section == model::DashboardSection::Manifests && workflowSelectionActive()) {
+            dash.wfCanvasFocus = !dash.wfCanvasFocus;
+            dash.flashNotice(dash.wfCanvasFocus ? "canvas focus · hjkl pan · [] node"
+                                                : "list focus");
+            return true;
+        }
+        return true;
+    }
+
+    // ── ctrl-j = prev · ctrl-k = next ────────────────────────────
+    if (event.ctrl() && event.code == KeyCode::Character) {
+        if (event.ch == 'j' || event.ch == 'J') {
+            dash.moveNavigation(-1);
+            bumpNotice();
+            return true;
+        }
+        if (event.ch == 'k' || event.ch == 'K') {
+            dash.moveNavigation(1);
+            bumpNotice();
+            return true;
+        }
+    }
+
+    // When dock focused, plain j/k also cycle (no chord needed)
+    if (dash.focus == model::DashboardFocus::Dock && !event.ctrl() &&
+        event.code == KeyCode::Character) {
+        if (event.ch == 'j' || event.ch == 'J') {
+            dash.moveNavigation(-1);
+            bumpNotice();
+            return true;
+        }
+        if (event.ch == 'k' || event.ch == 'K') {
+            dash.moveNavigation(1);
+            bumpNotice();
+            return true;
+        }
+    }
+
+    if (event.code == KeyCode::Escape) {
+        if (model_->workflowRun.isLive() || model_->workflowRun.isActive()) {
+            model_->pendingStopWorkflow = true;
+            model_->workflowRun.requestCancel();
+            dash.flashNotice("stopping workflow…");
+            return true;
+        }
+        if (dash.wfCanvasExpanded) {
+            dash.wfCanvasExpanded = false;
+            dash.flashNotice("canvas docked");
+            return true;
+        }
+        if (dash.wfCanvasFocus) {
+            dash.wfCanvasFocus = false;
+            dash.flashNotice("list focus");
+            return true;
+        }
+        if (dash.focus == model::DashboardFocus::Dock) {
+            dash.focus = model::DashboardFocus::Content;
+            return true;
+        }
+        if (!dash.searchQuery.empty()) {
+            dash.searchQuery.clear();
+            dash.refreshManifests();
+            dash.flashNotice("search cleared");
+            return true;
+        }
+        if (!dash.tagFilter.empty()) {
+            dash.tagFilter.clear();
+            dash.refreshManifests();
+            dash.flashNotice("tag cleared");
+            return true;
+        }
+        if (!dash.manifestFilter.empty()) {
+            dash.manifestFilter.clear();
+            dash.refreshManifests();
+            dash.flashNotice("kind cleared");
+            return true;
+        }
+        return true;
+    }
+
+    // Content list nav / settings option nav
+    if (dash.focus == model::DashboardFocus::Content && !event.ctrl()) {
+        const bool up = event.code == KeyCode::ArrowUp ||
+                        (event.code == KeyCode::Character && (event.ch == 'k' || event.ch == 'K'));
+        const bool down = event.code == KeyCode::ArrowDown ||
+                          (event.code == KeyCode::Character && (event.ch == 'j' || event.ch == 'J'));
+        const bool left = event.code == KeyCode::ArrowLeft ||
+                          (event.code == KeyCode::Character && (event.ch == 'h' || event.ch == 'H'));
+        const bool right = event.code == KeyCode::ArrowRight ||
+                           (event.code == KeyCode::Character && (event.ch == 'l' || event.ch == 'L'));
+
+        // Infinite canvas owns hjkl when focused (workflow selected).
+        if (dash.section == model::DashboardSection::Manifests && dash.wfCanvasFocus &&
+            workflowSelectionActive()) {
+            const float pan = event.shift() ? 8.f : 3.f;
+            if (left) {
+                dash.wfCamX -= pan;
+                return true;
+            }
+            if (right) {
+                dash.wfCamX += pan;
+                return true;
+            }
+            if (up) {
+                dash.wfCamY -= pan;
+                return true;
+            }
+            if (down) {
+                dash.wfCamY += pan;
+                return true;
+            }
+            if (event.code == KeyCode::Character && (event.ch == '[' || event.ch == 'p')) {
+                dash.wfFocusNode = std::max(0, dash.wfFocusNode - 1);
+                dash.wfAnimNodePending = true;
+                return true;
+            }
+            if (event.code == KeyCode::Character && (event.ch == ']' || event.ch == 'n')) {
+                ++dash.wfFocusNode;
+                dash.wfAnimNodePending = true;
+                return true;
+            }
+        }
+
+        if (false) {
+            // (settings handled at the top of on_key)
+        } else {
+            if (up) {
+                if (dash.section == model::DashboardSection::Home) dash.moveHome(-1);
+                else if (dash.section == model::DashboardSection::Sessions) dash.moveSession(-1);
+                else if (dash.section == model::DashboardSection::Manifests ||
+                         dash.section == model::DashboardSection::Tools ||
+                         dash.section == model::DashboardSection::Relics ||
+                         dash.section == model::DashboardSection::Workflows)
+                    dash.moveManifest(-1);
+                return true;
+            }
+            if (down) {
+                if (dash.section == model::DashboardSection::Home) dash.moveHome(1);
+                else if (dash.section == model::DashboardSection::Sessions) dash.moveSession(1);
+                else if (dash.section == model::DashboardSection::Manifests ||
+                         dash.section == model::DashboardSection::Tools ||
+                         dash.section == model::DashboardSection::Relics ||
+                         dash.section == model::DashboardSection::Workflows)
+                    dash.moveManifest(1);
+                return true;
+            }
+        }
+    }
+
+    if (event.code == KeyCode::Enter && dash.section != model::DashboardSection::Settings) {
+        activate();
+        return true;
+    }
+
+    if (event.code == KeyCode::Character && !event.ctrl()) {
+        // Leader-leader: space space → palette (not in search)
+        if (event.ch == ' ') {
+            if (model_->cmdPalette.noteSpace()) {
+                model_->cmdPalette.show(components::hubCommands());
+                return true;
+            }
+            // single space swallowed on hub (no type-ahead surface)
+            return true;
+        }
+        model_->cmdPalette.clearLeader();
+
+        // Workflows: r runs the selected workflow in place (no page hop).
+        if (dash.section == model::DashboardSection::Workflows && event.ch == 'r') {
+            const auto* sel = dash.selectedManifest();
+            std::string path = sel ? sel->path : std::string();
+            std::string wname = sel ? sel->name : std::string();
+            if (path.empty()) {
+                auto all = catalog::discoverManifestsCached(dash.manifestDir);
+                for (const auto& m : all)
+                    if (m.kind == "workflow") { path = m.path; wname = m.name; break; }
+            }
+            if (path.empty()) {
+                dash.flashNotice("no workflow selected");
+                return true;
+            }
+            if (!model::workflowRunnablePath(path, wname)) {
+                dash.flashNotice("workflow spec · not runnable");
+                return true;
+            }
+            if (model_->workflowRun.isLive()) {
+                dash.flashNotice("already running \u00b7 x stop (workflow page)");
+                return true;
+            }
+            model_->pendingRunWorkflow = path;
+            model_->activeWorkflowManifestPath = path;
+            model_->activeWorkflowName = wname;
+            dash.flashNotice("running " + wname + "\u2026");
+            return true;
+        }
+
+        // Relics: 'p' forces a live health re-probe (cache TTL 2s).
+        if (dash.section == model::DashboardSection::Relics && event.ch == 'p') {
+            dash.relicHealthAtMs = 0;
+            dash.flashNotice("probing relic health…", 1200);
+            return true;
+        }
+
+        // Kind digits on Manifests — operable facets
+        if (dash.section == model::DashboardSection::Manifests && event.ch >= '0' &&
+            event.ch <= '9') {
+            if (dash.applyKindDigit(event.ch - '0')) {
+                bumpNotice();
+                return true;
+            }
+        }
+        switch (event.ch) {
+            case '/':
+                if (dash.section == model::DashboardSection::Manifests ||
+                    dash.section == model::DashboardSection::Sessions ||
+                    dash.section == model::DashboardSection::Home) {
+                    if (dash.section == model::DashboardSection::Home)
+                        dash.select(model::DashboardSection::Sessions);
+                    dash.searchMode = true;
+                    dash.focus = model::DashboardFocus::Content;
+                    dash.notice = "search: "; dash.noticeExpireAtMs = 0;
+                    return true;
+                }
+                break;
+            case 'c':
+            case 'C':
+                // Chat route always — canvas center is '.' (no clash).
+                model_->requestRoute(PendingRoute::Agent);
+                return true;
+            case '.':
+                if (dash.section == model::DashboardSection::Manifests &&
+                    workflowSelectionActive()) {
+                    dash.wfAnimFramePending = true;  // animated frame in draw
+                    dash.flashNotice("frame");
+                    return true;
+                }
+                break;
+            case 'o':
+            case 'O':
+                dash.select(model::DashboardSection::Home);
+                model_->launchError.clear();
+                bumpNotice();
+                return true;
+            case 'g':
+            case 'G': {
+                // Vim list jumps: g = top, G = bottom of the CURRENT list
+                // (was hijacked as a Home-section jump on every page).
+                const int dir = (event.ch == 'g') ? -1000000 : 1000000;
+                if (dash.section == model::DashboardSection::Sessions)
+                    dash.moveSession(dir);
+                else if (dash.section == model::DashboardSection::Home)
+                    dash.moveHome(dir);
+                else
+                    dash.moveManifest(dir);
+                return true;
+            }
+            case 's':
+            case 'S':
+                // Sessions jump. No Settings-only meaning: shader lives on the
+                // Field Shader row now, so one key means one thing.
+                dash.select(model::DashboardSection::Sessions);
+                model_->launchError.clear();
+                bumpNotice();
+                return true;
+            case 'a':
+            case 'A':
+            case 'm':
+            case 'M':
+                dash.select(model::DashboardSection::Manifests);
+                dash.refreshManifests();
+                model_->launchError.clear();
+                bumpNotice();
+                return true;
+            case 'w':
+            case 'W':
+                // Workflows hub page (canvas lives here, not on manifest cards).
+                dash.select(model::DashboardSection::Workflows);
+                model_->launchError.clear();
+                bumpNotice();
+                return true;
+            case 'l':
+            case 'L':
+                // Relics hub page (pill key · l for reLic — avoids clobbering R=refresh).
+                dash.select(model::DashboardSection::Relics);
+                model_->launchError.clear();
+                bumpNotice();
+                return true;
+            case 'f':
+            case 'F':
+                if (dash.section == model::DashboardSection::Sessions) {
+                    forkSelectedSession();
+                    return true;
+                }
+                if (dash.section == model::DashboardSection::Manifests) {
+                    if (event.ch == 'F' && workflowSelectionActive()) {
+                        dash.wfCanvasExpanded = !dash.wfCanvasExpanded;
+                        dash.wfCanvasFocus = dash.wfCanvasExpanded;
+                        dash.flashNotice(dash.wfCanvasExpanded ? "canvas expanded"
+                                                              : "canvas docked");
+                        return true;
+                    }
+                    dash.cycleManifestFilter();
+                    bumpNotice();
+                }
+                return true;
+            case 't':
+                // Sessions: retitle (legacy). Elsewhere: Tools pill page.
+                if (dash.section == model::DashboardSection::Sessions) {
+                    retitleSelectedSession();
+                    return true;
+                }
+                dash.select(model::DashboardSection::Tools);
+                model_->launchError.clear();
+                bumpNotice();
+                return true;
+            case '?':
+                // Help card for the current section (calendar pattern), not
+                // a Settings jump. Settings stays on the pill (ctrl-j/k + enter).
+                model_->helpVisible = !model_->helpVisible;
+        if (model_->helpVisible) model_->helpOpenedAtMs = model::DashboardState::nowMs();
+                return true;
+            case 'b':
+            case 'B':  // toggle field on/off (global)
+                gfx::toggleFieldEnabled();
+                if (dash.section == model::DashboardSection::Settings) dash.settingsFocus = model::settingsFirstFocus();
+                persistUiPrefs(*model_);
+                return true;
+            case 'N':
+                // Sessions: rename selected session (TUI naming).
+                if (dash.section == model::DashboardSection::Sessions) {
+                    if (const auto* sel = dash.selectedSession()) {
+                        dash.renameSessionId = sel->id;
+                        dash.renameBuffer = sel->title;
+                    }
+                    return true;
+                }
+                if (dash.section == model::DashboardSection::Home) createSession();
+                return true;
+            case 'n':
+                if (dash.section == model::DashboardSection::Sessions ||
+                    dash.section == model::DashboardSection::Home)
+                    createSession();
+                return true;
+
+            case 'd':
+            case 'D':
+                if (dash.section == model::DashboardSection::Sessions) deleteSelectedSession();
+                return true;
+            case 'u':
+            case 'U':
+                // Sessions: toggle sub-agent session visibility (persisted).
+                if (dash.section == model::DashboardSection::Sessions) {
+                    const std::string keepId = dash.selectedSession() ? dash.selectedSession()->id : std::string();
+                    dash.showSubSessions = !dash.showSubSessions;
+                    dash.pendingSessionCursorId = keepId;
+                    dash.refreshSessions();
+                    dash.flashNotice(dash.showSubSessions ? "sub-agent sessions shown" : "sub-agent sessions hidden");
+                    persistUiPrefs(*model_);
+                }
+                return true;
+            case '*':
+                // Sessions: star/unstar favorite (pinned first; persisted).
+                if (dash.section == model::DashboardSection::Sessions) {
+                    if (const auto* sel = dash.selectedSession()) {
+                        const std::string id = sel->id;
+                        auto& favs = dash.favoriteSessionIds;
+                        const bool now = favs.count(id) == 0;
+                        if (now) favs.insert(id); else favs.erase(id);
+                        dash.pendingSessionCursorId = id;
+                        dash.refreshSessions();
+                        dash.flashNotice(now ? "starred session" : "unstarred session");
+                        persistUiPrefs(*model_);
+                    }
+                }
+                return true;
+            case 'e':
+            case 'E':
+                // Settings editing is the widget's (Working Directory row).
+                if (dash.section == model::DashboardSection::Sessions)
+                    exportSelectedSession();
+                return true;
+            case 'k':  // alias — lowercase k for quick kill on Sessions
+            case 'K':
+                if (dash.section == model::DashboardSection::Sessions) killLiveSession();
+                return true;
+            case 'y':
+            case 'Y':
+                if (!dash.yankBuffer.empty()) {
+                    dash.flashNotice("yank: " + dash.yankBuffer);
+                }
+                return true;
+            case 'r':
+                if (dash.section == model::DashboardSection::Manifests) {
+                    resumeLastWorkflow();
+                    return true;
+                }
+                break;
+            case 'x':
+                if (dash.section == model::DashboardSection::Sessions) {
+                    // 'x' shortcut — kill live session, mirroring
+                    // Ctrl-X semantics. Doesn't conflict with workflow
+                    // cancel because we're on the Sessions page.
+                    killLiveSession();
+                    return true;
+                }
+                if (model_->workflowRun.isLive() || model_->workflowRun.isActive()) {
+                    model_->pendingStopWorkflow = true;
+                    model_->workflowRun.requestCancel();
+                    dash.flashNotice("stopping workflow…");
+                    return true;
+                }
+                break;
+            case 'X':
+                if (dash.section == model::DashboardSection::Sessions) killLiveSession();
+                return true;
+                break;
+            case 'z':
+            case 'Z':
+                // Manifests + workflow selection: Z expands canvas (legacy).
+                // Elsewhere / Settings: Z toggles zen (pill auto-hide).
+                if (dash.section == model::DashboardSection::Manifests &&
+                    workflowSelectionActive()) {
+                    dash.wfCanvasExpanded = !dash.wfCanvasExpanded;
+                    dash.wfCanvasFocus = true;
+                    dash.flashNotice(dash.wfCanvasExpanded ? "infinite canvas"
+                                                           : "canvas docked");
+                    return true;
+                }
+                model_->zenMode = !model_->zenMode;
+                // Turning zen ON must take effect now. Bumping nav activity here
+                // marked the chrome "hot" for the whole hide window, so the toggle
+                // looked like it did nothing for three seconds.
+                if (model_->zenMode) {
+                    dash.chromeHiddenNow = true;
+                } else {
+                    dash.bumpNavActivity();  // zen off: bring the chrome back
+                }
+                dash.flashNotice(model_->zenMode ? "zen on · pill auto-hides"
+                                                 : "zen off · pill always up");
+                persistUiPrefs(*model_);
+                return true;
+            case 'R':
+                dash.refreshAll();
+                dash.flashNotice("refreshed");
+                return true;
+            case 'T':
+                theme::toggle();
+                persistUiPrefs(*model_);
+                return true;
+            case 'q':
+            case 'Q':
+                model_->requestRoute(PendingRoute::Quit);
+                return true;
+        }
+    }
+    return false;
+}
+
+
+}  // namespace cortex::mk3::ui::scenes

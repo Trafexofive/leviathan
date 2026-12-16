@@ -8,10 +8,18 @@ no retrieval, no summarization — and **SubQ Snap** (the decision model) steers
 the runtime's gates, routing and loop detection instead of hard-coded
 heuristics.
 
-> **Status:** competition scaffold (2026-12-15). Building for
+Built on **CORTEX MK3** (`cortex-mk3`) — a C++17 agent runtime with an XML
+containment protocol, tools, sub-agents, sessions and the inkcell TUI. This
+repository is the competition fork of
+[`Trafexofive/agent-lib-cpp`](https://github.com/Trafexofive/agent-lib-cpp): the
+harness source plus the entry package (thesis, scenarios, evals, demos,
+submission).
+
+> **Status:** competition build (2026-12-15) for
 > [The Contextmaxxing Competition](https://subq.ai/contextmax) — deadline
 > **Fri 2026-12-18 23:59 PT** (Sat 2026-12-19 08:59 UTC+1).
-> Results and demo assets land here as they are produced.
+> The harness is working; the SubQ integration, evals and demo numbers land on
+> this branch as they are produced (see [`docs/PLAN.md`](docs/PLAN.md)).
 
 ---
 
@@ -44,55 +52,164 @@ probability and confidence. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ---
 
-## What is in this repo
+## Repository map
 
 | Path | What |
 |---|---|
-| [`docs/`](docs/) | Competition brief, thesis, architecture, demos, evals, plan, submission and launch-post drafts |
-| [`evals/`](evals/README.md) | Long-context evaluation scenarios + data schema (same-harness baselines: full context vs retrieval vs compacted history) |
-| [`scripts/`](scripts/README.md) | Runners, data packaging, reporting (to be implemented) |
-| [`demo/`](demo/README.md) | Demo recordings/screenshots index and repro commands |
-| [`assets/`](assets/README.md) | Logos, diagrams, captured artifacts |
-| [`runs/`](runs/) | Raw eval outputs (gitignored, kept locally) |
+| `src/` | `cortex-mk3` runtime: core agent loop, XML protocol parser, providers, tools, feeds, sessions, inkcell UI, CLI |
+| `manifests/` | Agents, harness tiers, tools, system/persona prompts |
+| `Makefile`, `main.cpp`, `server_main.cpp` | Build system and entrypoints |
+| `docs/protocol/CANON.md` | MK3 Agent Protocol authority |
+| [`docs/COMPETITION.md`](docs/COMPETITION.md) | Rules, prizes, judging, exact checklist |
+| [`docs/THESIS.md`](docs/THESIS.md) | Contextmaxxing thesis and inverted invariants |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Savant + Snap integration surfaces in the harness |
+| [`docs/DEMOS.md`](docs/DEMOS.md) | Flagship demonstrations (repo x-ray, uncompacted agent, contradiction finder, Snap control plane) |
+| [`docs/EVALS.md`](docs/EVALS.md) | Evaluation protocol and baselines |
+| [`docs/PLAN.md`](docs/PLAN.md) | 72-hour execution plan |
+| [`docs/RESEARCH.md`](docs/RESEARCH.md) | SubQ API facts (models, limits, params, caching) |
+| [`docs/SUBMISSION.md`](docs/SUBMISSION.md) | Entry form answers + checklist |
+| [`docs/LAUNCH_POST.md`](docs/LAUNCH_POST.md) | X and LinkedIn drafts |
+| [`docs/CONTEXTMAXXING.md`](docs/CONTEXTMAXXING.md) | Harness work items for this track |
+| [`evals/`](evals/README.md) · [`scripts/`](scripts/README.md) · [`demo/`](demo/README.md) · [`assets/`](assets/README.md) | Scenarios, runners, captures (scaffold) |
 
-The harness itself — **CORTEX MK3** (`cortex-mk3`, C++17 runtime, XML
-containment protocol, inkcell TUI, tools, sub-agents, providers, sessions) —
-lives in [`Trafexofive/agent-lib-cpp`](https://github.com/Trafexofive/agent-lib-cpp).
-Competition features (Savant provider row, `contextmax` mode, Snap decision
-layer) are developed there; this repository is the competition entry package:
-scenarios, baselines, measurements, docs and submission.
-
-Starting points:
-
-1. [`docs/COMPETITION.md`](docs/COMPETITION.md) — rules, prizes, judging, exact checklist.
-2. [`docs/THESIS.md`](docs/THESIS.md) — why this is contextmaxxing and why a small-context + retrieval setup cannot match.
-3. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — how Savant + Snap plug into `cortex-mk3`.
-4. [`docs/DEMOS.md`](docs/DEMOS.md) — the flagship demonstrations.
-5. [`docs/PLAN.md`](docs/PLAN.md) — the 72-hour execution plan.
-6. [`docs/SUBMISSION.md`](docs/SUBMISSION.md) — entry form, X post, checklist.
+The rest of this README documents the harness itself.
 
 ---
 
-## Quickstart
+## CORTEX MK3 — what it is
 
-> Filled in as the `cortex-mk3` integration lands. Target shape:
+**Production agent runtime + inkcell-native TUI.**
+XML protocol harness, multi-provider LLM backends, sandboxed tools, sub-agents,
+sessions — daily-driven as `cortex-mk3`.
+
+| | |
+|--|--|
+| **Binary** | `cortex-mk3` (CLI + experimental/inkcell TUI) |
+| **Protocol** | MK3 Agent Protocol v3 — [`docs/protocol/CANON.md`](docs/protocol/CANON.md) |
+| **UI** | inkcell App (`src/ui/`) — hub + chat instrument |
+| **Version** | v3.1.x (`cortex-mk3 version`) |
+
+CORTEX is a **containment harness for LLMs**, not a chat wrapper:
+
+1. **Protocol** — model emits `<action>` / `<thought>` / `<response final="true">`; runtime injects `<result>`. Bare prose does not finish a turn.
+2. **Tools & sub-agents** — exec, fs, grep, list, tree, ask_tool, `wait`/`join`, delegated agents (`type="agent"`).
+3. **inkcell TUI** — hub (home / sessions / manifests / tools / settings) + chat with live footer instrument, Ctrl-O body views (stream · compact · canvas).
+4. **Sessions & dumps** — JSON sessions under `~/.cortex/`; dev dumps for autopsy when `CORTEX_DEV_MODE=1` or Settings → dev mode / `/export-dump`.
+
+Product UI lives in **`src/ui/`** (inkcell). Legacy `src/tui` is oracle-only (`--tui legacy` if present).
+
+### Quick start (harness)
 
 ```bash
-# 1. build + install the harness (agent-lib-cpp)
-git clone git@github.com:Trafexofive/agent-lib-cpp.git
-cd agent-lib-cpp && make -j"$(nproc)" install   # → ~/.local/bin/cortex-mk3
+# build + install (user bin)
+make -j"$(nproc)" install
+# → ~/.local/bin/cortex-mk3
 
-# 2. SubQ credentials
-export SUBQ_API_KEY=...
+# interactive TUI (default inkcell / experimental)
+cortex-mk3
+cortex-mk3 -m default                    # agent under manifests/agents/
+cortex-mk3 --provider opencode-go --model deepseek-v4-flash
 
-# 3. one-request repo audit with Savant 4M
-cortex-mk3 --provider subq --model subq-savant-1.4 \
-  --contextmax --ephemeral --no-session \
-  run -p 'audit repo path=. question="list every auth path and any unguarded route"'
+# headless one-shot (for scripts / dumps)
+CORTEX_DEV_MODE=1 cortex-mk3 --ephemeral --no-session \
+  --provider opencode-go --model deepseek-v4-flash \
+  run -p 'list path=. max_entries=20'
+# dumps → ~/.cortex/dev/<session>/  (history.md iterations.md protocol.md raw.md)
 ```
 
-(Exact flags settle during implementation; the currently working harness
-quickstart is in the [agent-lib-cpp README](https://github.com/Trafexofive/agent-lib-cpp).)
+**Providers:** deepseek · openrouter · xai / x-ai · openai-codex · groq · zen · opencode / opencode-go · together · fireworks · nvidia · ollama · ollama-cloud · llamacpp · …
+
+Keys via env (`DEEPSEEK_API_KEY`, `OPENCODE_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_API_KEY`, …) or pi auth store (`~/.pi/agent/auth.json` for xAI OAuth).
+
+> SubQ provider row (`subq-savant-1.4` / `subq-snap-1.3`) is the work in progress
+> of [`docs/PLAN.md`](docs/PLAN.md) Phase 1.
+
+### Layout
+
+```
+src/
+  core/         Agent loop, prompts, manifests, session dump, sub-agents
+  protocol/     Streaming XML parser
+  providers/    OpenAI-compatible clients (DeepSeek, OpenRouter, xAI, OpenCode, …)
+  tools/        Built-ins (exec, list, grep, fs_*, sleep, ask_tool, …)
+  feeds/        Context feeds
+  session/      Persistence
+  ui/           inkcell product (app · scenes · chat · model · theme · gfx)
+  cli/          Flags, run, serve, completions
+
+manifests/
+  agents/       Launchable agents (default, coder, …)
+  harness/      Protocol harness text (CANON projection)
+  tools/        Script tools (e.g. tree)
+  system/ persona/
+
+docs/
+  protocol/CANON.md
+  CONTINUITY/           session checkpoints for long grinds
+  AUDITS/REPORTS/       dump autopsies
+  tui-qol/              chat/footer design notes
+```
+
+### Protocol (short)
+
+Authority: **[`docs/protocol/CANON.md`](docs/protocol/CANON.md)**.
+
+```xml
+<thought>…</thought>
+<action type="tool" name="list" id="a1" mode="sync">{"path":"src","max_entries":30}</action>
+<!-- runtime --><result id="a1" ok="true" ms="1.2" bytes="400">…full body…</result>
+<response final="true">…operator-facing answer…</response>
+```
+
+| Rule | |
+|------|--|
+| Final | only `<response final="true">` |
+| Results | runtime-only; model never forges `<result>` |
+| History SoT | tool/sub-agent bodies stay **full** in history (UI may truncate paint) |
+| Sub-agents | prefer `mode="sync"`; hollow `{}` agent bodies are rejected |
+| Join | `wait` / `join` tool — not `sleep` as await |
+
+### TUI cheatsheet
+
+| | |
+|--|--|
+| **Hub** | `m` dashboard · section keys on home · Enter launch |
+| **Chat** | Enter send · S-Enter newline · Esc composer↔timeline |
+| **Cancel** | Ctrl-C stop turn (then quit if idle) |
+| **Views** | **Ctrl-O** stream → compact → canvas |
+| **Footer pane** | Ctrl-F live · sess · eng |
+| **Dev dumps** | Settings → DEV MODE, or `CORTEX_DEV_MODE=1` |
+
+Footer (live): RUNNING badge · NOW line · context pressure bar · turn/iter/tools/stream/hist · last/open · panes.
+
+### Build / test / install
+
+```bash
+make -j"$(nproc)"              # cortex-mk3
+make install                   # ~/.local/bin/cortex-mk3
+make test-parser test-ui-model test-chat-scene
+make test-protocol             # fixture suite when available
+```
+
+inkcell is a sibling checkout (`../inkcell` or `INKCELL_ROOT`).
+
+### Continuity & dumps
+
+Long sessions leave checkpoints under `docs/CONTINUITY/`.
+Operator dump autopsies: `docs/AUDITS/REPORTS/`.
+
+```bash
+# after a headless turn with CORTEX_DEV_MODE=1
+ls -td ~/.cortex/dev/*/ | head -1
+# history.md · iterations.md · protocol.md · raw.md
+```
+
+### Status
+
+Active branch work targets a **daily-driver** harness: honest protocol export,
+full result SoT in history, inkcell chat instrument, sub-agent join, and the
+contextmax/Snap track described above. See [`TODO.md`](TODO.md) for the live
+backlog and `docs/CONTINUITY/*-checkpoint.md` for open ROI.
 
 ---
 
@@ -110,9 +227,11 @@ quickstart is in the [agent-lib-cpp README](https://github.com/Trafexofive/agent
 
 Repository contents: [MIT](LICENSE).
 
-Built on **CORTEX MK3** (`cortex-mk3`, [agent-lib-cpp](https://github.com/Trafexofive/agent-lib-cpp)),
-the author's own C++17 agent runtime. Selected third-party open-source
-dependencies are credited in the harness repository.
+CORTEX MK3 (`cortex-mk3`) is the author's own C++17 agent runtime
+([`Trafexofive/agent-lib-cpp`](https://github.com/Trafexofive/agent-lib-cpp));
+this repository is its competition fork. SubQ Savant and SubQ Snap are
+third-party models provided by Subquadratic (<https://subq.ai>). Other
+third-party dependencies are credited in the build files.
 
 ```
 GODSPEED

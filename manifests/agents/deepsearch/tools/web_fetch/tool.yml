@@ -1,0 +1,29 @@
+kind: Tool
+name: web_fetch
+version: "1.0"
+summary: "Fetch one URL and extract readable text (bounded)"
+description: |
+  GET one http/https URL and extract plain text (scripts/styles stripped,
+  entities decoded, whitespace collapsed). Output capped at ~12000 chars.
+  Fails loudly on HTTP errors instead of returning empty success.
+category: research
+tags: [web, fetch, read-only]
+implementation:
+  runtime: bash
+  entrypoint: run.sh
+  timeout: 60
+input_schema:
+  type: object
+  properties:
+    url:
+      type: string
+      description: "URL to fetch (http/https only)"
+output_schema:
+  type: object
+  properties:
+    success: {type: boolean}
+    output: {type: string}
+    error: {type: string}
+examples:
+  - description: "Fetch official release notes"
+    params: {url: "https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/"}

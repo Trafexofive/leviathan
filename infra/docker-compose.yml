@@ -1,0 +1,47 @@
+# ==============================================================================
+# CORTEX MK3 — Services & Support Containers (Optional)
+# ==============================================================================
+# Provides optional local inference and auxiliary services for Cortex-MK3.
+
+services:
+  # Local OpenAI-compatible server using llama.cpp
+  llamacpp:
+    image: ghcr.io/ggerganov/llama.cpp:server-cuda
+    container_name: ${PROJECT_NAME:-cortex-mk3}_llamacpp
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - LLAMA_ARG_HOST=0.0.0.0
+      - LLAMA_ARG_PORT=8080
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    profiles:
+      - local-inference
+
+  # Ollama container for local models
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ${PROJECT_NAME:-cortex-mk3}_ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    profiles:
+      - local-inference
+
+volumes:
+  ollama_models:

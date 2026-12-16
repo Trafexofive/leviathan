@@ -1,0 +1,73 @@
+kind: Agent
+name: echo-worker
+version: "1.0.0"
+summary: Cheap child — present, echo, no writes.
+category: agent
+tags: [agent, lab, child]
+
+cognitive_engine:
+  primary:
+    provider: opencode-go
+    model: deepseek-v4-flash
+    thinking: true
+    thinking_level: low
+    parameters:
+      temperature: 0.3
+      max_tokens: 8192
+  fallback:
+    provider: opencode-go
+    model: minimax-m3
+    parameters:
+      temperature: 0.3
+      max_tokens: 8192
+
+context:
+  harness: ../../../../harness/small.md
+  system: ./system.md
+  persona: ./persona.md
+
+runtime:
+  max_iterations: 8
+  trim:
+    enabled: true
+    tail:
+      cap: 200
+      every_turns: 15
+      # every_turns: 1            # reclamp every prompt
+      # every_turns: 0            # compute once, freeze forever
+      # cap: 0                    # fall back to runtime.history_cap alias
+    # trigger:                    # uncomment = tag filter (0 LLM). omit = tail only
+    #   context_tokens: 72k       # also: context_window / 72000
+    #   context_pct: 0.80         # needs model_context_tokens
+    #   turns: 8                  # user turns since last trim
+    #   model_context_tokens: 128000
+    # cooldown:
+    #   min_turns: 1
+    #   min_seconds: 0
+    # policy:                     # alias: filter:
+    #   default: { keep: tail, keep_last: 8, truncate_chars: 800 }
+    #   # keep: all | tail | none
+    #   tags:
+    #     user:     { keep: all }
+    #     parent:   { keep: all }
+    #     thought:  { keep: none }   # strip <thought> from Agent lines
+    #     action:   { keep: tail, keep_last: 8, truncate_chars: 800 }
+    #     result:   { keep: tail, keep_last: 8, truncate_chars: 600, on_error: keep }
+    #     response: { keep: tail, keep_last: 3, truncate_chars: 2400 }
+    #     agent:    { keep: tail, keep_last: 8, truncate_chars: 2000 }
+    #     system:   { keep: tail, keep_last: 8, truncate_chars: 800 }
+    #   never_drop: [pin, open_ask]
+    # overrides:
+    #   tags:
+    #     result: { keep_last: 12 }
+    #   never_drop: [pin, open_ask]
+  mode: normal
+
+import:
+  tools:
+    - json
+    - list
+    - ask_tool
+  feeds:
+    - working_directory
+  env: []

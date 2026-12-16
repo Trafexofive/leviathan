@@ -1,0 +1,60 @@
+kind: Tool
+name: term
+version: "1.0"
+summary: "Shared tmux terminals: create/send/capture/list/kill named sessions the operator can attach to"
+description: |
+  Manage named tmux sessions (cortex-term-<name>) so agent and operator
+  share the same live terminal: an interactive TUI or shell running in the
+  session is visible to both (operator: tmux attach -t cortex-term-<name>).
+  Actions: create (optional initial command), send (keys/text + Enter),
+  capture (bounded pane text), list, kill. All output bounded; errors loud.
+category: terminal
+tags: [tmux, terminal, shared, interactive]
+implementation:
+  runtime: bash
+  entrypoint: run.sh
+  timeout: 30
+input_schema:
+  type: object
+  properties:
+    action:
+      type: string
+      enum: [create, send, capture, list, kill]
+      description: "Operation to perform"
+    name:
+      type: string
+      description: "Session short name (created as cortex-term-<name>)"
+    command:
+      type: string
+      description: "create: initial command to run in the session"
+    text:
+      type: string
+      description: "send: text/keys to send (literal)"
+    keys:
+      type: array
+      items: {type: string}
+      description: "send: named tmux keys after text (e.g. [C-c], [Escape], [q] without Enter)"
+    enter:
+      type: boolean
+      description: "send: press Enter after text (default true)"
+      default: true
+    lines:
+      type: integer
+      description: "capture: max lines from the tail (default 60, cap 400)"
+      default: 60
+    cwd:
+      type: string
+      description: "create: working directory for the session"
+examples:
+  - description: "Start a shell session and run a command in it"
+    params: {action: create, name: demo, command: "htop"}
+  - description: "Send text and capture output"
+    params: {action: send, name: demo, text: "echo hello-term"}
+  - description: "Read the pane"
+    params: {action: capture, name: demo, lines: 40}
+output_schema:
+  type: object
+  properties:
+    success: {type: boolean}
+    output: {type: string}
+    error: {type: string}

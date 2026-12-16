@@ -1,0 +1,33 @@
+kind: Agent
+name: compaction-eval
+version: "1.0"
+summary: Fixture agent for live compaction evals (tiny trigger, archive on)
+category: agent
+tags: [eval, fixture]
+
+cognitive_engine:
+  primary:
+    provider: opencode-go
+    model: muse-ember-1.1-free
+    parameters:
+      temperature: 0.2
+      max_tokens: 4096
+
+context:
+  harness: ../../manifests/harness/default.md
+  system: ../../manifests/system/default.md
+  persona: ../../manifests/persona/default.md
+
+import:
+  tools:
+    - context_peek
+
+runtime:
+  compaction:
+    enabled: true
+    profile: archive_first
+    trigger:
+      context_tokens: 400
+    cooldown:
+      min_turns: 0
+      min_seconds: 0

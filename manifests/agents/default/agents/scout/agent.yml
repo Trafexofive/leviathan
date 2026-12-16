@@ -1,0 +1,71 @@
+kind: Agent
+name: scout
+version: "1.0"
+summary: Default-agent scout — read-only discovery (files + web), ranked report.
+description: |
+  Discovery only. Map the relevant files and/or sources, read the key parts,
+  and return a ranked, cited report. No edits, no execution, no synthesis
+  beyond ranking what exists.
+category: agent
+tags: [specialist, default, scout, read-only]
+
+cognitive_engine:
+  primary:
+    provider: opencode-go
+    model: muse-ember-1.1-free
+    parameters:
+      temperature: 0.35
+      max_tokens: 16384
+  fallback:
+    provider: opencode-go
+    model: iceman-contributor-free
+    parameters:
+      temperature: 0.35
+      max_tokens: 16384
+
+context:
+  harness: ../../../../harness/default.md
+  system: ./system.md
+  persona: ./persona.md
+
+runtime:
+  max_iterations: 400
+  mode: normal
+  # Free Go tier may thought-close; read-only stage, promote is safe.
+  completion_policy: promote
+
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+      return_schemas: false
+      usage_examples: true
+
+  trim:
+    enabled: true
+    tail:
+      cap: 2400
+      every_turns: 15
+
+  compaction:
+    enabled: true
+    profile: balanced
+    trigger:
+      context_tokens: 190k
+      context_pct: 0.65
+      turns: 15
+    cooldown:
+      min_turns: 2
+      min_seconds: 30
+
+import:
+  tools:
+    - list
+    - grep
+    - fs_read
+    - ../../../deepsearch/tools/web_search/tool.yml
+    - ../../../deepsearch/tools/web_fetch/tool.yml
+  feeds:
+    - working_directory
+  skills: []
+  agents: []
+  env: []

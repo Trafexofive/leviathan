@@ -1,0 +1,1112 @@
+// =============================================================================
+// agent-lib-MK3 — GenericOpenAI Client Implementation
+// =============================================================================
+
+#include "generic_openai.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <iostream>
+#include <regex>
+#include <sstream>
+#include <thread>
+#include <unordered_map>
+#include <atomic>
+
+#include "../core/run_control.hpp"  // runIsActive / g_running
+
+namespace cortex::mk3::providers {
+
+static std::string generateOpenCodeSessionId() {
+    static std::atomic<uint64_t> counter{0};
+    auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+    auto c = counter.fetch_add(1, std::memory_order_relaxed);
+    char buf[128];
+    snprintf(buf, sizeof(buf), "cortex-%llx-%llx", (unsigned long long)now, (unsigned long long)c);
+    return buf;
+}
+
+static bool sleepInterruptible(std::chrono::seconds total) {
+    auto deadline = std::chrono::steady_clock::now() + total;
+    while (g_running && std::chrono::steady_clock::now() < deadline) {
+        auto remaining = deadline - std::chrono::steady_clock::now();
+        auto step = std::min(std::chrono::duration_cast<std::chrono::milliseconds>(remaining),
+                             std::chrono::milliseconds(100));
+        if (step.count() > 0)
+            std::this_thread::sleep_for(step);
+    }
+    return g_running;
+}
+
+static std::string base64UrlDecode(std::string input) {
+    for (char& c : input) {
+        if (c == '-')
+            c = '+';
+        else if (c == '_')
+            c = '/';
+    }
+    while (input.size() % 4)
+        input.push_back('=');
+
+    static const std::string chars =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    int val = 0;
+    int valb = -8;
+    for (unsigned char c : input) {
+        if (c == '=')
+            break;
+        int idx = chars.find(c);
+        if (idx == (int)std::string::npos)
+            continue;
+        val = (val << 6) + idx;
+        valb += 6;
+        if (valb >= 0) {
+            out.push_back(char((val >> valb) & 0xFF));
+            valb -= 8;
+        }
+    }
+    return out;
+}
+
+std::string GenericOpenAIClient::resolveCodexAccountId(const std::string& token) {
+    const char* home = std::getenv("HOME");
+    if (home && home[0]) {
+        // Prefer pi's refreshed OpenAI Codex OAuth store when present.
+        {
+            std::ifstream f(std::string(home) + "/.pi/agent/auth.json");
+            if (f.good()) {
+                Json::Value root;
+                Json::CharReaderBuilder reader;
+                std::string errs;
+                if (Json::parseFromStream(reader, f, &root, &errs) &&
+                    root.isMember("openai-codex") && root["openai-codex"].isObject()) {
+                    const Json::Value& codex = root["openai-codex"];
+                    if (codex.isMember("accountId") && codex["accountId"].isString())
+                        return codex["accountId"].asString();
+                    if (codex.isMember("account_id") && codex["account_id"].isString())
+                        return codex["account_id"].asString();
+                }
+            }
+        }
+
+        // Legacy Codex CLI store.
+        std::ifstream f(std::string(home) + "/.codex/auth.json");
+        if (f.good()) {
+            Json::Value root;
+            Json::CharReaderBuilder reader;
+            std::string errs;
+            if (Json::parseFromStream(reader, f, &root, &errs) && root.isMember("tokens") &&
+                root["tokens"].isObject() && root["tokens"].isMember("account_id") &&
+                root["tokens"]["account_id"].isString()) {
+                return root["tokens"]["account_id"].asString();
+            }
+        }
+    }
+
+    size_t first = token.find('.');
+    size_t second = first == std::string::npos ? std::string::npos : token.find('.', first + 1);
+    if (first == std::string::npos || second == std::string::npos || second <= first + 1) {
+        throw std::runtime_error(
+            "openai-codex auth token is not a JWT and no account_id was found in "
+            "~/.codex/auth.json");
+    }
+
+    std::string payload = base64UrlDecode(token.substr(first + 1, second - first - 1));
+    Json::Value root;
+    Json::CharReaderBuilder reader;
+    std::string errs;
+    std::istringstream ss(payload);
+    if (!Json::parseFromStream(reader, ss, &root, &errs)) {
+        throw std::runtime_error("failed to parse openai-codex JWT payload: " + errs);
+    }
+    const std::string claim = "https://api.openai.com/auth";
+    if (root.isMember(claim) && root[claim].isObject() &&
+        root[claim].isMember("chatgpt_account_id") &&
+        root[claim]["chatgpt_account_id"].isString()) {
+        return root[claim]["chatgpt_account_id"].asString();
+    }
+    throw std::runtime_error("failed to extract chatgpt_account_id from openai-codex token");
+}
+
+// ---------------------------------------------------------------------------
+// Constructor
+// ---------------------------------------------------------------------------
+GenericOpenAIClient::GenericOpenAIClient(const OpenAIProviderConfig& cfg)
+    : config_(cfg),
+      apiKey_(cfg.resolveApiKey()),
+      model_(cfg.defaultModel),
+      maxTokens_(cfg.defaultMaxTokens) {
+}
+
+// ---------------------------------------------------------------------------
+// Build OpenAI-compatible JSON request body
+// ---------------------------------------------------------------------------
+Json::Value GenericOpenAIClient::buildRequestBody(const ChatMessages& msgs, bool stream) const {
+    if (config_.apiMode == "openai-codex-responses") {
+        Json::Value body;
+        body["model"] = model_;
+        body["store"] = false;
+        body["stream"] = true;
+        body["text"]["verbosity"] = "low";
+        body["include"].append("reasoning.encrypted_content");
+        body["tool_choice"] = "auto";
+        body["parallel_tool_calls"] = true;
+        {
+            std::string effort = config_.reasoningEffort.empty()
+                                     ? "high"
+                                     : config_.reasoningEffort;
+            body["reasoning"]["effort"] = effort;
+            body["reasoning"]["summary"] = "auto";
+        }
+
+        std::string instructions;
+        Json::Value input(Json::arrayValue);
+        for (const auto& m : msgs) {
+            if (m.role == ChatRole::SYSTEM) {
+                if (!instructions.empty())
+                    instructions += "\n\n";
+                instructions += m.content;
+                continue;
+            }
+
+            if (m.role == ChatRole::ASSISTANT) {
+                Json::Value item;
+                item["type"] = "message";
+                item["role"] = "assistant";
+                item["status"] = "completed";
+                Json::Value part;
+                part["type"] = "output_text";
+                part["text"] = m.content;
+                part["annotations"] = Json::arrayValue;
+                item["content"].append(part);
+                input.append(item);
+            } else if (m.role == ChatRole::TOOL) {
+                Json::Value item;
+                item["type"] = "function_call_output";
+                item["call_id"] = m.toolCallId;
+                item["output"] = m.content;
+                input.append(item);
+            } else {
+                Json::Value item;
+                item["role"] = "user";
+                Json::Value part;
+                part["type"] = "input_text";
+                part["text"] = m.content;
+                item["content"].append(part);
+                input.append(item);
+            }
+        }
+        body["instructions"] = instructions.empty() ? "You are a helpful assistant." : instructions;
+        if (input.empty()) {
+            Json::Value fallback;
+            fallback["role"] = "user";
+            fallback["content"][0]["type"] = "input_text";
+            fallback["content"][0]["text"] = "Continue from the embedded system/history prompt.";
+            input.append(fallback);
+        }
+        body["input"] = input;
+        return body;
+    }
+
+    Json::Value body;
+    body["model"] = model_;
+    body["temperature"] = temperature_;
+    body["top_p"] = topP_;
+    bool allowTopK = config_.supportsTopK;
+    auto topKIt = modelTopKSupport_.find(model_);
+    if (topKIt != modelTopKSupport_.end())
+        allowTopK = topKIt->second;
+    if (topK_ > 0 && allowTopK)
+        body["top_k"] = topK_;
+    // Test-time compute / reasoning — default to high for all providers.
+    // DeepSeek, Grok, Gemini, Qwen etc. all support reasoning_effort.
+    body["reasoning_effort"] =
+        config_.reasoningEffort.empty() ? "high" : config_.reasoningEffort;
+    if (presencePenalty_ != 0.0)
+        body["presence_penalty"] = presencePenalty_;
+    if (frequencyPenalty_ != 0.0)
+        body["frequency_penalty"] = frequencyPenalty_;
+    body["max_tokens"] = maxTokens_;
+    body["stream"] = stream;
+
+    Json::Value messages(Json::arrayValue);
+    bool anyUserOrAssistant = false;
+    for (const auto& m : msgs) {
+        // Drop whitespace-only content — some gateways treat "" as empty chat.
+        if (m.content.find_first_not_of(" \t\n\r") == std::string::npos &&
+            m.role != ChatRole::TOOL)
+            continue;
+        Json::Value msg;
+        msg["role"] = ChatMessage::roleName(m.role);
+        msg["content"] = m.content;
+        if (m.role == ChatRole::TOOL) {
+            msg["tool_call_id"] = m.toolCallId;
+            msg["name"] = m.name;
+        }
+        if (m.role == ChatRole::USER || m.role == ChatRole::ASSISTANT)
+            anyUserOrAssistant = true;
+        messages.append(msg);
+    }
+    if (!anyUserOrAssistant || messages.empty()) {
+        Json::Value msg;
+        msg["role"] = "user";
+        msg["content"] =
+            "Continue from system context. Emit the next step or a final answer.";
+        messages.append(msg);
+    }
+    body["messages"] = messages;
+
+    return body;
+}
+
+// ---------------------------------------------------------------------------
+// Non-streaming generate
+// ---------------------------------------------------------------------------
+std::string GenericOpenAIClient::generate(const ChatMessages& msgs) {
+    if (config_.apiMode == "openai-codex-responses") {
+        std::string out;
+        generateStream(msgs, [&](const std::string& token, bool) { out += token; });
+        return out;
+    }
+
+    Json::Value body = buildRequestBody(msgs, false);
+    std::string response = httpPost(config_.baseUrl + config_.chatEndpoint, body);
+
+    Json::Value root;
+    Json::CharReaderBuilder reader;
+    std::string errs;
+    std::istringstream ss(response);
+    if (!Json::parseFromStream(reader, ss, &root, &errs)) {
+        throw std::runtime_error("Failed to parse JSON response: " + errs);
+    }
+
+    if (root.isMember("error")) {
+        std::string errMsg = "unknown error";
+        auto& err = root["error"];
+        if (err.isObject() && err.isMember("message"))
+            errMsg = err["message"].asString();
+        else if (err.isString())
+            errMsg = err.asString();
+        lastStats_.anyContent = false;
+        lastStats_.finishReason = "error";
+        lastStats_.lastError = errMsg;
+        throw std::runtime_error("API error: " + errMsg);
+    }
+
+    auto& choices = root["choices"];
+    if (choices.size() > 0) {
+        auto& msg = choices[0]["message"];
+        std::string content = msg["content"].asString();
+        lastStats_.anyContent = !content.empty();
+        if (choices[0].isMember("finish_reason") && !choices[0]["finish_reason"].isNull())
+            lastStats_.finishReason = choices[0]["finish_reason"].asString();
+        else
+            lastStats_.finishReason = content.empty() ? "empty" : "stop";
+        lastStats_.lastError.clear();
+        return content;
+    }
+
+    lastStats_.anyContent = false;
+    lastStats_.finishReason = "empty";
+    lastStats_.lastError.clear();
+    return "";
+}
+
+// ---------------------------------------------------------------------------
+// Streaming generate
+// ---------------------------------------------------------------------------
+void GenericOpenAIClient::generateStream(const ChatMessages& msgs, StreamCallback cb) {
+    abortGeneration_.store(false, std::memory_order_release);
+    lastStats_ = StreamStats{};
+    Json::Value body = buildRequestBody(msgs, true);
+    httpPost(config_.baseUrl + config_.chatEndpoint, body, cb, true);
+    if (cb && !lastStats_.anyContent) {
+        // Ensure the consumer's parser/loop sees a final flush even when the
+        // upstream never emitted any content. Without this, an empty response
+        // (refusal, content_filter, dead model) leaves the agent loop with no
+        // observable signal and it silently completes the turn.
+        cb("", true);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// HTTP POST (shared between streaming and non-streaming)
+// ---------------------------------------------------------------------------
+std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Value& body,
+                                          StreamCallback cb, bool stream) {
+    // Serialize body once (doesn't change across retries)
+    Json::StreamWriterBuilder writer;
+    writer["indentation"] = "";
+    std::string bodyStr = Json::writeString(writer, body);
+
+    for (int retry = 0; retry <= maxRetries_; retry++) {
+        CURL* curl = curl_easy_init();
+        if (!curl)
+            throw std::runtime_error("Failed to initialize CURL");
+
+        std::string responseBuffer;
+        StreamCtx ctx{cb,
+                      {},
+                      {},
+                      config_.apiMode == "openai-codex-responses",
+                      false,
+                      /*anyContent=*/false,
+                      /*finishReason=*/{},
+                      /*httpStatus=*/0};
+        ctx.stallTimeoutSec = streamStallTimeoutSec_;
+        ctx.abortFlag = &abortGeneration_;
+
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_POST, 1L);
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, bodyStr.c_str());
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)bodyStr.size());
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+
+        struct curl_slist* headers = nullptr;
+        headers = curl_slist_append(headers, "Content-Type: application/json");
+        std::string authHeader = "Authorization: Bearer " + apiKey_;
+        headers = curl_slist_append(headers, authHeader.c_str());
+        if (config_.apiMode == "openai-codex-responses") {
+            std::string accountHeader = "chatgpt-account-id: " + resolveCodexAccountId(apiKey_);
+            headers = curl_slist_append(headers, "Accept: text/event-stream");
+            headers = curl_slist_append(headers, "OpenAI-Beta: responses=experimental");
+            headers = curl_slist_append(headers, accountHeader.c_str());
+            headers = curl_slist_append(headers, "originator: pi");
+            headers = curl_slist_append(headers, "User-Agent: pi (linux; cortex-mk3)");
+        }
+        for (const auto& [k, v] : config_.extraHeaders) {
+            std::string h = k + ": " + v;
+            headers = curl_slist_append(headers, h.c_str());
+        }
+        if (config_.name == "opencode-go") {
+            std::string sess = "x-opencode-session: " + generateOpenCodeSessionId();
+            headers = curl_slist_append(headers, sess.c_str());
+        }
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+
+        if (stream) {
+            curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, streamCb);
+            curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
+            curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, abortCheckCb);
+            curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &ctx);
+            curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+            // Stream timeouts — free/slow models (opencode flash, etc.) routinely
+            // pause >4s between tokens and run well past 30s per generation.
+            // The OLD knobs (LOW_SPEED 4s@200B + TIMEOUT_MS 30s) killed live
+            // turns with "CURL error: Timeout was reached" while the operator
+            // touched nothing. Ctrl-C still aborts via abortCheckCb/g_running.
+            //
+            // No total wall-clock cap (0). Low-speed trips on a dead pipe.
+            // Align with streamStallTimeoutSec when set (default 45); else 90.
+            curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
+            curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 0L);
+            long lowSpeed =
+                ctx.stallTimeoutSec > 0 ? static_cast<long>(ctx.stallTimeoutSec) : 90L;
+            if (lowSpeed < 15L) lowSpeed = 15L;
+            curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, lowSpeed);
+            curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+        } else {
+            curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeCb);
+            curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBuffer);
+        }
+
+        CURLcode res = curl_easy_perform(curl);
+        long httpCode = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+        ctx.httpStatus = httpCode;
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(curl);
+
+        if (res != CURLE_OK) {
+            bool isRetryable =
+                (res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR || res == CURLE_PARTIAL_FILE ||
+                 res == CURLE_GOT_NOTHING || res == CURLE_OPERATION_TIMEDOUT);
+            if (isRetryable && retry < maxRetries_) {
+                int waitSec = std::min((1 << (retry + 1)) * 5, 120);
+                // Vet-fix: never print retry info to stderr in interactive sessions.
+                // Surfaces structured retry through the bridge instead; quietly
+                // tolerate it when a non-interactive consumer never installed a
+                // callback (tests, snapshot/CI runs).
+                if (retryCb_) {
+                    RetrySignal rs;
+                    rs.kind = RetrySignal::Kind::Network;
+                    rs.attempt = retry + 1;
+                    rs.maxAttempts = maxRetries_;
+                    rs.curlError = curl_easy_strerror(res);
+                    rs.backoffMs = waitSec * 1000;
+                    retryCb_(rs);
+                }
+                if (!sleepInterruptible(std::chrono::seconds(waitSec)))
+                    throw std::runtime_error("cancelled during retry backoff");
+                continue;
+            }
+            lastStats_.anyContent = false;
+            lastStats_.finishReason = "curl_error";
+            lastStats_.lastError = curl_easy_strerror(res);
+            lastStats_.httpStatus = httpCode;
+            // Generation cut: leftover thinking after a completed action batch.
+            // abortCheckCb → ABORTED_BY_CALLBACK; writeCb return 0 → WRITE_ERROR.
+            if (generationAborted() &&
+                (res == CURLE_ABORTED_BY_CALLBACK || res == CURLE_WRITE_ERROR)) {
+                lastStats_.finishReason = "generation_cut";
+                lastStats_.anyContent = ctx.anyContent || lastStats_.anyContent;
+                lastStats_.httpStatus = httpCode;
+                return stream ? std::string() : responseBuffer;
+            }
+            // Stream stall (progress guard) also aborts via ABORTED_BY_CALLBACK
+            // or WRITE_ERROR, but it is NOT an operator cancel. Distinct retryable
+            // class so the harness retries / falls back instead of lying
+            // "cancelled by operator" when the model just went silent mid-thought.
+            if ((res == CURLE_ABORTED_BY_CALLBACK || res == CURLE_WRITE_ERROR) &&
+                ctx.finishReason == "stream_stall") {
+                lastStats_.finishReason = "stream_stall";
+                lastStats_.anyContent = ctx.anyContent;
+                lastStats_.lastError = "stream stall: no bytes for " +
+                                       std::to_string(ctx.stallTimeoutSec) + "s";
+                throw std::runtime_error(lastStats_.lastError);
+            }
+            // Operator stop (Ctrl-X) trips XFERINFO abort — not a transport failure.
+            if (res == CURLE_ABORTED_BY_CALLBACK || !g_running) {
+                throw std::runtime_error("cancelled");
+            }
+            throw std::runtime_error(std::string("CURL error: ") + curl_easy_strerror(res));
+        }
+
+        if (httpCode >= 400) {
+            std::string errorBody =
+                stream ? (ctx.lastErrorBody.empty() ? ctx.buffer : ctx.lastErrorBody)
+                       : responseBuffer;
+            bool isRetryable =
+                (httpCode == 429) || httpCode == 502 || httpCode == 503 || httpCode == 504 ||
+                (httpCode == 413 && errorBody.find("rate_limit_exceeded") != std::string::npos);
+
+            if (isRetryable && retry < maxRetries_) {
+                int waitSec = std::min((1 << (retry + 1)) * 5, 120);
+                if (retryCb_) {
+                    RetrySignal rs;
+                    rs.kind = RetrySignal::Kind::Http;
+                    rs.attempt = retry + 1;
+                    rs.maxAttempts = maxRetries_;
+                    rs.httpStatus = httpCode;
+                    rs.backoffMs = waitSec * 1000;
+                    retryCb_(rs);
+                }
+                if (!sleepInterruptible(std::chrono::seconds(waitSec)))
+                    throw std::runtime_error("cancelled during retry backoff");
+                continue;
+            }
+            lastStats_.anyContent = ctx.anyContent;
+            lastStats_.finishReason = "http_" + std::to_string(httpCode);
+            lastStats_.lastError = errorBody.substr(0, 500);
+            lastStats_.httpStatus = httpCode;
+            throw std::runtime_error("HTTP " + std::to_string(httpCode) +
+                                     " — response: " + errorBody.substr(0, 500));
+        }
+        lastStats_.anyContent = ctx.anyContent;
+        lastStats_.finishReason = ctx.finishReason.empty() ? std::string("stop") : ctx.finishReason;
+        lastStats_.httpStatus = httpCode;
+        return responseBuffer;
+    }  // retry loop
+    throw std::runtime_error("max retries exceeded");
+}
+
+// ---------------------------------------------------------------------------
+// CURL write callback (non-streaming)
+// ---------------------------------------------------------------------------
+size_t GenericOpenAIClient::writeCb(void* ptr, size_t sz, size_t nmemb, void* userdata) {
+    auto* buf = static_cast<std::string*>(userdata);
+    size_t total = sz * nmemb;
+    buf->append(static_cast<char*>(ptr), total);
+    return total;
+}
+
+// ---------------------------------------------------------------------------
+// CURL write callback (streaming SSE)
+// ---------------------------------------------------------------------------
+size_t GenericOpenAIClient::streamCb(void* ptr, size_t sz, size_t nmemb, void* userdata) {
+    auto* ctx = static_cast<StreamCtx*>(userdata);
+    if (ctx->abortFlag && ctx->abortFlag->load(std::memory_order_acquire)) {
+        ctx->finishReason = "generation_cut";
+        return 0;
+    }
+    size_t total = sz * nmemb;
+
+    // Progress-based stall guard: if the stream sends NO bytes for a long
+    // window, abort (return 0) so the harness can surface a stall instead of
+    // spinning forever. This catches the "connected but frozen" hang even
+    // though LOW_SPEED (90s@1B) lets a 1-byte trickle pass forever. Free models
+    // that pause a few seconds between tokens are untouched — only TRUE silence
+    // (zero bytes past the cutoff) aborts. Ctrl-C still works via abortCheckCb.
+    auto now = std::chrono::steady_clock::now();
+    if (ctx->stallTimeoutSec > 0 &&
+        now - ctx->lastChunk > std::chrono::seconds(ctx->stallTimeoutSec)) {
+        // Abort the transfer (return 0). The next progress tick also checks
+        // this (abortCheckCb) so a lone stall with no new data aborts too.
+        ctx->finishReason = "stream_stall";
+        return 0;  // libcurl aborts the transfer on 0 return from WRITEFUNCTION
+    }
+    ctx->lastChunk = now;
+
+    std::string chunk(static_cast<char*>(ptr), total);
+    // If chunk looks like a JSON error (not SSE format), save it directly
+    if (chunk.size() > 2 && chunk[0] == '{') {
+        ctx->lastErrorBody += chunk;
+    }
+    ctx->buffer += chunk;
+
+    // Process complete SSE events. Responses API/Codex can emit multi-line
+    // `data:` JSON blocks, so join them before parsing.
+    auto findEventEnd = [](const std::string& b, size_t& pos, size_t& len) -> bool {
+        size_t lf = b.find("\n\n");
+        size_t crlf = b.find("\r\n\r\n");
+        if (lf == std::string::npos && crlf == std::string::npos)
+            return false;
+        if (crlf == std::string::npos || (lf != std::string::npos && lf < crlf)) {
+            pos = lf;
+            len = 2;
+            return true;
+        }
+        pos = crlf;
+        len = 4;
+        return true;
+    };
+    while (true) {
+        size_t pos = 0, eventLen = 0;
+        if (!findEventEnd(ctx->buffer, pos, eventLen))
+            break;
+        std::string event = ctx->buffer.substr(0, pos);
+        ctx->buffer.erase(0, pos + eventLen);
+
+        std::vector<std::string> dataLines;
+        std::istringstream es(event);
+        std::string line;
+        while (std::getline(es, line)) {
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            if (line.rfind("data:", 0) == 0) {
+                std::string data = line.substr(5);
+                if (!data.empty() && data[0] == ' ')
+                    data.erase(0, 1);
+                dataLines.push_back(data);
+            }
+        }
+        if (dataLines.empty())
+            continue;
+
+        std::string data;
+        for (size_t i = 0; i < dataLines.size(); ++i) {
+            if (i)
+                data += "\n";
+            data += dataLines[i];
+        }
+        auto trimCopy = [](std::string v) {
+            while (!v.empty() &&
+                   (v.back() == '\n' || v.back() == '\r' || v.back() == ' ' || v.back() == '\t'))
+                v.pop_back();
+            size_t start = 0;
+            while (start < v.size() &&
+                   (v[start] == '\n' || v[start] == '\r' || v[start] == ' ' || v[start] == '\t'))
+                ++start;
+            return v.substr(start);
+        };
+        data = trimCopy(data);
+        if (data.empty())
+            continue;
+
+        // Check for [DONE] signal
+        if (data == "[DONE]") {
+            ctx->cb("", true);
+            continue;
+        }
+
+        // Parse JSON
+        Json::Value root;
+        Json::CharReaderBuilder reader;
+        std::string errs;
+        std::istringstream ss(data);
+        if (!Json::parseFromStream(reader, ss, &root, &errs))
+            continue;
+
+        if (ctx->codexResponses) {
+            std::string type =
+                root.isMember("type") && root["type"].isString() ? root["type"].asString() : "";
+            if (type == "response.created" && root.isMember("response") &&
+                root["response"].isObject() && root["response"].isMember("id") &&
+                root["response"]["id"].isString()) {
+                continue;
+            }
+
+            // Capture finish_reason from response lifecycle events so empty
+            // codex streams still surface a meaningful reason.
+            if (root.isMember("response") && root["response"].isObject()) {
+                const Json::Value& resp = root["response"];
+                if (resp.isMember("status") && resp["status"].isString())
+                    ctx->finishReason = resp["status"].asString();
+                if (resp.isMember("incomplete_details") && resp["incomplete_details"].isObject() &&
+                    resp["incomplete_details"].isMember("reason") &&
+                    resp["incomplete_details"]["reason"].isString())
+                    ctx->finishReason = resp["incomplete_details"]["reason"].asString();
+            }
+
+            if ((type == "response.output_text.delta" || type == "response.refusal.delta") &&
+                root.isMember("delta") && root["delta"].isString()) {
+                std::string codexDelta = root["delta"].asString();
+                if (!codexDelta.empty())
+                    ctx->anyContent = true;
+                ctx->codexSawTextDelta = true;
+                ctx->cb(codexDelta, false);
+            } else if (type == "response.content_part.added" && root.isMember("part") &&
+                       root["part"].isObject()) {
+                const Json::Value& part = root["part"];
+                std::string text;
+                if (part.isMember("type") && part["type"].asString() == "output_text" &&
+                    part.isMember("text") && part["text"].isString()) {
+                    text = part["text"].asString();
+                } else if (part.isMember("type") && part["type"].asString() == "refusal" &&
+                           part.isMember("refusal") && part["refusal"].isString()) {
+                    text = part["refusal"].asString();
+                }
+                if (!text.empty()) {
+                    ctx->anyContent = true;
+                    ctx->codexSawTextDelta = true;
+                    ctx->cb(text, false);
+                }
+            } else if (!ctx->codexSawTextDelta && type == "response.output_text.done" &&
+                       root.isMember("text") && root["text"].isString() &&
+                       !root["text"].asString().empty()) {
+                ctx->anyContent = true;
+                ctx->cb(root["text"].asString(), false);
+            } else if (!ctx->codexSawTextDelta && type == "response.content_part.done" &&
+                       root.isMember("part") && root["part"].isObject()) {
+                const Json::Value& part = root["part"];
+                std::string text;
+                if (part.isMember("type") && part["type"].asString() == "output_text" &&
+                    part.isMember("text") && part["text"].isString()) {
+                    text = part["text"].asString();
+                } else if (part.isMember("type") && part["type"].asString() == "refusal" &&
+                           part.isMember("refusal") && part["refusal"].isString()) {
+                    text = part["refusal"].asString();
+                }
+                if (!text.empty()) {
+                    ctx->anyContent = true;
+                    ctx->cb(text, false);
+                }
+            } else if (!ctx->codexSawTextDelta && type == "response.output_item.done" &&
+                       root.isMember("item") && root["item"].isObject()) {
+                const Json::Value& item = root["item"];
+                if (item.isMember("type") && item["type"].asString() == "message" &&
+                    item.isMember("content") && item["content"].isArray()) {
+                    std::string text;
+                    for (const auto& p : item["content"]) {
+                        if (!p.isObject() || !p.isMember("type"))
+                            continue;
+                        std::string partType = p["type"].asString();
+                        if (partType == "output_text" && p.isMember("text") && p["text"].isString())
+                            text += p["text"].asString();
+                        else if (partType == "refusal" && p.isMember("refusal") &&
+                                 p["refusal"].isString())
+                            text += p["refusal"].asString();
+                    }
+                    if (!text.empty()) {
+                        ctx->anyContent = true;
+                        ctx->cb(text, false);
+                    }
+                }
+            } else if (type == "response.completed" || type == "response.done" ||
+                       type == "response.failed" || type == "response.cancelled" ||
+                       type == "response.incomplete") {
+                ctx->cb("", true);
+            } else if (type == "error" || root.isMember("error")) {
+                ctx->lastErrorBody += data;
+            }
+            continue;
+        }
+
+        auto& choices = root["choices"];
+        if (choices.size() == 0)
+            continue;
+
+        auto& delta = choices[0]["delta"];
+
+        // Check for content and reasoning_content (DeepSeek TTC/thinking)
+        std::string content;
+        bool isThinking = false;
+        if (delta.isMember("content") && !delta["content"].isNull()) {
+            content = delta["content"].asString();
+        } else if (delta.isMember("reasoning_content") && !delta["reasoning_content"].isNull()) {
+            content = delta["reasoning_content"].asString();
+            isThinking = true;
+        }
+
+        if (!content.empty()) {
+            // Prefix thinking tokens with SOH byte for downstream routing
+            std::string token = isThinking ? std::string("\x01") + content : content;
+            std::string finishReason;
+            if (choices[0].isMember("finish_reason") && !choices[0]["finish_reason"].isNull())
+                finishReason = choices[0]["finish_reason"].asString();
+
+            // Track for stream diagnostics. anyContent only counts non-thinking
+            // tokens so a model that emits only reasoning still surfaces as
+            // empty to the agent loop.
+            if (!isThinking)
+                ctx->anyContent = true;
+            if (!finishReason.empty())
+                ctx->finishReason = finishReason;
+
+            bool isFinal = (finishReason == "stop" || finishReason == "length" ||
+                            finishReason == "tool_calls");
+            ctx->cb(token, isFinal);
+        } else {
+            // Even when content is empty, capture finish_reason (last chunk in a
+            // stream often carries only finish_reason + null content).
+            if (choices[0].isMember("finish_reason") && !choices[0]["finish_reason"].isNull()) {
+                std::string fr = choices[0]["finish_reason"].asString();
+                if (!fr.empty())
+                    ctx->finishReason = fr;
+            }
+        }
+    }
+    return total;
+}
+
+// ── CURL progress callback: abort transfer when g_running becomes false, or
+// when a manifest-configured stream stall (no bytes for N seconds) elapses. ──
+int GenericOpenAIClient::abortCheckCb(void* clientp, curl_off_t, curl_off_t, curl_off_t,
+                                      curl_off_t) {
+    if (clientp) {
+        auto* ctx = static_cast<StreamCtx*>(clientp);
+        if (ctx->abortFlag && ctx->abortFlag->load(std::memory_order_acquire)) {
+            ctx->finishReason = "generation_cut";
+            return 1;
+        }
+    }
+    if (!g_running)
+        return 1;  // abort
+    if (clientp) {
+        auto* ctx = static_cast<StreamCtx*>(clientp);
+        auto now = std::chrono::steady_clock::now();
+        if (ctx->stallTimeoutSec > 0 &&
+            now - ctx->lastChunk > std::chrono::seconds(ctx->stallTimeoutSec)) {
+            ctx->finishReason = "stream_stall";
+            return 1;  // abort — stream silent past cutoff
+        }
+        // Heartbeat while waiting on first/next token so the TUI can keep
+        // the spinner honest (phase "waiting on model") without fake tools.
+        if (ctx->cb && now - ctx->lastHeartbeat > std::chrono::seconds(2)) {
+            ctx->lastHeartbeat = now;
+            try {
+                ctx->cb("", false);
+            } catch (...) {
+            }
+        }
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Model listing
+// ---------------------------------------------------------------------------
+static int knownContextWindow(const std::string& provider, const std::string& modelId,
+                              int fallback) {
+    static const std::unordered_map<std::string, int> opencodeGo = {
+        {"deepseek-v4.1-flash", 1000000},  // live go catalog
+        {"deepseek-v4-pro", 1000000},  // live go catalog
+        {"glm-5.3", 1000000},  // live go catalog
+        {"glm-5.3-flash", 1000000},  // live go catalog
+        {"grok-4.7", 500000},  // live go catalog
+        {"muse-spark-1.2-contributor", 1048576},  // live go catalog
+        {"muse-spark-1.3-contributor", 1048576},  // live go catalog
+        {"gpt-5.6-luna", 1050000},  // live go catalog
+        {"gpt-6-luna", 1050000},  // live go catalog
+        {"claude-haiku-5-5", 1000000},  // live go catalog
+        {"hy3", 256000},  // live go catalog
+        {"hy4", 1048576},  // live go catalog
+        {"hy4-preview", 1048576},  // live go catalog
+        {"hy4-flash-free", 1048576},  // live go catalog
+        {"kimi-k3", 1048576},  // live go catalog
+        {"kimi-k3.1-pro", 1048576},  // live go catalog
+        {"mimo-v2.6-flash", 1048576},  // live go catalog
+        {"mimo-v2.6-pro", 1048576},  // live go catalog
+        {"minimax-m3", 1000000},  // live go catalog
+        {"minimax-m3.1-flash", 1000000},  // live go catalog
+        {"beam-free", 1048576},  // live go catalog
+        {"iceman-contributor-free", 262144},  // live go catalog
+        {"qwen3.8-max", 1000000},  // live go catalog
+        {"qwen3.8-flash", 1000000},  // live go catalog
+        {"qwen4-max", 1000000},  // live go catalog
+        {"longcat-2.5", 1000000},  // live go catalog
+        {"step-5-preview", 1000000},  // live go catalog
+        {"jev-1.14", 64000},  // live go catalog
+        {"gemini-4-argon", 1048576},  // live go catalog
+        {"gemini-decision-1", 262144},  // live go catalog
+        {"gpt-6-luna-decision", 1050000},  // live go catalog
+        {"glm-5.2", 1000000},
+        {"glm-5.1", 200000},
+        {"glm-5", 204800},
+        {"kimi-k2.7-code", 262144},
+        {"kimi-k2.6", 262144},
+        {"kimi-k2.5", 262144},
+        {"deepseek-v4-pro", 1000000},
+        {"deepseek-v4-flash", 1000000},
+        {"qwen3.7-max", 1000000},
+        {"qwen3.7-plus", 1000000},
+        {"qwen3.6-plus", 1000000},
+        {"qwen3.5-plus", 1000000},
+        {"mimo-v2-pro", 1048576},
+        {"mimo-v2-omni", 262144},
+        {"mimo-v2.5-pro", 1048576},
+        {"mimo-v2.5", 1048576},
+        {"minimax-m3", 512000},
+        {"minimax-m2.7", 204800},
+        {"minimax-m2.5", 204800},
+        {"deepseek-v4-flash-free", 1000000},
+        {"ox-alpha-free", 1000000},  // Ox Alpha Free (Unlimited) — models.dev/opencode-go
+        {"mimo-v2.5-free", 1048576},
+        {"qwen3.6-plus-free", 1000000},
+        {"minimax-m3-free", 512000},
+        {"nemotron-3-ultra-free", 1000000},
+        {"north-mini-code-free", 256000},
+        {"hy3-preview", 256000},
+        // Zen free-tier non-suffixed models (from models.dev)
+        {"claude-fable-5", 1000000},
+        {"claude-opus-4-8", 1000000},
+        {"claude-opus-4-7", 1000000},
+        {"claude-opus-4-6", 1000000},
+        {"claude-opus-4-5", 1000000},
+        {"claude-opus-4-1", 1000000},
+        {"claude-sonnet-4-6", 1000000},
+        {"claude-sonnet-4-5", 1000000},
+        {"claude-sonnet-4", 200000},
+        {"claude-haiku-4-5", 200000},
+        {"gemini-3.5-flash", 1048576},
+        {"gemini-3.1-pro", 1048576},
+        {"gemini-3-flash", 1048576},
+        {"gpt-5.5", 1050000},
+        {"gpt-5.5-pro", 1050000},
+        {"gpt-5.4", 400000},
+        {"gpt-5.4-pro", 400000},
+        {"gpt-5.4-mini", 400000},
+        {"gpt-5.4-nano", 400000},
+        {"gpt-5.3-codex-spark", 400000},
+        {"gpt-5.3-codex", 400000},
+        {"gpt-5.2", 400000},
+        {"gpt-5.2-codex", 400000},
+        {"gpt-5.1", 400000},
+        {"gpt-5.1-codex-max", 400000},
+        {"gpt-5.1-codex", 400000},
+        {"gpt-5.1-codex-mini", 400000},
+        {"gpt-5", 400000},
+        {"gpt-5-codex", 400000},
+        {"gpt-5-nano", 400000},
+        {"grok-build-0.1", 256000},
+        {"big-pickle", 65536},
+    };
+
+    static const std::unordered_map<std::string, int> openrouter = {
+        {"nvidia/nemotron-3-ultra-550b-a55b:free", 1000000},
+        {"nvidia/nemotron-3-ultra-550b-a55b", 1000000},
+        {"nvidia/nemotron-3-ultra-550b-a55b-20260604", 1000000},
+        {"nvidia/nemotron-3-super-120b-a12b:free", 1000000},
+        {"nvidia/nemotron-3-super-120b-a12b", 1000000},
+        {"nvidia/nemotron-3-super-120b-a12b-20230311", 1000000},
+    };
+
+    static const std::unordered_map<std::string, int> xai = {
+        {"grok-4.5", 500000},
+        {"grok-4.3", 1000000},
+        {"grok-build", 512000},
+        {"grok-composer-2.5-fast", 200000},
+        {"grok-4.20-0309-reasoning", 2000000},
+        {"grok-4.20-0309-non-reasoning", 2000000},
+        {"grok-4.20-multi-agent-0309", 2000000},
+    };
+
+    std::string key = modelId;
+    std::transform(key.begin(), key.end(), key.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+
+    if (provider == "opencode-go" || provider == "opencode" || provider == "zen") {
+        auto it = opencodeGo.find(key);
+        if (it != opencodeGo.end())
+            return it->second;
+    }
+    if (provider == "openrouter") {
+        auto it = openrouter.find(key);
+        if (it != openrouter.end())
+            return it->second;
+    }
+    if (provider == "xai") {
+        auto it = xai.find(key);
+        if (it != xai.end())
+            return it->second;
+    }
+    return fallback;
+}
+
+// Public bridge to the static tables above. Lets callers that must not do
+// network I/O (the chat footer, per frame) resolve a model's advertised window.
+int providerKnownContextWindow(const std::string& provider, const std::string& modelId) {
+    return knownContextWindow(provider, modelId, 0);
+}
+
+static int intMember(const Json::Value& root, const std::string& key) {
+    if (!root.isMember(key))
+        return 0;
+    const Json::Value& v = root[key];
+    if (v.isNumeric())
+        return v.asInt();
+    if (v.isString()) {
+        try {
+            return std::stoi(v.asString());
+        } catch (...) {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+static int parseModelContextWindow(const Json::Value& m, int fallback) {
+    // Three catalog shapes in the wild:
+    //   context_length            — generic OpenAI-compatible listings
+    //   top_provider.context_length — OpenRouter
+    //   limit.context              — opencode / opencode-go (and v2 catalogs)
+    // Missing limit.context silently collapsed every opencode model to the
+    // fallback (64K), which made ctx-economy trigger at a fraction of the real
+    // window and quietly strangled long sessions.
+    int context = intMember(m, "context_length");
+    if (context <= 0 && m.isMember("top_provider") && m["top_provider"].isObject())
+        context = intMember(m["top_provider"], "context_length");
+    if (context <= 0 && m.isMember("limit") && m["limit"].isObject())
+        context = intMember(m["limit"], "context");
+    return context > 0 ? context : fallback;
+}
+
+static bool arrayContainsString(const Json::Value& arr, const std::string& needle) {
+    if (!arr.isArray())
+        return false;
+    for (const auto& item : arr) {
+        if (item.isString() && item.asString() == needle)
+            return true;
+    }
+    return false;
+}
+
+static bool parseModelSupportsTopK(const Json::Value& m, bool providerSupportsTopK) {
+    if (!m.isMember("supported_parameters"))
+        return providerSupportsTopK;
+    return arrayContainsString(m["supported_parameters"], "top_k");
+}
+
+std::vector<ILlmProvider::ModelInfo> GenericOpenAIClient::listModels() {
+    if (modelsFetched_)
+        return cachedModels_;
+    if (config_.apiMode == "openai-codex-responses") {
+        cachedModels_.push_back({"gpt-5.5", "GPT-5.5", 272000, false});
+        modelsFetched_ = true;
+        return cachedModels_;
+    }
+
+    CURL* curl = curl_easy_init();
+    if (!curl)
+        return {};
+
+    std::string response;
+    std::string url = config_.baseUrl + config_.modelsEndpoint;
+
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeCb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
+
+    struct curl_slist* headers = nullptr;
+    if (!apiKey_.empty()) {
+        std::string auth = "Authorization: Bearer " + apiKey_;
+        headers = curl_slist_append(headers, auth.c_str());
+    }
+    for (const auto& [k, v] : config_.extraHeaders) {
+        std::string h = k + ": " + v;
+        headers = curl_slist_append(headers, h.c_str());
+    }
+    if (config_.name == "opencode-go") {
+        std::string sess = "x-opencode-session: " + generateOpenCodeSessionId();
+        headers = curl_slist_append(headers, sess.c_str());
+    }
+    if (headers)
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+
+    CURLcode res = curl_easy_perform(curl);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+
+    if (res != CURLE_OK)
+        return {};
+
+    Json::Value root;
+    Json::CharReaderBuilder reader;
+    std::string errs;
+    std::istringstream ss(response);
+    if (!Json::parseFromStream(reader, ss, &root, &errs))
+        return {};
+
+    if (root.isMember("error"))
+        return {};
+    Json::Value& data = (root.isObject() && root.isMember("data")) ? root["data"] : root;
+    if (!data.isArray())
+        return {};
+
+    for (auto& m : data) {
+        if (!m.isObject() || !m.isMember("id") || !m["id"].isString())
+            continue;
+        ModelInfo info = modelInfoFromJson(config_, m);
+        modelTopKSupport_[info.id] = info.supportsTopK;
+        cachedModels_.push_back(info);
+    }
+
+    modelsFetched_ = true;
+    return cachedModels_;
+}
+
+ILlmProvider::ModelInfo GenericOpenAIClient::modelInfoFromJson(const OpenAIProviderConfig& cfg,
+                                                               const Json::Value& m) {
+    if (!m.isObject() || !m.isMember("id") || !m["id"].isString()) {
+        ModelInfo empty;
+        empty.id.clear();
+        return empty;
+    }
+
+    ModelInfo info;
+    info.id = m["id"].asString();
+    info.name = (m.isMember("name") && m["name"].isString()) ? m["name"].asString() : info.id;
+    int fallbackContext = cfg.name == "openai-codex" ? 272000 : 65536;
+    int parsedContext = parseModelContextWindow(m, fallbackContext);
+    info.contextWindow = knownContextWindow(cfg.name, info.id, parsedContext);
+    auto endsWith = [](const std::string& s, const char* suf) {
+        const size_t n = std::char_traits<char>::length(suf);
+        return s.size() >= n && s.compare(s.size() - n, n, suf) == 0;
+    };
+    // OpenRouter uses `:free`. OpenCode Go uses `-free` (ox-alpha-free).
+    info.isFree = (info.id.find(":free") != std::string::npos ||
+                   endsWith(info.id, "-free") ||
+                   info.name.find(":free") != std::string::npos ||
+                   info.name.find("Free (Unlimited)") != std::string::npos);
+    if (!info.isFree && m.isMember("pricing") && m["pricing"].isObject()) {
+        auto zeroish = [](const Json::Value& v) {
+            if (v.isString())
+                return v.asString() == "0" || v.asString() == "0.0";
+            if (v.isNumeric())
+                return v.asDouble() == 0.0;
+            return false;
+        };
+        bool promptFree = m["pricing"].isMember("prompt") && zeroish(m["pricing"]["prompt"]);
+        bool completionFree =
+            m["pricing"].isMember("completion") && zeroish(m["pricing"]["completion"]);
+        info.isFree = promptFree && completionFree;
+    }
+    info.supportsTopK = parseModelSupportsTopK(m, cfg.supportsTopK);
+    return info;
+}
+
+}  // namespace cortex::mk3::providers
