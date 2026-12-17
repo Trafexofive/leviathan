@@ -83,7 +83,15 @@ class MainScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override;
     void draw(inkcell::Surface& surface) const override {
-        if (layout::render_min_size_notice(surface, 80, 20)) return;
+        auto& dash = model_->dashboard;
+        // Home has a full Tiny/Portrait solver; allow narrow/tall terminals
+        // there (operator asked any aspect/size). Other hub pages keep a
+        // practical minimum until their layouts are similarly adaptive.
+        if (dash.section == model::DashboardSection::Home) {
+            if (layout::render_min_size_notice(surface, 44, 12)) return;
+        } else if (layout::render_min_size_notice(surface, 80, 18)) {
+            return;
+        }
         surface.clear(theme::base_bg());
 
         const auto full = surface.bounds();
@@ -93,7 +101,6 @@ class MainScene final : public BaseScene {
                            std::max(1, full.h - 2)};  // 1-cell bottom pad
 
         const auto tier = layout::densityOf(page.w);
-        auto& dash = model_->dashboard;
         dash.tickNotice();  // flash TTL — context notices (bumpNotice) stay
         const float tsec = gfx::nowSeconds();
         const int tvar = gfx::themeVariantIndex();

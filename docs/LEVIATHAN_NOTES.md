@@ -13,6 +13,9 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 > appended dated log. Open work: operator records video/X/form; roadmap =
 > WebSocket actor server, field tearing/perf optimization, deeper manifest CRUD
 > UI, branch-level session tree, harness/system prompt tuning with operator.
+> **TODO (operator 2026-12-17 18:42):** custom **git graph view** — the agent
+> uses git, display it in a digestible, dynamic way to the user; may reuse the
+> Workflows view/canvas if it becomes good enough. Add to backlog/roadmap.
 
 ## Workstreams (priority order, operator steers can reorder anytime)
 
@@ -730,3 +733,11 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   per-child grants/budgets, event stream/persistence/UI/server rollout, open
   operator questions. Delegated deeper runtime/parser audit + workflow overhaul
   plan + flash slop audit running in parallel.
+
+## 2026-12-17 18:44 UTC — narrow/portrait Home + chat minimum size
+- MainScene min-size gate now allows Home down to 44x12 (Home's Tiny/Portrait
+  solver); other hub pages keep 80x18 until similarly adaptive. Agent chat
+  min lowered to 44x12. Verified Home at 60x40, 50x60 portrait, 44x16; no min
+  notice on Home.
+- Operator TODO captured: custom dynamic git graph view (reuse Workflows
+  view/canvas possible).

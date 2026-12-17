@@ -112,3 +112,9 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       2026-12-12): shared terminal surface where LLM and operator can run
       interactive TUIs in the same terminal. Decide before building (builds
       in now vs later); bang shell escape is the stepping stone.
+
+## Operator TODO (2026-12-17)
+
+- [ ] **Custom git graph view** — the agent uses git; display a digestible,
+      dynamic graph to the user (likely reuse the Workflows view/canvas if it
+      becomes good enough; branches/commits/working tree/action activity).

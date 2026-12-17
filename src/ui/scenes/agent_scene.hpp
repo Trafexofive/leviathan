@@ -1197,7 +1197,7 @@ class AgentScene final : public BaseScene {
     // (buildFooter) is the only heavy part; everything else is layout.
     // ------------------------------------------------------------------
     void draw(inkcell::Surface& surface) const override {
-        if (layout::render_min_size_notice(surface)) return;
+if (layout::render_min_size_notice(surface, 44, 12)) return;
         // Claim bottom inset (page is inset(2)) — footer sits on the glass edge.
         auto p = chat::chatContentFrame(layout::page(surface));
         p.y += model_->routeEntryLift();
