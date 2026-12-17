@@ -476,7 +476,27 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 bumpNotice();
                 return true;
             case 'a':
-            case 'A':
+            case 'A': {
+                // "All" — leave kind pages / facet filters and show every
+                // manifest (not the memorized filtered Manifests view).
+                const bool fromKinds =
+                    dash.section == model::DashboardSection::Manifests ||
+                    dash.section == model::DashboardSection::Tools ||
+                    dash.section == model::DashboardSection::Relics;
+                dash.select(model::DashboardSection::Manifests);
+                if (fromKinds) {
+                    dash.manifestFilter.clear();
+                    dash.tagFilter.clear();
+                    dash.searchQuery.clear();
+                    dash.searchMode = false;
+                    dash.manifestsFilterMemo.clear();
+                    dash.manifestsTagMemo.clear();
+                }
+                dash.refreshManifests();
+                model_->launchError.clear();
+                bumpNotice();
+                return true;
+            }
             case 'm':
             case 'M':
                 dash.select(model::DashboardSection::Manifests);
