@@ -322,6 +322,26 @@ void test_workflow_run_hub_transitions() {
           "workflow_spec is not runnable");
 }
 
+void test_xml_action_rendering() {
+    std::string b = "<command>find /home -name x</command><cwd>/tmp</cwd>"
+                    "<recursive>true</recursive>";
+    auto y = ui::formatActionBodyYaml(b);
+    check(y.find("command: find /home -name x") != std::string::npos,
+          "YAML formatter converts <command> body");
+    check(y.find("<command>") == std::string::npos,
+          "YAML formatter never leaks raw command tags");
+    auto p = ui::formatActionBodyForChat(b, ui::BodyRenderMode::PrettyJson);
+    check(p.find("cwd: /tmp") != std::string::npos && p.find("<cwd>") == std::string::npos,
+          "PrettyJson mode renders XML params as clean YAML");
+    auto partial = ui::formatActionBodyForChat("<command>ls -la", ui::BodyRenderMode::PrettyYaml);
+    check(partial.find("command: ls -la") != std::string::npos &&
+              partial.find("<command>") == std::string::npos,
+          "streaming partial XML tag renders clean");
+    auto chips = ui::actionBodyMetaChips(b);
+    check(chips.find("find /home -name x") != std::string::npos,
+          "XML body chips include command");
+}
+
 void test_evals_model() {
     model::DashboardState d;
     d.refreshEvals();
@@ -1254,6 +1274,7 @@ int main() {
     test_context_status_line();
     test_navigation_stack_agent_drill();
     test_workflow_run_hub_transitions();
+    test_xml_action_rendering();
     test_evals_model();
     test_dashboard_model();
     test_dashboard_session_controller();
