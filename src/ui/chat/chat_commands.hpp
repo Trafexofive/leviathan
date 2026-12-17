@@ -342,7 +342,7 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
             "/search <query>    search transcript lines",
             "/reload [manifests|ui]  reload manifests or UI prefs",
             "/voice status|transcribe|speak  ·  STT/TTS providers",
-            "/server [status]   stub — not implemented yet",
+            "/server            server REST S1 status + serve usage",
             "── keys ──",
             "Tab                complete slash/args to LCP (no cycle)",
             "Ctrl-J/K ↑/↓       traverse completion rows",
@@ -861,9 +861,13 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
             return out;
         }
         if (matches("/server", nullptr)) {
-            out.title = "server (stub)";
-            out.lines = {"server command is not implemented yet",
-                         "no local server lifecycle is wired into the LEVIATHAN TUI"};
+            out.title = "server";
+            out.lines = {
+                "start:   leviathan serve --host 127.0.0.1 --port 8080 [--api-key tok | LEVIATHAN_SERVER_TOKEN]",
+                "live:    GET /health · GET /api/v1/self · /api/v1/sessions CRUD/prompt/stream/cancel · /v1/chat/completions",
+                "auth:    Bearer token or X-Api-Key (refuses non-loopback bind without token)",
+                "pending: WebSocket actor transport, event seq/replay cursors, prompt queues/idempotency",
+                "note:    this TUI does not start an in-process listener; use leviathan serve"};
             return out;
         }
     }
