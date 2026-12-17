@@ -565,7 +565,8 @@ static CliConfig parseArgs(int argc, char* argv[]) {
             std::string t = argv[freeStart + static_cast<int>(free.size())];
             if (t == "run" || t == "serve" || t == "list" || t == "config" ||
                 t == "completions" || t == "version" || t == "help" ||
-                t == "sessions" || t == "manifest" || t == "manifests" || t == "pkg")
+                t == "sessions" || t == "manifest" || t == "manifests" || t == "pkg" ||
+                t == "voice")
                 break;
             free.push_back(t);
         }
@@ -634,7 +635,7 @@ static CliConfig parseArgs(int argc, char* argv[]) {
         std::string cmd = argv[optind];
         if (cmd == "run" || cmd == "serve" || cmd == "list" || cmd == "config" ||
             cmd == "completions" || cmd == "version" || cmd == "help" || cmd == "sessions" ||
-            cmd == "manifest" || cmd == "manifests" || cmd == "pkg") {
+            cmd == "manifest" || cmd == "manifests" || cmd == "pkg" || cmd == "voice") {
             cli.command = (cmd == "manifests" || cmd == "pkg") ? "manifest" : cmd;
             optind++;
         } else {
@@ -683,6 +684,27 @@ static CliConfig parseArgs(int argc, char* argv[]) {
             if (a == "--force") cli.manifestFlagForce = true;
             else if (a == "--to" && optind < argc) cli.manifestTargetArg = argv[optind++];
             else if (cli.manifestTargetArg.empty()) cli.manifestTargetArg = a;
+        }
+    }
+
+    // Voice subcommand: voice <transcribe <file>|speak <text>|status> [opts]
+    if (cli.command == "voice") {
+        if (optind < argc) cli.voiceSubcommand = argv[optind++];
+        if (cli.voiceSubcommand.empty()) cli.voiceSubcommand = "status";
+        while (optind < argc) {
+            std::string a = argv[optind++];
+            auto take = [&](std::string& dst) -> bool {
+                if (optind < argc) { dst = argv[optind++]; return true; }
+                return false;
+            };
+            if (a == "--out" || a == "-o") { take(cli.voiceOut); }
+            else if (a == "--provider" || a == "-P") { take(cli.voiceProvider); }
+            else if (a == "--model" || a == "-m") { take(cli.voiceModel); }
+            else if (a == "--voice" || a == "-v") { take(cli.voiceVoice); }
+            else {
+                if (!cli.voiceTarget.empty()) cli.voiceTarget += " ";
+                cli.voiceTarget += a;
+            }
         }
     }
 

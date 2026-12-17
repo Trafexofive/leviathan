@@ -9,6 +9,7 @@
 #include "src/cli/session.hpp"
 #include "src/manifest/agent_catalog.hpp"
 #include "src/manifest/manifest_loader.hpp"
+#include "src/voice/voice.hpp"
 #include "src/providers/factory.hpp"
 #include "src/session/manager.hpp"
 #include "src/session/controller.hpp"
@@ -61,6 +62,8 @@ static int cmdHelp(const CliConfig& cli) {
 static int cmdList(const CliConfig& cli);
 static int cmdSessions(const CliConfig& cli);
 static int cmdManifest(const CliConfig& cli);
+static int cmdVoice(const CliConfig& cli);
+static int cmdVoiceRaw(int argc, char** argv);
 
 static int cmdList(const CliConfig& cli) {
     if (cli.listProviders) {
@@ -1009,6 +1012,105 @@ static int cmdManifest(const CliConfig& cli) {
               << "Try: leviathan manifest [list|validate <path>|import <path> [--to root]|"
                  "export <name> <dest>|disable <name>|enable <name>|archive <name>]\n";
     return 1;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Command: voice — STT/TTS provider abstraction CLI
+// ═══════════════════════════════════════════════════════════════════════
+static int cmdVoice(const CliConfig& cli) {
+    const std::string& sub = cli.voiceSubcommand;
+    if (sub == "status" || sub == "providers") {
+        auto stt = voice::defaultSttOptions();
+        auto tts = voice::defaultTtsOptions();
+        std::cout << "\033[1mVoice providers\033[0m\n";
+        std::cout << "  STT  " << stt.provider << "  ·  base "
+                  << (stt.baseUrl.empty() ? "(local command)" : stt.baseUrl)
+                  << "  ·  model " << stt.model << "  ·  key "
+                  << (stt.apiKey.empty() ? "not set" : "set") << "\n";
+        std::cout << "  TTS  " << tts.provider << "  ·  base "
+                  << (tts.baseUrl.empty() ? "(local command)" : tts.baseUrl)
+                  << "  ·  model " << tts.model << "  ·  voice " << tts.voice << "  ·  key "
+                  << (tts.apiKey.empty() ? "not set" : "set") << "\n";
+        std::cout << "  env: LEVIATHAN_STT_PROVIDER/BASE_URL/API_KEY/MODEL/CMD · "
+                     "LEVIATHAN_TTS_PROVIDER/BASE_URL/API_KEY/MODEL/VOICE/CMD\n";
+        return 0;
+    }
+    if (sub == "transcribe" || sub == "stt") {
+        if (cli.voiceTarget.empty()) {
+            std::cerr << "Usage: leviathan voice transcribe <audio-file> [--provider openai|command] "
+                         "[--model m]\n";
+            return 1;
+        }
+        voice::SttOptions opts;
+        opts.provider = cli.voiceProvider;
+        opts.model = cli.voiceModel;
+        auto r = voice::transcribe(cli.voiceTarget, opts);
+        if (!r.ok) {
+            std::cerr << "transcribe failed (" << r.provider << "): " << r.error << "\n";
+            return 1;
+        }
+        std::cout << r.text << "\n";
+        return 0;
+    }
+    if (sub == "speak" || sub == "tts") {
+        if (cli.voiceTarget.empty()) {
+            std::cerr << "Usage: leviathan voice speak <text> [--out file.mp3] [--provider openai|command|espeak] "
+                         "[--voice v] [--model m]\n";
+            return 1;
+        }
+        voice::TtsOptions opts;
+        opts.provider = cli.voiceProvider;
+        opts.model = cli.voiceModel;
+        opts.voice = cli.voiceVoice;
+        std::string out = cli.voiceOut;
+        if (out.empty()) out = "/tmp/leviathan-tts-" + std::to_string(::getpid()) + ".mp3";
+        auto r = voice::synthesize(cli.voiceTarget, out, opts);
+        if (!r.ok) {
+            std::cerr << "speak failed (" << r.provider << "): " << r.error << "\n";
+            return 1;
+        }
+        std::cout << r.text << "\n";
+        return 0;
+    }
+    std::cerr << "Unknown voice subcommand: " << sub << "\n"
+              << "Try: leviathan voice [status|transcribe <file>|speak <text>] [--provider p] [--model m] [--voice v] [--out file]\n";
+    return 1;
+}
+
+
+static int cmdVoiceRaw(int argc, char** argv) {
+    CliConfig cli;
+    int i = 2;
+    if (i < argc) cli.voiceSubcommand = argv[i++];
+    if (cli.voiceSubcommand.empty() || cli.voiceSubcommand == "-h" ||
+        cli.voiceSubcommand == "--help") {
+        std::cout << "leviathan voice [status|transcribe <file>|speak <text>]\n"
+                     "  transcribe <audio>  STT via openai-compatible endpoint or local command\n"
+                     "  speak <text>        TTS via openai-compatible endpoint, command, or espeak-ng\n"
+                     "  options: --provider p  --model m  --voice v  --out file\n";
+        if (cli.voiceSubcommand == "-h" || cli.voiceSubcommand == "--help") return 0;
+        cli.voiceSubcommand = "status";
+    }
+    while (i < argc) {
+        std::string a = argv[i++];
+        auto take = [&](std::string& dst) {
+            if (i < argc) dst = argv[i++];
+        };
+        if (a == "--out" || a == "-o") take(cli.voiceOut);
+        else if (a == "--provider" || a == "-P") take(cli.voiceProvider);
+        else if (a == "--model" || a == "-m") take(cli.voiceModel);
+        else if (a == "--voice" || a == "-v") take(cli.voiceVoice);
+        else if (a == "--help" || a == "-h") {
+            std::cout << "leviathan voice [status|transcribe <file>|speak <text>] "
+                         "[--provider p] [--model m] [--voice v] [--out file]\n";
+            return 0;
+        } else {
+            if (!cli.voiceTarget.empty()) cli.voiceTarget += " ";
+            cli.voiceTarget += a;
+        }
+    }
+    return cmdVoice(cli);
 }
 
 }  // namespace leviathan::cli

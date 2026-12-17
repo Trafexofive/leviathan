@@ -14,6 +14,7 @@
 #include "src/session/controller.hpp"
 #include "src/session/manager.hpp"
 #include "src/ui/chat/chat_command_catalog.hpp"
+#include "src/voice/voice.hpp"
 
 namespace leviathan::ui::chat {
 
@@ -340,7 +341,7 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
             "/copy [last|all|selection]  copy transcript text",
             "/search <query>    search transcript lines",
             "/reload [manifests|ui]  reload manifests or UI prefs",
-            "/voice [listen|speak]  stub — not implemented yet",
+            "/voice status|transcribe|speak  ·  STT/TTS providers",
             "/server [status]   stub — not implemented yet",
             "── keys ──",
             "Tab                complete slash/args to LCP (no cycle)",
@@ -805,10 +806,58 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
             out.title = "reload";
             return out;
         }
-        if (matches("/voice", nullptr)) {
-            out.title = "voice (stub)";
-            out.lines = {"voice command is not implemented yet",
-                         "no audio capture/playback is wired into the LEVIATHAN TUI"};
+        if (matches("/voice", &arg)) {
+            // STT/TTS via the shared voice abstraction (same providers as CLI).
+            std::string rest = trimCommandText(arg);
+            std::string action, payload;
+            auto sp = rest.find(' ');
+            if (sp == std::string::npos) {
+                action = rest;
+            } else {
+                action = rest.substr(0, sp);
+                payload = trimCommandText(rest.substr(sp + 1));
+            }
+            if (action.empty() || action == "status" || action == "providers") {
+                auto stt = voice::defaultSttOptions();
+                auto tts = voice::defaultTtsOptions();
+                out.title = "voice";
+                out.lines = {"STT  " + stt.provider + "  ·  " + stt.model +
+                                 (stt.apiKey.empty() ? "  ·  key missing" : "  ·  key set"),
+                             "TTS  " + tts.provider + "  ·  " + tts.model + "  ·  " +
+                                 tts.voice +
+                                 (tts.apiKey.empty() ? "  ·  key missing" : "  ·  key set"),
+                             "usage: /voice transcribe <audio>  ·  /voice speak <text>",
+                             "env: LEVIATHAN_STT_* / LEVIATHAN_TTS_* (docs/VOICE.md)"};
+                return out;
+            }
+            if (action == "transcribe" || action == "stt") {
+                if (payload.empty()) {
+                    out.title = "voice transcribe";
+                    out.lines = {"usage: /voice transcribe <audio-file>"};
+                    return out;
+                }
+                auto r = voice::transcribe(payload, {});
+                out.title = "voice transcribe";
+                if (!r.ok) out.lines = {"failed (" + r.provider + "): " + r.error};
+                else out.lines = {r.text};
+                return out;
+            }
+            if (action == "speak" || action == "tts") {
+                if (payload.empty()) {
+                    out.title = "voice speak";
+                    out.lines = {"usage: /voice speak <text>"};
+                    return out;
+                }
+                std::string outPath = "/tmp/leviathan-tts-" +
+                                      std::to_string(static_cast<long long>(::getpid())) + ".mp3";
+                auto r = voice::synthesize(payload, outPath, {});
+                out.title = "voice speak";
+                if (!r.ok) out.lines = {"failed (" + r.provider + "): " + r.error};
+                else out.lines = {"wrote " + r.text};
+                return out;
+            }
+            out.title = "voice";
+            out.lines = {"unknown action", "usage: /voice [status|transcribe <audio>|speak <text>]"};
             return out;
         }
         if (matches("/server", nullptr)) {

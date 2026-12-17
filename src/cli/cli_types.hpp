@@ -101,6 +101,11 @@ struct CliConfig {
     std::string manifestTarget;      // manifest name/path or import source
     std::string manifestTargetArg;   // destination / target root
     bool manifestFlagForce = false;  // --force/--to parsed below
+    // Voice subcommand (STT/TTS abstraction)
+    std::string voiceSubcommand;  // transcribe | speak | status
+    std::string voiceTarget;      // audio path or text
+    std::string voiceOut;         // optional output file for speak
+    std::string voiceProvider, voiceModel, voiceVoice;
 
     // Dry run
     bool dryRun = false;

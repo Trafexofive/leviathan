@@ -500,3 +500,13 @@ release is real). Repo: `Trafexofive/leviathan` (competition fork of
   dangling selection after refresh); help updated. Tested export live;
   archive crash fixed.
 - Verified Relics empty state tailored; tree header shows `tree on/flat`.
+
+## 2026-12-17 06:15 UTC — autonomous slice 2: voice abstraction
+- Added `src/voice/voice.hpp`: STT/TTS provider abstraction + implementations
+  (OpenAI-compatible HTTP via curl — Groq free tier / self-hosted endpoints;
+  command template providers for whisper.cpp/piper; espeak-ng fallback).
+- CLI `leviathan voice [status|transcribe <file>|speak <text>]` with local
+  `--out/--provider/--model/--voice` parsing (bypasses global getopt so local
+  flags work); chat `/voice status|transcribe|speak` wired to same layer.
+- docs/VOICE.md. Verified offline command-provider transcribe/speak + status/
+  help/missing-key errors; cloud path not live-probed (no quota probes).

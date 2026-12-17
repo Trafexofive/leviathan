@@ -39,6 +39,9 @@ void signalHandler(int sig) {
 int main(int argc, char* argv[]) {
     leviathan::migrateLegacyEnv();
     leviathan::migrateLegacyPaths();
+    // Voice subcommand is parsed standalone: its --out/--voice/--model flags
+    // are local to the command surface (not global CLI getopt flags).
+    if (argc >= 2 && std::string(argv[1]) == "voice") return cmdVoiceRaw(argc, argv);
     signal(SIGINT, signalHandler);
     signal(SIGTERM, signalHandler);  // atexit still runs on default-handled SIGTERM if we catch it
     signal(SIGWINCH, signalHandler);
@@ -71,6 +74,8 @@ int main(int argc, char* argv[]) {
             return cmdSessions(cli);
         if (cli.command == "manifest")
             return cmdManifest(cli);
+        if (cli.command == "voice")
+            return cmdVoice(cli);
 
         // Default: run
         return cmdRun(cli);

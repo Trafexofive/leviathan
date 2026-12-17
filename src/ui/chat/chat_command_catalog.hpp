@@ -471,7 +471,7 @@ inline const std::map<std::string, std::string>& builtinChatCommandDescriptions(
         {"/copy", "copy last | all | selection"},
         {"/search", "search transcript lines"},
         {"/reload", "reload manifests (or ui prefs)"},
-        {"/voice", "voice listen/speak (not implemented yet)"},
+        {"/voice", "voice status | transcribe <audio> | speak <text>"},
         {"/server", "server status (not implemented yet)"},
     };
     return m;
