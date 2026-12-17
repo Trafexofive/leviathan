@@ -25,6 +25,68 @@
 
 namespace leviathan {
 
+namespace {
+
+bool finalActionResultOk(const Json::Value& r) {
+    if (!r.isObject()) return false;
+    if (r.isMember("success") && !r["success"].asBool()) return false;
+    if (r.isMember("ok") && r["ok"].isBool() && !r["ok"].asBool()) return false;
+    if (r.isMember("protocol_error") && r["protocol_error"].isString() &&
+        !r["protocol_error"].asString().empty())
+        return false;
+    if (r.isMember("error")) {
+        std::string e;
+        if (r["error"].isString()) e = r["error"].asString();
+        if (!e.empty() && (!r.isMember("success") || !r["success"].asBool()))
+            return false;
+    }
+    return true;
+}
+
+std::string finalActionOutput(const Json::Value& r) {
+    if (!r.isObject()) return {};
+    static const char* kKeys[] = {"final", "final_response", "response", "output",
+                                  "content", "result", "results", "stdout", "text",
+                                  "message", "tree", "data"};
+    for (const char* k : kKeys) {
+        if (!r.isMember(k)) continue;
+        const Json::Value& v = r[k];
+        std::string s;
+        if (v.isString()) s = v.asString();
+        else if (v.isArray() || v.isObject()) {
+            if ((v.isArray() && v.empty()) || (v.isObject() && v.getMemberNames().empty()))
+                continue;
+            Json::StreamWriterBuilder w;
+            w["indentation"] = "";
+            s = Json::writeString(w, v);
+        } else if (v.isBool() || v.isNumeric()) {
+            s = v.toStyledString();
+        }
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' '))
+            s.pop_back();
+        size_t a = s.find_first_not_of(" \t\n\r");
+        if (a != std::string::npos) return s.substr(a);
+    }
+    // Structured tool result without a text key: serialize non-metadata fields.
+    static const std::set<std::string> meta = {"success", "exit", "exit_code", "signal",
+                                               "ms", "_elapsed_ms", "timed_out",
+                                               "stdout_truncated", "stderr_truncated",
+                                               "truncated"};
+    Json::Value slim(Json::objectValue);
+    for (auto it = r.begin(); it != r.end(); ++it) {
+        std::string k = it.key().asString();
+        if (!meta.count(k)) slim[k] = *it;
+    }
+    if (!slim.getMemberNames().empty()) {
+        Json::StreamWriterBuilder w;
+        w["indentation"] = "";
+        return Json::writeString(w, slim);
+    }
+    return {};
+}
+
+}  // namespace
+
 std::string Agent::runLoop(AgentContext &ctx) {
     // TlsRunGuard in prompt() already armed this agent's RunControl.
     // g_hardKill (SIGINT/SIGTERM) is left alone.
@@ -381,8 +443,14 @@ std::string Agent::runLoop(AgentContext &ctx) {
         thoughtOutput_.clear();
         ProtocolStreamState st;
         st.runEpochStart = runEpochStart;
+        // Action final="true" requests: (id -> execution mode).
+        std::map<std::string, protocol::ExecutionMode> genFinalRequested;
+        bool actionFinalized = false;
 
-        parser.onEvent([this, &ctx, &st](const protocol::TokenEvent &ev) {
+        parser.onEvent([this, &ctx, &st, &genFinalRequested](const protocol::TokenEvent &ev) {
+            if (ev.action && ev.action->final) {
+                genFinalRequested[ev.action->id] = ev.action->mode;
+            }
             handleProtocolEvent(ctx, st, ev);
         });
 
@@ -476,6 +544,77 @@ std::string Agent::runLoop(AgentContext &ctx) {
 
         // Determine completion
         auto results = parser.allResults();
+
+        // Action final="true": a terminal action must be sync, succeed, and
+        // produce non-empty output. Only then does its output become the final
+        // response; failures/empty/multiple/async final actions are rejected
+        // loudly and the turn continues so the model can recover/close.
+        if (!genFinalRequested.empty()) {
+            std::string reject;
+            std::string finalizedId;
+            std::string output;
+            if (genFinalRequested.size() > 1) {
+                reject = "multiple actions requested final=true (" +
+                         std::to_string(genFinalRequested.size()) +
+                         "); emit at most one terminal action";
+            } else {
+                const auto& kv = *genFinalRequested.begin();
+                finalizedId = kv.first;
+                auto rit = results.find(finalizedId);
+                if (kv.second != protocol::ExecutionMode::SYNC) {
+                    reject = "final=true requires mode=\"sync\" (action #" + finalizedId +
+                             " was async/fire_and_forget)";
+                    finalizedId.clear();
+                } else if (rit == results.end()) {
+                    reject = "final=true action #" + finalizedId + " produced no result";
+                    finalizedId.clear();
+                } else if (!finalActionResultOk(rit->second)) {
+                    reject = "final=true action #" + finalizedId +
+                             " failed; turn not finalized (fix or emit a final response)";
+                    finalizedId.clear();
+                } else {
+                    output = finalActionOutput(rit->second);
+                    if (output.empty()) {
+                        reject = "final=true action #" + finalizedId +
+                                 " produced empty output; terminal actions must output text/result";
+                        finalizedId.clear();
+                    }
+                }
+            }
+            if (!reject.empty()) {
+                emit.harness("FINAL_ACTION_REJECTED", reject, "runtime");
+                history_.push_back(
+                    "System: <harness kind=\"final_action_rejected\">\n" + reject +
+                    "\nThe turn is still live. Emit a normal follow-up action or "
+                    "<response final=\"true\"> with the answer.\n</harness>");
+            } else {
+                // Replace any premature model response with the action's output.
+                responseOutput_ = output;
+                st.taskComplete = true;
+                actionFinalized = true;
+                bool replaced = false;
+                protocol_.mutate([&](std::vector<ProtocolEvent>& evs) {
+                    for (size_t i = evs.size(); i > runEpochStart;) {
+                        --i;
+                        if (evs[i].kind == ProtocolEventKind::RESPONSE) {
+                            evs[i].text = output;
+                            replaced = true;
+                            break;
+                        }
+                    }
+                    if (!replaced)
+                        evs.push_back({ProtocolEventKind::RESPONSE, output, {}, {}});
+                });
+                const std::string needle = "Agent: " + output;
+                if (history_.empty() || history_.back() != needle)
+                    history_.push_back(needle);
+                emit.heartbeat(true);
+                emit.harness("ACTION_FINALIZED",
+                             "terminal action #" + finalizedId +
+                                 " → final response (" + std::to_string(output.size()) + "B)",
+                             "runtime");
+            }
+        }
 
         if (!silenceTerminal_ && (ctx.debug || ctx.verbose)) {
             std::cerr << " | actions=" << results.size()
@@ -664,7 +803,7 @@ std::string Agent::runLoop(AgentContext &ctx) {
 
         // Never force a follow-up after finalization — that turn is one-shot.
         bool forceResultFollowup =
-            !state.finalizationTurn && st.taskComplete && !results.empty() &&
+            !state.finalizationTurn && !actionFinalized && st.taskComplete && !results.empty() &&
             iterationRawOutput.find("<action") != std::string::npos;
 
         // If the model emits action(s) and a final response in the same

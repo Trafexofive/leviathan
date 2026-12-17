@@ -207,7 +207,7 @@ void Agent::handleProtocolEvent(AgentContext &ctx, ProtocolStreamState &st,
         if (ev.action->params.isObject()) {
             static const std::unordered_set<std::string> reserved =
                 {"type", "name",       "id",
-                 "mode", "depends_on", "timeout"};
+                 "mode", "depends_on", "timeout", "final"};
             for (const auto &key :
                  ev.action->params.getMemberNames()) {
                 if (reserved.count(key))
@@ -218,6 +218,7 @@ void Agent::handleProtocolEvent(AgentContext &ctx, ProtocolStreamState &st,
                     Json::writeString(aw, ev.action->params[key]);
             }
         }
+        if (ev.action->final) modifiers["final"] = "true";
         ProtocolAction protocolAction{
             typeStr,           ev.action->name, ev.action->id, body,
             modeStr == "sync", modeStr,         modifiers};

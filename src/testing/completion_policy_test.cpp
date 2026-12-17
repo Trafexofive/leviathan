@@ -321,6 +321,95 @@ void test_plan_todo_and_context_tools() {
           "context_compact returns fired/note");
 }
 
+void test_action_final_semantics() {
+    // Tool final="true" with successful non-empty output finalizes immediately
+    // with that output; no extra model generation is consumed.
+    {
+        auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+            "<action type=\"tool\" name=\"ask_tool\" id=\"fin_ok\" final=\"true\">"
+            "{\"questions\":[{\"id\":\"q\",\"type\":\"text\",\"title\":\"x\"}]}</action>",
+            "<response final=\"true\">SHOULD_NOT_RUN</response>",
+        });
+        Agent agent(baseCfg("normal"), sp);
+        agent.setAskToolHandler([](const Json::Value&) {
+            Json::Value r(Json::objectValue);
+            r["success"] = true;
+            Json::Value results(Json::objectValue);
+            results["answer"] = "FINAL_FROM_ACTION";
+            r["results"] = results;
+            return r;
+        });
+        std::string out = agent.prompt("go", "", true);
+        CHECK(out.find("FINAL_FROM_ACTION") != std::string::npos,
+              "action final=true returns action output as final response");
+        CHECK(out.find("SHOULD_NOT_RUN") == std::string::npos &&
+                  sp->remaining() == 1,
+              "action final=true ends turn without another model generation");
+    }
+    // Failed final action must NOT finalize; turn continues and can recover.
+    {
+        auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+            "<action type=\"tool\" name=\"ask_tool\" id=\"fin_bad\" final=\"true\">"
+            "{\"questions\":[{\"id\":\"q\",\"type\":\"text\",\"title\":\"x\"}]}</action>",
+            "<response final=\"true\">RECOVERED_AFTER_FAIL</response>",
+        });
+        Agent agent(baseCfg("normal"), sp);
+        agent.setAskToolHandler([](const Json::Value&) {
+            Json::Value r(Json::objectValue);
+            r["success"] = false;
+            r["error"] = "boom";
+            return r;
+        });
+        std::string out = agent.prompt("go", "", true);
+        CHECK(out.find("RECOVERED_AFTER_FAIL") != std::string::npos,
+              "failed final action does not end turn");
+        bool sawReject = false;
+        for (const auto& h : agent.history())
+            if (h.find("final_action_rejected") != std::string::npos) sawReject = true;
+        CHECK(sawReject, "failed final action emits final_action_rejected harness");
+    }
+    // Async final="true" rejected (cannot finalize before sync output).
+    {
+        auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+            "<action type=\"tool\" name=\"ask_tool\" id=\"fin_async\" mode=\"async\" final=\"true\">"
+            "{\"questions\":[{\"id\":\"q\",\"type\":\"text\",\"title\":\"x\"}]}</action>",
+            "<response final=\"true\">AFTER_ASYNC_REJECT</response>",
+        });
+        Agent agent(baseCfg("normal"), sp);
+        agent.setAskToolHandler([](const Json::Value&) {
+            Json::Value r(Json::objectValue);
+            r["success"] = true;
+            r["results"] = Json::Value(Json::objectValue);
+            r["results"]["answer"] = "async";
+            return r;
+        });
+        std::string out = agent.prompt("go", "", true);
+        CHECK(out.find("AFTER_ASYNC_REJECT") != std::string::npos,
+              "async final=true is rejected and turn continues");
+    }
+    // Multiple final=true actions rejected.
+    {
+        auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+            "<action type=\"tool\" name=\"ask_tool\" id=\"fin_a\" final=\"true\">"
+            "{\"questions\":[{\"id\":\"a\",\"type\":\"text\",\"title\":\"a\"}]}</action>"
+            "<action type=\"tool\" name=\"ask_tool\" id=\"fin_b\" final=\"true\">"
+            "{\"questions\":[{\"id\":\"b\",\"type\":\"text\",\"title\":\"b\"}]}</action>",
+            "<response final=\"true\">AFTER_MULTI_REJECT</response>",
+        });
+        Agent agent(baseCfg("normal"), sp);
+        agent.setAskToolHandler([](const Json::Value&) {
+            Json::Value r(Json::objectValue);
+            r["success"] = true;
+            r["results"] = Json::Value(Json::objectValue);
+            r["results"]["answer"] = "multi";
+            return r;
+        });
+        std::string out = agent.prompt("go", "", true);
+        CHECK(out.find("AFTER_MULTI_REJECT") != std::string::npos,
+              "multiple final=true actions rejected and turn continues");
+    }
+}
+
 void test_apply_patch_and_context_yank() {
     namespace fs = std::filesystem;
     fs::path dir = fs::temp_directory_path() / ("lev_patch_test_" + std::to_string(::getpid()));
@@ -426,6 +515,7 @@ int main() {
     test_autonomous_refires_past_cap_and_stalls();
     test_autonomous_continues_after_provider_error();
     test_plan_todo_and_context_tools();
+    test_action_final_semantics();
     test_apply_patch_and_context_yank();
     test_background_exec_sessions();
     std::cout << passed << " passed, " << failed << " failed\n";

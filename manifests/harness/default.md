@@ -164,6 +164,38 @@ Typical surfaces (names may vary by manifest):
   the next generation must contain a valid tag. If a tag was truncated, re-emit
   a short valid action with a new id; do not paste malformed XML.
 
+## Terminal actions: `final="true"` on an `<action>`
+
+Any action type (`tool`, `agent`, `feed`, `relic`, `workflow`) accepts the
+reserved control attribute `final="true"` (never passed as a tool param). It
+declares: **after this action finishes sync, use its output as the final answer
+and end the turn**.
+
+Rules and nuance:
+- **It still has to output.** Terminal actions must be `mode="sync"` and succeed
+  with non-empty output (text or non-empty structured result). Empty output,
+  tool failure/`success:false`, and error results do NOT finalize; runtime emits
+  `final_action_rejected` and the turn stays live for recovery.
+- **At most one final action per generation.** Multiple `final="true"` actions
+  are rejected (turn continues) — batch other work as normal actions in the same
+  generation and mark only the terminal one.
+- **No async/fire_and_forget final.** Async cannot prove output exists before
+  finalizing; runtime rejects it and continues. Use sync for the terminal step.
+- **No `<response final="true">` alongside an action** — same rule as before.
+- **Agent `final="true"`** joins the child, requires the child's non-empty final
+  output, and returns it as the parent's final response. **Tool/feed/relic**
+  output becomes the final response (e.g. `context_analyze final="true"` or a
+  script whose stdout is the deliverable). Workflow requires non-empty result.
+- Prefer `<response final="true">` when you want to synthesize/summarize; use
+  action `final="true"` when the action's output IS the final deliverable.
+
+Example (terminal tool action):
+```
+<action type="tool" name="exec" id="last" final="true">{"command":"./verify.sh"}</action>
+```
+If `./verify.sh` fails, the result `ok="false"` arrives and the turn continues;
+do not treat a failed terminal action as done.
+
 ## Worked examples
 
 ### 1) Parallel recon (one generation)

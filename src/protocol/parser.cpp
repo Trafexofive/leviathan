@@ -804,10 +804,18 @@ std::shared_ptr<ParsedAction> Parser::buildAction(const std::string& json,
             action->dependsOn.push_back(*it);
     }
 
+    // Action final="true": terminal action — must be sync, succeed with
+    // non-empty output; runtime finalizes only after that output exists.
+    auto finalIt = attrs.find("final");
+    if (finalIt != attrs.end()) {
+        const std::string& fv = finalIt->second;
+        action->final = (fv == "true" || fv == "1" || fv == "yes" || fv == "on");
+    }
+
     // Extra XML attrs become scalar params. Reserved protocol attrs stay structural.
     Json::Value attrParams(Json::objectValue);
-    static const std::unordered_set<std::string> reservedAttrs = {"type", "name",       "id",
-                                                                  "mode", "depends_on", "timeout"};
+    static const std::unordered_set<std::string> reservedAttrs = {"type", "name", "id", "mode",
+                                                                  "depends_on", "timeout", "final"};
     auto attrScalar = [](const std::string& value) -> Json::Value {
         if (value == "true")
             return Json::Value(true);

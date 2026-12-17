@@ -914,3 +914,22 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   context_discover/imports tree fixed; thinking switch reflected in manifest;
   no stoppage autonomous; protocol revision; input_schema; session IDs; manifests-lab
   opt-in; competition deadline 2026-12-18 23:59 PT operator-gated.
+
+## 2026-12-17 22:55 UTC — chat prefix cleanup + action final="true" semantics
+- Chat rendering: removed uppercase type prefixes (TOOL/AGENT/FEED/RELIC/
+  WORKFLOW/ACTION/THOUGHT/STATUS/RAW/ERROR/LEDGER/RESULT); headers start with
+  action name or subtle glyph (… thought, ✓/✗ result, ⚠/⏱/⏹/↺/▣/⟹/· status,
+  ~ raw, ≡ ledger) with color/rail carrying kind. Chat block classification /
+  header wrap / line styles updated to token-based classification. Result body
+  no longer duplicates timing/bytes meta line (header owns it).
+- Action final="true" semantics: parser reserves `final` (ParsedAction.final),
+  protocol modifiers/UI meta chip `final`; loop validates sync + success +
+  non-empty output, rejects multiple/async/failure/empty with
+  `final_action_rejected` harness and keeps turn live, finalizes with action
+  output (tool/feed/relic/agent/workflow) and ends turn without another
+  generation; replaces premature response. Harness prompt documents contract.
+  Tests: completion-policy 64/64, ui-model all passed, install OK.
+- Operator TODO added: built-in self-manifest CRUD tools (own module scope,
+  safety/validation/backup/diff, built-in reload/hot-reload tool) and built-in
+  manifest version control / disaster recovery (checkpoints, history/diff,
+  restore, git integration).

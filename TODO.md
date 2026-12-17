@@ -128,3 +128,24 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       shared_ptr/locking; P1s: waitForActions cancellation, retry reset wiping
       protocol/idempotency, async action races, dedup scoping, stoi guards,
       flush EOF. Add tests per finding.
+
+- [ ] **Built-in self-manifest CRUD tools** (operator 2026-12-17 22:50):
+      give agents first-class builtins to CRUD their OWN manifest module
+      (agent.yml, tools/workflows/feeds/relics/agents, prompts/harness/persona,
+      module-local files) — not just global path edits. Configurable/safe:
+      scoped to own module (or explicit allow-list), write-mode/sandbox gates,
+      schema validation before write, atomic backup/rollback, clear diff/
+      preview, no silent overwrite. Include builtin **reload / hot-reload**
+      tool so manifest edits can validate + apply live (agent config, imports,
+      tools/agents/catalog) without restarting the process; report what
+      reloaded/failed and keep previous state on validation failure.
+
+- [ ] **Built-in manifest version control / disaster recovery** (operator
+      2026-12-17 22:50): let the harness version-control manifest modules
+      straight from tools to prevent data loss/catastrophe. Automatic
+      checkpoint/snapshot before mutations, human-readable history/diff, and
+      safe restore/rollback; optional git-backed commit/status/branch/restore
+      integration on the manifests repo (or module-local VCS), atomic and
+      recoverable even if the agent corrupts/deletes files mid-run. Expose
+      tools (e.g. manifest_vcs status/diff/checkpoint/log/restore/commit) with
+      safety gates and tests for corrupt-manifest recovery.

@@ -35,6 +35,7 @@ struct ParsedAction {
     std::string content;  // text-only body (non-JSON, used by agent/relic)
     std::vector<std::string> dependsOn;
     int timeout = 0;
+    bool final = false;  // action final="true": finalize turn after sync output
 };
 
 struct ParsedResponse {
