@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "../manifest/mini_yaml.hpp"
+#include "../manifest/yaml_json.hpp"
 #include "../utils/process.hpp"
 #include "feed.hpp"
 
@@ -35,6 +36,8 @@ struct ManifestFeedTool {
     std::string buildCommand;
     std::string buildCwd;
     std::string buildOutput;
+    std::string inputSchema;   // optional JSON schema
+    std::string outputSchema;
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -267,6 +270,12 @@ class FeedEngine {
         if (runtime.empty())
             runtime = "builtin";
 
+        // Feed-level schemas (parsed + retained for prompt/UI introspection).
+        std::string feedInputSchema =
+            yamlSchemaToString(ManifestYaml::find(root, "input_schema"));
+        std::string feedOutputSchema =
+            yamlSchemaToString(ManifestYaml::find(root, "output_schema"));
+
         // Parse the optional `tools:` block. Manifest-declared feed tools are
         // stored separately and are NOT advertised to the model until a runtime
         // handler exists for them. That keeps the prompt truthful and lets
@@ -284,6 +293,10 @@ class FeedEngine {
                 if (tool.name.empty() && entry.key == "name")
                     tool.name = entry.value;
                 tool.description = ManifestYaml::get(entry, "description");
+                tool.inputSchema =
+                    yamlSchemaToString(ManifestYaml::find(entry, "input_schema"));
+                tool.outputSchema =
+                    yamlSchemaToString(ManifestYaml::find(entry, "output_schema"));
                 tool.runtime = ManifestYaml::get(entry, "runtime", runtime);
                 tool.entrypoint = ManifestYaml::get(entry, "entrypoint");
                 if (auto* buildNode = ManifestYaml::find(entry, "build")) {
@@ -297,6 +310,8 @@ class FeedEngine {
         }
 
         mr.name = name;
+        if (!feedInputSchema.empty()) feedInputSchemas_[name] = feedInputSchema;
+        if (!feedOutputSchema.empty()) feedOutputSchemas_[name] = feedOutputSchema;
 
         // Record any manifest-declared tools on the engine so callers can
         // retrieve them later (e.g. for prompt wiring + runtime binding).
@@ -437,7 +452,7 @@ class FeedEngine {
             if (feed.hasTool(tool.name))
                 continue;  // C++-registered handler wins.
 
-            feed.registerToolSpec({tool.name, tool.description});
+            feed.registerToolSpec({tool.name, tool.description, tool.inputSchema, tool.outputSchema});
 
             std::filesystem::path entrypointPath;
             if (!tool.entrypoint.empty())
@@ -474,6 +489,15 @@ class FeedEngine {
 
     /// Manifest-declared tools for a feed. Empty for feeds with no `tools:` block
     /// or for feeds loaded before this slice shipped.
+    std::string feedInputSchema(const std::string& name) const {
+        auto it = feedInputSchemas_.find(name);
+        return it == feedInputSchemas_.end() ? std::string() : it->second;
+    }
+    std::string feedOutputSchema(const std::string& name) const {
+        auto it = feedOutputSchemas_.find(name);
+        return it == feedOutputSchemas_.end() ? std::string() : it->second;
+    }
+
     std::vector<ManifestFeedTool> feedManifestTools(const std::string& name) const {
         auto it = manifestFeedTools_.find(name);
         if (it == manifestFeedTools_.end())
@@ -484,6 +508,8 @@ class FeedEngine {
    private:
     std::map<std::string, Feed> feeds_;
     std::map<std::string, std::vector<ManifestFeedTool>> manifestFeedTools_;
+    std::map<std::string, std::string> feedInputSchemas_;
+    std::map<std::string, std::string> feedOutputSchemas_;
     std::thread refreshThread_;
 
     // ── Script execution helpers (kept for manifest loading) ──

@@ -22,6 +22,20 @@
 
 namespace leviathan {
 
+namespace {
+inline std::string xmlTextEsc(const std::string& s) {
+    std::string o;
+    o.reserve(s.size());
+    for (char c : s) {
+        if (c == '&') o += "&amp;";
+        else if (c == '<') o += "&lt;";
+        else if (c == '>') o += "&gt;";
+        else o += c;
+    }
+    return o;
+}
+}  // namespace
+
 std::string Agent::buildSystemPrompt(const AgentContext &ctx) const {
     std::ostringstream ss;
 
@@ -218,15 +232,56 @@ std::string Agent::buildSystemPrompt(const AgentContext &ctx) const {
     if (!relics_.empty()) {
         ss << "    <relics>\n";
         for (auto &name : relics_) {
-            ss << "        <relic name=\"" << xmlAttr(name) << "\"/>\n";
+            auto* r = relics::Reliquary::instance().find(name);
+            const std::string in = r ? r->inputSchema() : std::string();
+            const std::string out = r ? r->outputSchema() : std::string();
+            if (in.empty() && out.empty()) {
+                ss << "        <relic name=\"" << xmlAttr(name) << "\"/>\n";
+            } else {
+                ss << "        <relic name=\"" << xmlAttr(name) << "\">\n";
+                if (!in.empty())
+                    ss << "            <input_schema>" << xmlTextEsc(in)
+                       << "</input_schema>\n";
+                if (!out.empty())
+                    ss << "            <output_schema>" << xmlTextEsc(out)
+                       << "</output_schema>\n";
+                ss << "        </relic>\n";
+            }
         }
         ss << "    </relics>\n";
     }
 
     if (!feedNames().empty()) {
         ss << "    <feeds>\n";
+        auto& eng = feeds::FeedEngine::instance();
         for (const auto &name : feedNames()) {
-            ss << "        <feed name=\"" << xmlAttr(name) << "\"/>\n";
+            const std::string in = eng.feedInputSchema(name);
+            const std::string out = eng.feedOutputSchema(name);
+            const auto tools = eng.feedManifestTools(name);
+            if (in.empty() && out.empty() && tools.empty()) {
+                ss << "        <feed name=\"" << xmlAttr(name) << "\"/>\n";
+            } else {
+                ss << "        <feed name=\"" << xmlAttr(name) << "\">\n";
+                if (!in.empty())
+                    ss << "            <input_schema>" << xmlTextEsc(in)
+                       << "</input_schema>\n";
+                if (!out.empty())
+                    ss << "            <output_schema>" << xmlTextEsc(out)
+                       << "</output_schema>\n";
+                for (const auto& tool : tools) {
+                    ss << "            <tool name=\"" << xmlAttr(tool.name) << "\"";
+                    if (!tool.description.empty())
+                        ss << " desc=\"" << xmlAttr(tool.description) << "\"";
+                    if (tool.inputSchema.empty()) {
+                        ss << "/>\n";
+                    } else {
+                        ss << ">\n                <input_schema>"
+                           << xmlTextEsc(tool.inputSchema)
+                           << "</input_schema>\n            </tool>\n";
+                    }
+                }
+                ss << "        </feed>\n";
+            }
         }
         ss << "    </feeds>\n";
     }
@@ -417,8 +472,15 @@ std::string Agent::buildDynamicContextPrompt() const {
             if (specIt != toolSpecs.end() && !specIt->second.empty()) {
                 ss << "    <tools>\n";
                 for (const auto &spec : specIt->second) {
-                    ss << "      <tool name=\"" << spec.name
-                       << "\" description=\"" << spec.description << "\"/>\n";
+                    if (spec.inputSchema.empty()) {
+                        ss << "      <tool name=\"" << spec.name
+                           << "\" description=\"" << xmlAttr(spec.description) << "\"/>\n";
+                    } else {
+                        ss << "      <tool name=\"" << spec.name
+                           << "\" description=\"" << xmlAttr(spec.description) << "\">\n"
+                           << "        <input_schema>" << xmlTextEsc(spec.inputSchema)
+                           << "</input_schema>\n      </tool>\n";
+                    }
                 }
                 ss << "    </tools>\n";
             }

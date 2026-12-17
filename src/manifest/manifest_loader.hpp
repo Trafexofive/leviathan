@@ -1100,6 +1100,8 @@ class ManifestLoader {
                     td.inputType = schema.inputType.empty() ? "json" : schema.inputType;
                     td.textParam = schema.textParam;
                     td.timeoutSec = schema.timeoutSec;
+                    td.inputSchema = schema.inputSchema;
+                    td.outputSchema = schema.outputSchema;
                     if (!schema.runtime.empty() && !schema.entrypoint.empty()) {
                         td.isNative = false;
                         td.scriptRuntime = schema.runtime;
@@ -1152,6 +1154,8 @@ class ManifestLoader {
                                 schema.inputType.empty() ? "json" : schema.inputType;
                             td.textParam = schema.textParam;
                             td.timeoutSec = schema.timeoutSec;
+                    td.inputSchema = schema.inputSchema;
+                    td.outputSchema = schema.outputSchema;
                             td.isNative = false;
                             td.scriptRuntime = schema.runtime;
                             td.scriptPath =
@@ -1211,6 +1215,8 @@ class ManifestLoader {
                     td.description = schema.description;
                     td.inputType = schema.inputType.empty() ? "json" : schema.inputType;
                     td.textParam = schema.textParam;
+                    td.inputSchema = schema.inputSchema;
+                    td.outputSchema = schema.outputSchema;
                     agent.addTool(tools::Tool(td));
                 }
             } else {
@@ -1796,10 +1802,13 @@ class ManifestLoader {
 
         // Parse input/output schemas as JSON strings
         auto* inputNode = ManifestYaml::find(root, "input_schema");
+        if (!inputNode) inputNode = ManifestYaml::find(root, "schema");
+        if (!inputNode) inputNode = ManifestYaml::find(root, "params_schema");
         if (inputNode)
             s.inputSchema = nodeToJson(*inputNode);
 
         auto* outputNode = ManifestYaml::find(root, "output_schema");
+        if (!outputNode) outputNode = ManifestYaml::find(root, "result_schema");
         if (outputNode)
             s.outputSchema = nodeToJson(*outputNode);
 

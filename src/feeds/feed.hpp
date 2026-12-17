@@ -38,6 +38,8 @@ using FeedToolFn = std::function<Json::Value(const Json::Value&)>;
 struct FeedToolSpec {
     std::string name;
     std::string description;
+    std::string inputSchema;   // compact JSON schema
+    std::string outputSchema;  // compact JSON schema
 };
 
 // ═══════════════════════════════════════════════════════════════════════════

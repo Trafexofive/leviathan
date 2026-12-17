@@ -805,3 +805,22 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   iteration-cap test pre-existing FAIL (history harness-limit assertion, not
   diagnosed yet).
 - **TODO operator**: sessions page yank session reference (`y`) + session refs.
+
+## 2026-12-17 21:00 UTC — schema regression checks + feeds/relics input_schema + autonomous policy/UI
+- Added src/manifest/yaml_json.hpp; tool input_schema/output_schema now also
+  accept aliases schema/params_schema/result_schema, copied onto ToolDef and
+  serialized in Tool::toJson. Regression guard test covers tree input_schema
+  (name: main, required:[path], properties).
+- Feeds: loadFeedManifest parses feed-level + per-tool input_schema/output_schema;
+  FeedEngine exposes feedInputSchema/outputSchema; prompt <feeds> renders
+  input_schema/output_schema (and manifest tool schemas).
+- Relics: DockerRelicDef parses input_schema/output_schema/endpoints; Relic base
+  has virtual inputSchema/outputSchema; DockerManagedRelic implements; prompt
+  <relics> renders schemas; toJson includes them. Tests 19/19 catalog.
+- Sessions page: SESSION ID column + full id in detail/medium rows; y yanks id;
+  /session auto-copies id + /session id/copy/yank; tests added.
+- Chat footer: auto idle 3 rows; row1 engineers metadata (turn/iter/mode/think/
+  sess), expanded rows mode/temp/top_p/maxtok/sess; row4 full session id.
+- XML params generic renderer fixes, autonomous continuation always-on in
+  autonomous mode; verified XML action end-to-end + refire with fake ollama.
+- Default manifest mode: autonomous (operator provider edits preserved).

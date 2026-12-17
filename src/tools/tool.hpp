@@ -183,6 +183,8 @@ class Tool {
         j["description"] = def_.description;
         j["is_native"] = def_.isNative;
         j["input_type"] = def_.inputType;
+        if (!def_.inputSchema.empty()) j["input_schema"] = def_.inputSchema;
+        if (!def_.outputSchema.empty()) j["output_schema"] = def_.outputSchema;
         if (!def_.scriptRuntime.empty())
             j["runtime"] = def_.scriptRuntime;
         if (!def_.buildCommand.empty()) {

@@ -8,6 +8,7 @@
 #include <json/json.h>
 
 #include "../manifest/mini_yaml.hpp"
+#include "../manifest/yaml_json.hpp"
 #include "../utils/process.hpp"
 #include <unistd.h>
 
@@ -36,6 +37,8 @@ struct DockerRelicDef {
     std::string projectName;  // optional docker compose project name
     std::string healthPath = "/health";
     std::vector<std::string> endpoints;
+    std::string inputSchema;
+    std::string outputSchema;
 };
 
 // ── Dispatch result ──
@@ -76,6 +79,13 @@ class DockerRelicDispatcher {
         def.envFile = ManifestYaml::get(root, "env_file");
         def.projectName = ManifestYaml::get(root, "project_name");
         def.healthPath = ManifestYaml::get(root, "health_path", "/health");
+        def.inputSchema = yamlSchemaToString(ManifestYaml::find(root, "input_schema"));
+        def.outputSchema = yamlSchemaToString(ManifestYaml::find(root, "output_schema"));
+        if (auto* eps = ManifestYaml::find(root, "endpoints")) {
+            def.endpoints.clear();
+            for (const auto& c : eps->children)
+                if (!c.value.empty()) def.endpoints.push_back(c.value);
+        }
         std::string portStr = ManifestYaml::get(root, "port", "0");
         if (!portStr.empty()) {
             try {

@@ -559,8 +559,8 @@ test-generation-cut: $(GENERATION_CUT_TEST_BIN)
 MANIFEST_CATALOG_TEST_SRC := src/testing/manifest_catalog_test.cpp
 MANIFEST_CATALOG_TEST_BIN := $(BUILD_DIR)/manifest-catalog-test
 
-$(MANIFEST_CATALOG_TEST_BIN): $(MANIFEST_CATALOG_TEST_SRC) src/manifest/agent_catalog.hpp
-	$(CXX) $(CXXFLAGS) $(MANIFEST_CATALOG_TEST_SRC) -o $@ $(LDFLAGS)
+$(MANIFEST_CATALOG_TEST_BIN): $(OBJS) $(MANIFEST_CATALOG_TEST_SRC) src/manifest/agent_catalog.hpp
+	$(CXX) $(CXXFLAGS) $(MANIFEST_CATALOG_TEST_SRC) $(filter-out $(BUILD_DIR)/main.o,$(OBJS)) -o $@ $(LDFLAGS)
 
 test-manifest-catalog: $(MANIFEST_CATALOG_TEST_BIN)
 	./$(MANIFEST_CATALOG_TEST_BIN)

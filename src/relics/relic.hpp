@@ -51,6 +51,10 @@ class Relic {
     /// List of supported endpoints (e.g., "record", "query", "save", "load")
     virtual std::vector<std::string> endpoints() const = 0;
 
+    /// Optional JSON schemas declared in relic.yml (input_schema/output_schema).
+    virtual std::string inputSchema() const { return {}; }
+    virtual std::string outputSchema() const { return {}; }
+
     /// Handle a request. `endpoint` is the operation name (e.g., "record"),
     /// `params` contains the request parameters.
     virtual RelicResult handle(const std::string& endpoint, const Json::Value& params) = 0;
@@ -69,6 +73,8 @@ class Relic {
         for (const auto& e : endpoints())
             eps.append(e);
         j["endpoints"] = eps;
+        if (!inputSchema().empty()) j["input_schema"] = inputSchema();
+        if (!outputSchema().empty()) j["output_schema"] = outputSchema();
         return j;
     }
 };

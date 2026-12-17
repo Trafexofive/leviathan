@@ -3,6 +3,11 @@
 #include <string>
 
 #include "src/manifest/agent_catalog.hpp"
+#include "src/manifest/manifest_loader.hpp"
+#include "src/feeds/feed_engine.hpp"
+#include "src/relics/docker_dispatcher.hpp"
+#include <fstream>
+#include <filesystem>
 
 using namespace leviathan::catalog;
 
@@ -66,6 +71,84 @@ int main() {
     // Empty placeholder dirs must not be the only root when a real tree exists.
     auto roots = manifestsSearchRoots("");
     CHECK(!roots.empty(), "default search finds at least one root via cwd/binary");
+
+    {
+        // input_schema regression guard: tools with named schema block retain
+        // name/required/properties through YAML→JSON→prompt conversion.
+        auto tree = leviathan::ManifestLoader::loadToolManifest("manifests/tools/tree/tool.yml");
+        CHECK(tree.inputSchema.find("\"name\":\"main\"") != std::string::npos,
+              "tree input_schema preserves name: main");
+        CHECK(tree.inputSchema.find("\"required\":[\"path\"]") != std::string::npos,
+              "tree input_schema preserves required:[path]");
+        CHECK(tree.inputSchema.find("\"max_depth\"") != std::string::npos,
+              "tree input_schema preserves properties");
+
+        namespace fs = std::filesystem;
+        fs::path tmp = fs::temp_directory_path() / "leviathan-schema-test";
+        fs::remove_all(tmp);
+        fs::create_directories(tmp);
+        {
+            std::ofstream f(tmp / "feed.yml");
+            f << R"YAML(kind: Feed
+name: schema_feed
+runtime: builtin
+input_schema:
+  type: object
+  required: [query]
+  properties:
+    query: {type: string}
+output_schema:
+  type: object
+  properties:
+    items: {type: array}
+tools:
+  - name: refresh
+    description: refresh it
+    input_schema:
+      type: object
+      properties:
+        force: {type: boolean, default: false}
+)YAML";
+        }
+        auto* fe = &leviathan::feeds::FeedEngine::instance();
+        fe->loadFeedManifest((tmp / "feed.yml").string());
+        CHECK(fe->feedInputSchema("schema_feed").find("\"required\":[\"query\"]") != std::string::npos,
+              "feed input_schema parsed");
+        CHECK(fe->feedOutputSchema("schema_feed").find("\"items\"") != std::string::npos,
+              "feed output_schema parsed");
+        auto ftools = fe->feedManifestTools("schema_feed");
+        CHECK(!ftools.empty() && ftools[0].inputSchema.find("\"force\"") != std::string::npos,
+              "feed tool input_schema parsed");
+        {
+            fs::path rd = tmp / "relic";
+            fs::create_directories(rd);
+            std::ofstream f(rd / "relic.yml");
+            f << R"YAML(kind: Relic
+name: schema_relic
+mode: remote
+summary: schema test
+input_schema:
+  type: object
+  properties:
+    target: {type: string}
+output_schema:
+  type: object
+  properties:
+    ok: {type: boolean}
+endpoints: [ping, health]
+)YAML";
+            f.close();
+            leviathan::relics::DockerRelicDef def;
+            CHECK(leviathan::relics::DockerRelicDispatcher::loadDefFromDir(rd.string(), def),
+                  "relic manifest loads");
+            CHECK(def.inputSchema.find("\"target\"") != std::string::npos,
+                  "relic input_schema parsed");
+            CHECK(def.outputSchema.find("\"ok\"") != std::string::npos,
+                  "relic output_schema parsed");
+            CHECK(def.endpoints.size() == 2, "relic endpoints parsed");
+        }
+        fs::remove_all(tmp);
+    }
 
     std::cout << passed << " passed, " << failed << " failed\n";
     std::cout << "  (debug) manifests=" << all.size() << " agents=" << agents

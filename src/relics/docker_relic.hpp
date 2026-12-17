@@ -44,6 +44,8 @@ class DockerManagedRelic : public Relic {
     std::vector<std::string> endpoints() const override {
         return def_.endpoints;
     }
+    std::string inputSchema() const override { return def_.inputSchema; }
+    std::string outputSchema() const override { return def_.outputSchema; }
 
     bool isHealthy() const override {
         std::string healthUrl =
