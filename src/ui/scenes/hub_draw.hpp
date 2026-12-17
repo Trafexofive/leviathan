@@ -121,10 +121,14 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, inkcell::Rect page,
         case model::DashboardSection::Manifests:
             right = std::to_string(dash.manifests.size()) + " manifests  ·  " +
                     (dash.manifestFilter.empty() ? std::string("all")
-                                                 : dash.manifestFilter);
+                                                 : dash.manifestFilter) +
+                    (dash.manifestTree ? "  ·  tree on" : "  ·  flat");
             break;
         case model::DashboardSection::Tools:
         case model::DashboardSection::Relics:
+            right = std::to_string(dash.manifests.size()) + "  ·  " +
+                    dash.manifestFilter + (dash.manifestTree ? "  ·  tree on" : "  ·  flat");
+            break;
         case model::DashboardSection::Workflows:
             right = std::to_string(dash.manifests.size()) + "  ·  " +
                     dash.manifestFilter;
@@ -1592,7 +1596,7 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
     std::vector<int> orphans;
     for (int i = 0; i < static_cast<int>(dash.sessions.size()); ++i) {
         const auto& s = dash.sessions[static_cast<size_t>(i)];
-        if (!s.isSubagent()) roots.push_back(i);
+        if (!s.isSubagent() && !s.isFork()) roots.push_back(i);
     }
     auto byLiveRecency = [&](int a, int b) {
         const auto& sa = dash.sessions[static_cast<size_t>(a)];
@@ -1613,10 +1617,11 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         order.push_back(ri);
         placed[static_cast<size_t>(ri)] = 1;
         std::vector<int> kids;
+        const std::string pid = dash.sessions[static_cast<size_t>(ri)].id;
         for (int i = 0; i < static_cast<int>(dash.sessions.size()); ++i) {
             const auto& s = dash.sessions[static_cast<size_t>(i)];
-            if (s.isSubagent() && s.parentId == dash.sessions[static_cast<size_t>(ri)].id)
-                kids.push_back(i);
+            if (s.isSubagent() && s.parentId == pid) kids.push_back(i);
+            else if (s.isFork() && s.forkedFrom == pid) kids.push_back(i);
         }
         std::stable_sort(kids.begin(), kids.end(), byLiveRecency);
         for (int ki : kids) { order.push_back(ki); placed[static_cast<size_t>(ki)] = 1; }
@@ -1688,7 +1693,8 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         if (active && liveTurn) { dot = "\u25cf"; dotSt = theme::green(); }
         else if (active) { dot = "\u25c9"; dotSt = theme::cyan(); }
         else if (armedRow) { dot = "\u25cb"; dotSt = theme::amber(); }
-        const int rowXDot = xDot + (s.isSubagent() ? 2 : 0);
+        const bool childRow = s.isSubagent() || s.isFork();
+        const int rowXDot = xDot + (childRow ? 2 : 0);
         surface.text({rowXDot, y}, dot, dotSt.with_bg(rowBg.bg));
 
         std::string label = !s.title.empty() ? s.title : suffix(s.id);
@@ -1697,15 +1703,16 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         if (active || armedRow) st.bold = true;
 
         if (showColumns) {
-            const int agentX = xAgent + (s.isSubagent() ? 2 : 0);
+            const int agentX = xAgent + (childRow ? 2 : 0);
             surface.text({agentX, y},
-                         inkcell::text::truncate(nonempty(s.agentName, "?"), std::max(3, agentW - (s.isSubagent() ? 2 : 0))), st);
+                         inkcell::text::truncate(nonempty(s.agentName, "?"), std::max(3, agentW - (childRow ? 2 : 0))), st);
             std::string title = armedRow ? "(new \u00b7 armed)" : label;
+            if (s.isFork()) title = "\u21b3 " + title;
             if (!armedRow && dash.favoriteSessionIds.count(s.id))
                 title = "★ " + title;
             if (active && liveTurn) title += "  \u00b7 live";
-            const int titleX = xTitle + (s.isSubagent() ? 2 : 0);
-            surface.text({titleX, y}, inkcell::text::truncate(title, std::max(4, titleW - (s.isSubagent() ? 2 : 0))),
+            const int titleX = xTitle + (childRow ? 2 : 0);
+            surface.text({titleX, y}, inkcell::text::truncate(title, std::max(4, titleW - (childRow ? 2 : 0))),
                          armedRow ? theme::amber().with_bg(rowBg.bg) : st);
             surface.text({xTurns, y}, std::to_string(s.turnCount) + "t",
                          theme::dim().with_bg(rowBg.bg));
@@ -1781,6 +1788,7 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
                 field("id", sid, theme::dim());
             }
             if (sel->isSubagent()) field("parent", suffix(sel->parentId), theme::dim());
+            if (sel->isFork()) field("forked", suffix(sel->forkedFrom), theme::dim());
             if (sel->hasUiTimeline) field("view", "ui timeline", theme::text());
 
             if (!dash.renameSessionId.empty() && dash.renameSessionId == sel->id &&
@@ -2133,11 +2141,32 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
     }
 
     if (dash.manifests.empty()) {
-        bool filtered = !dash.manifestFilter.empty() || !dash.tagFilter.empty() ||
-                        !dash.searchQuery.empty();
-        surface.text({frame.x, y++},
-                     filtered ? "No matches — Esc clears filters." : assets::MANIFESTS_EMPTY,
-                     theme::amber());
+        bool filtered = !dash.tagFilter.empty() || !dash.searchQuery.empty() ||
+                        (dash.section == model::DashboardSection::Manifests &&
+                         !dash.manifestFilter.empty());
+        if (filtered) {
+            surface.text({frame.x, y++},
+                         "No matches — Esc clears filters  ·  a all manifests  ·  ? keys",
+                         theme::amber());
+        } else if (dash.section == model::DashboardSection::Relics) {
+            surface.text({frame.x, y++}, "No relic manifests discovered.", theme::amber());
+            if (y < frame.bottom())
+                surface.text({frame.x, y++},
+                             "Add a module under manifests/relics/<name>/relic.yml "
+                             "(or a lab overlay), then R reload.",
+                             theme::dim());
+            if (y < frame.bottom())
+                surface.text({frame.x, y++}, "p probes the selected relic health  ·  v tree  ·  ? keys",
+                             theme::dim());
+        } else if (dash.section == model::DashboardSection::Tools) {
+            surface.text({frame.x, y++}, "No tool manifests discovered.", theme::amber());
+            if (y < frame.bottom())
+                surface.text({frame.x, y++},
+                             "Add a module under manifests/tools/<name>/tool.yml, then R reload.",
+                             theme::dim());
+        } else {
+            surface.text({frame.x, y++}, assets::MANIFESTS_EMPTY, theme::amber());
+        }
         return;
     }
 
@@ -2149,12 +2178,24 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
     };
     std::vector<Row> rows;
     std::string last;
+    std::string groupCat;
+    std::map<std::string, int> groupCounts;
+    std::vector<std::string> rowGroup(dash.manifests.size());
     for (int i = 0; i < static_cast<int>(dash.manifests.size()); ++i) {
         const auto& m = dash.manifests[static_cast<size_t>(i)];
-        if (m.depth == 0 && m.category != last) {
-            last = m.category;
+        if (m.depth == 0) groupCat = m.category;
+        rowGroup[static_cast<size_t>(i)] = groupCat;
+        groupCounts[groupCat]++;
+    }
+    std::set<std::string> emittedHeaders;
+    groupCat.clear();
+    for (int i = 0; i < static_cast<int>(dash.manifests.size()); ++i) {
+        const auto& m = dash.manifests[static_cast<size_t>(i)];
+        const std::string g = rowGroup[static_cast<size_t>(i)];
+        if (m.depth == 0 && emittedHeaders.insert(g).second) {
+            last = g;
             rows.push_back({true,
-                            "▸ " + m.category + "  (" + std::to_string(catCounts[m.category]) + ")",
+                            "▾ " + g + "  (" + std::to_string(groupCounts[g]) + ")",
                             -1});
         }
         rows.push_back({false, "", i});

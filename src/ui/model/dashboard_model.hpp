@@ -747,6 +747,24 @@ struct DashboardState {
                     if (p < 0 || p == i) roots.push_back(i);
                     else kids[static_cast<size_t>(p)].push_back(i);
                 }
+                auto lowerCopy = [](std::string s) {
+                    for (char& c : s)
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    return s;
+                };
+                auto byCatName = [&](int a, int b) {
+                    const auto& ea = manifests[static_cast<size_t>(a)];
+                    const auto& eb = manifests[static_cast<size_t>(b)];
+                    int c = lowerCopy(ea.category).compare(lowerCopy(eb.category));
+                    if (c != 0) return c < 0;
+                    return lowerCopy(ea.name) < lowerCopy(eb.name);
+                };
+                auto byName = [&](int a, int b) {
+                    return lowerCopy(manifests[static_cast<size_t>(a)].name) <
+                           lowerCopy(manifests[static_cast<size_t>(b)].name);
+                };
+                std::sort(roots.begin(), roots.end(), byCatName);
+                for (auto& list : kids) std::sort(list.begin(), list.end(), byName);
                 std::vector<catalog::ManifestEntry> ordered;
                 ordered.reserve(manifests.size());
                 std::vector<char> seen(manifests.size(), 0);

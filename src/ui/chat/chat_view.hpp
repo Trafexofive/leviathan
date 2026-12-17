@@ -1403,8 +1403,14 @@ inline void drawCompletionMenu(inkcell::Surface& surface, inkcell::Rect area,
         int cx = x;
         surface.text({cx, y}, selected ? "▸" : " ", selected ? theme::amber() : theme::dim());
         cx += 2;
-        const std::string vt =
-            inkcell::text::truncate(m.completionMenu[static_cast<size_t>(i)], valW);
+        // Arg/history rows repeat the command token; show just the argument
+        // value so the column reads cleanly (composer already shows /cmd).
+        std::string shown = m.completionMenu[static_cast<size_t>(i)];
+        if (kind == "arg" || kind == "history") {
+            auto sp = shown.find(' ');
+            if (sp != std::string::npos) shown = shown.substr(sp + 1);
+        }
+        const std::string vt = inkcell::text::truncate(shown, valW);
         surface.text({cx, y}, vt, selected ? theme::bright() : theme::text());
         cx += valW + 2;
         if (!kind.empty() && cx + 4 < area.right() - 2) {
