@@ -154,6 +154,8 @@ struct DashboardState {
     int evalIndex = 0;
     std::string evalRoot;
     std::string evalPreview;
+    std::string evalFilter;       // "" = all kinds; case|scenario|result|script|doc
+    int evalPreviewScroll = 0;
     std::string pendingEvalId;
     std::vector<catalog::ManifestEntry> manifests;
     std::vector<catalog::AgentEntry> agents;
@@ -904,14 +906,54 @@ struct DashboardState {
         if (evalIndex < 0 || evalIndex >= static_cast<int>(evals.size())) return nullptr;
         return &evals[static_cast<size_t>(evalIndex)];
     }
+    bool evalMatchesFilter(const EvalEntry& e) const {
+        return evalFilter.empty() || e.kind == evalFilter;
+    }
+    int visibleEvalCount() const {
+        int n = 0;
+        for (const auto& e : evals)
+            if (evalMatchesFilter(e)) ++n;
+        return n;
+    }
     void moveEval(int delta) {
         if (evals.empty()) { evalIndex = 0; return; }
-        evalIndex = std::max(0, std::min(static_cast<int>(evals.size()) - 1,
-                                         evalIndex + delta));
+        int n = static_cast<int>(evals.size());
+        int i = evalIndex + (delta < 0 ? -1 : 1);
+        while (i >= 0 && i < n && !evalMatchesFilter(evals[static_cast<size_t>(i)]))
+            i += (delta < 0 ? -1 : 1);
+        if (i < 0 || i >= n) return;
+        evalIndex = i;
+        evalPreviewScroll = 0;
         loadEvalPreview();
+    }
+    void setEvalFilter(const std::string& f) {
+        evalFilter = f;
+        evalPreviewScroll = 0;
+        if (evals.empty()) { evalIndex = 0; evalPreview.clear(); return; }
+        if (!evalMatchesFilter(evals[static_cast<size_t>(evalIndex)])) {
+            for (int i = 0; i < static_cast<int>(evals.size()); ++i) {
+                if (evalMatchesFilter(evals[static_cast<size_t>(i)])) {
+                    evalIndex = i;
+                    break;
+                }
+            }
+        }
+        loadEvalPreview();
+    }
+    void cycleEvalFilter() {
+        static const std::vector<std::string> kFilters = {"", "case", "scenario",
+                                                          "result", "script", "doc"};
+        int idx = 0;
+        for (int i = 0; i < static_cast<int>(kFilters.size()); ++i)
+            if (kFilters[static_cast<size_t>(i)] == evalFilter) { idx = i; break; }
+        setEvalFilter(kFilters[static_cast<size_t>((idx + 1) % kFilters.size())]);
+    }
+    void scrollEvalPreview(int delta) {
+        evalPreviewScroll = std::max(0, std::min(100000, evalPreviewScroll + delta));
     }
     void loadEvalPreview() {
         evalPreview.clear();
+        evalPreviewScroll = 0;
         const auto* e = selectedEval();
         if (!e) return;
         if (!e->preview.empty()) {
@@ -1103,6 +1145,14 @@ struct DashboardState {
                 const std::string key = evals[static_cast<size_t>(i)].id + "\x1f" +
                                         evals[static_cast<size_t>(i)].path;
                 if (key == keepId || evals[static_cast<size_t>(i)].id == keepId) {
+                    evalIndex = i;
+                    break;
+                }
+            }
+        }
+        if (!evals.empty() && !evalMatchesFilter(evals[static_cast<size_t>(evalIndex)])) {
+            for (int i = 0; i < static_cast<int>(evals.size()); ++i) {
+                if (evalMatchesFilter(evals[static_cast<size_t>(i)])) {
                     evalIndex = i;
                     break;
                 }

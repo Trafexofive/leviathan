@@ -387,6 +387,24 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         }
     }
 
+    if (dash.section == model::DashboardSection::Evals) {
+        if (event.code == KeyCode::PageDown) {
+            dash.scrollEvalPreview(8);
+            return true;
+        }
+        if (event.code == KeyCode::PageUp) {
+            dash.scrollEvalPreview(-8);
+            return true;
+        }
+        if (event.code == KeyCode::Home) {
+            dash.evalPreviewScroll = 0;
+            return true;
+        }
+        if (event.code == KeyCode::End) {
+            dash.evalPreviewScroll = 100000;
+            return true;
+        }
+    }
     if (event.code == KeyCode::Enter && dash.section == model::DashboardSection::Evals) {
         if (const auto* e = dash.selectedEval()) {
             dash.loadEvalPreview();
@@ -568,6 +586,13 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
             case 'F':
                 if (dash.section == model::DashboardSection::Sessions) {
                     forkSelectedSession();
+                    return true;
+                }
+                if (dash.section == model::DashboardSection::Evals) {
+                    dash.cycleEvalFilter();
+                    dash.flashNotice(dash.evalFilter.empty()
+                                         ? "evals filter · all"
+                                         : ("evals filter · " + dash.evalFilter));
                     return true;
                 }
                 if (dash.section == model::DashboardSection::Manifests) {

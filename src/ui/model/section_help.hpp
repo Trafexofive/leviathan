@@ -108,7 +108,9 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
             break;
         case DashboardSection::Evals:
             addHelp(reg, "THIS VIEW", "j/k", "Move", "eval artifacts (cases/scenarios/results/scripts)");
-            addHelp(reg, "THIS VIEW", "Enter", "Preview", "preview selected eval file");
+            addHelp(reg, "THIS VIEW", "f", "Filter", "cycle kind filter: all/case/scenario/result/script/doc");
+            addHelp(reg, "THIS VIEW", "PgUp/PgDn", "Scroll", "scroll preview pane (Home/End jump)");
+            addHelp(reg, "THIS VIEW", "Enter", "Reload", "reload selected eval preview from disk");
             addHelp(reg, "THIS VIEW", "y", "Yank path", "copy selected eval path");
             addHelp(reg, "THIS VIEW", "r", "Refresh", "re-scan evals/ tree");
             break;

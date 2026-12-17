@@ -933,3 +933,17 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   safety/validation/backup/diff, built-in reload/hot-reload tool) and built-in
   manifest version control / disaster recovery (checkpoints, history/diff,
   restore, git integration).
+
+## 2026-12-17 23:12 UTC — evals page polish (3/10 → stronger)
+- Header: EVALS + visible/total + kind filter chips (all/case/scenario/result/
+  script/doc) with root path; hairline divider.
+- Filtered two-column list with colored kind badge, bright title, summary dim,
+  selected accent rail + panel; visible/filtered count; scroll marker; footer keys.
+- Detail pane: title hierarchy + kind/status/size + relPath + wrapped summary,
+  hairline, scrollable PREVIEW (PgUp/PgDn/Home/End) with line/key tinting
+  (id/why/prompt amber, bullets cyan, comments muted), position range + scrollbar.
+- Keys: f cycles eval filter; PgUp/PgDn/Home/End scroll preview; Enter reloads
+  preview; help registry updated. Tests: eval filter/count/move/scroll reset added;
+  ui-model all passed; make install OK.
+- TODO added: new streaming mode (args + tool IN/OUTPUT live streaming) while
+  keeping current mode selectable.

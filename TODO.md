@@ -149,3 +149,15 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       recoverable even if the agent corrupts/deletes files mid-run. Expose
       tools (e.g. manifest_vcs status/diff/checkpoint/log/restore/commit) with
       safety gates and tests for corrupt-manifest recovery.
+
+- [ ] **New streaming mode (keep current as option)** (operator 2026-12-17 23:10):
+      current streaming is unfinished — action/tool args and many surfaces do
+      not stream live; cards stay blank/static until close. Build a real
+      progressive streaming mode while keeping the first mode selectable
+      (settings/config): stream `<action>` opening + **arguments/params** as
+      tokens arrive (raw partial JSON/XML rendered safely, no raw tag leaks),
+      live tool cards showing IN args assembling and OUT output tail while
+      sync tools run, agent/thought/response segments live-upserted, stable
+      row identity, throttle/projection budget, follow-live vs reader-scroll,
+      and parity in session/replay/export. Provider streaming must surface
+      partial arg deltas through parser → bridge → UI, not just final action.

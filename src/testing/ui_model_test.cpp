@@ -369,6 +369,23 @@ void test_evals_model() {
     d.moveEval(1);
     check(d.evalIndex == before + 1 || d.evals.size() <= 1, "eval selection moves");
     check(!d.evalPreview.empty(), "selected eval preview loaded");
+    d.setEvalFilter("script");
+    check(d.selectedEval() && d.selectedEval()->kind == "script",
+          "eval filter selects matching kind");
+    check(d.visibleEvalCount() == 3, "eval filter count for scripts");
+    for (int i = 0; i < 10; ++i) {
+        d.moveEval(1);
+        if (!d.selectedEval() || d.selectedEval()->kind != "script") break;
+    }
+    check(d.selectedEval() && d.selectedEval()->kind == "script",
+          "moveEval stays within filtered kind");
+    d.cycleEvalFilter();
+    d.cycleEvalFilter();
+    check(d.evalFilter.empty(), "f cycles filter back to all");
+    d.scrollEvalPreview(16);
+    check(d.evalPreviewScroll == 16, "eval preview scroll accumulates");
+    d.moveEval(-1);
+    check(d.evalPreviewScroll == 0, "selection change resets preview scroll");
 }
 
 void test_dashboard_model() {
