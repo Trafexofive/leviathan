@@ -145,7 +145,10 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, inkcell::Rect page,
     }
 
     std::string sub;
-    if (!model_->launchError.empty()) {
+    if (dash.manifestImportMode) {
+        sub = "import module path: " + dash.manifestImportBuffer +
+              "█   Enter import  ·  Esc cancel";
+    } else if (!model_->launchError.empty()) {
         sub = "error  " + model_->launchError;
     } else if (model_->dashboard.searchMode || !model_->dashboard.searchQuery.empty()) {
         sub = "/" + model_->dashboard.searchQuery +

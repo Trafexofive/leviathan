@@ -211,6 +211,8 @@ struct DashboardState {
     std::string renameSessionId;  // non-empty = rename edit active
     std::string renameBuffer;
     std::string describeSessionId;  // non-empty = description edit active
+    bool manifestImportMode = false;     // inline path input for manifest import
+    std::string manifestImportBuffer;
     std::string describeBuffer;
     std::string pendingDeleteSessionId;  // two-step delete confirmation (d, d)
     std::string pendingManifestArchivePath;  // two-step archive confirmation (d, d) on manifest pages

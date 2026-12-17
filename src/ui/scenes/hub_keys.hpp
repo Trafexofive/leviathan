@@ -93,6 +93,41 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         return true;
     }
 
+    // ── Manifest import modal (path input) ───────────────────────
+    if (dash.manifestImportMode) {
+        if (event.code == KeyCode::Escape) {
+            dash.manifestImportMode = false;
+            dash.manifestImportBuffer.clear();
+            return true;
+        }
+        if (event.code == KeyCode::Enter) {
+            const std::string path = dash.manifestImportBuffer;
+            dash.manifestImportMode = false;
+            dash.manifestImportBuffer.clear();
+            if (path.empty()) {
+                dash.flashNotice("import cancelled — empty path");
+            } else {
+                importManifestFromPath(path);
+            }
+            return true;
+        }
+        if (event.code == KeyCode::Backspace) {
+            while (!dash.manifestImportBuffer.empty() &&
+                   (static_cast<unsigned char>(dash.manifestImportBuffer.back()) & 0xC0) == 0x80)
+                dash.manifestImportBuffer.pop_back();
+            if (!dash.manifestImportBuffer.empty()) dash.manifestImportBuffer.pop_back();
+            return true;
+        }
+        if (event.code == KeyCode::Character && event.ctrl() && event.ch == 'u') {
+            dash.manifestImportBuffer.clear();
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() && !event.alt())
+            if (dash.manifestImportBuffer.size() < 300)
+                dash.manifestImportBuffer.push_back(event.ch);
+        return true;
+    }
+
     // ── Search mode ──────────────────────────────────────────────
     if (dash.searchMode) {
         if (event.code == KeyCode::Escape) {
@@ -704,6 +739,14 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                         dash.describeSessionId = sel->id;
                         dash.describeBuffer = sel->description;
                     }
+                    return true;
+                }
+                if (dash.section == model::DashboardSection::Manifests ||
+                    dash.section == model::DashboardSection::Tools ||
+                    dash.section == model::DashboardSection::Relics) {
+                    dash.manifestImportMode = true;
+                    dash.manifestImportBuffer.clear();
+                    dash.flashNotice("import path: type a module dir/file, Enter to import, Esc cancel");
                     return true;
                 }
                 break;

@@ -93,6 +93,7 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
             addHelp(reg, "THIS VIEW", "a", "All", "back to all manifests");
             addHelp(reg, "THIS VIEW", "R", "Reload", "re-scan manifests");
             addHelp(reg, "THIS VIEW", "e", "Export", "copy module to ./exported-manifests/");
+            addHelp(reg, "THIS VIEW", "i", "Import", "copy module dir/file into primary manifests root");
             addHelp(reg, "THIS VIEW", "d", "Archive", "d then d again: move module to .trash");
             break;
         case DashboardSection::Workflows:
@@ -106,6 +107,7 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
             addHelp(reg, "THIS VIEW", "v", "Tree", "nested ownership view");
             addHelp(reg, "THIS VIEW", "a", "All", "back to all manifests");
             addHelp(reg, "THIS VIEW", "e", "Export", "copy module to ./exported-manifests/");
+            addHelp(reg, "THIS VIEW", "i", "Import", "copy module dir/file into primary manifests root");
             addHelp(reg, "THIS VIEW", "d", "Archive", "d then d again: move module to .trash");
             break;
         case DashboardSection::Relics:
@@ -115,6 +117,7 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
             addHelp(reg, "THIS VIEW", "v", "Tree", "nested ownership view");
             addHelp(reg, "THIS VIEW", "a", "All", "back to all manifests");
             addHelp(reg, "THIS VIEW", "e", "Export", "copy module to ./exported-manifests/");
+            addHelp(reg, "THIS VIEW", "i", "Import", "copy module dir/file into primary manifests root");
             addHelp(reg, "THIS VIEW", "d", "Archive", "d then d again: move module to .trash");
             break;
         case DashboardSection::Settings:

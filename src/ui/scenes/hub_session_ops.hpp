@@ -10,6 +10,7 @@
 #include <json/json.h>
 
 #include "src/manifest/agent_catalog.hpp"
+#include "src/manifest/manifest_loader.hpp"
 #include "src/providers/factory.hpp"
 #include "src/tools/dispatch.hpp"
 
@@ -756,6 +757,98 @@ inline void MainScene::archiveSelectedManifest() {
     model_->dashboard.refreshManifests();
     model_->dashboard.flashNotice("archived " + kind + ":" + name +
                                   " → .trash (recoverable)");
+}
+
+
+inline void MainScene::importManifestFromPath(const std::string& source) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path src = source;
+    if (src.string().rfind("~/", 0) == 0)
+        src = fs::path(catalog::expandHome(src.string()));
+    if (!fs::exists(src, ec)) {
+        model_->dashboard.flashNotice("import failed — path not found: " + source);
+        return;
+    }
+    fs::path manifestFile = src;
+    if (fs::is_directory(src, ec)) {
+        manifestFile.clear();
+        for (const char* fn : {"agent.yml", "agent.yaml", "tool.yml", "tool.yaml",
+                               "feed.yml", "feed.yaml", "relic.yml", "relic.yaml",
+                               "workflow.yml", "workflow.yaml", "command.yml",
+                               "command.yaml", "SKILL.md"}) {
+            if (fs::exists(src / fn, ec)) {
+                manifestFile = src / fn;
+                break;
+            }
+        }
+        if (manifestFile.empty()) {
+            model_->dashboard.flashNotice("import failed — no manifest file in directory");
+            return;
+        }
+    }
+    const std::string kind = ManifestLoader::detectKind(manifestFile.string());
+    if (kind.empty()) {
+        model_->dashboard.flashNotice("import failed — cannot detect manifest kind");
+        return;
+    }
+    std::string subdir = "other";
+    if (kind == "agent") subdir = "agents";
+    else if (kind == "tool") subdir = "tools";
+    else if (kind == "feed") subdir = "feeds";
+    else if (kind == "relic") subdir = "relics";
+    else if (kind == "workflow") subdir = "workflows";
+    else if (kind == "command") subdir = "commands";
+    else if (kind == "skill") subdir = "skills";
+    else if (kind == "prompt") subdir = "prompts";
+    else if (kind == "harness") subdir = "harness";
+    std::string targetRoot;
+    auto roots = catalog::manifestsSearchRoots("");
+    if (!roots.empty()) targetRoot = roots.front().first;
+    if (targetRoot.empty()) targetRoot = (fs::current_path(ec) / "manifests").string();
+    fs::path dest;
+    const std::string fn = manifestFile.filename().string();
+    const bool standardFile =
+        fn == "agent.yml" || fn == "agent.yaml" || fn == "tool.yml" || fn == "tool.yaml" ||
+        fn == "feed.yml" || fn == "feed.yaml" || fn == "relic.yml" || fn == "relic.yaml" ||
+        fn == "workflow.yml" || fn == "workflow.yaml" || fn == "command.yml" ||
+        fn == "command.yaml" || fn == "SKILL.md";
+    if (fs::is_directory(src, ec)) {
+        std::string mod = src.filename().string();
+        fs::path base = fs::path(targetRoot) / subdir / mod;
+        dest = base;
+        int n = 2;
+        while (fs::exists(dest, ec)) dest = base.string() + "-imported" + (n > 2 ? "-" + std::to_string(n) : "");
+        fs::create_directories(dest.parent_path(), ec);
+        fs::copy(src, dest, fs::copy_options::recursive, ec);
+    } else if (standardFile) {
+        std::string mod = src.parent_path().filename().string();
+        fs::path base = fs::path(targetRoot) / subdir / mod;
+        dest = base / fn;
+        int n = 2;
+        while (fs::exists(dest, ec)) {
+            fs::path b2 = base;
+            b2 += "-imported" + (n > 2 ? "-" + std::to_string(n) : "");
+            dest = b2 / fn;
+            ++n;
+        }
+        fs::create_directories(dest.parent_path(), ec);
+        fs::copy_file(src, dest, fs::copy_options::overwrite_existing, ec);
+    } else {
+        fs::path base = fs::path(targetRoot) / subdir / src.filename();
+        dest = base;
+        int n = 2;
+        while (fs::exists(dest, ec)) dest = base.string() + "-imported" + (n > 2 ? "-" + std::to_string(n) : "");
+        fs::create_directories(dest.parent_path(), ec);
+        fs::copy_file(src, dest, fs::copy_options::overwrite_existing, ec);
+    }
+    if (ec) {
+        model_->dashboard.flashNotice("import failed: " + ec.message());
+        return;
+    }
+    catalog::invalidateManifestCache();
+    model_->dashboard.refreshManifests();
+    model_->dashboard.flashNotice("imported " + kind + " module → " + dest.string());
 }
 
 }  // namespace leviathan::ui::scenes

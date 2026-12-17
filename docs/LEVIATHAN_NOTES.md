@@ -525,3 +525,17 @@ release is real). Repo: `Trafexofive/leviathan` (competition fork of
   401 + clean kill on 127.0.0.1:1808x. No LLM inference called (no quota).
 - Remaining server S1: WebSocket actor transport, per-session event seq/log,
   queues/idempotency, reconnect since cursor, steer buffers.
+
+## 2026-12-17 06:50 UTC — autonomous slice 4: manifest import UI + tests/docs
+- Manifest pages `i` opens inline path modal (header subline preview): imports
+  a module dir/file into primary manifests root by detected kind, collision
+  suffix `-imported`, invalidates cache, flash notice; verified live in isolated
+  root (tool module copied to temp root/manifests/tools, no repo pollution).
+- `a` on Manifests/Tools/Relics now clears kind/tag/search/memo and shows all
+  manifests (was leaving facet filters); verified header `109 manifests · all`.
+- Fixed test-ui-timeline aggregate initializers; findHarnessPath now walks
+  ancestor dirs from exe so test-session finds repo harness in temp cwd
+  (was aborting); full offline test batch passes.
+- Added demo/VIDEO_SCRIPT.md + demo/TRANSCRIPT.md real capture commands,
+  README/checklist current-state updates; CLI --help lists sessions/manifest/
+  voice; docs/VOICE.md; voice abstraction verified offline.
