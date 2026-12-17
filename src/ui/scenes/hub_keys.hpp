@@ -387,6 +387,14 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         }
     }
 
+    if (event.code == KeyCode::Enter && dash.section == model::DashboardSection::Evals) {
+        if (const auto* e = dash.selectedEval()) {
+            dash.loadEvalPreview();
+            dash.flashNotice("eval · " + e->kind + " · " + e->relPath + "  (" +
+                             std::to_string(e->bytes) + "B)");
+        }
+        return true;
+    }
     if (event.code == KeyCode::Enter && dash.section != model::DashboardSection::Settings) {
         activate();
         return true;
