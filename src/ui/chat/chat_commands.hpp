@@ -116,6 +116,15 @@ struct ChatCommandResult {
     std::string searchQuery;
     bool reloadCommand = false;          // /reload [manifests|ui]
     std::string reloadTarget;
+    // Command batch 2 (low-risk wrappers around existing runtime powers)
+    bool newSession = false;             // /new [agent]
+    std::string newAgentArg;
+    bool statsCommand = false;           // /stats
+    bool doctorCommand = false;          // /doctor
+    bool blockUndo = false;              // /undo
+    bool blockRedo = false;              // /redo
+    bool expandBlocks = false;           // /expand [all|none|block]
+    std::string expandArg;
 };
 
 inline ChatCommandResult devDenied(const char* cmd) {
@@ -281,12 +290,49 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
         out.copyAll = true;
         return out;
     }
+    if (command == "/new" || command.rfind("/new ", 0) == 0) {
+        out.newSession = true;
+        out.newAgentArg = command.size() > 4 ? trimCommandText(command.substr(4)) : "";
+        out.title = "new session";
+        return out;
+    }
+    if (command == "/stats") {
+        out.statsCommand = true;
+        out.title = "stats";
+        return out;
+    }
+    if (command == "/doctor") {
+        out.doctorCommand = true;
+        out.title = "doctor";
+        return out;
+    }
+    if (command == "/undo") {
+        out.blockUndo = true;
+        out.title = "undo";
+        return out;
+    }
+    if (command == "/redo") {
+        out.blockRedo = true;
+        out.title = "redo";
+        return out;
+    }
+    if (command == "/expand" || command.rfind("/expand ", 0) == 0) {
+        out.expandBlocks = true;
+        out.expandArg = command.size() > 7 ? trimCommandText(command.substr(7)) : "all";
+        out.title = "expand";
+        return out;
+    }
     if (command == "/help") {
         out.title = "commands";
         out.lines = {
             "── core ──",
             "/help              show this list",
             "/clear             clear visible transcript",
+            "/new [agent]       arm a fresh session (refuses while turn live)",
+            "/stats             session + cost/token summary",
+            "/doctor            self-check config/providers/manifests/harness",
+            "/undo /redo        block-op undo/redo (same as u/U)",
+            "/expand [all|none|block]  expand/collapse block bodies",
             "/thoughts          toggle thought rows",
             "/truncate          toggle long-body truncation (pi-like)",
             "/raw               toggle raw stream rows",

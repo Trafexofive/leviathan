@@ -123,7 +123,7 @@ canvas, `[`/`]` step nodes, `r` run.
 `/provider`, `/tools`, `/agents`, `/workflows`, `/relics`, `/feeds`, `/settings`,
 `/keys`, `/field`, `/zen`, `/copy`, `/search`, `/reload`, `/session`,
 `/rename`, `/describe`, `/fork`, `/tree`, `/export`, `/attach`, `/ask`,
-`/summarize`, `/thinking`, `/max-tokens`, `/temperature`, `/debug`
+`/summarize`, `/new [agent]`, `/stats`, `/doctor`, `/undo`, `/redo`, `/expand [all|none|block]`, `/thinking`, `/max-tokens`, `/temperature`, `/debug`
 (`export-chat|export-dump|prompts|dump-prompt|copy-raw`), `/voice`
 (`status|transcribe <audio>|speak <text>`), `/server` (REST S1 status).
 Removed alias slop (`/cont`, `/commands`, `/exit`, `/cancel`, `/prompts`, `/dump-prompt`);

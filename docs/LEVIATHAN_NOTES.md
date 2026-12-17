@@ -707,3 +707,12 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - Removed remaining static key legends in Relic detail/Workflow inputs panel;
   Workflows help lists r/. /Z/[ ] keys; Tool detail uses animated overlay.
 - tests/install pass.
+
+## 2026-12-17 12:25 UTC — proposed command batch (low-risk wrappers)
+- Added slash commands: `/new [agent]` (arms fresh session, clears agent
+  history/transcript, optional hot-swap launch), `/stats` (current session
+  tokens/cost/history/rows + disk session/record totals), `/doctor`
+  (provider/model/manifest/harness/roots/key-presence/cwd self-check),
+  `/undo` + `/redo` (block op stack), `/expand [all|none|block]`.
+- Catalog/descriptions/help lines + docs/TUI_KEYBINDS + PROPOSED_COMMANDS
+  updated; verified `/doctor` and `/new` live in isolated chat; tests/install.

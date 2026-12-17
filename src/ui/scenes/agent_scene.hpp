@@ -2259,6 +2259,140 @@ class AgentScene final : public BaseScene {
             for (const auto& line : lines) out << line << "\n";
             return true;
         };
+        if (result.newSession) {
+            if (model_->running) {
+                noticeLines("new session", {"turn live — stop first (Ctrl-C / x)"});
+            } else if (!result.newAgentArg.empty()) {
+                auto agents = catalog::discoverAgents(model_->dashboard.manifestDir);
+                std::string want = result.newAgentArg;
+                std::string foundPath;
+                for (const auto& a : agents)
+                    if (a.name == want ||
+                        std::filesystem::path(a.manifestPath).parent_path().filename() == want) {
+                        foundPath = a.manifestPath;
+                        break;
+                    }
+                if (foundPath.empty()) {
+                    noticeLines("new session", {"unknown agent: " + want,
+                                                "use /agents to list launchable agents"});
+                } else {
+                    if (model_->rootAgent) model_->rootAgent->clearHistory();
+                    model_->clearTranscript();
+                    std::string id = session::mintSessionId();
+                    model_->activeSessionId = id;
+                    session::activeSession().set(id, session::activeSession().isEphemeral());
+                    model_->dashboard.armedSessionId.clear();
+                    model_->pendingLaunchManifest = foundPath;
+                    model_->requestRoute(PendingRoute::Agent);
+                    noticeLines("new session",
+                                {"armed " + id + " · launching " + want + "…"});
+                }
+            } else {
+                if (model_->rootAgent) model_->rootAgent->clearHistory();
+                model_->clearTranscript();
+                model_->pendingSteerBuffer.clear();
+                model_->pendingContinue = false;
+                std::string id = session::mintSessionId();
+                model_->activeSessionId = id;
+                session::activeSession().set(id, session::activeSession().isEphemeral());
+                model_->dashboard.armedSessionId = id;
+                model_->dashboard.armedAgent = model_->agentName;
+                model_->dashboard.armedModel = model_->agentModel;
+                model_->dashboard.refreshSessions(session::SessionManager(),
+                                                  model_->globalSessions);
+                noticeLines("new session", {"armed " + id + " · " + model_->agentName});
+                model_->markProjFull();
+                model_->rebuildViews();
+            }
+        }
+        if (result.statsCommand) {
+            std::vector<std::string> L;
+            L.push_back("session   " + (model_->activeSessionId.empty()
+                                            ? std::string("(none)")
+                                            : model_->activeSessionId));
+            L.push_back("agent     " + model_->agentName + " · " + model_->agentProvider + "/" +
+                        model_->agentModel);
+            if (model_->rootAgent) {
+                Agent* a = model_->rootAgent;
+                L.push_back("tokens    total " + formatTokensShort(a->sessionTotalTokens()) +
+                            " · prompt " + formatTokensShort(a->sessionPromptTokens()) +
+                            " · completion " + formatTokensShort(a->sessionCompletionTokens()) +
+                            " · cached " + formatTokensShort(a->sessionCachedTokens()));
+                double cap = a->maxCostUsd();
+                L.push_back("spend     " + formatUsd(a->sessionCostUsd()) +
+                            (cap > 0.0 ? " / " + formatUsd(cap) : " · no cap"));
+                L.push_back("history   " + std::to_string(a->history().size()) + " lines · " +
+                            std::to_string(model_->rootRows.size()) + " timeline rows");
+            } else {
+                L.push_back("agent     no live agent");
+            }
+            {
+                session::SessionManager sm;
+                auto all = sm.list();
+                size_t turns = 0;
+                for (const auto& s : all) turns += s.turnCount;
+                L.push_back("disk      " + std::to_string(all.size()) +
+                            " sessions · " + std::to_string(turns) + " records");
+            }
+            noticeLines("stats", L);
+        }
+        if (result.doctorCommand) {
+            std::vector<std::string> L;
+            L.push_back(std::string("build     ") + "leviathan · " + model_->agentName);
+            L.push_back(std::string("config    provider=") + cfg_.provider + " model=" +
+                        cfg_.model + " · " + (model_->agentProvider.empty() ? "?" : model_->agentProvider) +
+                        "/" + (model_->agentModel.empty() ? "?" : model_->agentModel));
+            L.push_back(std::string("manifest  ") + (cfg_.manifestPath.empty() ? "(none)" : cfg_.manifestPath));
+            L.push_back(std::string("harness   ") + (cfg_.harnessPath.empty() ? "(default)" : cfg_.harnessPath) +
+                        (cfg_.harnessPath.empty() ||
+                                 std::filesystem::exists(cfg_.harnessPath)
+                             ? " ✓"
+                             : " ✗ missing"));
+            auto roots = catalog::manifestsSearchRoots(model_->dashboard.manifestDir);
+            L.push_back("roots     " + std::to_string(roots.size()) + " manifests roots · " +
+                        std::to_string(catalog::discoverManifests(model_->dashboard.manifestDir).size()) +
+                        " modules");
+            auto keyState = [](const char* k) {
+                const char* v = std::getenv(k);
+                return std::string(k) + (v && v[0] ? "=set" : "=unset");
+            };
+            L.push_back("keys      " + keyState("SUBQ_API_KEY") + " · " + keyState("GROQ_API_KEY") +
+                        " · " + keyState("OPENCODE_API_KEY"));
+            L.push_back(std::string("cwd       ") + model_->sessionCwd);
+            L.push_back("next      /doctor checks env/manifests; dry-run: leviathan --dry-run run -p hi");
+            noticeLines("doctor", L);
+        }
+        if (result.blockUndo) {
+            if (model_->running) noticeLines("undo", {"turn live — stop first"});
+            else if (model_->undoBlockOp()) noticeLines("undo", {"restored previous block state"});
+            else noticeLines("undo", {"nothing to undo"});
+        }
+        if (result.blockRedo) {
+            if (model_->running) noticeLines("redo", {"turn live — stop first"});
+            else if (model_->redoBlockOp()) noticeLines("redo", {"re-applied block edit"});
+            else noticeLines("redo", {"nothing to redo"});
+        }
+        if (result.expandBlocks) {
+            auto& rows = model_->atRoot() ? model_->rootRows : model_->nestedRows;
+            const std::string arg = result.expandArg.empty() ? std::string("all") : result.expandArg;
+            if (arg == "block") {
+                if (model_->selectedBlock >= 0 &&
+                    model_->selectedBlock < static_cast<int>(model_->blockRowIndex.size())) {
+                    int ri = model_->blockRowIndex[static_cast<size_t>(model_->selectedBlock)];
+                    if (ri >= 0 && ri < static_cast<int>(rows.size()))
+                        rows[static_cast<size_t>(ri)].collapsed =
+                            !rows[static_cast<size_t>(ri)].collapsed;
+                }
+            } else {
+                const bool collapse = (arg == "none");
+                for (auto& r : rows) r.collapsed = collapse;
+            }
+            model_->markProjFull();
+            model_->rebuildViews();
+            noticeLines("expand", {arg == "block" ? "toggled selected block"
+                                                   : (arg == "none" ? "collapsed all blocks"
+                                                                    : "expanded all blocks")});
+        }
         Agent* slashAg = model_->rootAgent;
         if (result.showContext) {
             std::vector<std::string> L;

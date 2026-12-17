@@ -416,6 +416,12 @@ inline const std::map<std::string, std::string>& builtinChatCommandDescriptions(
     static const std::map<std::string, std::string> m = {
         // Core / transcript
         {"/help", "show command list"},
+        {"/new", "arm a fresh session (optional agent)"},
+        {"/stats", "session/cost/token summary"},
+        {"/doctor", "config/providers/manifests/harness self-check"},
+        {"/undo", "undo last block operator edit"},
+        {"/redo", "redo last undone block edit"},
+        {"/expand", "expand/collapse block bodies (all|none|block)"},
         {"/clear", "clear visible transcript"},
         {"/thoughts", "toggle thought rows"},
         {"/truncate", "toggle long-body truncation"},
@@ -482,7 +488,8 @@ inline std::vector<ChatCompletionItem> completeChatCommandItems(const std::strin
                                                                 bool devMode = false) {
     (void)devMode;
     static const std::vector<std::string> builtins = {
-        "/help", "/clear", "/thoughts", "/truncate", "/raw", "/theme",
+        "/help", "/clear", "/new", "/stats", "/doctor", "/undo", "/redo", "/expand",
+        "/thoughts", "/truncate", "/raw", "/theme",
         "/manifests", "/sessions", "/cp-all", "/artifacts", "/model", "/models",
         "/continue", "/replay", "/explain", "/stop", "/quit", "/debug",
         "/rename", "/describe", "/fork", "/session", "/tree", "/context",
