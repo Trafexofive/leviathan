@@ -80,6 +80,9 @@ Commands:
   list                 List providers, models, tools
   config               Show, set, or init configuration
   completions <shell>  Generate shell completions (bash, zsh, fish)
+  sessions [cmd]       list|show|rename|describe|fork|tree|rm|export|compactions
+  manifest [cmd]       list|validate|import|export|fork|disable|enable|archive
+  voice [cmd]          status|transcribe <audio>|speak <text> [--out file]
   version              Show version
   help [command]       Show help for a command
 
