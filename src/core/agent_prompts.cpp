@@ -490,6 +490,14 @@ std::string Agent::buildDynamicContextPrompt() const {
             ss << "</feeds>\n";
     }
 
+    {
+        std::string planXml = renderPlanXml();
+        if (!planXml.empty()) {
+            if (ss.tellp() > 0) ss << "\n";
+            ss << planXml;
+        }
+    }
+
     if (!contextFeeds_.empty()) {
         if (ss.tellp() > 0)
             ss << "\n";

@@ -1,0 +1,50 @@
+kind: Tool
+name: plan_todo
+version: "1.0"
+summary: "Per-agent plan/todo tracker with tree paths, status transitions, undo"
+description: |
+  Maintain the long-horizon battle map in the prompt as a <plan> block.
+  Actions: list, next, submit {title,summary,steps[]}, add {path?,text},
+  edit {path,text}, mark {path, done?}/unmark {path}, status {path,status},
+  remove {path}, undo, clear. Paths are 1-indexed tree paths ("2", "2.1").
+  Marking a step marks its sub-items; finishing all subs marks the parent done.
+category: planning
+tags: [plan, todo, tracking, long-horizon, task]
+state: stable
+input_schema:
+  type: object
+  properties:
+    action:
+      type: string
+      enum: [list, next, submit, add, edit, mark, unmark, status, remove, undo, clear]
+      default: list
+    title: {type: string}
+    summary: {type: string}
+    steps:
+      type: array
+      items:
+        oneOf:
+          - {type: string}
+          - type: object
+            properties:
+              text: {type: string}
+              status: {type: string, enum: [todo, doing, done, blocked]}
+              subs:
+                type: array
+                items: {type: string}
+    path: {type: string}
+    text: {type: string}
+    done: {type: boolean, default: true}
+    status: {type: string, enum: [todo, doing, done, blocked]}
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: {type: boolean}
+    title: {type: string}
+    summary: {type: string}
+    tree: {type: string}
+    next: {type: string}
+    next_text: {type: string}
+    counts: {type: object}
+    plan: {type: object}

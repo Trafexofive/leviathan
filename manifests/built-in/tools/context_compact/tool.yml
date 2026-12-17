@@ -1,0 +1,18 @@
+kind: Tool
+name: context_compact
+version: "1.0"
+summary: "Force one context economy pass (trim/compaction) on current history"
+description: |
+  Triggers the configured trim/compaction pass immediately, returning whether
+  it fired, the compaction note/ledger summary, economy code, history lines,
+  and updated prompt token estimate.
+category: context
+tags: [context, compaction, trim, budget]
+state: stable
+input_schema:
+  type: object
+  properties:
+    instructions: {type: string, description: "Optional focus hint (currently recorded only)"}
+output_schema:
+  type: object
+  required: [success]

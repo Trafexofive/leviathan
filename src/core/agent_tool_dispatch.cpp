@@ -287,6 +287,15 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
     if (normalized.name == "context_unpin") {
         return contextUnpin(normalized.params.get("path", "").asString());
     }
+    if (normalized.name == "context_status" || normalized.name == "context_remaining") {
+        return contextStatus();
+    }
+    if (normalized.name == "context_compact") {
+        return contextCompact(normalized.params);
+    }
+    if (normalized.name == "plan_todo" || normalized.name == "plan") {
+        return planTodo(normalized.params);
+    }
 
     // ── Relic dispatch ──
     if (normalized.type == protocol::ActionType::RELIC) {

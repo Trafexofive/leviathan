@@ -1,0 +1,17 @@
+kind: Tool
+name: context_status
+version: "1.0"
+summary: "Cheap introspection of context window, trim/compaction state, pins, plan next, cost"
+description: |
+  Returns current prompt-token estimate, context window/pct, history lines/cap,
+  trim/compaction config, arm thresholds, pins/peeks, protocol event count,
+  session tokens/cost, runtime mode/thinking, iteration/cap, last economy, plan next.
+category: context
+tags: [context, status, budget, compaction, introspection]
+state: stable
+input_schema:
+  type: object
+  properties: {}
+output_schema:
+  type: object
+  required: [success]

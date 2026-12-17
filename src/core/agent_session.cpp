@@ -484,6 +484,28 @@ Json::Value Agent::stateCheckpointJson() const {
         peeking[path] = item;
     }
     root["peeking"] = peeking;
+    if (!plan_.steps.empty() || !plan_.title.empty() || !plan_.summary.empty()) {
+        Json::Value pj(Json::objectValue);
+        pj["title"] = plan_.title;
+        pj["summary"] = plan_.summary;
+        Json::Value steps(Json::arrayValue);
+        for (const auto& st : plan_.steps) {
+            Json::Value sj(Json::objectValue);
+            sj["text"] = st.text;
+            sj["status"] = st.status;
+            Json::Value subs(Json::arrayValue);
+            for (const auto& sub : st.subs) {
+                Json::Value x(Json::objectValue);
+                x["text"] = sub.text;
+                x["status"] = sub.status;
+                subs.append(x);
+            }
+            sj["subs"] = subs;
+            steps.append(sj);
+        }
+        pj["steps"] = steps;
+        root["plan"] = pj;
+    }
 
     Json::Value actionResults(Json::objectValue);
     for (const auto& [key, value] : actionResults_)
@@ -549,6 +571,36 @@ void Agent::loadStateCheckpointJson(const Json::Value& root) {
             entry.cyclesRemaining = item.get("cyclesRemaining", 1).asInt();
             peeking_[path] = entry;
         }
+    }
+
+    if (root.isMember("plan") && root["plan"].isObject()) {
+        const auto& pj = root["plan"];
+        plan_ = AgentPlanState{};
+        plan_.title = pj.get("title", "").asString();
+        plan_.summary = pj.get("summary", "").asString();
+        if (pj.isMember("steps") && pj["steps"].isArray()) {
+            for (const auto& sj : pj["steps"]) {
+                AgentPlanStep st;
+                if (sj.isString()) st.text = sj.asString();
+                else {
+                    st.text = sj.get("text", "").asString();
+                    st.status = sj.get("status", "todo").asString();
+                    if (sj.isMember("subs") && sj["subs"].isArray()) {
+                        for (const auto& x : sj["subs"]) {
+                            AgentPlanSubItem sub;
+                            if (x.isString()) sub.text = x.asString();
+                            else {
+                                sub.text = x.get("text", "").asString();
+                                sub.status = x.get("status", "todo").asString();
+                            }
+                            if (!sub.text.empty()) st.subs.push_back(std::move(sub));
+                        }
+                    }
+                }
+                if (!st.text.empty()) plan_.steps.push_back(std::move(st));
+            }
+        }
+        planUndo_.clear();
     }
 
     // executedActions_ is a generation-local read cache — never restored from

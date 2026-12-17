@@ -61,6 +61,9 @@ import:
     - context_peek
     - context_pin
     - context_unpin
+    - context_compact
+    - context_status
+    - plan_todo
     - ../../tools/tree/tool.yml
     - ../../tools/squeezer/tool.yml
     - ../deepsearch/tools/web_search/tool.yml

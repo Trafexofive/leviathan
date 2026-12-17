@@ -270,6 +270,53 @@ void test_autonomous_continues_after_provider_error() {
     CHECK(sawRetry, "autonomous_retry harness injected on provider error");
 }
 
+void test_plan_todo_and_context_tools() {
+    auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+        "<response final=\"true\">ok</response>"});
+    AgentConfig cfg = baseCfg("autonomous");
+    Agent agent(cfg, sp);
+    Json::Value p(Json::objectValue);
+    p["action"] = "submit";
+    p["title"] = "Ship feature";
+    Json::Value steps(Json::arrayValue);
+    steps.append("design");
+    Json::Value s2(Json::objectValue);
+    s2["text"] = "implement";
+    Json::Value subs(Json::arrayValue);
+    subs.append("code");
+    subs.append("test");
+    s2["subs"] = subs;
+    steps.append(s2);
+    p["steps"] = steps;
+    auto r = agent.planTodo(p);
+    CHECK(r.get("success", false).asBool(), "plan submit ok");
+    CHECK(r.get("next", "").asString() == "1", "next path is 1");
+    CHECK(r["tree"].asString().find("1. [todo] design") != std::string::npos,
+          "plan tree renders steps");
+    Json::Value mark;
+    mark["action"] = "mark";
+    mark["path"] = "1";
+    auto r2 = agent.planTodo(mark);
+    CHECK(r2.get("next", "").asString() == "2.1", "next drills into sub 2.1");
+    mark["path"] = "2.1";
+    auto r3 = agent.planTodo(mark);
+    CHECK(r3.get("next", "").asString() == "2.2", "next advances to sub 2.2");
+    mark["path"] = "2.2";
+    auto r4 = agent.planTodo(mark);
+    CHECK(r4["counts"]["done"].asInt() == 4 && r4.get("next", "").asString().empty(), "all plan items done");
+    Json::Value undo;
+    undo["action"] = "undo";
+    auto r5 = agent.planTodo(undo);
+    CHECK(r5.get("success", false).asBool(), "plan undo works");
+    auto cs = agent.contextStatus();
+    CHECK(cs.get("success", false).asBool() && cs.isMember("prompt_tokens_est"),
+          "context_status returns counters");
+    CHECK(cs.isMember("plan_next"), "context_status includes plan next");
+    auto cc = agent.contextCompact(Json::Value(Json::objectValue));
+    CHECK(cc.get("success", false).asBool() && cc.isMember("fired"),
+          "context_compact returns fired/note");
+}
+
 int main() {
     std::cout << "completion_policy_test\n";
     test_bare_text_recovers_then_final();
@@ -281,6 +328,7 @@ int main() {
     test_decide_transport_catch();
     test_autonomous_refires_past_cap_and_stalls();
     test_autonomous_continues_after_provider_error();
+    test_plan_todo_and_context_tools();
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;
 }

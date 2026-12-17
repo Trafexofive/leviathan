@@ -73,6 +73,23 @@ struct StreamAttempt {
 };
 
 // ── Pending tool execution (threaded popen, streams output live) ──
+struct AgentPlanSubItem {
+    std::string text;
+    std::string status = "todo";
+};
+
+struct AgentPlanStep {
+    std::string text;
+    std::string status = "todo";
+    std::vector<AgentPlanSubItem> subs;
+};
+
+struct AgentPlanState {
+    std::string title;
+    std::string summary;
+    std::vector<AgentPlanStep> steps;
+};
+
 class Agent {
    public:
     Agent(AgentConfig cfg, LlmProviderPtr provider);
@@ -258,6 +275,10 @@ class Agent {
     Json::Value contextPin(const std::string& path, bool force = false);
     Json::Value contextPeek(const std::string& path, int cycles = 1, bool force = false);
     Json::Value contextUnpin(const std::string& path);
+    Json::Value contextStatus() const;
+    Json::Value contextCompact(const Json::Value& params);
+    Json::Value planTodo(const Json::Value& params);
+    std::string renderPlanXml() const;
     void tickContextCycles();                // called at end of each iteration
     Json::Value contextSnapshot() const;     // for debugging / introspection
     std::string renderSystemPrompt() const;  // testing hook — no LLM call
@@ -552,6 +573,8 @@ class Agent {
         int cyclesRemaining = 0;
     };
     std::map<std::string, PinnedEntry> pinned_;
+    AgentPlanState plan_;
+    std::vector<Json::Value> planUndo_;
     std::map<std::string, PeekEntry> peeking_;
     bool raw_ = false;
     bool verbose_ = false;
