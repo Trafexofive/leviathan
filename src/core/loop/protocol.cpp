@@ -221,7 +221,7 @@ void Agent::handleProtocolEvent(AgentContext &ctx, ProtocolStreamState &st,
         if (ev.action->final) modifiers["final"] = "true";
         ProtocolAction protocolAction{
             typeStr,           ev.action->name, ev.action->id, body,
-            modeStr == "sync", modeStr,         modifiers};
+            modeStr == "sync", modeStr,         provisional, modifiers};
         // Provisional open-tag then full close share one id —
         // update the existing ACTION event/card in place
         // (stream-as-fast-as-parse).

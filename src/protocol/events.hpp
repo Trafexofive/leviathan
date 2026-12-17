@@ -18,6 +18,7 @@ struct ProtocolAction {
     std::string type{}, name{}, id{}, body{};
     bool sync = true;
     std::string mode = "sync";
+    bool partial = false;  // streaming provisional action (args still arriving)
     std::map<std::string, std::string> modifiers{};
 };
 

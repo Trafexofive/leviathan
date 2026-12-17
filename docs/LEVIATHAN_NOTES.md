@@ -954,3 +954,16 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - term tool: added `resize` action (w/h/cols/rows → tmux resize-window); fixed name guard; send Enter defaults true with text / false for keys-only; manifest schema/examples updated; verified create/resize/kill live via script.
 - Prompt drift fixed: removed editor notes/contradictory Else from persona/default.md; system/default.md batching rule reconciled with harness.
 - Tests: completion-policy 65/65, parser 31/31; build install next.
+
+## 2026-12-18 00:35 UTC — progressive streaming mode v1 (classic retained)
+- New setting `chat.streaming_mode` (ui.json `streaming_mode`, default 1
+  Progressive; 0 Classic): Settings · CHAT → Streaming Mode.
+- Progressive: partial JSON action args parse into clean YAML-ish key/value
+  lines as tokens arrive (formatPartialJsonArgs tolerant scanner; no raw JSON
+  fragments); partial XML already clean; partial action rows show `· streaming`,
+  partial tool-output result rows show `· live`; headers/classic behavior
+  preserved when Classic selected. Partial result/tool output updates use
+  existing partial RESULT upsert + live tool output path; format flag threaded
+  through projection/result formatter.
+- Tests: ui-model all passed (progressive partial JSON, classic raw preserved,
+  streaming/live headers). Install OK.

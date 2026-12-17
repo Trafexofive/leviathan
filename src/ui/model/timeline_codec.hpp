@@ -46,6 +46,7 @@ struct TimelineRow {
     std::string actionMeta{};  // eph, timeout, …
     bool drillable = false;
     bool collapsed = false;  // operator za — session-live, not persisted
+    bool partial = false;    // live streaming action args / partial tool result
 };
 
 inline const char* kindGlyph(TimelineKind k, bool ok = true) {
@@ -385,8 +386,154 @@ inline std::string actionBodyMetaChips(const std::string& body, int maxChips = 3
     return out;
 }
 
+// Tolerant partial-JSON arg renderer for progressive streaming: shows keys and
+// values as they arrive (unclosed strings/containers included) as clean YAML-ish
+// lines instead of raw JSON fragments.
+inline std::string formatPartialJsonArgs(const std::string& body) {
+    struct Ctx {
+        bool array = false;
+        std::string pendingKey;
+        bool expectValue = false;
+        int indent = 0;
+    };
+    std::vector<Ctx> stack;
+    std::vector<std::string> out;
+    auto pad = [](int n) { return std::string(static_cast<size_t>(std::max(0, n)) * 2, ' '); };
+    auto unescape = [](const std::string& raw) {
+        std::string s;
+        for (size_t i = 0; i < raw.size(); ++i) {
+            char c = raw[i];
+            if (c == '\\' && i + 1 < raw.size()) {
+                char n = raw[++i];
+                if (n == 'n') s += "\\n";
+                else if (n == 't') s += "\\t";
+                else if (n == 'r') s += "\\r";
+                else s += n;
+            } else {
+                s += c;
+            }
+        }
+        return s;
+    };
+    auto emitLine = [&](const Ctx& ctx, const std::string& value, bool isKey) {
+        int ind = static_cast<int>(stack.size()) - 1 + ctx.indent;
+        if (isKey) {
+            out.push_back(pad(ind) + ctx.pendingKey + ": " + value);
+        } else if (ctx.array) {
+            out.push_back(pad(ind) + "- " + value);
+        } else if (!ctx.pendingKey.empty()) {
+            out.push_back(pad(ind) + ctx.pendingKey + ": " + value);
+        } else {
+            out.push_back(pad(ind) + value);
+        }
+    };
+    auto top = [&]() -> Ctx* { return stack.empty() ? nullptr : &stack.back(); };
+    auto resetPending = [&]() {
+        if (Ctx* c = top()) { c->pendingKey.clear(); c->expectValue = false; }
+    };
+    size_t i = 0;
+    auto skipWs = [&]() {
+        while (i < body.size() && std::isspace(static_cast<unsigned char>(body[i]))) ++i;
+    };
+    while (i < body.size()) {
+        skipWs();
+        if (i >= body.size()) break;
+        char c = body[i];
+        if (c == '{' || c == '[') {
+            Ctx n;
+            n.array = c == '[';
+            n.indent = 0;
+            if (Ctx* cur = top()) {
+                if (!cur->array && !cur->pendingKey.empty()) {
+                    int ind = static_cast<int>(stack.size()) - 1;
+                    out.push_back(pad(ind) + cur->pendingKey + ":");
+                } else if (cur->array) {
+                    int ind = static_cast<int>(stack.size()) - 1;
+                    out.push_back(pad(ind) + "-");
+                }
+                resetPending();
+            }
+            stack.push_back(n);
+            ++i;
+            continue;
+        }
+        if (c == '}' || c == ']') {
+            if (!stack.empty()) stack.pop_back();
+            ++i;
+            continue;
+        }
+        if (c == ',') {
+            resetPending();
+            ++i;
+            continue;
+        }
+        if (c == ':') {
+            if (Ctx* cur = top()) cur->expectValue = true;
+            ++i;
+            continue;
+        }
+        if (c == '"') {
+            ++i;
+            std::string raw;
+            bool closed = false;
+            while (i < body.size()) {
+                char ch = body[i++];
+                if (ch == '\\' && i < body.size()) {
+                    raw += ch;
+                    raw += body[i++];
+                    continue;
+                }
+                if (ch == '"') { closed = true; break; }
+                raw += ch;
+            }
+            std::string val = unescape(raw);
+            size_t save = i;
+            skipWs();
+            bool isKey = (i < body.size() && body[i] == ':');
+            if (isKey) {
+                if (Ctx* cur = top()) {
+                    cur->pendingKey = val;
+                    cur->expectValue = false;
+                }
+                ++i;  // consume ':'
+                skipWs();
+                // value follows; if container, loop will push; otherwise next scalar
+                continue;
+            }
+            i = save;
+            if (Ctx* cur = top()) {
+                std::string shown = "\"" + val + (closed ? "\"" : "…");
+                emitLine(*cur, shown, false);
+                resetPending();
+            }
+            continue;
+        }
+        // scalar token (number/bool/null)
+        size_t start = i;
+        while (i < body.size() && body[i] != ',' && body[i] != '}' && body[i] != ']' &&
+               !std::isspace(static_cast<unsigned char>(body[i])))
+            ++i;
+        std::string val = body.substr(start, i - start);
+        if (!val.empty()) {
+            if (Ctx* cur = top()) {
+                emitLine(*cur, val, false);
+                resetPending();
+            }
+        } else {
+            ++i;
+        }
+    }
+    std::string outStr;
+    for (size_t k = 0; k < out.size(); ++k) {
+        if (k) outStr += '\n';
+        outStr += out[k];
+    }
+    return outStr;
+}
+
 inline std::string formatActionBodyForChat(const std::string& body,
-                                           BodyRenderMode mode = BodyRenderMode::PrettyJson) {
+                                           BodyRenderMode mode = BodyRenderMode::PrettyJson,
+                                           bool progressivePartial = false) {
     auto stripPartialTag = [](const std::string& b) {
         size_t lt = b.rfind('<');
         if (lt == std::string::npos) return b;
@@ -394,6 +541,16 @@ inline std::string formatActionBodyForChat(const std::string& body,
         return b.substr(0, lt);
     };
     std::string clean = stripPartialTag(body);
+    if (progressivePartial) {
+        size_t lead = clean.find_first_not_of(" \t\n\r");
+        if (lead != std::string::npos && (clean[lead] == '{' || clean[lead] == '[')) {
+            Json::Value full;
+            if (!tryParseJsonBody(clean, full)) {
+                std::string partial = formatPartialJsonArgs(clean);
+                if (!partial.empty()) clean = partial;
+            }
+        }
+    }
     switch (mode) {
         case BodyRenderMode::Raw: return body;
         case BodyRenderMode::PrettyYaml: return formatActionBodyYaml(clean);
@@ -429,7 +586,8 @@ inline std::string formatResultBodyForChat(const ProtocolResult& res) {
 }
 
 // Apply BodyRenderMode to a stored result body (meta first line preserved).
-inline std::string formatStoredResultBody(const std::string& stored, BodyRenderMode mode) {
+inline std::string formatStoredResultBody(const std::string& stored, BodyRenderMode mode,
+                                          bool progressivePartial = false) {
     if (stored.empty()) return stored;
     size_t nl = stored.find('\n');
     std::string meta, payload;
@@ -449,7 +607,7 @@ inline std::string formatStoredResultBody(const std::string& stored, BodyRenderM
     } else {
         payload = stored;
     }
-    payload = formatActionBodyForChat(payload, mode);
+    payload = formatActionBodyForChat(payload, mode, progressivePartial);
     // Header carries timing/exit/bytes; don't duplicate meta as body line 0.
     if (!meta.empty() && payload.empty()) return meta;
     return payload;
@@ -515,6 +673,7 @@ inline TimelineRow rowFromProtocol(const ProtocolEvent& pe) {
             row.actionMeta = meta;
         }
         row.drillable = (pe.action.type == "agent" && !pe.action.name.empty());
+        row.partial = pe.action.partial;
         row.title = pe.action.type + ":" + pe.action.name + " #" + pe.action.id;
         if (row.drillable) row.title += "  ↳ enter";
         // Keep near-raw; projectOneRow applies Pretty/Compact/Raw.
@@ -526,6 +685,7 @@ inline TimelineRow rowFromProtocol(const ProtocolEvent& pe) {
         row.actionName = pe.result.toolName;
         row.drillable = false;
         if (pe.result.partial) {
+            row.partial = true;
             row.title = "#" + pe.result.id + " " + pe.result.toolName + " · live";
             row.body = pe.result.summary;
         } else {

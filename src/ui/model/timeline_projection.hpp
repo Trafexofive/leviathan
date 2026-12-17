@@ -257,7 +257,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             }
             if (row.drillable) label += "  ↳";
             if (!row.actionId.empty() && pendingActionIds.count(row.actionId))
-                label += "  ·  running";
+                label += row.partial ? "  ·  streaming" : "  ·  running";
             break;
         }
         case TimelineKind::Result: {
@@ -293,6 +293,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
                     label += "  ·  " + metaLine;
                 }
             }
+            if (row.partial) label += "  ·  live";
             if (row.drillable) label += "  ↳";
             break;
         }
@@ -393,9 +394,11 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             renderedBody = std::move(flat);
         }
         if (row.kind == TimelineKind::Action)
-            renderedBody = formatActionBodyForChat(row.body, actionBodyMode);
+            renderedBody = formatActionBodyForChat(row.body, actionBodyMode,
+                                                   streamingMode == 1);
         else if (row.kind == TimelineKind::Result)
-            renderedBody = formatStoredResultBody(row.body, resultBodyMode);
+            renderedBody = formatStoredResultBody(row.body, resultBodyMode,
+                                                  streamingMode == 1);
         int shown = 0;
         int total = 0;
         bool more = false;

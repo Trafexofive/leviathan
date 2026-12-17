@@ -43,6 +43,7 @@ struct UiPrefState {
     int chatFooterPane = 0;
     int footerDensity = 0;  // 0 auto · 1 compact · 2 expanded
     int markdownBackend = 0;  // 0 legacy · 1 md4c · 2 plain
+    int streamingMode = 1;    // 0 classic · 1 progressive streaming (default)
     int chatBodyMode = 0;  // 0 stream 1 compact
     // Chat-side field underlay. Inherits shared gfx::activeFieldIndex; this
     // is the on/off gate for the chat surface specifically.
@@ -314,6 +315,7 @@ inline void loadUiPrefs() {
         shad.chatFooterPane = jsonGetInt(body, "chat_footer_pane", 0);
         shad.footerDensity = std::max(0, std::min(2, jsonGetInt(body, "footer_density", 0)));
     shad.markdownBackend = std::max(0, std::min(2, jsonGetInt(body, "markdown_backend", 0)));
+        shad.streamingMode = std::max(0, std::min(1, jsonGetInt(body, "streaming_mode", 1)));
         shad.chatBodyMode = jsonGetInt(body, "chat_body_mode", 0);
     }
     shad.chatFieldEnabled = jsonGetBool(body, "chat_field_enabled", true);
@@ -450,6 +452,7 @@ inline void applyUiPrefsToModel(Model& model) {
         model.chatFooterPane = static_cast<chat::ChatFooterPane>(p);
     model.footerDensity = s.footerDensity;
     model.markdownBackend = s.markdownBackend;
+    model.streamingMode = s.streamingMode;
     }
     {
         int b = s.chatBodyMode;
@@ -509,6 +512,7 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.chatFooterPane = static_cast<int>(model.chatFooterPane);
     s.footerDensity = model.footerDensity;
     s.markdownBackend = model.markdownBackend;
+    s.streamingMode = model.streamingMode;
     s.chatBodyMode = model.chatBodyMode;
     s.chatFieldEnabled = model.chatFieldEnabled;
     s.fieldResolution = model.fieldResolution;
@@ -582,6 +586,7 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["chat_footer_pane"] = s.chatFooterPane;
     root["footer_density"] = s.footerDensity;
     root["markdown_backend"] = s.markdownBackend;
+    root["streaming_mode"] = s.streamingMode;
     root["chat_body_mode"] = s.chatBodyMode;
     root["chat_field_enabled"] = s.chatFieldEnabled;
     root["field_resolution"] = s.fieldResolution;

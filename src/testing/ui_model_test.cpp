@@ -341,6 +341,46 @@ void test_xml_action_rendering() {
     auto chips = ui::actionBodyMetaChips(b);
     check(chips.find("find /home -name x") != std::string::npos,
           "XML body chips include command");
+    // Progressive streaming: partial JSON args parse into clean YAML-ish lines.
+    std::string partialJson = "{\"command\":\"make -j4\",\"cwd\":\"/tmp";
+    auto prog = ui::formatActionBodyForChat(partialJson, ui::BodyRenderMode::PrettyYaml,
+                                            /*progressivePartial=*/true);
+    check(prog.find("command: \"make -j4\"") != std::string::npos &&
+              prog.find("cwd:") != std::string::npos && prog.find("\n") != std::string::npos,
+          "progressive partial JSON args render as YAML-ish lines");
+    check(prog.find("{\"command\"") == std::string::npos,
+          "progressive partial JSON does not leak raw JSON fragment");
+    auto classic = ui::formatActionBodyForChat(partialJson, ui::BodyRenderMode::PrettyYaml,
+                                               /*progressivePartial=*/false);
+    check(classic.find("{\"command\"") != std::string::npos,
+          "classic mode preserves raw partial body behavior");
+    // Partial action/result headers carry live/streaming indicators.
+    ShellModel sm;
+    ProtocolEvent pa;
+    pa.kind = ProtocolEventKind::ACTION;
+    pa.action.type = "tool";
+    pa.action.name = "exec";
+    pa.action.id = "live1";
+    pa.action.body = partialJson;
+    pa.action.partial = true;
+    sm.apply(UiEvent::protocolEvent(pa, 1));
+    ProtocolEvent pr;
+    pr.kind = ProtocolEventKind::RESULT;
+    pr.result.id = "live1";
+    pr.result.toolName = "exec";
+    pr.result.summary = "line one\nline two";
+    pr.result.partial = true;
+    sm.apply(UiEvent::protocolEvent(pr, 2));
+    sm.rebuildViews();
+    bool sawStreamingHeader = false, sawLiveHeader = false;
+    for (const auto& l : sm.transcriptView.lines) {
+        if (l.find("exec") != std::string::npos && l.find("streaming") != std::string::npos)
+            sawStreamingHeader = true;
+        if (l.find("live") != std::string::npos && l.find("exec") != std::string::npos)
+            sawLiveHeader = true;
+    }
+    check(sawStreamingHeader, "partial action header shows streaming");
+    check(sawLiveHeader, "partial result header shows live");
 }
 
 void test_evals_model() {

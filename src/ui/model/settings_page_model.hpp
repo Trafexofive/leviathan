@@ -481,6 +481,14 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             m.autoFollowLive = v.as_bool();
             save(v);
         });
+    p.add_enum("CHAT", "chat.streaming_mode", "Streaming Mode",
+               {"Classic", "Progressive"},
+               m.streamingMode == 0 ? std::string("Classic") : std::string("Progressive"))
+        .desc("Progressive: live partial args parsed as YAML + live tool output cards (Classic = event snapshots)")
+        .on_change([&m](const inkcell::YamlValue& v) {
+            m.streamingMode = v.as_string() == "Classic" ? 0 : 1;
+            persistUiPrefs();
+        });
 
     // ════════════════════════════════════════════════════════ CONTEXT ══
     // Context/economy surface. The windowing knobs themselves are
