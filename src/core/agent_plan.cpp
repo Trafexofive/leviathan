@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <sstream>
 
+#include "../providers/generic_openai.hpp"
+
 namespace leviathan {
 
 namespace {
@@ -358,6 +360,8 @@ Json::Value Agent::contextStatus() const {
     r["success"] = true;
     int win = config_.trim.modelContextTokens > 0 ? config_.trim.modelContextTokens : 0;
     if (config_.compaction.modelContextTokens > win) win = config_.compaction.modelContextTokens;
+    if (win <= 0)
+        win = providers::providerKnownContextWindow(config_.provider, config_.model);
     int promptEst = estimatedPromptTokens();
     r["context_window"] = win;
     r["prompt_tokens_est"] = promptEst;

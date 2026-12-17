@@ -278,6 +278,8 @@ class Agent {
     Json::Value contextStatus() const;
     Json::Value contextCompact(const Json::Value& params);
     Json::Value planTodo(const Json::Value& params);
+    Json::Value applyPatch(const Json::Value& params);
+    Json::Value contextYank(const Json::Value& params);
     std::string renderPlanXml() const;
     void tickContextCycles();                // called at end of each iteration
     Json::Value contextSnapshot() const;     // for debugging / introspection

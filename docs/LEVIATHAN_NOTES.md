@@ -859,3 +859,38 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   buffers, stop propagation kills process group; process::Spec timeoutMs<=0
   now means no timeout. Manifests + default/support imports + fallback list.
 - BackgroundExec tests pass (completion-policy 48/48).
+
+## 2026-12-17 22:15 UTC — golden state after operator steers (pre-compaction)
+- **Shipped this slice (uncommitted at time of writing, verify git):**
+  apply_patch multi-file builtin (+ manifest, default/support imports, tests);
+  context_yank builtin (`yank` alias; sources text/last_result/action/result/record/history/file/clipboard,
+  pattern/head/tail/line range, named `${yank_<name>}` repaste via actionResults_,
+  target file/clipboard; manifest + imports + tests 58/58);
+  session_bundle tool + harness-analyst agent manifest (SubQ Savant 4M primary,
+  trim/compaction disabled, imports session_bundle/context_analyze/context_yank);
+  context_analyze fixes (default max_context_chars 4M, snap cap 1M, llm_max_tokens
+  default 32768, reasoning-only handling/no binary fallback); context_status
+  context_window fallback via providerKnownContextWindow; removed "RESULT" word
+  from result headers (✓/✗ + color carry status; chat classification/semantic
+  checks updated; ui-model test updated); harness prompt `manifests/harness/default.md`
+  fully expanded (examples, tips/tricks, tools matrix, yank, background, patch,
+  plan, session audit, subagents, steer, recovery, autonomous no-stoppage).
+- **Verified:** completion-policy 58/58 (incl background/apply_patch/yank),
+  ui-model all passed, parser earlier 31/31, manifest validate for new tools/agent,
+  `make install` succeeded to ~/.local/bin/leviathan. Session analysis tested on
+  `substrate-1797539193025`: session_bundle + Snap + Savant (see
+  docs/SESSION_1797539193025_ANALYSIS.md). Snap said context_quality 2.25,
+  next_focus compact (0.476). Savant audit returned root causes/priorities.
+- **Operator directives pending:** evals page is 3/10 → polish next; chat
+  rendering/UI/color issues resume ASAP; harness prompting expanded (done this slice,
+  keep iterating); built-in yank implemented; use SubQ decision model to grab golden
+  bits lost with compaction (session analysis + notes + Snap run).
+- **Open P0/P1:** AUTO_CONTINUE escalation/backoff (no stoppage!), missing-name
+  action quality, duplicate-id policy, unterminated_action tail diagnostics,
+  session P0 new-session-stops-other-session/name corruption; session refs in
+  prompt/context; evals live-run view; competition submission deadline
+  2026-12-18 23:59 PT (operator-gated).
+- **SubQ Snap golden-bits pass** (pre-compaction state file `/tmp/golden_bits_state.md`):
+  context_sufficient 0.997, contradictory 0.023, quality 3.28/4, next_focus
+  `continue` 0.867 (confidence 0.82) → continue shipping highest priority;
+  golden bits preserved here + SESSION analysis doc.

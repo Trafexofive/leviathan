@@ -266,7 +266,8 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             break;
         }
         case TimelineKind::Result: {
-            label = row.ok ? "✓ RESULT" : "✗ RESULT";
+            // Color + ✓/✗ already encode result kind/status; no "RESULT" word.
+            label = row.ok ? "✓" : "✗";
             if (!row.actionName.empty()) label += "  " + row.actionName;
             if (!row.actionId.empty()) label += "  #" + row.actionId;
             // Meta chips: prefer trailing meta line (…\nms · bytes), else first line.

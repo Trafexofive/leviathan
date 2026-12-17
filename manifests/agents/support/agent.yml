@@ -43,9 +43,11 @@ import:
     - list
     - fs_read
     - fs_write
+    - apply_patch
     - json
     - artifact
     - context_peek
+    - context_yank
     - context_pin
     - context_unpin
     - plan_todo

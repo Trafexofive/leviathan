@@ -1,0 +1,44 @@
+kind: Tool
+name: apply_patch
+version: "1.0"
+summary: "Multi-file atomic patch application (Add/Update/Delete/Move File hunks)"
+description: |
+  Apply a multi-file patch in Codex/OpenCode format:
+    *** Begin Patch
+    *** Add File: path
+    +line
+    *** Update File: path
+    *** Move to: newpath   (optional)
+    @@
+     context
+    -old
+    +new
+    *** Delete File: path
+    *** End Patch
+  Validates/parses every file first; dry_run reports changes without writing.
+  Writes temp files then renames (no partial write on parse/context failure).
+category: filesystem
+tags: [patch, edit, multi-file, apply_patch, refactor]
+state: stable
+input_schema:
+  type: object
+  required: [patch]
+  properties:
+    patch:
+      type: string
+      description: "Patch text (*** Begin Patch ... *** End Patch)"
+    patch_text:
+      type: string
+      description: "Alias for patch"
+    dry_run:
+      type: boolean
+      default: false
+      description: "Validate and report file changes without writing"
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: {type: boolean}
+    dry_run: {type: boolean}
+    files: {type: array}
+    error: {type: string}

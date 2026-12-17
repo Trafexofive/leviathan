@@ -1,0 +1,36 @@
+kind: Tool
+name: session_bundle
+version: "1.0"
+summary: "Load a saved session into raw turns + metadata + rendered chat snapshot + state + issues"
+description: |
+  Builds a 4M-context-ready analysis bundle for a LEVIATHAN session:
+  - bundle.json: metadata, records, ui_timeline, state subset, stats, issues
+  - raw_turns.md: full numbered raw turns (no truncation)
+  - rendered_chat.md: rendered chat snapshot derived from ui_timeline
+  - summary.md: stats + detected errors/harness events/elisions/issues
+  Useful before context_analyze / LLM audits / Snap decision checks.
+category: context
+tags: [session, debug, analysis, context, evals, snapshot]
+state: stable
+implementation:
+  runtime: python3
+  entrypoint: ./session_bundle.py
+  timeout: 60
+  input_type: json
+input_schema:
+  type: object
+  properties:
+    session_id: {type: string, description: "session id (e.g. substrate-1797539193025)"}
+    session_file: {type: string, description: "explicit session JSON path"}
+    path: {type: string, description: "alias for session_file"}
+    out_dir: {type: string, description: "output directory (default /tmp/leviathan-session-bundle-<id>)"}
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: {type: boolean}
+    session_id: {type: string}
+    bundle_dir: {type: string}
+    files: {type: object}
+    stats: {type: object}
+    issues: {type: array}

@@ -1,0 +1,81 @@
+kind: Agent
+name: harness-analyst
+version: "1.0"
+summary: "Session/harness analyst — loads full raw turns + metadata + rendered chat + state, audits with 4M Savant + Snap decisions"
+category: agent
+tags: [agent, launchable, prod, analysis, debug, session, contextmax]
+
+cognitive_engine:
+  primary:
+    provider: subq
+    model: subq-savant-1.4
+    parameters:
+      temperature: 1.0
+      max_tokens: 65536
+    thinking: true
+    thinking_level: minimal
+  alt:
+    provider: opencode-go
+    model: deepseek-v4.1-flash
+    parameters:
+      temperature: 0.6
+      max_tokens: 32768
+  fallback:
+    provider: opencode-go
+    model: iceman-contributor-free
+    parameters:
+      temperature: 0.35
+      max_tokens: 16384
+
+context:
+  harness: ../../harness/default.md
+  system: ./system.md
+  persona: ../../persona/default.md
+  user: ../default/USER.md
+
+import:
+  tools:
+    - exec
+    - exec_output
+    - exec_kill
+    - exec_sessions
+    - grep
+    - list
+    - fs_read
+    - fs_write
+    - apply_patch
+    - json
+    - artifact
+    - context_peek
+    - context_yank
+    - context_pin
+    - context_unpin
+    - context_status
+    - context_compact
+    - plan_todo
+    - ../../tools/tree/tool.yml
+    - ../../tools/squeezer/tool.yml
+    - ../../tools/context_analyze/tool.yml
+    - ../../tools/session_bundle/tool.yml
+  agents: []
+  feeds: [working_directory]
+  skills: []
+  env: []
+
+runtime:
+  max_iterations: 60
+  max_cost_usd: 0
+  mode: normal
+  completion_policy: recover
+  # 4M contextmax profile: no trim/compaction so full raw turns + rendered chat
+  # snapshot + state can be audited in one request.
+  trim:
+    enabled: false
+    tail:
+      cap: 0
+      every_turns: 0
+  compaction:
+    enabled: false
+    profile: none
+    trigger:
+      context_tokens: 0

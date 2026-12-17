@@ -8,6 +8,9 @@
 #include "src/core/types.hpp"
 #include "src/testing/scripted_provider.hpp"
 #include "src/tools/builtins/exec_bg.hpp"
+#include <filesystem>
+#include <fstream>
+#include <unistd.h>
 
 using namespace leviathan;
 using namespace leviathan::testing;
@@ -318,6 +321,67 @@ void test_plan_todo_and_context_tools() {
           "context_compact returns fired/note");
 }
 
+void test_apply_patch_and_context_yank() {
+    namespace fs = std::filesystem;
+    fs::path dir = fs::temp_directory_path() / ("lev_patch_test_" + std::to_string(::getpid()));
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+        "<response final=\"true\">ok</response>"});
+    AgentConfig cfg = baseCfg("normal");
+    Agent agent(cfg, sp);
+    std::string patch =
+        "*** Begin Patch\n"
+        "*** Add File: " + (dir / "a.txt").string() + "\n+one\n+two\n"
+        "*** Add File: " + (dir / "b.txt").string() + "\n+keep\n+old\n"
+        "*** End Patch";
+    Json::Value pp(Json::objectValue);
+    pp["patch"] = patch;
+    pp["dry_run"] = true;
+    auto dry = agent.applyPatch(pp);
+    CHECK(dry.get("success", false).asBool() && dry.get("dry_run", false).asBool(),
+          "apply_patch dry run validates");
+    CHECK(!fs::exists(dir / "a.txt"), "apply_patch dry run does not write");
+    pp["dry_run"] = false;
+    auto applied = agent.applyPatch(pp);
+    CHECK(applied.get("success", false).asBool(), "apply_patch writes files");
+    CHECK(fs::exists(dir / "a.txt") && fs::exists(dir / "b.txt"), "apply_patch add files");
+    std::string upd =
+        "*** Begin Patch\n*** Update File: " + (dir / "b.txt").string() +
+        "\n*** Move to: " + (dir / "c.txt").string() + "\n@@\n keep\n-old\n+newer\n*** End Patch";
+    Json::Value up(Json::objectValue);
+    up["patch"] = upd;
+    auto moved = agent.applyPatch(up);
+    CHECK(moved.get("success", false).asBool() && fs::exists(dir / "c.txt") && !fs::exists(dir / "b.txt"),
+          "apply_patch update + move");
+    std::ifstream in(dir / "c.txt");
+    std::string ct((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(ct.find("newer") != std::string::npos && ct.find("old") == std::string::npos,
+          "apply_patch hunk applied");
+    std::string del = "*** Begin Patch\n*** Delete File: " + (dir / "a.txt").string() + "\n*** End Patch";
+    Json::Value dp(Json::objectValue);
+    dp["patch"] = del;
+    auto deleted = agent.applyPatch(dp);
+    CHECK(deleted.get("success", false).asBool() && !fs::exists(dir / "a.txt"),
+          "apply_patch delete file");
+    Json::Value y(Json::objectValue);
+    y["source"] = "text";
+    y["text"] = "alpha\nbeta\ngamma";
+    y["name"] = "gold";
+    y["tail"] = 2;
+    auto yr = agent.contextYank(y);
+    CHECK(yr.get("success", false).asBool() && yr.get("yanked_as", "").asString() == "gold",
+          "context_yank stores named yank");
+    CHECK(yr.get("paste_hint", "").asString() == "${yank_gold}", "context_yank paste hint");
+    Json::Value yf(Json::objectValue);
+    yf["source"] = "file:" + (dir / "c.txt").string();
+    yf["include_body"] = true;
+    auto yfr = agent.contextYank(yf);
+    CHECK(yfr.get("success", false).asBool() && yfr.get("text", "").asString().find("newer") != std::string::npos,
+          "context_yank file source");
+    fs::remove_all(dir);
+}
+
 void test_background_exec_sessions() {
     using leviathan::tools::builtins::BackgroundExec;
     process::Spec spec;
@@ -362,6 +426,7 @@ int main() {
     test_autonomous_refires_past_cap_and_stalls();
     test_autonomous_continues_after_provider_error();
     test_plan_todo_and_context_tools();
+    test_apply_patch_and_context_yank();
     test_background_exec_sessions();
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;

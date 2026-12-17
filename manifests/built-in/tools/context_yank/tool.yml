@@ -1,0 +1,38 @@
+kind: Tool
+name: context_yank
+version: "1.0"
+summary: "Yank from context (results/history/files/text/clipboard), filter, and repaste via ${yank_<name>}"
+description: |
+  Built-in context clipboard for the model. Copy arbitrary text from prior
+  results, history records, files, literal text or clipboard; optionally filter
+  with pattern/head/tail/line range; return preview or full body; store as a
+  named yank for repasting into later action bodies with `${yank_<name>}`
+  (exact value expansion), write to a file, or copy to system clipboard.
+  Example: yank action:r_big name=src tail=120 -> next exec command "cat <<'EOF' ... ${yank_src}".
+category: context
+tags: [context, yank, copy, paste, clipboard, reuse, action]
+state: stable
+input_schema:
+  type: object
+  properties:
+    source:
+      type: string
+      description: "text | last_result | action:<id> | result:<id> | record:<n> | history:<n> | file:<path> | clipboard"
+    action_id: {type: string, description: "shortcut for source=action:<id>"}
+    id: {type: string}
+    path: {type: string, description: "file source or dest path"}
+    text: {type: string, description: "literal source text"}
+    pattern: {type: string, description: "keep only lines containing substring"}
+    head: {type: integer, description: "first N lines"}
+    tail: {type: integer, description: "last N lines"}
+    start_line: {type: integer, description: "1-based inclusive start"}
+    end_line: {type: integer, description: "1-based inclusive end"}
+    max_chars: {type: integer, default: 4000000}
+    name: {type: string, description: "named yank; repaste with ${yank_<name>}"}
+    as: {type: string, description: "alias for name"}
+    target: {type: string, description: "return | file | clipboard"}
+    dest: {type: string, description: "write text to this file"}
+    include_body: {type: boolean, default: false, description: "return full text instead of preview"}
+output_schema:
+  type: object
+  required: [success]

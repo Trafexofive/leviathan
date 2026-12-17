@@ -66,8 +66,15 @@ Already shipped in LEVIATHAN right after this audit:
 Shipped next:
 - Background exec sessions: `exec background:true` → `session_id`; `exec_output`/`exec_kill`/`exec_sessions`; captured bounded output + stop/kill/join; `process::Spec` timeout<=0 means no wall cap for background; tests 48/48.
 
+Shipped since:
+- Multi-file `apply_patch` builtin (Add/Update/Delete/Move File hunks; dry_run; temp+rename; sandbox checks; tests).
+- `context_yank` (`yank`) builtin: copy from results/history/files/text/clipboard, line filters, named
+  `${yank_<name>}` repaste, file/clipboard targets.
+- `session_bundle` + `harness-analyst` (4M Savant, no trim/compaction) + context_analyze fixes.
+- Expanded harness prompt (examples/tips/tools/recovery/autonomous).
+
 Next in priority order:
-1. (next) Approval gate + `request_permission` (auto/ask/never; once/session/always) wired after sandbox validate.
+1. (next) AUTO_CONTINUE escalation/backoff + tool-result size feedback.
 2. Multi-file atomic `apply_patch` builtin (OpenCode/Codex patch format).
 4. Subagent lifecycle tools (`agent_spawn/wait/cancel/status`) over existing delegate ops.
 5. Builtin `web_search` (SearXNG/DDG/Brave fail-loud) + on-demand `skill` tool.

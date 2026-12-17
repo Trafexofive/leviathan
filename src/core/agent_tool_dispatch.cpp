@@ -296,6 +296,12 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
     if (normalized.name == "plan_todo" || normalized.name == "plan") {
         return planTodo(normalized.params);
     }
+    if (normalized.name == "apply_patch" || normalized.name == "patch") {
+        return applyPatch(normalized.params);
+    }
+    if (normalized.name == "context_yank" || normalized.name == "yank") {
+        return contextYank(normalized.params);
+    }
 
     // ── Relic dispatch ──
     if (normalized.type == protocol::ActionType::RELIC) {

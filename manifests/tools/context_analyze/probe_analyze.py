@@ -113,7 +113,7 @@ def analyze_snap(context: str, task: str, key: str, model: str, base: str, timeo
     return {"model": payload.get("model", model), "answers": payload.get("answers", {}), "usage": payload.get("usage", {})}
 
 
-def analyze_llm(context: str, task: str, question: str, key: str, model: str, base: str, timeout: float) -> dict:
+def analyze_llm(context: str, task: str, question: str, key: str, model: str, base: str, timeout: float, max_tokens: int = 32768) -> dict:
     sys_prompt = (
         "You are a context auditor for an autonomous agent harness. Analyse the supplied raw context "
         "for the task. Be concrete and terse. Report: (1) what the context actually contains, "
@@ -132,7 +132,7 @@ def analyze_llm(context: str, task: str, question: str, key: str, model: str, ba
                 {"role": "user", "content": user},
             ],
             "temperature": 1.0,
-            "max_tokens": 1200,
+            "max_tokens": max_tokens,
         },
         timeout,
     )
@@ -140,11 +140,28 @@ def analyze_llm(context: str, task: str, question: str, key: str, model: str, ba
     msg = {}
     if choices and isinstance(choices[0], dict):
         msg = choices[0].get("message") or {}
-    return {
+    content = ""
+    reasoning = ""
+    if isinstance(msg, dict):
+        c = msg.get("content")
+        if isinstance(c, str):
+            content = c
+        elif isinstance(c, list):
+            content = "".join(part.get("text", "") for part in c if isinstance(part, dict))
+        r = msg.get("reasoning_content")
+        if isinstance(r, str) and r.isprintable() and len(r) > 0:
+            reasoning = r
+    out = {
         "model": payload.get("model", model),
-        "analysis": msg.get("content", "") if isinstance(msg, dict) else "",
+        "analysis": content,
         "usage": payload.get("usage", {}),
     }
+    if not content and reasoning:
+        out["analysis"] = reasoning
+        out["analysis_source"] = "reasoning_content_fallback"
+    if not content:
+        out["note"] = "LLM returned empty content (reasoning-only; raise llm_max_tokens or simplify question)"
+    return out
 
 
 def main() -> int:
@@ -183,7 +200,7 @@ def main() -> int:
     mode = (p.get("mode", "both") or "both").lower()
     if mode == "none":
         mode = "offline"
-    max_chars = int(p.get("max_context_chars", 200000) or 200000)
+    max_chars = int(p.get("max_context_chars", 4000000) or 4000000)
     truncated = len(context) > max_chars
     ctx_view = context[:max_chars]
     stats = {
@@ -202,8 +219,9 @@ def main() -> int:
         mode = "offline"
     if key and mode in ("snap", "both"):
         try:
+            snap_view = ctx_view[: int(p.get("snap_max_chars", 1000000) or 1000000)]
             result["snap"] = analyze_snap(
-                ctx_view, task, key,
+                snap_view, task, key,
                 p.get("snap_model", "subq-snap-1.3"),
                 p.get("snap_base_url", "https://api.subq.ai/v1"),
                 float(p.get("timeout", 60)),
@@ -216,7 +234,8 @@ def main() -> int:
                 ctx_view, task, question, key,
                 p.get("llm_model", "subq-savant-1.4"),
                 p.get("llm_base_url", "https://api.subq.ai/v1"),
-                float(p.get("timeout", 90)),
+                float(p.get("timeout", 120)),
+                int(p.get("llm_max_tokens", 32768) or 32768),
             )
         except Exception as e:
             result["warnings"].append(f"llm failed: {e}")

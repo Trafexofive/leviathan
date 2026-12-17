@@ -56,12 +56,14 @@ import:
     - list
     - fs_read
     - fs_write
+    - apply_patch
     - json
     - sleep
     - squeezer
     - artifact
     - ask_tool
     - context_peek
+    - context_yank
     - context_pin
     - context_unpin
     - context_compact

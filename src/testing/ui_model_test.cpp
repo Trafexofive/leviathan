@@ -1127,7 +1127,7 @@ void test_chat_subagent_result_shows_final_no_auto_enter() {
     bool headerFound = false;
     bool finalShown = false;
     for (const auto& l : model.transcriptView.lines) {
-        if (l.find("✓ RESULT") != std::string::npos && l.find("reader") != std::string::npos)
+        if (l.find("✓") != std::string::npos && l.find("reader") != std::string::npos)
             headerFound = true;
         if (l.find("┌") != std::string::npos && l.find("reader") != std::string::npos)
             finalShown = true;

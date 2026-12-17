@@ -165,9 +165,9 @@ inline ChatBlockKind classifyChatBlock(const std::string& header,
     if (value.rfind("AGENT", 0) == 0) return ChatBlockKind::Agent;
     if (value.rfind("┌ ", 0) == 0 || value.rfind("│", 0) == 0 || value.rfind("└ ", 0) == 0)
         return ChatBlockKind::Agent;
-    if (value.rfind("✓ RESULT", 0) == 0) return ChatBlockKind::ResultOk;
-    if (value.rfind("✗ RESULT", 0) == 0) return ChatBlockKind::ResultError;
+    if (value.rfind("✓", 0) == 0) return ChatBlockKind::ResultOk;
     if (value.rfind("✗ ERROR", 0) == 0) return ChatBlockKind::Error;
+    if (value.rfind("✗", 0) == 0) return ChatBlockKind::ResultError;
     if (value.rfind("THOUGHT", 0) == 0) return ChatBlockKind::Thought;
     if (value.rfind("RAW", 0) == 0) return ChatBlockKind::Raw;
     if (value.rfind("STATUS", 0) == 0 || value.rfind("⚠ LIMIT", 0) == 0 ||
