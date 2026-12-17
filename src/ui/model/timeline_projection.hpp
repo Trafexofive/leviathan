@@ -240,19 +240,14 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
                 label = "YOU";
             break;
         case TimelineKind::Thought:
-            label = "THOUGHT";
+            label = "…";
             break;
         case TimelineKind::Action: {
-            std::string type = row.actionType.empty() ? "ACTION" : row.actionType;
-            std::transform(type.begin(), type.end(), type.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-            // Normalize tool → TOOL, feed → FEED, etc.
-            if (type == "AGENT" && !row.actionName.empty()) {
-                label = "AGENT  " + row.actionName;
-            } else {
-                label = type;
-                if (!row.actionName.empty()) label += "  " + row.actionName;
-            }
+            // Color/rail encode kind; no TOOL/AGENT/FEED/... word prefixes.
+            // Header starts with the action name (or type fallback if unnamed).
+            label = row.actionName.empty()
+                        ? (row.actionType.empty() ? std::string("action") : row.actionType)
+                        : row.actionName;
             if (!row.actionId.empty()) label += "  #" + row.actionId;
             if (!row.actionMode.empty()) label += "  " + row.actionMode;
             if (!row.actionMeta.empty()) label += "  " + row.actionMeta;
@@ -270,19 +265,26 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             label = row.ok ? "✓" : "✗";
             if (!row.actionName.empty()) label += "  " + row.actionName;
             if (!row.actionId.empty()) label += "  #" + row.actionId;
-            // Meta chips: prefer trailing meta line (…\nms · bytes), else first line.
+            // Result storage has meta first line (ms · bytes · exit). Prefer
+            // first line when it looks like meta, else trailing meta line.
             if (!row.body.empty()) {
                 std::string metaLine;
-                size_t lastNl = row.body.find_last_of('\n');
-                if (lastNl != std::string::npos && lastNl + 1 < row.body.size()) {
-                    std::string tail = row.body.substr(lastNl + 1);
-                    if (tail.find("ms") != std::string::npos || tail.find('B') != std::string::npos ||
-                        tail.find("exit") != std::string::npos)
-                        metaLine = tail;
-                }
-                if (metaLine.empty()) {
-                    size_t nl = row.body.find('\n');
-                    metaLine = nl == std::string::npos ? row.body : row.body.substr(0, nl);
+                size_t firstNl = row.body.find('\n');
+                std::string head = firstNl == std::string::npos ? row.body : row.body.substr(0, firstNl);
+                auto looksMeta = [](const std::string& s) {
+                    return s.find("ms") != std::string::npos || s.find("exit ") != std::string::npos ||
+                           s.find(" bytes") != std::string::npos ||
+                           (s.find('B') != std::string::npos && s.find('\n') == std::string::npos &&
+                            s.size() < 48);
+                };
+                if (looksMeta(head) && head.size() < 80) {
+                    metaLine = head;
+                } else {
+                    size_t lastNl = row.body.find_last_of('\n');
+                    if (lastNl != std::string::npos && lastNl + 1 < row.body.size()) {
+                        std::string tail = row.body.substr(lastNl + 1);
+                        if (looksMeta(tail)) metaLine = tail;
+                    }
                 }
                 if (!metaLine.empty() &&
                     (metaLine.find("ms") != std::string::npos || metaLine.find('B') != std::string::npos ||
@@ -309,24 +311,23 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             }
             break;
         case TimelineKind::Error:
-            label = "✗ ERROR";
+            label = "✗";
             break;
         case TimelineKind::Ledger:
-            label = "≡ LEDGER";
+            label = "≡";
             break;
         case TimelineKind::Status:
-            if (row.title == "limit") label = "⚠ LIMIT";
-            else if (row.title == "timeout") label = "⏱ TIMEOUT";
-            else if (row.title == "cancel") label = "⏹ CANCEL";
-            else if (row.title == "fallback") label = "↺ FALLBACK";
-            else if (row.title == "harness") label = "▣ HARNESS";
-            else if (row.title == "finalize") label = "▣ FINALIZE";
-            else if (row.title == "steer") label = "⟹ STEER";
-            else if (row.title == "error") label = "✗ ERROR";
-            else label = "STATUS";
+            if (row.title == "limit") label = "⚠";
+            else if (row.title == "timeout") label = "⏱";
+            else if (row.title == "cancel") label = "⏹";
+            else if (row.title == "fallback") label = "↺";
+            else if (row.title == "harness" || row.title == "finalize") label = "▣";
+            else if (row.title == "steer") label = "⟹";
+            else if (row.title == "error") label = "✗";
+            else label = "·";
             break;
         case TimelineKind::Stream:
-            label = "RAW";
+            label = "~";
             break;
         case TimelineKind::Log:
             label = row.title.empty() ? "NOTICE" : row.title;

@@ -450,7 +450,8 @@ inline std::string formatStoredResultBody(const std::string& stored, BodyRenderM
         payload = stored;
     }
     payload = formatActionBodyForChat(payload, mode);
-    if (!meta.empty()) return meta + (payload.empty() ? "" : ("\n" + payload));
+    // Header carries timing/exit/bytes; don't duplicate meta as body line 0.
+    if (!meta.empty() && payload.empty()) return meta;
     return payload;
 }
 
@@ -509,6 +510,8 @@ inline TimelineRow rowFromProtocol(const ProtocolEvent& pe) {
             auto to = pe.action.modifiers.find("timeout");
             if (to != pe.action.modifiers.end() && !to->second.empty())
                 add("t" + to->second + "s");
+            auto fin = pe.action.modifiers.find("final");
+            if (fin != pe.action.modifiers.end() && fin->second == "true") add("final");
             row.actionMeta = meta;
         }
         row.drillable = (pe.action.type == "agent" && !pe.action.name.empty());

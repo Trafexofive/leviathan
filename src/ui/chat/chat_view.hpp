@@ -112,13 +112,13 @@ inline inkcell::Style lineStyle(const std::string& line, bool selected,
     // Assistant label is the real agent name (or LEVIATHAN fallback) + meta.
     if (!agentName.empty() && content.rfind(agentName, 0) == 0) return theme::cyan();
     if (content.rfind("LEVIATHAN", 0) == 0) return theme::cyan();
-    if (content.rfind("AGENT", 0) == 0 || content.rfind("TOOL", 0) == 0 ||
-        content.rfind("FEED", 0) == 0 || content.rfind("RELIC", 0) == 0 ||
-        content.rfind("WORKFLOW", 0) == 0 || content.rfind("ACTION", 0) == 0)
+    if (content.rfind("AGENT", 0) == 0 || looksLikeChatActionHeader(content))
         return theme::amber();
     if (content.rfind("✓", 0) == 0) return theme::green();
     if (content.rfind("✗", 0) == 0 || content.rfind("ERROR", 0) == 0) return theme::red();
-    if (content.rfind("THOUGHT", 0) == 0 || content.rfind("RAW", 0) == 0) return theme::muted();
+    if (content.rfind("…", 0) == 0 || content.rfind("THOUGHT", 0) == 0 ||
+        content.rfind("~", 0) == 0 || content.rfind("RAW", 0) == 0)
+        return theme::muted();
     if (content.rfind("┌─", 0) == 0 || content.rfind("└─", 0) == 0 ||
         content.rfind("│ ", 0) == 0) return theme::dim();
     if (content.rfind("# ", 0) == 0 || content.rfind("## ", 0) == 0 ||
@@ -601,12 +601,15 @@ inline int countTranscriptLineSpan(const std::string& original, int width, bool&
     bool semanticHeader = semanticProbe.rfind("YOU", 0) == 0 ||
                           (!agentName.empty() && semanticProbe.rfind(agentName, 0) == 0) ||
                           semanticProbe.rfind("LEVIATHAN", 0) == 0 ||
-                          semanticProbe.rfind("AGENT", 0) == 0 || semanticProbe.rfind("TOOL", 0) == 0 ||
-                          semanticProbe.rfind("FEED", 0) == 0 || semanticProbe.rfind("RELIC", 0) == 0 ||
-                          semanticProbe.rfind("WORKFLOW", 0) == 0 || semanticProbe.rfind("ACTION", 0) == 0 ||
-                          (semanticProbe.rfind("✓", 0) == 0) || (semanticProbe.rfind("✗", 0) == 0) ||
-                          semanticProbe.rfind("THOUGHT", 0) == 0 || semanticProbe.rfind("RAW", 0) == 0 ||
-                          semanticProbe.rfind("✗ ERROR", 0) == 0;
+                          semanticProbe.rfind("AGENT", 0) == 0 || looksLikeChatActionHeader(semanticProbe) ||
+                          semanticProbe.rfind("✓", 0) == 0 || semanticProbe.rfind("✗", 0) == 0 ||
+                          semanticProbe.rfind("…", 0) == 0 || semanticProbe.rfind("~", 0) == 0 ||
+                          semanticProbe.rfind("⚠", 0) == 0 || semanticProbe.rfind("⏱", 0) == 0 ||
+                          semanticProbe.rfind("⏹", 0) == 0 || semanticProbe.rfind("↺", 0) == 0 ||
+                          semanticProbe.rfind("▣", 0) == 0 || semanticProbe.rfind("⟹", 0) == 0 ||
+                          semanticProbe.rfind("·", 0) == 0 || semanticProbe.rfind("≡", 0) == 0 ||
+                          semanticProbe.rfind("┌ ", 0) == 0 || semanticProbe.rfind("│", 0) == 0 ||
+                          semanticProbe.rfind("└ ", 0) == 0;
     if (semanticHeader) {
         return std::max(1, static_cast<int>(hardWrapUtf8(content, available).size()));
     }
@@ -663,12 +666,16 @@ inline void wrapTranscriptRange(const std::vector<std::string>& source, size_t b
         bool semanticHeader = semanticProbe.rfind("YOU", 0) == 0 ||
                               (!agentName.empty() && semanticProbe.rfind(agentName, 0) == 0) ||
                               semanticProbe.rfind("LEVIATHAN", 0) == 0 ||
-                              semanticProbe.rfind("AGENT", 0) == 0 || semanticProbe.rfind("TOOL", 0) == 0 ||
-                              semanticProbe.rfind("FEED", 0) == 0 || semanticProbe.rfind("RELIC", 0) == 0 ||
-                              semanticProbe.rfind("WORKFLOW", 0) == 0 || semanticProbe.rfind("ACTION", 0) == 0 ||
-                              (semanticProbe.rfind("✓", 0) == 0) || (semanticProbe.rfind("✗", 0) == 0) ||
-                              semanticProbe.rfind("THOUGHT", 0) == 0 || semanticProbe.rfind("RAW", 0) == 0 ||
-                              semanticProbe.rfind("✗ ERROR", 0) == 0;
+                              semanticProbe.rfind("LEVIATHAN", 0) == 0 ||
+                              semanticProbe.rfind("AGENT", 0) == 0 || looksLikeChatActionHeader(semanticProbe) ||
+                              semanticProbe.rfind("✓", 0) == 0 || semanticProbe.rfind("✗", 0) == 0 ||
+                              semanticProbe.rfind("…", 0) == 0 || semanticProbe.rfind("~", 0) == 0 ||
+                              semanticProbe.rfind("⚠", 0) == 0 || semanticProbe.rfind("⏱", 0) == 0 ||
+                              semanticProbe.rfind("⏹", 0) == 0 || semanticProbe.rfind("↺", 0) == 0 ||
+                              semanticProbe.rfind("▣", 0) == 0 || semanticProbe.rfind("⟹", 0) == 0 ||
+                              semanticProbe.rfind("·", 0) == 0 || semanticProbe.rfind("≡", 0) == 0 ||
+                              semanticProbe.rfind("┌ ", 0) == 0 || semanticProbe.rfind("│", 0) == 0 ||
+                              semanticProbe.rfind("└ ", 0) == 0;
         if (semanticHeader) {
             for (const auto& line : hardWrapUtf8(content, available)) out.push_back(indent + line);
         } else if (content.rfind("```", 0) == 0) {

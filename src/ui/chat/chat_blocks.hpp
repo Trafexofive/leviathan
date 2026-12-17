@@ -155,6 +155,35 @@ inline std::string stripSelectionMarker(const std::string& line) {
 // Classify a semantic chat block header. `agentName` is the real assistant
 // display name (replaces the LEVIATHAN sentinel) — Assistant kind matches it
 // first, then falls back to "LEVIATHAN" for standalone tests that never wire it.
+inline std::string chatHeaderFirstToken(const std::string& value) {
+    size_t a = 0;
+    while (a < value.size() && (value[a] == ' ' || value[a] == '\t')) ++a;
+    size_t b = a;
+    while (b < value.size() && value[b] != ' ' && value[b] != '\t') ++b;
+    return value.substr(a, b - a);
+}
+
+inline bool isChatToolToken(const std::string& s) {
+    static const char* kTools[] = {
+        "exec", "exec_output", "exec_kill", "exec_sessions", "read", "fs_read",
+        "write", "fs_write", "apply_patch", "grep", "list", "tree", "json",
+        "squeezer", "artifact", "ask_tool", "web_fetch", "sleep", "term",
+        "context_peek", "context_pin", "context_unpin", "context_status",
+        "context_compact", "context_yank", "context_analyze", "plan_todo",
+        "session_bundle", "diagram_render"};
+    for (const char* t : kTools)
+        if (s == t) return true;
+    return false;
+}
+
+inline bool looksLikeChatActionHeader(const std::string& value) {
+    if (value.find("  #") != std::string::npos) return true;
+    if (value.find("  sync") != std::string::npos || value.find("  async") != std::string::npos ||
+        value.find("  fire_and_forget") != std::string::npos)
+        return true;
+    return isChatToolToken(chatHeaderFirstToken(value));
+}
+
 inline ChatBlockKind classifyChatBlock(const std::string& header,
                                        const std::string& agentName = {}) {
     std::string value = stripSelectionMarker(header);
@@ -162,31 +191,36 @@ inline ChatBlockKind classifyChatBlock(const std::string& header,
     if (value.rfind("PARENT", 0) == 0) return ChatBlockKind::User;
     if (!agentName.empty() && value.rfind(agentName, 0) == 0) return ChatBlockKind::Assistant;
     if (value.rfind("LEVIATHAN", 0) == 0) return ChatBlockKind::Assistant;
-    if (value.rfind("AGENT", 0) == 0) return ChatBlockKind::Agent;
     if (value.rfind("┌ ", 0) == 0 || value.rfind("│", 0) == 0 || value.rfind("└ ", 0) == 0)
         return ChatBlockKind::Agent;
     if (value.rfind("✓", 0) == 0) return ChatBlockKind::ResultOk;
-    if (value.rfind("✗ ERROR", 0) == 0) return ChatBlockKind::Error;
     if (value.rfind("✗", 0) == 0) return ChatBlockKind::ResultError;
-    if (value.rfind("THOUGHT", 0) == 0) return ChatBlockKind::Thought;
-    if (value.rfind("RAW", 0) == 0) return ChatBlockKind::Raw;
-    if (value.rfind("STATUS", 0) == 0 || value.rfind("⚠ LIMIT", 0) == 0 ||
-        value.rfind("▣ FINALIZE", 0) == 0 || value.rfind("NOTICE", 0) == 0)
+    if (value.rfind("…", 0) == 0 || value.rfind("THOUGHT", 0) == 0) return ChatBlockKind::Thought;
+    if (value.rfind("~", 0) == 0 || value.rfind("RAW", 0) == 0) return ChatBlockKind::Raw;
+    if (value.rfind("⚠", 0) == 0 || value.rfind("⏱", 0) == 0 || value.rfind("⏹", 0) == 0 ||
+        value.rfind("↺", 0) == 0 || value.rfind("▣", 0) == 0 || value.rfind("⟹", 0) == 0 ||
+        value.rfind("·", 0) == 0 || value.rfind("≡", 0) == 0 || value.rfind("NOTICE", 0) == 0)
         return ChatBlockKind::Notice;
-    if (value.rfind("TOOL", 0) == 0) {
-        if (value.find("  read") != std::string::npos || value.find("  grep") != std::string::npos ||
-            value.find("  list") != std::string::npos || value.find("  json") != std::string::npos ||
-            value.find("  web_fetch") != std::string::npos || value.find("  fs_read") != std::string::npos)
+    if (value.rfind("AGENT", 0) == 0) return ChatBlockKind::Agent;
+    std::string tok = chatHeaderFirstToken(value);
+    if (isChatToolToken(tok)) {
+        if (tok == "fs_read" || tok == "read" || tok == "grep" || tok == "list" ||
+            tok == "json" || tok == "web_fetch" || tok == "tree" || tok == "squeezer" ||
+            tok == "context_peek" || tok == "context_unpin" || tok == "context_status" ||
+            tok == "context_compact" || tok == "context_yank" || tok == "context_analyze" ||
+            tok == "plan_todo" || tok == "session_bundle" || tok == "context_pin")
             return ChatBlockKind::ToolRead;
-        if (value.find("  exec") != std::string::npos || value.find("  sleep") != std::string::npos)
+        if (tok == "exec" || tok == "exec_output" || tok == "exec_kill" || tok == "exec_sessions" ||
+            tok == "sleep" || tok == "term")
             return ChatBlockKind::ToolExec;
-        if (value.find("  write") != std::string::npos || value.find("  fs_write") != std::string::npos ||
-            value.find("  artifact") != std::string::npos)
+        if (tok == "fs_write" || tok == "write" || tok == "apply_patch" || tok == "artifact" ||
+            tok == "diagram_render")
             return ChatBlockKind::ToolWrite;
-        if (value.find("  ask") != std::string::npos) return ChatBlockKind::ToolAsk;
+        if (tok == "ask_tool") return ChatBlockKind::ToolAsk;
         return ChatBlockKind::ToolOther;
     }
-    if (!value.empty() && value[0] != ' ' && value.rfind("│ ", 0) != 0)
+    if (looksLikeChatActionHeader(value)) return ChatBlockKind::Agent;
+    if (!value.empty() && value[0] != ' ')
         return ChatBlockKind::Notice;
     return ChatBlockKind::None;
 }

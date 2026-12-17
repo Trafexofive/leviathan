@@ -775,10 +775,12 @@ void test_chat_protocol_reducer_updates_in_place() {
     bool hasAgentLabel = false;
     bool hasLeviathanLabel = false;
     for (const auto& line : model.transcriptView.lines) {
-        if (line.find("AGENT  reader") != std::string::npos) hasAgentLabel = true;
+        if (line.find("reader") != std::string::npos && line.find("AGENT  ") == std::string::npos &&
+            line.find("TOOL  ") == std::string::npos)
+            hasAgentLabel = true;
         if (line.find("LEVIATHAN") != std::string::npos) hasLeviathanLabel = true;
     }
-    check(hasAgentLabel && hasLeviathanLabel, "transcript uses semantic agent and assistant labels");
+    check(hasAgentLabel && hasLeviathanLabel, "transcript uses semantic agent/assistant labels without type prefixes");
 
     UiEvent done;
     done.kind = UiEventKind::TurnDone;
@@ -1074,7 +1076,9 @@ void test_chat_empty_thoughts_not_rendered() {
     int thoughtHeaders = 0;
     bool hasReal = false;
     for (const auto& l : model.transcriptView.lines) {
-        if (l.find("THOUGHT") != std::string::npos) ++thoughtHeaders;
+        std::string trimmed = l;
+        trimmed.erase(0, trimmed.find_first_not_of(' '));
+        if (trimmed.rfind("…", 0) == 0) ++thoughtHeaders;
         if (l.find("actual reasoning") != std::string::npos) hasReal = true;
     }
     check(thoughtHeaders == 1, "empty/whitespace thought rows are not rendered");
