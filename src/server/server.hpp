@@ -65,6 +65,8 @@ class LeviathanServer {
 
     std::map<std::string, std::unique_ptr<AgentInstance>> agents_;
     mutable std::mutex agentsMtx_;
+    std::mutex wsIdempMtx_;
+    std::map<std::string, std::string> wsIdemp_;  // request_id -> ack frame JSON
     int agentCounter_ = 0;
 };
 

@@ -611,3 +611,14 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - test-ui-model/test-chat-scene pass; installed. No visual tearing claim — this
   removes render-thread bake hitches; terminal visual tearing investigation
   remains separately open.
+
+## 2026-12-17 08:35 UTC — WS async actor-lite (steer/cancel/idempotency)
+- WS prompt now runs on worker thread while read loop stays responsive:
+  concurrent `steer` -> Agent::queueSteer ack, `cancel` -> Agent::requestStop
+  ack; request_id cached ack replay (idempotent resend, bounded 512); worker
+  streams seq events; handler joins workers before close; removeAgent refuses
+  busy sessions (pointer safety).
+- Verified locally: hello/welcome, steer ack, cancel ack, attach zero replay,
+  delete idle session, clean kill. Prompt streaming path still not live-probed
+  (no inference/quota call). Remaining: queue when busy, multi-subscriber
+  fan-out, snapshots; docs updated.
