@@ -29,6 +29,7 @@
 
 #include "inkcell/widgets/composite/settings_page.hpp"
 #include "src/core/cost.hpp"
+#include "src/voice/voice.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
 #include "src/ui/model/inkcell_commands.hpp"
@@ -819,6 +820,30 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                                            : s == "Dimmer" ? 2 : 0;
             persistUiPrefs();
         });
+
+    // ══════════════════════════════════════════════════════════ VOICE ══
+    // Read-only live provider status (env/config-driven; never prints keys).
+    p.add_info("VOICE", "voice.stt_provider", "STT Provider", [] {
+        auto o = voice::defaultSttOptions();
+        return o.provider + " · " + (o.baseUrl.empty() ? "local command" : o.baseUrl) +
+               " · key " + (o.apiKey.empty() ? "not set" : "set");
+    }).desc("Speech-to-text backend (LEVIATHAN_STT_* / GROQ_API_KEY)");
+    p.add_info("VOICE", "voice.stt_model", "STT Model", [] {
+        auto o = voice::defaultSttOptions();
+        return o.model.empty() ? std::string("default") : o.model;
+    }).desc("STT transcription model (LEVIATHAN_STT_MODEL)");
+    p.add_info("VOICE", "voice.tts_provider", "TTS Provider", [] {
+        auto o = voice::defaultTtsOptions();
+        return o.provider + " · " + (o.baseUrl.empty() ? "local command" : o.baseUrl) +
+               " · key " + (o.apiKey.empty() ? "not set" : "set");
+    }).desc("Text-to-speech backend (LEVIATHAN_TTS_* / GROQ_API_KEY / espeak-ng)");
+    p.add_info("VOICE", "voice.tts_model", "TTS Model", [] {
+        auto o = voice::defaultTtsOptions();
+        return o.model + " · voice " + o.voice;
+    }).desc("TTS model + voice (LEVIATHAN_TTS_MODEL / LEVIATHAN_TTS_VOICE)");
+    p.add_info("VOICE", "voice.cli_hint", "CLI", [] {
+        return std::string("leviathan voice status|transcribe <audio>|speak <text> · /voice ...");
+    }).desc("See docs/VOICE.md for provider/command templates and self-hosted endpoints");
 
     // ══════════════════════════════════════════════════════════ STYLE ══
     // Settings page itself is a styled inkcell widget: layout strategy

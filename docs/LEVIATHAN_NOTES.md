@@ -685,3 +685,11 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - Trim policy alias (`trim.policy` documented alias for filter) no longer
   emits a bogus compaction legacy-key warning; lab manifests with stale
   `compaction.policy` renamed to `filter`; all agent manifests dry-run clean.
+
+## 2026-12-17 11:25 UTC — manifest config editor + Settings VOICE
+- Manifest config page (agent.yml structured editor) now exposes fallback
+  provider/model, runtime.max_cost_usd, trim trigger tokens/pct; Number
+  validation allows >=0 (temperature still 0..2). Money cap can be edited from
+  the dedicated agent manifest page as operator requested.
+- Settings adds VOICE section (live STT/TTS provider/model/voice/key-state
+  read-only status; env-driven; links CLI/docs).

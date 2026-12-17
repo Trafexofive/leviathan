@@ -320,9 +320,15 @@ class ManifestConfigScene final : public BaseScene {
         addField("Thinking level", {"cognitive_engine", "primary", "thinking_level"},
                  FieldKind::Enum, root, "minimal|low|medium|high (empty = provider default)",
                  {"", "minimal", "low", "medium", "high"});
+        addField("Fallback provider", {"cognitive_engine", "fallback", "provider"},
+                 FieldKind::Text, root, "Fallback provider id");
+        addField("Fallback model", {"cognitive_engine", "fallback", "model"},
+                 FieldKind::Text, root, "Fallback model id");
 
         addGroup("RUNTIME");
         addField("Max iterations", {"runtime", "max_iterations"}, FieldKind::Int, root);
+        addField("Max cost USD", {"runtime", "max_cost_usd"}, FieldKind::Number, root,
+                 "Money cap in USD (0/empty = unlimited)");
         addField("Action timeout (sec)", {"runtime", "action_timeout_sec"}, FieldKind::Int, root,
                  "Per-action wall clock ceiling for delegated calls");
         addField("Completion policy", {"runtime", "completion_policy"}, FieldKind::Enum, root,
@@ -346,6 +352,10 @@ class ManifestConfigScene final : public BaseScene {
         addField("Enabled", {"runtime", "trim", "enabled"}, FieldKind::Bool, root);
         addField("Tail cap", {"runtime", "trim", "tail", "cap"}, FieldKind::Int, root);
         addField("Tail every turns", {"runtime", "trim", "tail", "every_turns"}, FieldKind::Int, root);
+        addField("Trigger tokens", {"runtime", "trim", "trigger", "context_tokens"},
+                 FieldKind::Text, root, "e.g. 72k or 72000");
+        addField("Trigger pct", {"runtime", "trim", "trigger", "context_pct"},
+                 FieldKind::Number, root, "0..1 fraction of model window");
 
         addGroup("CONTEXT · prompt paths (relative to manifest dir)");
         addField("Harness", {"context", "harness"}, FieldKind::Text, root);
@@ -396,7 +406,11 @@ class ManifestConfigScene final : public BaseScene {
         if (f.kind == FieldKind::Number && !f.value.empty()) {
             try {
                 double d = std::stod(f.value);
-                if (d < 0 || d > 2) {
+                if (d < 0) {
+                    err = f.label + ": must be >= 0";
+                    return false;
+                }
+                if (f.label == "Temperature" && d > 2) {
                     err = f.label + ": temperature out of range 0..2";
                     return false;
                 }
