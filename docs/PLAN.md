@@ -30,7 +30,7 @@ Split of work:
 
 ## Phase 1 — Harness capability (Dec 16, in `agent-lib-cpp`)
 
-**Done when** a headless `cortex-mk3` run can (a) send a >1M-token request to
+**Done when** a headless `leviathan` run can (a) send a >1M-token request to
 Savant in one call and get a valid XML final, (b) show measured `prompt_tokens`
 and `cached_tokens` in the dump, and (c) execute one Snap gate logged in the
 transcript.

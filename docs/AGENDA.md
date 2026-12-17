@@ -62,7 +62,7 @@ Hybrid of minimal + recommended + profile sugar.
 5. **Manifest ecosystem** — bi-directional import, remote resolving, disable unsupported builtins for auto-readonly mode.
 6. **Testing** — automated end-to-end tests: crash on exit, pipeline roundtrip, self-improvement scenarios.
 7. **TUI select-block primitive** — *after* TUI substrate decision. Keyboard-select rendered blocks and jump into/out of action scopes (parent ⇄ sub-agent). Generic: block identity, parent/child, focus stack; later copy/pin/inspect/jump.
-8. **Dashboard 10x + no-args default** (2026-07-17) — make the dashboard a real operator control surface (live metrics, actionable controls, monitoring), and make `cortex-mk3` with no args open the dashboard instead of erroring. See artifact `cortex-pi-level-gap-analysis` §5.
+8. **Dashboard 10x + no-args default** (2026-07-17) — make the dashboard a real operator control surface (live metrics, actionable controls, monitoring), and make `leviathan` with no args open the dashboard instead of erroring. See artifact `cortex-pi-level-gap-analysis` §5.
 
 ---
 
@@ -222,7 +222,7 @@ by a build + a live run, not by inspection.
 
 ### Verified operational facts (do not re-derive these)
 
-- **`make install` is required.** `cortex-mk3` on PATH is `~/.local/bin`; rebuilding only the repo binary is invisible to the operator. This burned a whole cycle.
+- **`make install` is required.** `leviathan` on PATH is `~/.local/bin`; rebuilding only the repo binary is invisible to the operator. This burned a whole cycle.
 - **Free Go tier = `beam-free` + `iceman-contributor-free` only.** `hungerg-free`/`hy4-flash-free` appear on the anonymous listing but are not licensed to the key.
 - **`beam-free` is unusable** (never emits an action). **`iceman-contributor-free` works** but closes with a thought — needs `completion_policy: promote`.
 - **Draw cost**: reliably 2ms on Home/Sessions/Settings, 12-14ms on Manifests/Workflows/Relics. Discovery is cached now; `drawKindRegistry` measured 10.2ms via ScopedProbe.

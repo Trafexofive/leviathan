@@ -23,7 +23,7 @@ No agent/protocol types in `include/inkcell`.
 | `inkcell` | **Alias of experimental** (honest naming) |
 | `legacy` | `tui::ReplSession` oracle — ANSI 1:1 chat path |
 
-Bare `cortex-mk3` (no `-p`, no `-m`) lands on the experimental control surface.
+Bare `leviathan` (no `-p`, no `-m`) lands on the experimental control surface.
 
 ## Live product surface
 
@@ -65,7 +65,7 @@ oracle while experimental parity is finished. Not deleted.
 
 ```bash
 make inkcell-lib
-make cortex-mk3
+make leviathan
 make test-chat-scene test-ui-model
 # optional: make test-ui-view test-ui-timeline test-perf
 ```

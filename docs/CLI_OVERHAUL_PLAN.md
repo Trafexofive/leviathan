@@ -124,7 +124,7 @@ with a single `FlagSource` enum per overridable field.
 
 Re-verified live against the current tree (2597 LOC in src/cli/):
 
-- **Drift confirmed**: `./cortex-mk3 --help` provider list omits
+- **Drift confirmed**: `./leviathan --help` provider list omits
   `opencode-go` (grep count 0) while `list --providers` shows it (count 1).
   Problem #5 is live, not theoretical. P2 is now the first move.
 - **No behavior regressions to fear from P1/P2**: pure moves + generated
@@ -164,7 +164,7 @@ Re-verified live against the current tree (2597 LOC in src/cli/):
 
 ## Acceptance criteria
 
-- `./cortex-mk3 --help`, `run --help`, `list --help` all generated from one registry.
+- `./leviathan --help`, `run --help`, `list --help` all generated from one registry.
 - `list --providers` and `--help` agree on the provider set.
 - No flag requires editing more than `cli_flags.hpp` (plus its handler).
 - Build + `test-iteration-cap` + a manual `--help`/`list` smoke stay green.

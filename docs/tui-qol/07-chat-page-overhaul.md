@@ -148,7 +148,7 @@ Do **not** mass-rename in one commit. One extract per commit, `test-chat-scene` 
 ## 5. Verify bar (every wave)
 
 ```bash
-make cortex-mk3 test-chat-scene test-ui-model -j$(nproc)
+make leviathan test-chat-scene test-ui-model -j$(nproc)
 # live: graphite, empty chat, type, Ctrl-K kill, stream, submit-while-running (wave 2),
 #       @README Tab, !true, long exec result collapse (wave 3)
 ```

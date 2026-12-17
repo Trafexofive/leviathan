@@ -1,8 +1,8 @@
-# Architecture — LEVIATHAN on `cortex-mk3`
+# Architecture — LEVIATHAN on `leviathan`
 
 This repository (`Trafexofive/leviathan`) is the **competition fork** of
 [`Trafexofive/agent-lib-cpp`](https://github.com/Trafexofive/agent-lib-cpp): it
-carries the full `cortex-mk3` harness source (XML protocol, agent loop,
+carries the full `leviathan` harness source (XML protocol, agent loop,
 providers, tools, sub-agents, sessions, compaction economy, inkcell TUI) plus
 the competition entry package (thesis, scenarios, eval runners, baselines,
 measurements, demo captures, submission text).
@@ -18,7 +18,7 @@ Every result records the harness commit SHA it was measured against (see
 
 ```mermaid
 flowchart LR
-    OP[Operator] -->|prompt| TUI[cortex-mk3 TUI / headless run]
+    OP[Operator] -->|prompt| TUI[leviathan TUI / headless run]
     TUI --> LOOP[Agent loop + XML containment protocol]
     LOOP -->|context assembly| SAV[SubQ Savant subq-savant-1.4<br/>4M ctx · one request<br/>OpenAI-compatible /v1]
     LOOP <-->|typed probabilities<br/>noul · choice · score| SNAP[SubQ Snap subq-snap-1.3<br/>384K ctx · /v1/systemone]
@@ -49,7 +49,7 @@ PDFs/Word).
 
 ---
 
-## 2. `cortex-mk3` components to touch (paths under `src/`, `manifests/`)
+## 2. `leviathan` components to touch (paths under `src/`, `manifests/`)
 
 | Area | Files (indicative) | Change |
 |---|---|---|
@@ -140,7 +140,7 @@ dropped, not to a weaker prompt.
 
 ## 4. Demos → harness features mapping
 
-| Demo | Needs in `cortex-mk3` | Entry category |
+| Demo | Needs in `leviathan` | Entry category |
 |---|---|---|
 | Whole-Repo X-Ray | contextmax mode, large single-request input, structured output, cache stats, TUI/headless runner | Best Coding Application |
 | The Uncompacted Agent | contextmax mode, full-body history, dev dump SoT, long-horizon task, Snap turn/loop gates | Best Agent Workflow / Grand |

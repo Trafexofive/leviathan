@@ -7,7 +7,7 @@
 
 ## Problem (what you feel every turn)
 
-1. Header still leads with a generic title (`CORTEX MK3` default) while `agentName` exists.
+1. Header still leads with a generic title (`LEVIATHAN` default) while `agentName` exists.
 2. Graphite **dim** fails readable contrast on panel bg; Thought/Raw/Notice look “broken”.
 3. Selection highlight is a +10 RGB nudge — invisible on graphite.
 4. Running state has a spinner but the footer accent is static — no “alive” pulse.

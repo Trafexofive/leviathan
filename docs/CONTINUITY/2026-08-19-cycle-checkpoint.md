@@ -2,7 +2,7 @@
 
 **Branch:** `feat/inkcell-agentshell`  
 **Tip:** `67af8c4` fix(harness): never starve history of tool/subagent SoT  
-**Binary:** `~/.local/bin/cortex-mk3` @ ~21:16  
+**Binary:** `~/.local/bin/leviathan` @ ~21:16  
 **Repo:** `/home/mlamkadm/repos/active/agent-lib-cpp`  
 **User binding:** grind issues; VC as you go; **LIVE TEST + dump-verify**; no bare chat questions (ask_cards only).
 
@@ -10,7 +10,7 @@
 
 ## Mission
 
-Daily-driver cortex-mk3: truthful harness, usable chat instrument, no token starvation, no fake success.
+Daily-driver leviathan: truthful harness, usable chat instrument, no token starvation, no fake success.
 
 ---
 
@@ -87,7 +87,7 @@ Daily-driver cortex-mk3: truthful harness, usable chat instrument, no token star
 ```bash
 cd /home/mlamkadm/repos/active/agent-lib-cpp
 export CORTEX_DEV_MODE=1
-timeout 120 ./cortex-mk3 --ephemeral --no-session \
+timeout 120 ./leviathan --ephemeral --no-session \
   --provider opencode-go --model deepseek-v4-flash --iterations 8 \
   run -p 'list docs max_entries=10; then fs_read a medium md; then final.'
 # Then:

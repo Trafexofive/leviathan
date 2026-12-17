@@ -93,7 +93,7 @@ No scenario ships without ground truth.
 ## Reporting template (per scenario)
 
 ```
-Scenario: <id>            Harness: cortex-mk3 <version> @ <agent-lib-cpp sha>
+Scenario: <id>            Harness: leviathan <version> @ <agent-lib-cpp sha>
 Input: <snapshot>         Tokens: <full-context token count>
 Model (A/B/C): subq-savant-1.4
 

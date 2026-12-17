@@ -50,7 +50,7 @@ the rules, good for reach/portfolio.
 ### Short description (491 chars, ready to paste)
 
 ```
-LEVIATHAN is a context-native agent harness: it hands SubQ Savant an entire repository, a full agent lifetime, or a document corpus in one 4M-token request — no chunking, no RAG, no compaction — and uses SubQ Snap as the runtime decision layer for turn gates, loop detection, approval and routing. Built on the CORTEX MK3 XML-containment harness, it answers global questions retrieval cannot: exhaustive repo audits, uncompacted long-horizon memory, and cross-document contradiction finding.
+LEVIATHAN is a context-native agent harness: it hands SubQ Savant an entire repository, a full agent lifetime, or a document corpus in one 4M-token request — no chunking, no RAG, no compaction — and uses SubQ Snap as the runtime decision layer for turn gates, loop detection, approval and routing. Built on the LEVIATHAN XML-containment harness, it answers global questions retrieval cannot: exhaustive repo audits, uncompacted long-horizon memory, and cross-document contradiction finding.
 ```
 
 > Re-check length after any edit (`python3 -c 'print(len("""..."""))'`).

@@ -86,7 +86,7 @@ runtime:
       min_seconds: 30 # wall-clock gate between compacts
 
     # Full policy (merges on top of profile). keep: all | tail | none
-    policy:
+    filter:
       default: { keep: tail, keep_last: 6, truncate_chars: 2000 }
       tags:
         user: { keep: all }

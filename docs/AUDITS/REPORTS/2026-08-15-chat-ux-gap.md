@@ -1,4 +1,4 @@
-# Chat UX Gap — Cortex MK3 vs pi (visual & practical)
+# Chat UX Gap — LEVIATHAN vs pi (visual & practical)
 
 **Date:** 2026-08-15
 **Status:** Evidence-backed gap assessment (companion to `2026-08-15-prompt-runtime-harness-audit.md`)

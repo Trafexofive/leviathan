@@ -44,7 +44,7 @@ Product path is functional. Feel is still “works but amateur” in a few alway
 ## Verify bar for any pack
 
 ```bash
-make cortex-mk3 test-chat-scene test-ui-model test-ui-view -j$(nproc)
+make leviathan test-chat-scene test-ui-model test-ui-view -j$(nproc)
 # manual: graphite + neon, idle + running, nested drill enter/back
 ```
 

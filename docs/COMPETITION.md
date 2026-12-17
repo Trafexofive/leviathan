@@ -73,7 +73,7 @@ An entry is complete only when **both** the X post and the entry form are in.
 
 | Requirement | Our situation |
 |---|---|
-| Entrant's original work; third-party/OSS allowed if license permits and credited | cortex-mk3 is the author's own; third-party deps credited in agent-lib-cpp |
+| Entrant's original work; third-party/OSS allowed if license permits and credited | leviathan is the author's own; third-party deps credited in agent-lib-cpp |
 | Code in a **public** repository until winners are announced | `Trafexofive/leviathan` public; `agent-lib-cpp` is already public |
 | **README must explain how the project uses Savant** | Top of [`../README.md`](../README.md) — "How this project uses SubQ Savant" |
 | Meaningful use of Savant for the project's core long-context work | The entire thesis: one-request 4M context; no chunking/RAG |

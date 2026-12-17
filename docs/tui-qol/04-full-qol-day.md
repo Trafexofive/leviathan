@@ -33,7 +33,7 @@
 ## Definition of done
 
 - [ ] All three pack acceptance checklists checked
-- [ ] `make cortex-mk3 test-chat-scene test-ui-model test-ui-view test-perf -j$(nproc)`
+- [ ] `make leviathan test-chat-scene test-ui-model test-ui-view test-perf -j$(nproc)`
 - [ ] Manual: graphite + neon; idle; running stream; nested enter/back; Ctrl-U/K/W; toast
 - [ ] Optional commit: `feat(ui): tui qol feel+composer+nested` with explicit paths only
 

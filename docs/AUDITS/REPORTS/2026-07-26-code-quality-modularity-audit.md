@@ -1,4 +1,4 @@
-# Code Quality, Modularity & Reusability Audit — Cortex MK3
+# Code Quality, Modularity & Reusability Audit — LEVIATHAN
 
 **Date:** 2026-07-26  
 **Branch:** `feat/inkcell-agentshell` @ `7dcc4ed`  
@@ -26,7 +26,7 @@
 | **Scalability (design)** | **C−** | Features add lines to monoliths; second consumer = copy or include-poison |
 | **Testability** | **C** | Parser/session/diff tested; Agent/ShellModel/CLI mostly integration-only |
 
-**Verdict:** Cortex MK3 is a **working research/operator binary with partial extraction** (session lifecycle, tool dispatch stubs, protocol_event_diff, transcript_cache). It is **not yet a library product**. The largest files are not “big because domain is big” — they are **responsibility dumps**. Dual TUI stacks (`src/tui` vs `src/ui`), dual dialog models, dual session writers, and UI→Agent hard includes are the reusability kill-shots.
+**Verdict:** LEVIATHAN is a **working research/operator binary with partial extraction** (session lifecycle, tool dispatch stubs, protocol_event_diff, transcript_cache). It is **not yet a library product**. The largest files are not “big because domain is big” — they are **responsibility dumps**. Dual TUI stacks (`src/tui` vs `src/ui`), dual dialog models, dual session writers, and UI→Agent hard includes are the reusability kill-shots.
 
 **Bottom line:** stop growing `agent.cpp`, `main.cpp`, `inkcell_app_model.hpp`, and `main_scene.hpp`. Extract pure modules first; feature work that lands inside those four without an extraction plan is regression against automation.
 
@@ -243,7 +243,7 @@ providers / tools / protocol / session / feeds / relics / workflows
 ```text
 Makefile:20  SRCS := find src/**/*.cpp  (excludes testing, call_tool)
 Makefile:27  libagent-mk3.so / .a from OBJS
-Makefile:40–44  main.cpp → cortex-mk3 only
+Makefile:40–44  main.cpp → leviathan only
 ```
 
 **Good:** main is not in the shared lib.  
@@ -277,8 +277,8 @@ North-star consumers that **cannot cleanly share logic today:**
 ### What “reusable” would mean here
 
 A pure module is callable from:
-- `cortex-mk3 run`
-- `cortex-mk3-server`
+- `leviathan run`
+- `leviathan-server`
 - a Python/Go binding later
 - a test without inkcell or tty
 

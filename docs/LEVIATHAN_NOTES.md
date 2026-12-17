@@ -675,3 +675,13 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   pointing at dead agent-lib-cpp repo; clean/stale env dry-runs resolve active
   project harness. All agent manifests dry-run clean.
 - Installed; tests pass.
+
+## 2026-12-17 11:05 UTC — commit catch-up for padding/history/naming/default-field
+- Previous padding/prompt-history commit accidentally staged only the three
+  legacy-name `git mv` renames (git add error on removed include/cortex path);
+  committing the actual code/doc changes here.
+- Chat field default is now ON for chat (full-bleed field matches Home and
+  operator expectation); explicit `chat.field_bg` toggle still available.
+- Trim policy alias (`trim.policy` documented alias for filter) no longer
+  emits a bogus compaction legacy-key warning; lab manifests with stale
+  `compaction.policy` renamed to `filter`; all agent manifests dry-run clean.

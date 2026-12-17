@@ -1,4 +1,4 @@
-# Session Management Audit — Cortex MK3
+# Session Management Audit — LEVIATHAN
 
 **Date:** 2026-07-26 (authoritative rewrite — code-read, not free-model draft)  
 **Branch:** `feat/inkcell-agentshell`  

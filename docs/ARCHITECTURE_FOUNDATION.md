@@ -1,4 +1,4 @@
-# Architecture Foundation — Cortex MK3 × inkcell
+# Architecture Foundation — LEVIATHAN × inkcell
 
 **Status:** living contract for foundation-first work.  
 **Mandate:** modular, reusable, scalable, decoupled, readable, complexity-aware.  
@@ -176,7 +176,7 @@ Over hard stop → extract before merge.
 
 ```bash
 make inkcell-lib
-make cortex-mk3 test-chat-scene test-ui-model test-session-controller test-perf -j$(nproc)
+make leviathan test-chat-scene test-ui-model test-session-controller test-perf -j$(nproc)
 # add unit targets as modules appear: test-event-reducer, etc.
 ```
 

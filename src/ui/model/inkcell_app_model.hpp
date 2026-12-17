@@ -104,7 +104,7 @@ struct ShellModel : TimelineStore {
     // Vet-fix: chat-body field underlay opt-in. Off by default — the chat
     // surface stays crisp unless the operator opts in. Hub field on/off is
     // shared via gfx:: and this is the chat-side gate.
-    bool chatFieldEnabled = false;
+    bool chatFieldEnabled = true;
     int fieldResolution = 0;      // 0 full · 1 half · 2 quarter
     int fieldMotion = 0;          // 0 animated · 1 static
     int fieldIntervalMs = 250;

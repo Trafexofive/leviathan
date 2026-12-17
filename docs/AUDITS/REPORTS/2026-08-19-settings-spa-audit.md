@@ -10,7 +10,7 @@
 | Row table | `src/ui/model/settings_table.hpp` | Flat `kSettingsRows[]` Heads + Items |
 | Draw | `MainScene::drawSettings` in `hub_draw.hpp` | List paint + value strings |
 | Keys | `hub_keys.hpp` | j/k step, ←→ carousel, enter toggle |
-| Persist | `src/ui/model/ui_prefs.hpp` | `~/.config/cortex-mk3/ui.json` load/save/atexit |
+| Persist | `src/ui/model/ui_prefs.hpp` | `~/.config/leviathan/ui.json` load/save/atexit |
 | Shadow | `UiPrefShadow` | Bridge model ↔ disk |
 
 ## Categories today (IA)
@@ -118,4 +118,4 @@ DEV      DEV MODE
 - `settings_table.hpp` — source of truth for rows  
 - `ui_prefs.hpp` — persist  
 - `hub_draw.hpp` `drawSettings` — paint  
-- Operator: `~/.config/cortex-mk3/ui.json`
+- Operator: `~/.config/leviathan/ui.json`

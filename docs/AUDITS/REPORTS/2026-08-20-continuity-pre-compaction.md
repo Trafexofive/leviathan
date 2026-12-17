@@ -1,7 +1,7 @@
 # Continuity — 2026-08-20 pre-compaction
 
 Repo: `feat/inkcell-agentshell` → `origin/master`  
-Binary: `~/.local/bin/cortex-mk3` — **restart after install**.
+Binary: `~/.local/bin/leviathan` — **restart after install**.
 
 ## Tip (this session)
 

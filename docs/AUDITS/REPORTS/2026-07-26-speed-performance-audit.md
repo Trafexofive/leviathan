@@ -1,4 +1,4 @@
-# Speed & Performance Audit — Cortex MK3 (+ inkcell boundary)
+# Speed & Performance Audit — LEVIATHAN (+ inkcell boundary)
 
 **Date:** 2026-07-26  
 **Branch:** `feat/inkcell-agentshell`  

@@ -1199,7 +1199,7 @@ class AgentScene final : public BaseScene {
     void draw(inkcell::Surface& surface) const override {
         if (layout::render_min_size_notice(surface)) return;
         // Claim bottom inset (page is inset(2)) — footer sits on the glass edge.
-        auto p = layout::page(surface);
+        auto p = chat::chatContentFrame(layout::page(surface));
         p.y += model_->routeEntryLift();
         {
             auto b = surface.bounds();

@@ -1,4 +1,4 @@
-# inkcell ↔ Cortex MK3 integration
+# inkcell ↔ LEVIATHAN integration
 
 **Living dual-repo contract.** First product (agent-lib) drives inkcell maturity; inkcell primitives must be dogfooded, not forked forever in product headers.
 
@@ -70,7 +70,7 @@ POC demos live under `inkcell/examples/_archive/`.
 # inkcell
 make -C ../inkcell lib
 # agent-lib
-make inkcell-lib cortex-mk3 test-chat-scene test-ui-model test-session-controller test-perf -j$(nproc)
+make inkcell-lib leviathan test-chat-scene test-ui-model test-session-controller test-perf -j$(nproc)
 ```
 
 ## Uncommitted reminder (session snapshot)

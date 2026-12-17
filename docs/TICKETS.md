@@ -164,7 +164,7 @@ slice gets its own commit so a bisect stays clean.
   `popen` paths and a `Simple YAML key: value parser`.
 - **Fix remote-relic endpoint mismatch** (`endpoint` is treated as full URL;
   callers pass a bare path).
-- **Decide on `cortex-mk3 serve` UX** — either exec `cortex-mk3-server` or
+- **Decide on `leviathan serve` UX** — either exec `leviathan-server` or
   remove the documented command. Today it prints a stub message and exits 1.
 - **Server create-agent `max_tokens` bug** — checks `max_tokens` (snake) but
   reads `maxTokens` (camel).

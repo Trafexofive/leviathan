@@ -67,7 +67,24 @@ inline std::string currentWorkingDir() {
     return ec ? std::string(".") : p.string();
 }
 
+// History scope: 0 = per-CWD (default), 1 = global shared across workspaces.
+// (A recursive mode — walk parent projects' CWD history — is documented but
+// intentionally not implemented yet per operator steer.)
+inline int& promptHistoryScopeFlag() {
+    static int scope = 0;
+    return scope;
+}
+inline int promptHistoryScope() { return promptHistoryScopeFlag(); }
+inline void setPromptHistoryScope(int scope) {
+    promptHistoryScopeFlag() = (scope == 1) ? 1 : 0;
+}
+
+inline std::string promptHistoryGlobalPath() {
+    return promptHistoryDir() + "/global.txt";
+}
+
 inline std::string defaultPromptHistoryPath() {
+    if (promptHistoryScopeFlag() == 1) return promptHistoryGlobalPath();
     return promptHistoryPathForCwd(currentWorkingDir());
 }
 

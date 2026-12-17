@@ -17,7 +17,7 @@ turns, ~<N>M tokens, ONE request. No chunking. No RAG. No compaction.
 Result: <one killer line — e.g. "found all <N> auth paths and <N> unguarded
 routes; retrieval baseline missed <N> and could not prove completeness.">
 
-The harness is LEVIATHAN: an uncompacted agent runtime on cortex-mk3, with
+The harness is LEVIATHAN: an uncompacted agent runtime on leviathan, with
 SubQ Snap (the decision model) steering turn gates, loop detection and
 routing via typed probabilities — no heuristics.
 
@@ -55,7 +55,7 @@ Repo + numbers: github.com/Trafexofive/leviathan
 No chunks. No retrieval. No summary. And it answered questions a top-k
 retriever cannot even express: "prove there is no other <X>."
 
-LEVIATHAN · the uncompacted agent harness (cortex-mk3 + SubQ Savant + Snap)
+LEVIATHAN · the uncompacted agent harness (leviathan + SubQ Savant + Snap)
 github.com/Trafexofive/leviathan
 
 #BuiltWithSavant #contest
@@ -78,7 +78,7 @@ github.com/Trafexofive/leviathan
 I'm entering The Contextmaxxing Competition (@Subquadratic, deadline Dec 18).
 
 My entry: LEVIATHAN — an uncompacted agent harness built on my C++17 runtime
-cortex-mk3.
+leviathan.
 
 Thesis: agent harnesses were designed for 100K-token windows — compaction,
 summarization, eviction, RAG. With SubQ Savant's 4M-token window the bottleneck

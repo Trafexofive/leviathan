@@ -8,7 +8,7 @@ harness source + entry package. Develop here, sync the fork for the entry.
 ## What and why
 
 The SubQ Contextmaxxing Competition (deadline 2026-12-18 23:59 PT) rewards a
-project that depends on long context in one request. `cortex-mk3` was designed
+project that depends on long context in one request. `leviathan` was designed
 for the scarce-context era (compaction economy); this track inverts the default
 for **SubQ Savant** (4M-token context) and integrates **SubQ Snap** (384K
 decision model, typed probabilities) as the runtime's reflex layer.
@@ -21,7 +21,7 @@ Read first (in the entry repo):
 4. `docs/DEMOS.md`, `docs/EVALS.md` — the proofs the harness must enable.
 5. `docs/RESEARCH.md` — SubQ API facts (limits, params, caching).
 
-## Work in this repo (cortex-mk3)
+## Work in this repo (leviathan)
 
 | Item | Where (indicative) | Status |
 |---|---|---|
@@ -37,7 +37,7 @@ Read first (in the entry repo):
 - Protocol containment stays: XML `<action>`/`<thought>`/`<response final="true">`; model never forges `<result>`.
 - History SoT stays full-body (the "cardinal sin" was capping result bodies in history).
 - Snap failure never blocks the loop — fail closed to the existing deterministic path and log it.
-- Every measurement records `cortex-mk3 version` + commit SHA.
+- Every measurement records `leviathan version` + commit SHA.
 - SubQ rate limits matter for huge requests: 5M concurrent input tokens, 10 concurrent, 250 req/min on Savant; run big evals sequentially.
 
 ## Submission exercises

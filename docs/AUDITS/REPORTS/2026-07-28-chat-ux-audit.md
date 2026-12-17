@@ -14,7 +14,7 @@ The chat surface is **functionally complete but UX-unpolished**. Recent fixes ad
 
 | # | File + Lines | Current Behavior | Problem | Fix |
 |---|---|---|---|---|
-| 1 | `chat_view.hpp:247-260` `drawHeader` | `m.title` hardcoded to `"CORTEX MK3"` | Still shows CORTEX sentinel in header despite agentName being available in model | Use `m.agentName.empty() ? m.title : m.agentName` for left label |
+| 1 | `chat_view.hpp:247-260` `drawHeader` | `m.title` hardcoded to `"LEVIATHAN"` | Still shows CORTEX sentinel in header despite agentName being available in model | Use `m.agentName.empty() ? m.title : m.agentName` for left label |
 | 2 | `chat_view.hpp:247-260` `drawHeader` | Right side shows `provider/model · session-suffix` | No visual hierarchy; provider/model runs together with session id; no agent identity | Group: `agentName · provider/model · session-suffix` with separators ` · ` |
 | 3 | `chat_view.hpp:218-245` `drawStatusLine` | Right side switches between live metrics (running) and `m.hint` (idle) | Hint text is generic; when idle shows "ready" but no last-turn summary; no elapsed time for completed turn | When idle: show `last <status> <elapsed> · <tokens>b` using `lastTurnElapsedMs` + `tokenBytes` from model |
 | 4 | `chat_view.hpp:218-245` `drawStatusLine` | Running state shows `pending N · X actions · Y results · Zb` | "pending" count = in-flight actions; unclear distinction from actions/results; no live elapsed timer | Add live elapsed `MM:SS` since `turnStartMs`; label as `live` vs `last` |

@@ -88,7 +88,8 @@ class ManifestLoader {
     // Used for both runtime.compaction (preferred) and top-level alias.
     static void parseCompactionBlock(const ManifestYaml::Node& compactNode,
                                      CompactionConfig& out,
-                                     const std::string& sourcePath = "") {
+                                     const std::string& sourcePath = "",
+                                     bool isTrimAlias = false) {
         out.configured = true;
         std::string en = ManifestYaml::get(compactNode, "enabled", "true");
         out.enabled = promptFlagEnabled(en);
@@ -176,7 +177,7 @@ class ManifestLoader {
             legacyPolicy = policy != nullptr;
         }
         if (policy) {
-            if (legacyPolicy)
+            if (legacyPolicy && !isTrimAlias)
                 std::cerr << "[manifest] " << sourcePath
                           << ": compaction: legacy policy: block "
                              "translated to filter: (rename the key)\n";
@@ -383,7 +384,7 @@ class ManifestLoader {
         if (out.enabled && (policy || hasTrig || ManifestYaml::find(n, "overrides"))) {
             out.filterEnabled = true;
             CompactionConfig tmp;
-            parseCompactionBlock(n, tmp, sourcePath);
+            parseCompactionBlock(n, tmp, sourcePath, /*isTrimAlias=*/true);
             tmp.outputMode = "summarize_rules";
             tmp.archiveEnabled = false;
             if (tmp.profile.empty() && tmp.filter.tags.empty()) {

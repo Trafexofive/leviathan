@@ -7,7 +7,7 @@ This is a handoff from ~42 commits across a tuning/building/testing sprint.
 
 ```
 make all -j$(nproc)     # build (touching a shared header = ~3 min on 20 cores)
-make install            # REQUIRED: the PATH binary is ~/.local/bin/cortex-mk3
+make install            # REQUIRED: the PATH binary is ~/.local/bin/leviathan
 make test-compaction    # compaction invariants (16 assertions)
 make test-pill          # pill dock geometry (colour-blind-terminal proof)
 make eval               # live headless evals on deepseek-v4.1-flash, cheap
@@ -15,7 +15,7 @@ make chat-draw-bench    # per-frame chat draw + ctx-meter cost
 ```
 
 **`make install` is not optional.** Rebuilding only refreshes the repo binary;
-the operator runs `cortex-mk3` from PATH. A whole cycle was lost to this once.
+the operator runs `leviathan` from PATH. A whole cycle was lost to this once.
 If a change "does nothing", check the binary timestamp first.
 
 Profiling: `CORTEX_FRAME_LOG=/tmp/f.log` appends slow frames with the section
@@ -33,8 +33,8 @@ lives in `limit.context`, not `context_length`. Free tier is only `beam-free`
 ```
 Repo:  git@github.com:Trafexofive/agent-lib-cpp
 Branch: feat/inkcell-agentshell
-Binary: ./cortex-mk3
-Build:  make cortex-mk3
+Binary: ./leviathan
+Build:  make leviathan
 Test:   make test-parser | make test-protocol   (both must report 0 failed)
 ```
 
@@ -104,10 +104,10 @@ T28  — path traversal not blocked in manifest entrypoint paths
 
 ```bash
 # Build
-make cortex-mk3
+make leviathan
 
 # Full clean (header changes need this)
-rm -rf build && make cortex-mk3
+rm -rf build && make leviathan
 
 # Smoke test
 make smoke
@@ -116,10 +116,10 @@ make smoke
 make all-tests
 
 # Run agent
-./cortex-mk3 --raw --harness manifests/harness/default.md --provider deepseek --model deepseek-chat -p "hello"
+./leviathan --raw --harness manifests/harness/default.md --provider deepseek --model deepseek-chat -p "hello"
 
 # With custom iterations
-./cortex-mk3 --iterations 30 --raw --manifest-dir /path/to/manifests -p "do stuff"
+./leviathan --iterations 30 --raw --manifest-dir /path/to/manifests -p "do stuff"
 
 # Protocol test
 make test-protocol

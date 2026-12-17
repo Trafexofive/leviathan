@@ -55,7 +55,7 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, inkcell::Rect page,
     // Two rows only — no hairline under bar; wallpaper/ripple owns the gap.
     surface.fill({page.x, page.y, page.w, 2}, " ", bar);
 
-    // Brand: LEVIATHAN bold (single word after cortex/mk3 drop)
+    // Brand: LEVIATHAN bold (single word)
     auto brand = theme::bright().with_bg(bar.bg);
     auto mk = theme::cyan().with_bg(bar.bg);
     surface.text({page.x, page.y}, "LEVIATHAN", brand);

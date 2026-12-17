@@ -74,7 +74,7 @@ struct ChatSurfaceModel {
     int bodyMode = 0;
     int markdownBackend = 0;  // 0 legacy · 1 md4c · 2 plain
     // Field underlay (Settings · CHAT field_bg + LOOK field controls).
-    bool fieldEnabled = false;
+    bool fieldEnabled = true;
     int fieldVariant = 0;
     float fieldSeconds = 0.f;
     // Structured timeline for compact (not re-parsed display text).
@@ -1446,6 +1446,15 @@ inline int chatFooterReserve(const ChatFooterModel* footer, int frameH, int prom
 #include "src/ui/chat/chat_body_views.hpp"
 
 namespace leviathan::ui::chat {
+
+inline inkcell::Rect chatContentFrame(inkcell::Rect page) {
+    const auto& prefs = ui::uiPrefShadow();
+    const int px = std::max(0, std::min(4, prefs.chatPadX));
+    const int py = std::max(0, std::min(3, prefs.chatPadY));
+    return inkcell::Rect{page.x + px, page.y + py,
+                         std::max(1, page.w - 2 * px),
+                         std::max(1, page.h - 2 * py)};
+}
 
 inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, const ChatSurfaceModel& m,
                             const ChatFooterModel* footer = nullptr) {

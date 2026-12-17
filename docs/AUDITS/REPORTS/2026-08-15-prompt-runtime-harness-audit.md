@@ -1,4 +1,4 @@
-# Prompt Building & Runtime Harness Audit — Cortex MK3 vs the Field
+# Prompt Building & Runtime Harness Audit — LEVIATHAN vs the Field
 
 **Date:** 2026-08-15
 **Status:** Evidence-backed, actionable

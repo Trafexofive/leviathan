@@ -210,7 +210,7 @@ Goal: manifest modules are packages. The registry is a directory tree
 resolved interchangeably (first hit wins, shown in UI):
 1. `CORTEX_MANIFESTS` env var (explicit override),
 2. settings `session.manifests_root` / config `manifest_dir`
-   (`~/.config/cortex-mk3/config` ENGINE tier, already writable in Settings),
+   (`~/.config/leviathan/config` ENGINE tier, already writable in Settings),
 3. `./manifests` at project root (cwd walk-up via existing
    `resolveManifestsRoot`).
 

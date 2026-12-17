@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "src/ui/chat/chat_footer.hpp"
+#include "src/ui/chat/prompt_history.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/model/timeline_codec.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
@@ -45,7 +46,7 @@ struct UiPrefState {
     int chatBodyMode = 0;  // 0 stream 1 compact
     // Chat-side field underlay. Inherits shared gfx::activeFieldIndex; this
     // is the on/off gate for the chat surface specifically.
-    bool chatFieldEnabled = false;
+    bool chatFieldEnabled = true;
     // Field quality/motion (Settings · LOOK). Applied to gfx globals on load.
     int fieldResolution = 0;      // 0 full · 1 half · 2 quarter
     int fieldMotion = 0;          // 0 animated · 1 static
@@ -104,6 +105,11 @@ struct UiPrefState {
     int helpStyle = 1;        // 0 classic · 1 floating · 2 fullscreen
     int overlayAnimMs = 300;  // 0 = off (no entrance animation)
     int overlayBgDim = 0;     // 0 solid · 1 dim · 2 dimmer (backdrop behind cards)
+    // Chat content padding around transcript/prompt/footer (field remains full-bleed).
+    int chatPadX = 0;         // 0..4 cells each side
+    int chatPadY = 0;         // 0..3 cells top/bottom
+    // Prompt history persistence scope: 0 per-CWD · 1 global.
+    int promptHistoryScope = 0;
     // Settings page presentation styles (Settings · STYLE) — applied every
     // draw via SettingsPage::style_mut().
     int settingsLayout = 0;   // 0 Auto · 1 Sidebar · 2 Stacked · 3 Compact · 4 Arcade
@@ -310,7 +316,7 @@ inline void loadUiPrefs() {
     shad.markdownBackend = std::max(0, std::min(2, jsonGetInt(body, "markdown_backend", 0)));
         shad.chatBodyMode = jsonGetInt(body, "chat_body_mode", 0);
     }
-    shad.chatFieldEnabled = jsonGetBool(body, "chat_field_enabled", false);
+    shad.chatFieldEnabled = jsonGetBool(body, "chat_field_enabled", true);
     shad.fieldResolution = std::max(0, std::min(2, jsonGetInt(body, "field_resolution", 0)));
     shad.fieldMotion = std::max(0, std::min(1, jsonGetInt(body, "field_motion", 0)));
     // LOOK field knobs are enum-backed in Settings. Old/out-of-enum values
@@ -365,6 +371,11 @@ inline void loadUiPrefs() {
     shad.helpStyle = std::max(0, std::min(2, jsonGetInt(body, "help_style", 1)));
     shad.overlayAnimMs = std::max(0, std::min(2000, jsonGetInt(body, "overlay_anim_ms", 300)));
     shad.overlayBgDim = std::max(0, std::min(2, jsonGetInt(body, "overlay_bg_dim", 0)));
+    shad.chatPadX = std::max(0, std::min(4, jsonGetInt(body, "chat_pad_x", 0)));
+    shad.chatPadY = std::max(0, std::min(3, jsonGetInt(body, "chat_pad_y", 0)));
+    shad.promptHistoryScope =
+        jsonGetInt(body, "prompt_history_scope", 0) == 1 ? 1 : 0;
+    chat::setPromptHistoryScope(shad.promptHistoryScope);
     shad.settingsLayout = std::max(0, std::min(4, jsonGetInt(body, "settings_layout", 0)));
     shad.settingsToggle = std::max(0, std::min(2, jsonGetInt(body, "settings_toggle_style", 0)));
     shad.settingsCycle = std::max(0, std::min(3, jsonGetInt(body, "settings_cycle_style", 0)));
@@ -456,6 +467,7 @@ inline void applyUiPrefsToModel(Model& model) {
     gfx::setFieldBucketMs(s.fieldIntervalMs);
     gfx::setFieldIntensityPct(s.fieldIntensityPct);
     gfx::setFieldSpeedPermille(s.fieldSpeedPermille);
+    chat::setPromptHistoryScope(s.promptHistoryScope);
     model.routeAnimMs = s.routeAnimMs;
     model.autoFollowLive = s.autoFollowLive;
     model.zenMode = s.zenMode;
@@ -599,6 +611,9 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["help_style"] = s.helpStyle;
     root["overlay_anim_ms"] = s.overlayAnimMs;
     root["overlay_bg_dim"] = s.overlayBgDim;
+    root["chat_pad_x"] = s.chatPadX;
+    root["chat_pad_y"] = s.chatPadY;
+    root["prompt_history_scope"] = s.promptHistoryScope;
     root["settings_layout"] = s.settingsLayout;
     root["settings_toggle_style"] = s.settingsToggle;
     root["settings_cycle_style"] = s.settingsCycle;

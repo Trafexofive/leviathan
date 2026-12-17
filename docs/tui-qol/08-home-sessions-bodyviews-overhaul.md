@@ -36,7 +36,7 @@ Chat body modes after cleanup: **`stream · compact · canvas`** only. No “gra
 **North star — Home as command surface**
 
 ```
-┌─ CORTEX MK3 · agent · ● LIVE ──────────────── engine/model ─┐
+┌─ LEVIATHAN · agent · ● LIVE ──────────────── engine/model ─┐
 │  NOW  tool in flight · grep #g1 · 0:42                     │
 │  ┌────┐ ┌────┐ ┌────┐ ┌────┐                               │
 │  │OPEN│ │NEW │ │SESS│ │REG │   primary actions (focusable) │

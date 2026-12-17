@@ -3,7 +3,7 @@
 ## The gap
 
 Every agent harness built in the 100K–200K-token era was engineered around
-**scarcity**. Ours included: `cortex-mk3` has an entire compaction economy —
+**scarcity**. Ours included: `leviathan` has an entire compaction economy —
 trim/keep policies per tag, tail budgets, elision markers, an archive with
 `context_peek` recovery, triggers at `context_pct`. That was the right answer
 when a request could hold ~128K tokens and every re-sent token cost full price.
@@ -35,7 +35,7 @@ the workspace, and moving harness complexity from eviction to control.**
 A long-horizon agent with compaction is a *lossy autopilot*. Summaries drop
 exact strings (error text, version numbers, line numbers, the original ask) and
 the model then reasons confidently over a context the harness quietly damaged.
-`cortex-mk3`'s own compaction plan named this "the single most expensive failure
+`leviathan`'s own compaction plan named this "the single most expensive failure
 mode a protocol harness can have".
 
 With a 4M window the default flips: keep **every** `<action>`/`<result>` pair
@@ -80,7 +80,7 @@ the question class itself, not merely on score.
 
 ### 3. Decision models as the runtime's reflex layer
 
-`cortex-mk3` currently makes runtime control decisions with parsers and
+`leviathan` currently makes runtime control decisions with parsers and
 heuristics: parser-based completion detection (plus a `completion_policy:
 promote` workaround for a model that closes with a thought), stall handling,
 manifest/stall logic, routing.
@@ -126,7 +126,7 @@ not just a question the baseline answers worse.
 
 ## Inverted design principles (from the compaction plan)
 
-The `cortex-mk3` compaction plan defined P1–P8 for lossy context. Contextmax
+The `leviathan` compaction plan defined P1–P8 for lossy context. Contextmax
 mode keeps the *honesty* and inverts the *defaults*:
 
 | # | Compaction-era invariant | Contextmax-mode invariant |
