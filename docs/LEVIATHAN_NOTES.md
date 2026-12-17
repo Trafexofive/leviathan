@@ -585,3 +585,17 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   filling manifestPath before bareLaunchIntent was captured -> captured flag
   before default resolution; Home boot restored at all sizes, chat/bare still
   default subq/subq-savant-1.4. Committed.
+
+## 2026-12-17 07:55 UTC — server S1 minimal WebSocket endpoint
+- Added httplib WebSocket route `/ws/v1` (cpp-httplib 0.56 ws support already in
+  dep): hello/welcome (token auth in frame or header; ping allowed pre-auth),
+  ping/pong, attach with `since` replay from per-session bounded 256-event ring
+  (`{v,type:event,session,seq,turn,ts,kind,data}`), detach, blocking prompt with
+  ack + turn_started/token/turn_finished while streaming; steer/cancel over WS
+  return `not_supported_yet` (use REST cancel).
+- Verified with Python websockets client against local serve: preauth ping,
+  hello/welcome, ping/pong, REST create, attach/attached, missing-session error,
+  steer not_supported_yet, detach/ack, DELETE cleanup, clean kill. Prompt
+  streaming path not exercised live (no inference/quota probe).
+- docs/SERVER_MODE.md + README server status updated; remaining actor queue,
+  idempotency, multi-subscriber fan-out, non-blocking steer/cancel.

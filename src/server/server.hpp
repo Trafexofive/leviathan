@@ -7,6 +7,8 @@
 #include <httplib.h>
 
 #include <atomic>
+#include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -55,6 +57,10 @@ class LeviathanServer {
         std::unique_ptr<Agent> agent;
         std::mutex mtx;
         std::atomic<bool> busy{false};
+        // S1 session event log (WS attach since cursor + replay).
+        std::mutex wsMtx;
+        uint64_t wsSeq = 0;
+        std::deque<std::string> wsLog;
     };
 
     std::map<std::string, std::unique_ptr<AgentInstance>> agents_;

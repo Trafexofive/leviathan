@@ -314,8 +314,11 @@ See [`evals/README.md`](evals/README.md) for full commands/sample outputs and
   prompt/stream/cancel, legacy `/api/v1/agents` aliases, OpenAI-compatible
   `/v1/chat/completions` (provider factory, ephemeral or `X-Session-Id`),
   `/api/v1/providers`, bearer/`X-Api-Key` auth, CORS, clean stop on SIGTERM.
-  Not yet: WebSocket actor transport, per-session event `seq`/reconnect cursor,
-  prompt queues/idempotency, peer federation (docs/SERVER_MODE.md S2/S3).
+  Minimal `/ws/v1` WebSocket endpoint is live: `hello`/`welcome`, `ping`/`pong`,
+  `attach` with `since` replay from bounded per-session `seq` event ring,
+  `detach`, blocking `prompt` -> `ack`/`turn_started`/`token`/`turn_finished`.
+  Not yet: non-blocking actor prompt queues/idempotency, steer/cancel over WS,
+  live fan-out subscribers, peer federation (docs/SERVER_MODE.md S2/S3).
 - **Chat block operators** — Esc/timeline selection: `x` delete block(s), `J/K`
   move, `u/U` undo/redo, `Y` yank stable refs, `/ask --refs`, plus `v`/`V`
   pick/range visual selection; `?` is context-sensitive for the selected block.

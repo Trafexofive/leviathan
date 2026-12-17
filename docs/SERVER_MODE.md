@@ -1,6 +1,6 @@
 # Server mode — multi-client / multi-node session runtime (S0 contract)
 
-- **Status:** design agreed 2026-12-16; S1 REST subset live 2026-12-17 (health/self/sessions CRUD/prompt/stream/cancel aliases, auth + token, folded serve); WebSocket actor transport + queue/idempotency pending
+- **Status:** design agreed 2026-12-16; S1 REST subset live 2026-12-17 (health/self/sessions CRUD/prompt/stream/cancel aliases, auth + token, folded serve) + minimal `/ws/v1` WebSocket endpoint live (hello/welcome, ping/pong, attach+since replay from bounded per-session event ring, detach, blocking prompt with ack/turn_started/token/turn_finished seq envelopes; verified transport/auth/attach/replay frame contract). Full actor runtime next: non-blocking prompt queue/idempotency, concurrent steer/cancel over WS, live fan-out subscribers, session snapshot events.
 - **Scope:** `leviathan serve` (folded into the main binary), `src/server/`,
   `src/net/` (new), session runtime actor layer
 - **Not this:** peer resource brokering (S2), registry/discovery (S3) — designed
