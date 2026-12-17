@@ -21,8 +21,7 @@ submission checklist).
 > (**2026-12-19 07:59 UTC**). Prizes: $20k Grand, $5k Best Coding Application,
 > $5k Best Document Intelligence, $5k Best Agent Workflow, $5k Most Viral.
 > Judging: use of long context, technical execution, usefulness, originality.
-> Verified binary snapshot: `leviathan v3.1.0`, build `Dec 17 2026 04:38:48`,
-> commit `9f931a2`.
+> Verified binary snapshot: `~/.local/bin/leviathan`, rebuilt from this tree during the 2026-12-17 sprint; run `make install` after pulling.
 
 ---
 
@@ -309,12 +308,27 @@ See [`evals/README.md`](evals/README.md) for full commands/sample outputs and
 - **Sessions** — JSON sessions under `~/.leviathan/`, `/fork` deep-copy with
   `forked_from`, `/tree` renders fork + sub-agent parent nesting, `/session`,
   per-workspace prompt history, persisted UI preferences.
-- **Server mode (honest status)** — a REST HTTP server source exists
-  (`src/server/`, `server_main.cpp`: `/health`, agents CRUD/prompt/stream,
-  OpenAI-compatible `/v1/chat/completions`, bearer auth), built as the separate
-  `leviathan-server` binary via `make`. The `leviathan serve` subcommand does
-  **not** start a server; it prints a pointer to `leviathan-server` and exits 1.
-  Multi-client WebSocket session actors / multi-node peer mode are not shipped.
+- **Server mode (S1 REST subset live)** — `leviathan serve` is folded into the
+  main binary (also `leviathan-server` wrapper). Live: `/health`,
+  `/api/v1/self` capability manifest, `/api/v1/sessions` CRUD +
+  prompt/stream/cancel, legacy `/api/v1/agents` aliases, OpenAI-compatible
+  `/v1/chat/completions` (provider factory, ephemeral or `X-Session-Id`),
+  `/api/v1/providers`, bearer/`X-Api-Key` auth, CORS, clean stop on SIGTERM.
+  Not yet: WebSocket actor transport, per-session event `seq`/reconnect cursor,
+  prompt queues/idempotency, peer federation (docs/SERVER_MODE.md S2/S3).
+- **Chat block operators** — Esc/timeline selection: `x` delete block(s), `J/K`
+  move, `u/U` undo/redo, `Y` yank stable refs, `/ask --refs`, plus `v`/`V`
+  pick/range visual selection; `?` is context-sensitive for the selected block.
+- **Responsive Home + Manifest/Sessions/Tools/Relics pages** — Home layout
+  solver across Tiny/Short/Portrait/M/L/XL; manifest ownership tree on by
+  default (`v`, header shows `tree on/flat`), group headers, export (`e`) and
+  archive-to-.trash (`d` twice) package actions, CLI `leviathan manifest`
+  list/validate/import/export/fork/disable/enable/archive; sessions nest forks
+  under parents (`forked_from`); Settings STYLE includes layouts/Arcade etc.
+- **Voice surface** — shared STT/TTS abstraction (`src/voice/voice.hpp`,
+  docs/VOICE.md): OpenAI-compatible HTTP via curl (Groq free tier or
+  self-hosted base URLs), command templates (whisper.cpp/piper), espeak-ng
+  fallback; `leviathan voice status|transcribe|speak` and `/voice ...`.
 
 ---
 
@@ -368,7 +382,7 @@ link, demo video or screenshots, `@subquadratic`, `#BuiltWithSavant` `#contest`)
 - SubQ pricing row is absent from `src/core/cost.hpp`; tokens/cached are tracked
   and SubQ is currently free, so `/cost` shows `$0`.
 - No automatic whole-repo prompt packing yet: use discovery + pinning/attach.
-- Server mode is a separate REST binary; no WebSocket actor runtime yet.
+- Server mode REST S1 subset is live (sessions CRUD/prompt/stream/cancel, /api/v1/self, OpenAI-compat, auth); WebSocket actor transport and peer federation are not yet shipped.
 - `/tree` renders fork/subagent relationships; full interactive branch switching
   is a follow-up.
 

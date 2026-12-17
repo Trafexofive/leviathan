@@ -48,7 +48,7 @@ the JSON findings. **Status:** ⬜
 
 ## Demo 2 — The Uncompacted Agent  (Best Agent Workflow / Grand Prize)
 
-**Input:** a real multi-step task driven through `cortex-mk3` — e.g. a test
+**Input:** a real multi-step task driven through LEVIATHAN — e.g. a test
 failure hunt / refactor / dependency audit spanning 50–150 tool calls — with
 `context: contextmax`. Every iteration sends the **full lifetime**: harness,
 prompts, every `<thought>`, `<action>` and full `<result>` body, every
@@ -123,7 +123,7 @@ the whole corpus.
 
 ## Demo 4 — Snap as the Runtime's Decision Layer  (Best Agent Workflow)
 
-**Input:** a live `cortex-mk3` TUI session running with SubQ Snap gates active.
+**Input:** a live LEVIATHAN TUI session running with SubQ Snap gates active.
 
 **What to show:**
 
@@ -148,7 +148,7 @@ rather than a substring check.
 ## Capture & evidence rules
 
 - Every committed result references its `runs/<timestamp>/` directory and the
-  `agent-lib-cpp` commit SHA + `cortex-mk3 version`.
+  `agent-lib-cpp` commit SHA + `LEVIATHAN version`.
 - Screenshots/video are stored under `demo/` (compressed, or linked if large);
   raw dumps stay local/gitignored.
 - No result in the README without a matching run artifact. No exceptions.

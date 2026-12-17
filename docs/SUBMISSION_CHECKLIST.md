@@ -17,7 +17,7 @@ Repo: <https://github.com/Trafexofive/leviathan>
 | Competition README (explains Savant use at top) | `README.md` | ✅ rewritten; needs push | operator push |
 | Savant usage detail | `docs/SAVANT_USAGE.md` | ✅ | agent |
 | X post draft + char count | `docs/X_POST.md` (main post 258 chars) | ✅ draft | operator posts |
-| 2-min demo video script / commands | `demo/VIDEO_SCRIPT.md` | ✅ script | operator records |
+| 2-min demo video script / commands | `demo/VIDEO_SCRIPT.md` | ✅ script written (record pending) | operator records |
 | Offline demo transcript (real outputs) | `demo/TRANSCRIPT.md` | ✅ | agent |
 | Eval harness + sample outputs | `evals/README.md`, `evals/contextmax_efficiency.py`, `evals/snap_smoke.py`, `evals/context_smoke.py` | ✅ run, outputs captured | agent |
 | Contextmax uncompacted manifest | `evals/contextmax-agent/agent.yml` | ✅ `--dry-run` valid | agent |
@@ -52,20 +52,14 @@ Repo: <https://github.com/Trafexofive/leviathan>
 | Team members | none (solo) |
 | 18+ / eligibility / rules agreement | confirm |
 
-### Short description (491 chars, verify after edit)
+### Short description (current-state, verify length before pasting)
 
 ```
-LEVIATHAN is a context-native agent harness: it hands SubQ Savant an entire repository, a full agent lifetime, or a document corpus in one 4M-token request — no chunking, no RAG, no compaction — and uses SubQ Snap as the runtime decision layer for turn gates, loop detection, approval and routing. Built on the LEVIATHAN XML-protocol harness with full-bleed inkcell TUI, it answers global questions retrieval cannot: exhaustive repo audits, uncompacted long-horizon memory, and cross-document contradiction finding.
+LEVIATHAN is a C++17 agent harness built for SubQ Savant's 4M context: default provider subq-savant-1.4, whole repo or full session in one request with trim/compaction disabled via a contextmax manifest, file pinning, streaming usage/cached-token tracking, and SubQ Snap (/v1/systemone) pin-set discovery with heuristic fallback. Includes offline evals, manifest command modules, multi-root prod/lab manifests, and an inkcell TUI.
 ```
 
-> **Cap check:** the text above describes the *designed* Snap decision layer
-> (gates/routing are roadmap, not yet wired into the C++ loop). If a strictly
-> current-state description is preferred, use:
->
-> ```
-> LEVIATHAN is a C++17 agent harness built for SubQ Savant's 4M context: default provider subq-savant-1.4, whole repo or full session in one request with trim/compaction disabled via a contextmax manifest, file pinning, streaming usage/cached-token tracking, and SubQ Snap (/v1/systemone) pin-set discovery with heuristic fallback. Includes offline evals, manifest command modules, multi-root prod/lab manifests, and an inkcell TUI.
-> ```
->
+> **Cap check:** the description above is the current-state wording (Snap gates/
+> routing into the C++ agent loop remain roadmap in docs/SAVANT_USAGE.md).
 > Verify length (`python3 -c 'print(len("""..."""))'`) before pasting.
 
 ### Video checklist (2 min)
