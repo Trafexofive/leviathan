@@ -274,6 +274,27 @@ void test_autonomous_continues_after_provider_error() {
     CHECK(sawRetry, "autonomous_retry harness injected on provider error");
 }
 
+void test_autonomous_stall_escalation() {
+    auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+        "stalled draft one",
+        "stalled draft two",
+        "stalled draft three",
+        "<response final=\"true\">ESCALATED_FINAL</response>",
+    });
+    Agent agent(baseCfg("autonomous"), sp);
+    std::string out = agent.prompt("go", "", true);
+    CHECK(out.find("ESCALATED_FINAL") != std::string::npos,
+          "autonomous escalation still reaches final without stopping");
+    bool sawStreak2 = false, sawStrategy = false, sawEscalation = false;
+    for (const auto& h : agent.history()) {
+        if (h.find("stall_streak=\"2\"") != std::string::npos) sawStreak2 = true;
+        if (h.find("STRATEGY SHIFT") != std::string::npos) sawStrategy = true;
+        if (h.find("ESCALATION (stall 4)") != std::string::npos) sawEscalation = true;
+    }
+    CHECK(sawStreak2 && sawStrategy,
+          "consecutive stalls escalate AUTO_CONTINUE with strategy shift");
+}
+
 void test_plan_todo_and_context_tools() {
     auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
         "<response final=\"true\">ok</response>"});
@@ -635,6 +656,7 @@ int main() {
     test_autonomous_refires_past_cap_and_stalls();
     test_autonomous_continues_after_provider_error();
     test_plan_todo_and_context_tools();
+    test_autonomous_stall_escalation();
     test_action_final_semantics();
     test_manifest_self_vcs_reload();
     test_apply_patch_and_context_yank();

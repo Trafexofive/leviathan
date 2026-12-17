@@ -989,3 +989,14 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   reinvent real music-player TUI on INKCELL, PTY stress/persistence/harness
   report), plus bench README + prompts index.
 - Tests: ui-model all passed (partial/full YAML/block/multiline), install OK.
+
+## 2026-12-18 02:05 UTC — AUTO_CONTINUE stall escalation (no stoppage)
+- Autonomous stall continuation now tracks consecutive stall streak per turn
+  (resets on any action results/final). Escalation: streak>=2 adds STRATEGY SHIFT
+  (one concrete action, no repeated thought/plan) + bounded backoff (300ms..1.5s);
+  streak>=4 adds ESCALATION scaffold; streak==3 switches engine tier to alt
+  (saves primary + restores at turn end), streak==6 to fallback if configured.
+  Harness XML includes stall_streak; AUTO_CONTINUE status includes streak.
+- Empty upstream autonomous retry also feeds the same streak/escalation path.
+- Tests: completion-policy 85/85 incl consecutive-stall escalation reaching final
+  without stopping. Install OK.

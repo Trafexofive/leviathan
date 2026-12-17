@@ -8,6 +8,7 @@
 #include "src/core/dispatch.hpp"
 
 #include "../feeds/feed_engine.hpp"
+#include "../providers/generic_openai.hpp"
 #include "../protocol/noise.hpp"
 #include "../tools/dispatch.hpp"
 #include "../utils/ansi.hpp"
@@ -190,12 +191,56 @@ std::string Agent::runLoop(AgentContext &ctx) {
 
     // Autonomous continuation: never stop on a stall/checkpoint; refire the
     // original mission with an explicit protocol reminder and keep working.
+    // Repeated stalls escalate (strategy shift, bounded backoff, alt/fallback
+    // tier switch) instead of hammering the identical prompt forever — while
+    // still never stopping the mission.
+    int autoContinueStreak = 0;
+    auto switchTierForStall = [&](int nextTier, const std::string& why) -> bool {
+        const EngineTierConfig* t = nextTier == 1 ? &config_.altTier
+                                                  : &config_.fallbackTier;
+        if (t->provider.empty() || t->model.empty()) return false;
+        try {
+            auto np = providers::createProvider(t->provider, t->model);
+            if (!np) return false;
+            if (!fallbackSwappedThisTurn_) {
+                fallbackSavedProvider_ = provider_;
+                fallbackSavedProviderName_ = config_.provider;
+                fallbackSavedModel_ = config_.model;
+                fallbackSwappedThisTurn_ = true;
+            }
+            np->setQuietLogs(silenceTerminal_);
+            setProvider(np, t->provider, t->model);
+            engineTier_ = nextTier;
+            if (nextTier == 1) altTriedThisTurn_ = true;
+            else fallbackTriedThisTurn_ = true;
+            applyProviderRetryPolicy(t->retry);
+            if (t->hasTemperature && provider_) provider_->setTemperature(t->temperature);
+            if (t->hasMaxTokens && provider_) provider_->setMaxTokens(t->maxTokens);
+            const std::string label = nextTier == 1 ? "ALT" : "FALLBACK";
+            emit.status("[" + label + "] stalled — strategy switch to " + t->provider +
+                        "/" + t->model + " · " + why);
+            emit.harness(label,
+                         "Repeated stalls (" + std::to_string(autoContinueStreak) +
+                             "): switched engine to " + t->provider + "/" + t->model +
+                             " for the rest of this turn. reason: " + why,
+                         "runtime");
+            return true;
+        } catch (const std::exception& e) {
+            emit.status(std::string("[STALL SWITCH] ") + (e.what() ? e.what() : "failed"));
+            return false;
+        }
+    };
     auto injectAutonomousContinue = [&](const std::string& code,
                                         const std::string& reason,
-                                        int iteration) {
+                                        int iteration,
+                                        bool stall = false) {
+        if (stall) ++autoContinueStreak;
+        const int streak = stall ? autoContinueStreak : 0;
         std::ostringstream tag;
         tag << "<harness kind=\"autonomous_continue\" code=\"" << code
-            << "\" iteration=\"" << iteration << "\">\n"
+            << "\" iteration=\"" << iteration << "\"";
+        if (stall) tag << " stall_streak=\"" << streak << "\"";
+        tag << ">\n"
             << "The mission is NOT finished. Autonomous mode never stops on a "
                "bare-text/thought-only stall or an iteration checkpoint.\n"
             << "Refire the original mission and continue immediately:\n"
@@ -204,10 +249,41 @@ std::string Agent::runLoop(AgentContext &ctx) {
                "id=\"unique\">...</action> calls (JSON body OR "
                "<parameter name=\"key\">value</parameter> tags), never narrate "
                "tool calls as plain text. Emit <response final=\"true\"> only "
-               "when the entire mission is complete.\n"
-            << "</harness>";
+               "when the entire mission is complete.\n";
+        if (stall && streak >= 2)
+            tag << "STRATEGY SHIFT (stall " << streak
+                << "): do NOT repeat the previous thought/plan. Emit exactly ONE "
+                   "concrete action with an imported tool that changes the state "
+                   "or gathers missing ground truth. If the previous approach is "
+                   "blocked, choose a different tool or split the problem.\n";
+        if (stall && streak >= 4)
+            tag << "ESCALATION (stall " << streak
+                << "): you are burning repeats. Re-read the latest <result> and "
+                   "operator steer; write a 1-line resume note of what is proven "
+                   "so far, then execute the smallest next action that unlocks "
+                   "progress. No restating the mission.\n";
+        tag << "</harness>";
         history_.push_back("System: " + tag.str());
-        emit.harness("AUTO_CONTINUE", reason + " · " + code, "runtime");
+        emit.harness("AUTO_CONTINUE", reason + " · " + code +
+                                          (stall ? (" · streak=" + std::to_string(streak)) : ""),
+                     "runtime");
+        if (stall && streak == 3 && engineTier_ == 0) {
+            switchTierForStall(1, "3 consecutive autonomous stalls");
+        } else if (stall && streak == 6 && engineTier_ <= 1) {
+            switchTierForStall(2, "6 consecutive autonomous stalls");
+        }
+        if (stall && streak >= 2) {
+            int waitMs = std::min(300 * (streak - 1), 1500);
+            auto deadline = std::chrono::steady_clock::now() +
+                            std::chrono::milliseconds(waitMs);
+            while (g_running && std::chrono::steady_clock::now() < deadline) {
+                auto step = std::min(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        deadline - std::chrono::steady_clock::now()),
+                    std::chrono::milliseconds(100));
+                if (step.count() > 0) std::this_thread::sleep_for(step);
+            }
+        }
         if (ctx.onToken) ctx.onToken("", false);
     };
 
@@ -616,6 +692,7 @@ std::string Agent::runLoop(AgentContext &ctx) {
             }
         }
 
+        if (!results.empty() || st.taskComplete) autoContinueStreak = 0;
         if (!silenceTerminal_ && (ctx.debug || ctx.verbose)) {
             std::cerr << " | actions=" << results.size()
                       << " complete=" << st.taskComplete
@@ -653,12 +730,8 @@ std::string Agent::runLoop(AgentContext &ctx) {
             // per runtime.mode / completion_policy — never silently finish.
             if (!streamStats.anyContent && autonomous) {
                 emit.status("[AUTO-RETRY] empty response — continuing autonomous mission");
-                history_.push_back(
-                    "System: <harness kind=\"autonomous_retry\" code=\"empty_response\">\n"
-                    "Empty upstream response. The mission is not finished; continue the "
-                    "next generation with a valid <action> or final <response>.\n</harness>");
-                for (int i = 0; i < 15 && g_running; ++i)
-                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                injectAutonomousContinue("empty_response",
+                                         "empty upstream response", ctx.iteration, true);
                 if (!g_running) break;
                 continue;
             }
@@ -713,7 +786,7 @@ std::string Agent::runLoop(AgentContext &ctx) {
                 state.incompleteNoted = true;
                 injectAutonomousContinue("stalled_without_final",
                                          "generation had no action and no final response",
-                                         ctx.iteration);
+                                         ctx.iteration, true);
             } else if (state.incompleteNoted && !state.finalizationTurn &&
                        ctx.iteration < workCap) {
                 // Promote policy: a model that has already done the work but
