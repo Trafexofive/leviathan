@@ -28,6 +28,7 @@
 #include <filesystem>
 
 #include "inkcell/widgets/composite/settings_page.hpp"
+#include "build/build_stamp.hpp"
 #include "src/core/cost.hpp"
 #include "src/voice/voice.hpp"
 #include "src/ui/gfx/field_raster.hpp"

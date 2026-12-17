@@ -763,3 +763,39 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   remaining top followups: `/settings <section>` arg wiring, per-field manifest
   validation, single-file export fix, Makefile build stamp provenance, docs
   (`SERVER_MODE.md`) honesty sync, server tests.
+
+## 2026-12-17 19:15 UTC — agent-loop audit remediation (P0/P1 sweep)
+- **P0-1 SIGPIPE/cancel**: SIGPIPE ignored in both entrypoints; process::Spec
+  shouldStop kills child group on cancel; exec/runCmd pass runIsActive; action
+  threads inherit Agent RunControl via TlsRunGuard; waitForActions re-queues
+  unfinished futures instead of blocking in future destructors on cancel/timeout.
+- **P0-2 protocol final**: streamed `<response final="true">` now sets
+  finalResponseSeen_ before close; post-final actions blocked (test added).
+- **P0-3 sandbox**: canonical tool aliases (read/cat/write/save/simple_fs_write/
+  exec aliases...), canonical/weakly_canonical path checks (relative traversal
+  + symlink escape rejected), exec argv0 whitelist + shell metachar rejection;
+  tests added (7/7 sandbox pass).
+- **P0-4 workflow parallel_race**: no detached stack-ref threads; all branches
+  owned + joined; per-child mutex + iteration/timeout clamp; exception capture;
+  trace push locked.
+- **P0-5 server**: shared_ptr refactor completed earlier; OpenAI-compat
+  X-Session-Id busy guard + RAII reset; non-loopback bind without token refused
+  in both `serve` and `leviathan-server`.
+- **P1s**: parser timeout attr safe parse; EOF flush mode-aware (truncated
+  response emitted as RESPONSE, unterminated action protocol_error, state
+  unlatched); retry isolation preserves protocol log via ProtocolLog::truncateTo
+  + Parser::resetAttempt (usedActionIds/retainedResults kept), retries suppressed
+  after an action executed in the attempt; action exec serialized under
+  recursive mutex; parser resolveVars/fail counters locked; dedup restricted to
+  read-only allowlist, cleared per generation, no longer persisted; waitForActions
+  requeues unfinished futures.
+- **Other**: /settings <section> wired; manifest validation by key bounds;
+  single-file manifest export fixed; Makefile generated build_stamp.hpp so
+  `leviathan version` commit matches HEAD (verified dc9df20); SERVER_MODE docs
+  truth table separates LIVE vs PLANNED; audit docs committed.
+- **Tests run**: test-parser 28/28; test-protocol 29/29; test-sandbox-context
+  7/7; test-ui-model all passed; test-delegate 7/7; test-workflows 6/6;
+  manifest-semantics alt/retry new test PASS (3 pre-existing unrelated fails);
+  iteration-cap test pre-existing FAIL (history harness-limit assertion, not
+  diagnosed yet).
+- **TODO operator**: sessions page yank session reference (`y`) + session refs.

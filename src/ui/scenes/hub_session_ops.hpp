@@ -714,7 +714,7 @@ inline void MainScene::exportSelectedManifest() {
     if (fs::is_directory(src, ec))
         fs::copy(src, dest, fs::copy_options::recursive, ec);
     else
-        fs::copy_file(src, dest / src.filename(), ec);
+        fs::copy_file(src, dest, ec);
     if (ec) {
         model_->dashboard.flashNotice("export failed: " + ec.message());
         return;

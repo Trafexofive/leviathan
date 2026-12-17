@@ -21,7 +21,10 @@ BUILD_STAMP := $(shell git -C $(CURDIR) rev-parse --short HEAD 2>/dev/null)
 ifeq ($(BUILD_STAMP),)
 BUILD_STAMP := nogit
 endif
-CXXFLAGS += -DLEVIATHAN_BUILD_STAMP=\"$(BUILD_STAMP)\"
+# Generated header dependency: incremental builds rebuild only includes when
+# HEAD actually changes, so `leviathan version` never reports a stale commit.
+BUILD_STAMP_HDR := build/build_stamp.hpp
+$(shell mkdir -p build; printf '#pragma once\n#define LEVIATHAN_BUILD_STAMP "%s"\n' "$(BUILD_STAMP)" > $(BUILD_STAMP_HDR).tmp; cmp -s $(BUILD_STAMP_HDR).tmp $(BUILD_STAMP_HDR) 2>/dev/null || mv $(BUILD_STAMP_HDR).tmp $(BUILD_STAMP_HDR); rm -f $(BUILD_STAMP_HDR).tmp)
 LDFLAGS  ?= -lcurl -ljsoncpp -lpthread -lreadline -lmd4c
 
 SRC_DIR   := src

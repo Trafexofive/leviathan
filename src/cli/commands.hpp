@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include "build/build_stamp.hpp"
 
 namespace leviathan::cli {
 

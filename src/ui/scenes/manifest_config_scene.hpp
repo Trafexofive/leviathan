@@ -406,12 +406,17 @@ class ManifestConfigScene final : public BaseScene {
         if (f.kind == FieldKind::Number && !f.value.empty()) {
             try {
                 double d = std::stod(f.value);
+                const std::string key = f.chain.empty() ? std::string() : f.chain.back();
                 if (d < 0) {
                     err = f.label + ": must be >= 0";
                     return false;
                 }
-                if (f.label == "Temperature" && d > 2) {
+                if (key == "temperature" && d > 2.0) {
                     err = f.label + ": temperature out of range 0..2";
+                    return false;
+                }
+                if ((key == "context_pct" || key == "trigger_context_pct") && d > 1.0) {
+                    err = f.label + ": fraction out of range 0..1";
                     return false;
                 }
             } catch (...) {
