@@ -8,8 +8,10 @@
 #include "src/cli/options.hpp"
 #include "src/cli/session.hpp"
 #include "src/manifest/agent_catalog.hpp"
+#include "src/manifest/manifest_loader.hpp"
 #include "src/providers/factory.hpp"
 #include "src/session/manager.hpp"
+#include "src/session/controller.hpp"
 #include "src/economy/compaction.hpp"
 #include <filesystem>
 #include <fstream>
@@ -58,6 +60,7 @@ static int cmdHelp(const CliConfig& cli) {
 // ═══════════════════════════════════════════════════════════════════════
 static int cmdList(const CliConfig& cli);
 static int cmdSessions(const CliConfig& cli);
+static int cmdManifest(const CliConfig& cli);
 
 static int cmdList(const CliConfig& cli) {
     if (cli.listProviders) {
@@ -266,6 +269,8 @@ static int cmdSessions(const CliConfig& cli) {
         std::cout << "\033[1mFeeds:\033[0m   " << s.contextFeeds.size() << "\n";
         if (s.metadata.count("manifest_path"))
             std::cout << "\033[1mManifest:\033[0m " << s.metadata.at("manifest_path") << "\n";
+        if (s.metadata.count("description"))
+            std::cout << "\033[1mDescription:\033[0m " << s.metadata.at("description") << "\n";
         if (s.metadata.count("forked_from"))
             std::cout << "\033[1mForked from:\033[0m " << s.metadata.at("forked_from") << "\n";
         std::cout << "\n\033[2m─── records ───\033[0m\n";
@@ -374,6 +379,127 @@ static int cmdSessions(const CliConfig& cli) {
         return 0;
     }
 
+    if (cli.sessionsSubcommand == "rename") {
+        if (cli.sessionsTarget.empty() || cli.sessionsTargetArg.empty()) {
+            std::cerr << "Usage: leviathan sessions rename <id> <name>\n";
+            return 1;
+        }
+        if (!sm.exists(cli.sessionsTarget)) {
+            std::cerr << "Session not found: " << cli.sessionsTarget << "\n";
+            return 1;
+        }
+        if (!session::setSessionTitle(sm, cli.sessionsTarget, cli.sessionsTargetArg)) {
+            std::cerr << "Rename failed\n";
+            return 1;
+        }
+        std::cout << "Renamed " << cli.sessionsTarget << " → " << cli.sessionsTargetArg << "\n";
+        return 0;
+    }
+
+    if (cli.sessionsSubcommand == "describe") {
+        if (cli.sessionsTarget.empty()) {
+            std::cerr << "Usage: leviathan sessions describe <id> <text|clear>\n";
+            return 1;
+        }
+        if (!sm.exists(cli.sessionsTarget)) {
+            std::cerr << "Session not found: " << cli.sessionsTarget << "\n";
+            return 1;
+        }
+        std::string desc = cli.sessionsTargetArg;
+        if (desc == "clear" || desc == "--clear") desc.clear();
+        if (!session::setSessionDescription(sm, cli.sessionsTarget, desc)) {
+            std::cerr << "Describe failed\n";
+            return 1;
+        }
+        std::cout << (desc.empty() ? "Cleared description for " : "Described ")
+                  << cli.sessionsTarget << (desc.empty() ? "\n" : " → " + desc + "\n");
+        return 0;
+    }
+
+    if (cli.sessionsSubcommand == "fork") {
+        if (cli.sessionsTarget.empty()) {
+            std::cerr << "Usage: leviathan sessions fork <id> [title]\n";
+            return 1;
+        }
+        if (!sm.exists(cli.sessionsTarget)) {
+            std::cerr << "Session not found: " << cli.sessionsTarget << "\n";
+            return 1;
+        }
+        try {
+            std::string newId = session::mintSessionId();
+            std::string title = cli.sessionsTargetArg.empty()
+                                    ? ("fork of " + cli.sessionsTarget)
+                                    : cli.sessionsTargetArg;
+            Session fork = session::forkSession(sm, cli.sessionsTarget, newId, title);
+            std::cout << "Forked " << cli.sessionsTarget << " → " << fork.id
+                      << "  (" << title << ")\n";
+            return 0;
+        } catch (const std::exception& e) {
+            std::cerr << "Fork failed: " << e.what() << "\n";
+            return 1;
+        }
+    }
+
+    if (cli.sessionsSubcommand == "tree") {
+        auto sessions = sm.list();
+        if (sessions.empty()) {
+            std::cout << "(no sessions found — run leviathan to create one)\n";
+            return 0;
+        }
+        struct Node {
+            std::string id, title, parent, subName;
+            bool sub = false;
+        };
+        std::map<std::string, Node> nodes;
+        for (const auto& s : sessions) {
+            Node n;
+            n.id = s.id;
+            n.title = s.title;
+            n.sub = s.isSubagent();
+            n.subName = s.subName;
+            if (n.sub) n.parent = s.parentId;
+            try {
+                if (sm.exists(s.id)) {
+                    auto loaded = sm.load(s.id);
+                    auto it = loaded.metadata.find("forked_from");
+                    if (it != loaded.metadata.end() && !it->second.empty()) n.parent = it->second;
+                    auto nt = loaded.metadata.find("name");
+                    if (nt != loaded.metadata.end() && !nt->second.empty()) n.title = nt->second;
+                }
+            } catch (...) {
+            }
+            nodes[s.id] = std::move(n);
+        }
+        std::map<std::string, std::vector<std::string>> kids;
+        std::vector<std::string> roots;
+        for (const auto& [id, n] : nodes) {
+            if (!n.parent.empty() && nodes.count(n.parent) && n.parent != id)
+                kids[n.parent].push_back(id);
+            else
+                roots.push_back(id);
+        }
+        auto shortId = [](const std::string& id) {
+            return id.size() > 16 ? "…" + id.substr(id.size() - 15) : id;
+        };
+        std::set<std::string> seen;
+        std::function<void(const std::string&, int)> walk = [&](const std::string& id, int depth) {
+            if (!seen.insert(id).second) return;
+            const auto& n = nodes[id];
+            std::cout << std::string(static_cast<size_t>(depth) * 2, ' ')
+                      << (depth == 0 ? "▸ " : "↳ ") << shortId(id);
+            if (n.sub) std::cout << " [sub:" << n.subName << "]";
+            if (!n.title.empty()) std::cout << "  " << n.title;
+            std::cout << "\n";
+            auto it = kids.find(id);
+            if (it != kids.end())
+                for (const auto& child : it->second) walk(child, depth + 1);
+        };
+        for (const auto& r : roots) walk(r, 0);
+        for (const auto& [id, _] : nodes)
+            if (!seen.count(id)) walk(id, 0);
+        return 0;
+    }
+
     if (cli.sessionsSubcommand == "rm") {
         if (cli.sessionsTarget.empty()) {
             std::cerr << "Usage: leviathan sessions rm <id>\n";
@@ -413,7 +539,7 @@ static int cmdSessions(const CliConfig& cli) {
     }
 
     std::cerr << "Unknown sessions subcommand: " << cli.sessionsSubcommand << "\n"
-              << "Try: leviathan sessions [list|show <id>|rm <id>|export <id> <file>]\n";
+              << "Try: leviathan sessions [list|show <id>|rename <id> <name>|describe <id> <text>|fork <id> [title]|tree|rm <id>|export <id> <file>]\n";
     return 1;
 }
 
@@ -425,8 +551,8 @@ static int cmdConfig(CliConfig& cli) {
 
     if (cli.configInit) {
         std::map<std::string, std::string> defaults = {
-            {"provider", "openai-codex"},
-            {"model", "gpt-5.5"},
+            {"provider", "subq"},
+            {"model", "subq-savant-1.4"},
         };
         saveConfigFile(path, defaults);
         std::cout << "Created config: " << path << "\n";
@@ -593,5 +719,296 @@ static int cmdCompletions(const CliConfig& cli) {
     return 0;
 }
 
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// Command: manifest — manifest module package management (CLI registry)
+// ═══════════════════════════════════════════════════════════════════════
+static std::string manifestKindSubdir(const std::string& kind) {
+    if (kind == "agent") return "agents";
+    if (kind == "tool") return "tools";
+    if (kind == "feed") return "feeds";
+    if (kind == "relic") return "relics";
+    if (kind == "workflow") return "workflows";
+    if (kind == "command") return "commands";
+    if (kind == "skill") return "skills";
+    if (kind == "prompt") return "prompts";
+    if (kind == "harness") return "harness";
+    if (kind == "system") return "system";
+    if (kind == "persona") return "persona";
+    return "other";
+}
+
+static const catalog::ManifestEntry* findManifestEntry(const std::string& key) {
+    static std::vector<catalog::ManifestEntry> entries;
+    entries = catalog::discoverManifests("");
+    for (const auto& e : entries) {
+        if (key == e.name || key == e.path || key == e.relPath ||
+            (e.kind + ":" + e.name) == key)
+            return &e;
+    }
+    return nullptr;
+}
+
+static std::string manifestModuleDir(const catalog::ManifestEntry& e) {
+    namespace fs = std::filesystem;
+    fs::path p(e.path);
+    std::string fn = p.filename().string();
+    // Standard module layout: <kind>/<name>/<file>.yml — parent dir is module.
+    if (fn == "agent.yml" || fn == "agent.yaml" || fn == "tool.yml" || fn == "tool.yaml" ||
+        fn == "feed.yml" || fn == "feed.yaml" || fn == "relic.yml" || fn == "relic.yaml" ||
+        fn == "workflow.yml" || fn == "workflow.yaml" || fn == "command.yml" ||
+        fn == "command.yaml" || fn == "SKILL.md")
+        return p.parent_path().string();
+    // Loose file (e.g. commands/foo.yml, workflows/foo.yml): module is the file.
+    return p.string();
+}
+
+static bool copyModulePath(const std::string& src, const std::string& dst) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path s(src), d(dst);
+    fs::create_directories(d.parent_path(), ec);
+    if (fs::is_directory(s, ec)) {
+        fs::copy(s, d, fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
+        return !ec;
+    }
+    return fs::copy_file(s, d, fs::copy_options::overwrite_existing, ec);
+}
+
+static int cmdManifest(const CliConfig& cli) {
+    namespace fs = std::filesystem;
+    const std::string& sub = cli.manifestSubcommand;
+    if (sub == "list" || sub == "ls") {
+        auto entries = catalog::discoverManifests("");
+        if (entries.empty()) {
+            std::cout << "(no manifests discovered)\n";
+            return 0;
+        }
+        std::cout << "\033[1mKIND       NAME                 SOURCE      ROOT/REL\033[0m\n";
+        std::map<std::string, int> counts;
+        for (const auto& e : entries) {
+            counts[e.kind]++;
+            std::string rootName =
+                e.manifestsRoot.empty() ? std::string()
+                                        : fs::path(e.manifestsRoot).filename().string();
+            std::cout << std::left << std::setw(11) << e.kind << std::setw(21) << e.name
+                      << std::setw(12) << e.source << rootName << "/" << e.relPath << "\n";
+        }
+        std::cout << "\n" << entries.size() << " manifests:";
+        for (const auto& [k, c] : counts) std::cout << " " << k << "=" << c;
+        std::cout << "\n";
+        return 0;
+    }
+
+    if (sub == "validate") {
+        if (cli.manifestTarget.empty()) {
+            std::cerr << "Usage: leviathan manifest validate <path|name>\n";
+            return 1;
+        }
+        std::string path = cli.manifestTarget;
+        if (!fs::exists(path)) {
+            const auto* e = findManifestEntry(path);
+            if (!e) {
+                std::cerr << "Manifest not found: " << path << "\n";
+                return 1;
+            }
+            path = e->path;
+        }
+        std::string kind = ManifestLoader::detectKind(path);
+        if (kind.empty()) {
+            std::cerr << "✗ cannot determine manifest kind: " << path << "\n";
+            return 1;
+        }
+        int warnings = 0;
+        try {
+            if (kind == "agent") {
+                AgentConfig c = ManifestLoader::loadAgentConfig(path);
+                if (c.name.empty()) { std::cerr << "⚠ missing name\n"; warnings++; }
+                if (c.provider.empty() || c.model.empty()) {
+                    std::cerr << "⚠ missing cognitive_engine provider/model\n"; warnings++;
+                }
+            } else if (kind == "tool") {
+                auto t = ManifestLoader::loadToolManifest(path);
+                if (t.name.empty()) { std::cerr << "⚠ missing tool name\n"; warnings++; }
+            }
+        } catch (const std::exception& e) {
+            std::cerr << "✗ invalid " << kind << " manifest: " << e.what() << "\n";
+            return 1;
+        }
+        std::cout << "✓ valid " << kind << " manifest: " << path;
+        if (warnings) std::cout << "  (" << warnings << " warning(s))";
+        std::cout << "\n";
+        return 0;
+    }
+
+    if (sub == "import" || sub == "add") {
+        if (cli.manifestTarget.empty()) {
+            std::cerr << "Usage: leviathan manifest import <path> [--to <manifests-root>] [--force]\n";
+            return 1;
+        }
+        fs::path src = cli.manifestTarget;
+        std::error_code ec;
+        if (!fs::exists(src, ec)) {
+            std::cerr << "Import source not found: " << cli.manifestTarget << "\n";
+            return 1;
+        }
+        std::string kind;
+        fs::path moduleSrc;
+        if (fs::is_directory(src, ec)) {
+            // Directory module: locate manifest file inside.
+            for (const char* fn : {"agent.yml", "tool.yml", "feed.yml", "relic.yml",
+                                   "workflow.yml", "command.yml", "SKILL.md"}) {
+                if (fs::exists(src / fn, ec)) {
+                    kind = ManifestLoader::detectKind((src / fn).string());
+                    break;
+                }
+            }
+            moduleSrc = src;
+        } else {
+            kind = ManifestLoader::detectKind(src.string());
+            moduleSrc = src;
+        }
+        if (kind.empty()) {
+            std::cerr << "Cannot detect manifest kind for: " << src.string() << "\n";
+            return 1;
+        }
+        fs::path targetRoot = cli.manifestTargetArg.empty()
+                                  ? fs::path()
+                                  : fs::path(catalog::expandHome(cli.manifestTargetArg));
+        if (targetRoot.empty()) {
+            auto roots = catalog::manifestsSearchRoots("");
+            if (roots.empty()) {
+                std::cerr << "No manifests root available — pass --to <root>\n";
+                return 1;
+            }
+            targetRoot = roots.front().first;
+        }
+        std::string subdir = manifestKindSubdir(kind);
+        std::string modName = moduleSrc.filename().string();
+        if (fs::is_regular_file(moduleSrc, ec)) {
+            std::string stem = moduleSrc.stem().string();
+            if (stem == "agent" || stem == "tool" || stem == "feed" || stem == "relic" ||
+                stem == "workflow" || stem == "command")
+                stem = moduleSrc.parent_path().filename().string();
+            modName = stem;
+        }
+        fs::path destDir = targetRoot / subdir;
+        fs::path dest = fs::is_directory(moduleSrc, ec) ? (destDir / modName)
+                                                         : (destDir / modName / moduleSrc.filename().string());
+        if (fs::exists(dest, ec) && !cli.manifestFlagForce) {
+            std::cerr << "Destination exists (pass --force to overwrite): " << dest.string() << "\n";
+            return 1;
+        }
+        if (!copyModulePath(moduleSrc.string(), dest.string())) {
+            std::cerr << "Import failed: " << dest.string() << "\n";
+            return 1;
+        }
+        // Provenance sidecar (package metadata; warnings never block).
+        {
+            std::ofstream pf(destDir / modName / "package.yml");
+            if (pf) pf << "name: " << modName << "\nkind: " << kind
+                       << "\nimported_from: " << src.string() << "\n";
+        }
+        catalog::invalidateManifestCache();
+        std::cout << "Imported " << kind << " module → " << dest.string() << "\n";
+        return 0;
+    }
+
+    if (sub == "export" || sub == "fork") {
+        if (cli.manifestTarget.empty() || cli.manifestTargetArg.empty()) {
+            std::cerr << "Usage: leviathan manifest " << sub
+                      << " <name|path|kind:name> <destination>\n";
+            return 1;
+        }
+        const auto* e = findManifestEntry(cli.manifestTarget);
+        if (!e) {
+            std::cerr << "Manifest not found: " << cli.manifestTarget << "\n";
+            return 1;
+        }
+        std::string src = manifestModuleDir(*e);
+        fs::path dest = cli.manifestTargetArg;
+        std::error_code ec;
+        if (fs::is_directory(dest, ec) || cli.manifestTargetArg.back() == '/')
+            dest /= fs::path(src).filename();
+        if (!copyModulePath(src, dest.string())) {
+            std::cerr << "Export failed → " << dest.string() << "\n";
+            return 1;
+        }
+        std::cout << "Exported " << e->kind << ":" << e->name << " → " << dest.string()
+                  << "\n";
+        return 0;
+    }
+
+    if (sub == "disable" || sub == "enable") {
+        if (cli.manifestTarget.empty()) {
+            std::cerr << "Usage: leviathan manifest " << sub << " <name|path>\n";
+            return 1;
+        }
+        const auto* e = findManifestEntry(cli.manifestTarget);
+        if (!e) {
+            std::cerr << "Manifest not found: " << cli.manifestTarget << "\n";
+            return 1;
+        }
+        std::string file = e->path;
+        std::error_code ec;
+        const std::string suf = ".disabled";
+        if (sub == "disable") {
+            if (file.size() < suf.size() || file.compare(file.size() - suf.size(), suf.size(), suf) != 0) {
+                if (fs::exists(file + suf, ec)) {
+                    std::cerr << "Target already exists: " << file + suf << "\n";
+                    return 1;
+                }
+                fs::rename(file, file + suf, ec);
+                if (ec) { std::cerr << "Disable failed: " << ec.message() << "\n"; return 1; }
+            }
+            std::cout << "Disabled " << e->kind << ":" << e->name << " → " << file + suf << "\n";
+        } else {
+            if (file.size() > suf.size() && file.compare(file.size() - suf.size(), suf.size(), suf) == 0) {
+                std::string base = file.substr(0, file.size() - suf.size());
+                fs::rename(file, base, ec);
+                if (ec) { std::cerr << "Enable failed: " << ec.message() << "\n"; return 1; }
+                std::cout << "Enabled → " << base << "\n";
+            } else {
+                std::cout << "Already enabled: " << file << "\n";
+            }
+        }
+        catalog::invalidateManifestCache();
+        return 0;
+    }
+
+    if (sub == "archive" || sub == "remove" || sub == "rm") {
+        if (cli.manifestTarget.empty()) {
+            std::cerr << "Usage: leviathan manifest archive <name|path>\n";
+            return 1;
+        }
+        const auto* e = findManifestEntry(cli.manifestTarget);
+        if (!e) {
+            std::cerr << "Manifest not found: " << cli.manifestTarget << "\n";
+            return 1;
+        }
+        fs::path src = manifestModuleDir(*e);
+        fs::path trash = fs::path(e->manifestsRoot) / ".trash" /
+                         fs::path(src).filename().string();
+        std::error_code ec;
+        int n = 1;
+        while (fs::exists(trash, ec)) {
+            trash = fs::path(e->manifestsRoot) / ".trash" /
+                    (fs::path(src).filename().string() + "-" + std::to_string(n++));
+        }
+        fs::create_directories(trash.parent_path(), ec);
+        fs::rename(src, trash, ec);
+        if (ec) { std::cerr << "Archive failed: " << ec.message() << "\n"; return 1; }
+        catalog::invalidateManifestCache();
+        std::cout << "Archived " << e->kind << ":" << e->name << " → " << trash.string()
+                  << "  (never hard-deleted)\n";
+        return 0;
+    }
+
+    std::cerr << "Unknown manifest subcommand: " << sub << "\n"
+              << "Try: leviathan manifest [list|validate <path>|import <path> [--to root]|"
+                 "export <name> <dest>|disable <name>|enable <name>|archive <name>]\n";
+    return 1;
+}
 
 }  // namespace leviathan::cli

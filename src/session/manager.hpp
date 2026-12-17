@@ -89,7 +89,9 @@ class SessionManager {
         // parentId/subName stay empty for root sessions.
         std::string parentId;
         std::string subName;
+        std::string forkedFrom;  // fork/branch parent session id (metadata)
         bool isSubagent() const { return !parentId.empty(); }
+        bool isFork() const { return !isSubagent() && !forkedFrom.empty(); }
     };
     std::vector<SessionInfo> list(bool includeCwdLegacy = true) const;
 

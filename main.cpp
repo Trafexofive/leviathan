@@ -69,6 +69,8 @@ int main(int argc, char* argv[]) {
             return cmdServe(cli);
         if (cli.command == "sessions")
             return cmdSessions(cli);
+        if (cli.command == "manifest")
+            return cmdManifest(cli);
 
         // Default: run
         return cmdRun(cli);

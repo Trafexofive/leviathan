@@ -313,6 +313,11 @@ std::vector<SessionManager::SessionInfo> SessionManager::list(bool includeCwdLeg
                     root["metadata"]["description"].isString()) {
                     info.description = root["metadata"]["description"].asString();
                 }
+                if (root.isMember("metadata") && root["metadata"].isObject() &&
+                    root["metadata"].isMember("forked_from") &&
+                    root["metadata"]["forked_from"].isString()) {
+                    info.forkedFrom = root["metadata"]["forked_from"].asString();
+                }
                 if (info.title.empty() && root.isMember("records") &&
                     root["records"].isArray()) {
                     for (const auto& rv : root["records"]) {

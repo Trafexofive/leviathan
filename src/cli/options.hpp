@@ -565,7 +565,7 @@ static CliConfig parseArgs(int argc, char* argv[]) {
             std::string t = argv[freeStart + static_cast<int>(free.size())];
             if (t == "run" || t == "serve" || t == "list" || t == "config" ||
                 t == "completions" || t == "version" || t == "help" ||
-                t == "sessions")
+                t == "sessions" || t == "manifest" || t == "manifests" || t == "pkg")
                 break;
             free.push_back(t);
         }
@@ -633,8 +633,9 @@ static CliConfig parseArgs(int argc, char* argv[]) {
     if (optind < argc) {
         std::string cmd = argv[optind];
         if (cmd == "run" || cmd == "serve" || cmd == "list" || cmd == "config" ||
-            cmd == "completions" || cmd == "version" || cmd == "help" || cmd == "sessions") {
-            cli.command = cmd;
+            cmd == "completions" || cmd == "version" || cmd == "help" || cmd == "sessions" ||
+            cmd == "manifest" || cmd == "manifests" || cmd == "pkg") {
+            cli.command = (cmd == "manifests" || cmd == "pkg") ? "manifest" : cmd;
             optind++;
         } else {
             // Unknown command — treat as prompt for backward compat
@@ -670,6 +671,21 @@ static CliConfig parseArgs(int argc, char* argv[]) {
         cli.completionsShell = argv[optind];
     }
 
+    // Manifest package manager: manifest <list|validate|import|export|disable|enable|archive> ...
+    if (cli.command == "manifest") {
+        if (optind < argc) cli.manifestSubcommand = argv[optind++];
+        if (cli.manifestSubcommand.empty()) cli.manifestSubcommand = "list";
+        if (optind < argc && std::string(argv[optind]) != "--to" &&
+            std::string(argv[optind]) != "--force")
+            cli.manifestTarget = argv[optind++];
+        while (optind < argc) {
+            std::string a = argv[optind++];
+            if (a == "--force") cli.manifestFlagForce = true;
+            else if (a == "--to" && optind < argc) cli.manifestTargetArg = argv[optind++];
+            else if (cli.manifestTargetArg.empty()) cli.manifestTargetArg = a;
+        }
+    }
+
     // Help subcommand takes optional command name
     if (cli.command == "help" && optind < argc) {
         cli.helpCommand = argv[optind];
@@ -701,6 +717,38 @@ static CliConfig parseArgs(int argc, char* argv[]) {
                     cli.sessionsTarget = argv[optind++];
                 if (optind < argc)
                     cli.sessionsTargetArg = argv[optind++];
+            } else if (sub == "rename") {
+                cli.sessionsSubcommand = "rename";
+                if (optind < argc)
+                    cli.sessionsTarget = argv[optind++];
+                std::string name;
+                while (optind < argc) {
+                    if (!name.empty()) name += " ";
+                    name += argv[optind++];
+                }
+                cli.sessionsTargetArg = name;
+            } else if (sub == "describe" || sub == "description") {
+                cli.sessionsSubcommand = "describe";
+                if (optind < argc)
+                    cli.sessionsTarget = argv[optind++];
+                std::string desc;
+                while (optind < argc) {
+                    if (!desc.empty()) desc += " ";
+                    desc += argv[optind++];
+                }
+                cli.sessionsTargetArg = desc;
+            } else if (sub == "fork" || sub == "branch") {
+                cli.sessionsSubcommand = "fork";
+                if (optind < argc)
+                    cli.sessionsTarget = argv[optind++];
+                std::string title;
+                while (optind < argc) {
+                    if (!title.empty()) title += " ";
+                    title += argv[optind++];
+                }
+                cli.sessionsTargetArg = title;
+            } else if (sub == "tree") {
+                cli.sessionsSubcommand = "tree";
             } else if (!sub.empty() && sub[0] != '-') {
                 // Default: `sessions <id>` shows it
                 cli.sessionsSubcommand = "show";

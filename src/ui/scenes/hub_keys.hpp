@@ -625,6 +625,37 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     resumeLastWorkflow();
                     return true;
                 }
+                if (dash.section == model::DashboardSection::Home) {
+                    const auto wf = model_->workflowRun.snapshot();
+                    const bool wfExists = !wf.path.empty() ||
+                                          wf.status != model::RunStatus::Idle;
+                    if (wfExists && (model_->activeSessionId.empty() || wf.live)) {
+                        resumeLastWorkflow();
+                        return true;
+                    }
+                    const auto rec = homeui::recentIdx(dash, model_->activeSessionId, 6);
+                    if (!rec.empty()) {
+                        int pick = rec[0];
+                        if (!model_->activeSessionId.empty()) {
+                            for (int idx : rec) {
+                                if (dash.sessions[static_cast<size_t>(idx)].id ==
+                                    model_->activeSessionId) {
+                                    pick = idx;
+                                    break;
+                                }
+                            }
+                        }
+                        dash.sessionIndex = pick;
+                        resumeSelectedSession();
+                        return true;
+                    }
+                    if (wfExists) {
+                        resumeLastWorkflow();
+                        return true;
+                    }
+                    dash.flashNotice("no session or workflow to resume");
+                    return true;
+                }
                 break;
             case 'i':
                 if (dash.section == model::DashboardSection::Sessions) {
@@ -641,6 +672,14 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     // Ctrl-X semantics. Doesn't conflict with workflow
                     // cancel because we're on the Sessions page.
                     killLiveSession();
+                    return true;
+                }
+                if (dash.section == model::DashboardSection::Home && model_->running) {
+                    if (model_->rootAgent)
+                        model_->rootAgent->requestStop(RunStopKind::Operator);
+                    else
+                        requestRunStop(RunStopKind::Operator);
+                    dash.flashNotice("stopping live turn…");
                     return true;
                 }
                 if (model_->workflowRun.isLive() || model_->workflowRun.isActive()) {

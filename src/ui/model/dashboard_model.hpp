@@ -548,7 +548,7 @@ struct DashboardState {
             std::vector<char> placed(sessions.size(), 0);
             std::vector<size_t> roots;
             for (size_t i = 0; i < sessions.size(); ++i)
-                if (!sessions[i].isSubagent()) roots.push_back(i);
+                if (!sessions[i].isSubagent() && !sessions[i].isFork()) roots.push_back(i);
             auto byUpdated = [&](size_t a, size_t b) {
                 const bool fa = favoriteSessionIds.count(sessions[a].id);
                 const bool fb = favoriteSessionIds.count(sessions[b].id);
@@ -561,9 +561,12 @@ struct DashboardState {
                 grouped.push_back(std::move(sessions[ri]));
                 placed[ri] = 1;
                 std::vector<size_t> kids;
-                for (size_t i = 0; i < sessions.size(); ++i)
+                for (size_t i = 0; i < sessions.size(); ++i) {
                     if (sessions[i].isSubagent() && sessions[i].parentId == pid)
                         kids.push_back(i);
+                    else if (sessions[i].isFork() && sessions[i].forkedFrom == pid)
+                        kids.push_back(i);
+                }
                 std::stable_sort(kids.begin(), kids.end(), byUpdated);
                 for (size_t ki : kids) {
                     grouped.push_back(std::move(sessions[ki]));

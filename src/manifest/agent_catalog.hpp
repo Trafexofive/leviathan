@@ -1,3 +1,4 @@
+#include <cstring>
 #pragma once
 #include <chrono>
 // =============================================================================
@@ -84,8 +85,20 @@ inline bool isPathImport(const std::string& s) {
     return false;
 }
 
-// Walk up from a file or directory until a manifests/ root is found.
-// Accepts: manifests/, parent-of-manifests/, agents/, agent.yml, tool.yml, etc.
+inline bool isManifestsRootName(const std::string& name) {
+    if (name == "manifests") return true;
+    auto starts = [&](const char* pre) { return name.rfind(pre, 0) == 0; };
+    auto ends = [&](const char* suf) {
+        size_t n = std::strlen(suf);
+        return name.size() >= n && name.compare(name.size() - n, n, suf) == 0;
+    };
+    return starts("manifests-") || starts("manifests_") || starts("manifests.") ||
+           ends("-manifests") || ends("_manifests");
+}
+
+// Walk up from a file or directory until a manifests* root is found.
+// Accepts: manifests/, manifests-lab/, staging-manifests/, parent-of-manifests/,
+// agents/, agent.yml, tool.yml, etc.
 inline fs::path resolveManifestsRoot(const fs::path& start) {
     std::error_code ec;
     if (start.empty())
@@ -96,7 +109,7 @@ inline fs::path resolveManifestsRoot(const fs::path& start) {
     if (!fs::exists(p, ec))
         return {};
     for (int i = 0; i < 12; ++i) {
-        if (p.filename() == "manifests" && fs::is_directory(p, ec))
+        if (isManifestsRootName(p.filename().string()) && fs::is_directory(p, ec))
             return p;
         if (fs::is_directory(p / "manifests", ec))
             return p / "manifests";
@@ -105,11 +118,13 @@ inline fs::path resolveManifestsRoot(const fs::path& start) {
             p.filename() == "workflows" || p.filename() == "tools" ||
             p.filename() == "feeds" || p.filename() == "harness") {
             fs::path parent = p.parent_path();
-            if (parent.filename() == "manifests" && fs::is_directory(parent, ec))
+            if (isManifestsRootName(parent.filename().string()) &&
+                fs::is_directory(parent, ec))
                 return parent;
             if (parent.filename() == "built-in") {
                 fs::path gp = parent.parent_path();
-                if (gp.filename() == "manifests" && fs::is_directory(gp, ec))
+                if (isManifestsRootName(gp.filename().string()) &&
+                    fs::is_directory(gp, ec))
                     return gp;
             }
         }
@@ -126,7 +141,8 @@ inline bool manifestsRootHasContent(const fs::path& mroot) {
         return false;
     // Require at least one known PROD subdir so empty placeholder dirs
     // (e.g. stray ~/repos/manifests) do not become the only "root".
-    for (const char* sub : {"agents", "built-in", "workflows", "harness"}) {
+    for (const char* sub : {"agents", "built-in", "workflows", "harness", "tools", "commands",
+                            "relics", "feeds", "prompts", "skills", "stage"}) {
         if (fs::is_directory(mroot / sub, ec))
             return true;
     }
@@ -203,6 +219,10 @@ inline std::vector<std::pair<std::string, std::string>> manifestsSearchRoots(
         for (int i = 0; i < 10 && !ec; ++i) {
             addManifests((cur / "manifests").string(), "project");
             addManifests((cur / "manifests-lab").string(), "lab");
+            // Stop at the nearest repository boundary so an enclosing
+            // workspace's manifests/ never bleeds into this project.
+            std::error_code gec;
+            if (fs::exists(cur / ".git", gec)) break;
             if (!cur.has_parent_path() || cur == cur.root_path())
                 break;
             cur = cur.parent_path();
@@ -798,9 +818,9 @@ inline std::string workflowOwnerOf(const ManifestEntry& e) {
 
 inline bool shouldSkipManifestDir(const fs::path& p) {
     std::string name = p.filename().string();
-    if (name.empty() || name[0] == '.') return true;
-    if (name == "archive" || name == "versions" || name == "_session" ||
-        name == "node_modules" || name == "build")
+    if (name.empty() || name[0] == '.' || name[0] == '_') return true;
+    if (name == "archive" || name == "versions" || name == "node_modules" ||
+        name == "build")
         return true;
     return false;
 }

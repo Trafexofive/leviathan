@@ -445,3 +445,42 @@ release is real). Repo: `Trafexofive/leviathan` (competition fork of
   competition Savant/Snap evals/demos/README/X post/entry (deadline
   2026-12-19 07:59 UTC); streaming remaining (workflow/subagent rails,
   action args done); field tearing/perf.
+
+## 2026-12-17 05:10 UTC — block ops, CLI parity, package mgmt, forks
+- **Repo:** active = projects/leviathan (origin Trafexofive/leviathan); agent-lib-cpp
+  dead per operator. All work continues here.
+- **Block operators (chat timeline):** `x` delete selected block(s), `J/K` move
+  down/up, `u/U` undo/redo, `Y` yank block references (stable block/action/
+  ctx:// refs; `y` still full body), Space selection notice updated; `/ask
+  --refs <question>` combines V/VLINE selection as references; `/refs` includes
+  selected refs. Snapshot undo restores rows+selection+Agent history; best-effort
+  history sync for User / Result(System action id) / Response/Final(Agent line);
+  ops refuse while turn live; persists ui_timeline.
+- **Fork/session tree:** SessionInfo.forkedFrom + isFork(); Sessions grouping
+  nests forks under parent (like subagents); `/tree` slash + CLI list tree
+  relationships; CLI sessions new subcommands: rename, describe, fork, tree;
+  show prints description.
+- **CLI package management:** `leviathan manifest list|validate <path|name>|
+  import <path> [--to root] [--force]|export|fork <name> <dest>|disable|enable|
+  archive` (archive moves to <root>/.trash never deletes; import provenance
+  package.yml; validate agent/tool basic). docs/PACKAGE_MANAGEMENT.md + help.
+- **Manifest discovery:** isManifestsRootName accepts manifests* roots
+  (manifests-lab/staging-manifests) fixing auto lab discovery; content dirs
+  broadened; cwd walk-up stops at nearest .git boundary (no bleed from enclosing
+  substrate workspace); underscore dirs skipped (_runtime fixtures). Command
+  manifests and manifests-lab agents/tools now show in hub/CLI.
+- **Competition package:** README rewritten grounded (Savant 4M + Snap
+  context_discover, verified binary/commit, estimates labelled), docs/
+  SAVANT_USAGE.md, SUBMISSION_CHECKLIST.md, X_POST.md, evals/context_smoke.py,
+  snap_smoke.py, contextmax_efficiency.py, contextmax-agent profile; offline
+  evals pass (Snap smoke 13 ok; reduction table ~95% est; context smoke pass).
+  Old CORTEX MK3/MK3 naming dropped from README/checklist.
+- **Plans saved:** docs/IDLE_SCREEN_PLAN.md (not built), docs/HOME_OVERHAUL_PLAN.md
+  (dynamic solver any aspect ≥8/10 target; Home overhaul agent in progress).
+- **Agent/TUI regression:** second fleet aborted ~8m34s (spawn_fleet default
+  timeout); rerun via spawn_agent timeout 1800/1200. Competition partial work
+  recovered from abort and committed.
+- **Pending:** Home overhaul finish/verify; Settings live verify; TUI regression
+  tickets; manifest-page CRUD UI; server S1; STT/TTS; remaining streaming rails
+  (workflow/subagent); field tearing/perf; competition video/X/form/live demo;
+  fork nesting draw indent in Sessions; command manifests docs alignment.

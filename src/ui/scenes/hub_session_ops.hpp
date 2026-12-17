@@ -94,21 +94,8 @@ inline void MainScene::activate() {
         }
         if (c >= model::DashboardState::kHomeActionN) {
             int r = c - model::DashboardState::kHomeActionN;
-            const std::string& liveId = model_->activeSessionId;
-            std::vector<int> recentIdx;
-            if (!liveId.empty()) {
-                for (int i = 0; i < static_cast<int>(dash.sessions.size()); ++i)
-                    if (dash.sessions[static_cast<size_t>(i)].id == liveId) {
-                        recentIdx.push_back(i);
-                        break;
-                    }
-            }
-            for (int i = 0; i < static_cast<int>(dash.sessions.size()) &&
-                             static_cast<int>(recentIdx.size()) < 6; ++i) {
-                if (!liveId.empty() && dash.sessions[static_cast<size_t>(i)].id == liveId)
-                    continue;
-                recentIdx.push_back(i);
-            }
+            // Shared ordering with the Home recents panel (live, starred, disk).
+            const auto recentIdx = homeui::recentIdx(dash, model_->activeSessionId, 6);
             if (r >= 0 && r < static_cast<int>(recentIdx.size())) {
                 dash.sessionIndex = recentIdx[static_cast<size_t>(r)];
                 resumeSelectedSession();

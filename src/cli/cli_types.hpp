@@ -96,6 +96,11 @@ struct CliConfig {
     std::string sessionsSubcommand;  // "list" | "show" | "rm" | "export" | ""
     std::string sessionsTarget;      // session id (or file path for export/import)
     std::string sessionsTargetArg;   // extra arg (e.g. export file path)
+    // Manifest package management subcommand
+    std::string manifestSubcommand;  // list | validate | import | export | disable | enable | archive
+    std::string manifestTarget;      // manifest name/path or import source
+    std::string manifestTargetArg;   // destination / target root
+    bool manifestFlagForce = false;  // --force/--to parsed below
 
     // Dry run
     bool dryRun = false;

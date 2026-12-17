@@ -1,23 +1,41 @@
 #pragma once
-// serve subcommand (points at the dedicated server binary).
+// `leviathan serve` — folded into the main binary (no separate binary needed).
 
+#include <cstdlib>
 #include <iostream>
 #include <string>
 
 #include "src/cli/options.hpp"
+#include "src/server/server.hpp"
 
 namespace leviathan::cli {
 
 static int cmdServe(const CliConfig& cli) {
-    std::cout << "Server mode — use leviathan-server binary instead.\n";
-    std::cout << "  leviathan-server --host " << cli.serverHost << " --port " << cli.serverPort
-              << " --threads " << cli.serverThreads;
-    if (!cli.serverApiKey.empty())
-        std::cout << " --api-key " << cli.serverApiKey;
-    if (cli.serverNoCors)
-        std::cout << " --no-cors";
-    std::cout << "\n";
-    return 1;
+    server::ServerConfig cfg;
+    cfg.host = cli.serverHost;
+    cfg.port = cli.serverPort;
+    cfg.threads = cli.serverThreads;
+    cfg.apiKey = cli.serverApiKey;
+    if (cfg.apiKey.empty()) {
+        if (const char* env = std::getenv("LEVIATHAN_SERVER_TOKEN"); env && env[0])
+            cfg.apiKey = env;
+    }
+    cfg.cors = !cli.serverNoCors;
+    if (cfg.apiKey.empty() && cfg.host != "127.0.0.1" && cfg.host != "localhost" &&
+        cfg.host != "::1") {
+        std::cerr << "leviathan serve: refusing non-loopback bind (" << cfg.host
+                  << ") without --api-key / LEVIATHAN_SERVER_TOKEN (use 127.0.0.1 or set a token)\n";
+        return 1;
+    }
+    std::cout << "[LEVIATHAN] serve on " << cfg.host << ":" << cfg.port
+              << "  threads=" << cfg.threads
+              << "  auth=" << (cfg.apiKey.empty() ? "loopback-open" : "bearer-token") << "\n";
+    std::cout << "[LEVIATHAN] endpoints: /health · /api/v1/agents · /api/v1/agents/:id/prompt|stream ·"
+                 " /v1/chat/completions · /api/v1/providers\n";
+    std::cout.flush();
+    server::LeviathanServer server(cfg);
+    server.start();
+    return 0;
 }
 
 }  // namespace leviathan::cli
