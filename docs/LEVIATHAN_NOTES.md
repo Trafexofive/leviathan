@@ -846,3 +846,8 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   executed results, and returns to loop instead of emit.finish/fake final;
   explicit final/operator cancel/budget still stop. Added FailOnceProvider test
   (completion-policy 31/31). Full findings: docs/SESSION_1797536648089_ANALYSIS.md.
+
+## 2026-12-17 22:30 UTC — builtin tool gap research + P0 tools
+- Researched Claude Code / Codex CLI / OpenCode / Cline / Aider / Goose builtin tool surfaces vs LEVIATHAN; full table + gap plan saved in docs/HARNESS_TOOLS_COMPARISON.md (artifact copy).
+- Top gaps: plan/todo, permission approvals/hooks, background process sessions, multi-file apply_patch, subagent lifecycle tools, context introspection, rich read/vision, builtin web_search, code-mode, memory/MCP.
+- Shipped P0 #1/#2 immediately: plan_todo builtin (tree paths, statuses, undo, <plan> prompt injection, checkpoint persistence) + context_status + context_compact builtins; manifests/imports/no-manifest fallback; tests 41/41. `/context analyze` async slash command + context_analyze tool landed (offline+Snap+LLM notice).
