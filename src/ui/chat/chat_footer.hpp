@@ -154,6 +154,11 @@ struct ChatFooterModel {
     std::string manifestStem;
     std::string bodyFmt;
     std::string themeName;
+    std::string runtimeMode;
+    std::string thinkingLevel;
+    double temperature = -1.0;
+    double topP = -1.0;
+    int maxTokens = 0;
     int turnCount = 0;
     int queuedSteer = 0;
     int bodyMode = 0;  // 0 stream · 1 compact
@@ -191,9 +196,10 @@ inline int footerBaseRows(const ChatFooterModel& f) {
     }
     if (f.footerDensity == 1) return 2;  // compact: identity + ctx
     if (f.footerDensity == 2) return 5;  // expanded: + occupancy + place
-    // auto: 2 rows idle (identity + ctx), 3 while a turn needs a NOW line.
+    // auto: 3 rows (identity + info/NOW + ctx) so engineers see live metadata
     const bool active = f.running || f.failed || f.childPending > 0 || f.queuedSteer > 0;
-    return active ? 3 : 2;
+    (void)active;
+    return 3;
 }
 
 inline int footerHeightFor(const ChatFooterModel& f, int maxAvail) {
@@ -614,14 +620,24 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
                 rsegs.push_back({"steer " + std::to_string(f.queuedSteer), amber});
             }
         } else if (!live && !f.failed) {
-            if (f.turnCount > 0) {
-                rsegs.push_back({std::to_string(f.turnCount) +
-                                     (f.turnCount == 1 ? " turn" : " turns"),
-                                 muted});
-                if (f.turnElapsedMs > 0) {
-                    rsegs.push_back({"  ·  last " + footerFmtElapsed(f.turnElapsedMs), dim});
-                }
-            }
+            auto addR = [&](const std::string& s, inkcell::Style st) {
+                if (s.empty()) return;
+                if (!rsegs.empty()) rsegs.push_back({"  ·  ", dim});
+                rsegs.push_back({s, st});
+            };
+            if (f.turnCount > 0)
+                addR(std::to_string(f.turnCount) +
+                         (f.turnCount == 1 ? " turn" : " turns"), muted);
+            if (f.iterCurrent > 0 || f.iterMax > 0)
+                addR("i " + std::to_string(std::max(0, f.iterCurrent)) + "/" +
+                         std::to_string(std::max(0, f.iterMax)), text);
+            if (!f.runtimeMode.empty())
+                addR(f.runtimeMode, f.runtimeMode == "autonomous" ? cyanSoft : muted);
+            if (!f.thinkingLevel.empty())
+                addR("think " + f.thinkingLevel, muted);
+            if (!f.sessionId.empty()) addR("sess " + suffix8(f.sessionId), muted);
+            if (f.turnElapsedMs > 0)
+                addR("last " + footerFmtElapsed(f.turnElapsedMs), dim);
         }
         int rw = 0;
         for (const auto& sg : rsegs) rw += static_cast<int>(inkcell::text::display_width(sg.s));
@@ -672,6 +688,20 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
         int streamB = f.running ? f.tokenBytes
                                 : (f.lastStreamBytes > 0 ? f.lastStreamBytes : f.tokenBytes);
         if (streamB > 0) kv(x, "stream", footerFmtBytes(streamB), f.running ? liveSt : text);
+        if (!f.runtimeMode.empty()) kv(x, "mode", f.runtimeMode, text);
+        if (!f.thinkingLevel.empty()) kv(x, "think", f.thinkingLevel, text);
+        if (f.temperature >= 0.0) {
+            char tb[16];
+            std::snprintf(tb, sizeof(tb), "%.2f", f.temperature);
+            kv(x, "temp", tb, text);
+        }
+        if (f.topP >= 0.0) {
+            char pb[16];
+            std::snprintf(pb, sizeof(pb), "%.2f", f.topP);
+            kv(x, "top_p", pb, text);
+        }
+        if (f.maxTokens > 0) kv(x, "maxtok", fmtTok(f.maxTokens), text);
+        if (!f.sessionId.empty()) kv(x, "sess", suffix8(f.sessionId), dim);
     }
 
     if (box.h < 5) return;
@@ -686,8 +716,9 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
             left += f.manifestStem;
         }
         if (left.empty()) left = shortHomePath(f.path.empty() ? "." : f.path);
-        std::string sid = suffix8(f.sessionId);
-        int rw = putR(4, sid.empty() ? paneHint : ("session " + sid), dim);
+        std::string sid = f.sessionId.empty() ? std::string()
+                                              : ("session " + f.sessionId);
+        int rw = putR(4, sid.empty() ? paneHint : sid, dim);
         putL(4, x0, left, dim, std::max(8, inner - rw));
     }
 }

@@ -1412,6 +1412,11 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             else if (foot.compactArmTokens > 0)
                 foot.ctxCompactAt = foot.compactArmTokens;
             foot.iterMax = c.iterationCap;
+            foot.runtimeMode = c.runtimeMode.empty() ? "normal" : c.runtimeMode;
+            foot.thinkingLevel = c.thinkingLevel.empty() ? "off" : c.thinkingLevel;
+            foot.temperature = c.temperature;
+            foot.topP = c.topP;
+            foot.maxTokens = c.maxTokens;
             foot.costUsd = live->sessionCostUsd();
             foot.maxCostUsd = live->maxCostUsd();
             foot.totalTokens = live->sessionTotalTokens();
@@ -3256,8 +3261,9 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                    cmd == "/summarize" || cmd == "/ask") {
             std::vector<std::pair<std::string, std::string>> subs;
             if (cmd == "/session")
-                subs = {{"show", "show active session"}, {"list", "list sessions"},
-                        {"export", "export active session"}};
+                subs = {{"show", "show active session"}, {"id", "print bare session id"},
+                        {"copy", "copy session id to clipboard"}, {"yank", "copy session id to clipboard"},
+                        {"list", "list sessions"}, {"export", "export active session"}};
             else if (cmd == "/copy")
                 subs = {{"last", "copy last response"}, {"all", "copy transcript"},
                         {"selection", "copy selected blocks"}};

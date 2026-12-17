@@ -6,6 +6,7 @@
 
 #include "inkcell/key.hpp"
 #include "src/ui/model/settings_table.hpp"
+#include "src/ui/chat/chat_io.hpp"
 
 namespace leviathan::ui::scenes {
 
@@ -685,6 +686,19 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 return true;
             case 'y':
             case 'Y':
+                if (dash.section == model::DashboardSection::Sessions) {
+                    if (const auto* sel = dash.selectedSession()) {
+                        const std::string id = sel->id;
+                        auto copied = chat::copyText(id, "/tmp/leviathan-yank.txt");
+                        dash.yankBuffer = id;
+                        dash.flashNotice(copied.copied
+                                             ? ("yanked session " + id + " → clipboard")
+                                             : ("yanked session " + id + " → " + copied.destination));
+                    } else {
+                        dash.flashNotice("no session selected");
+                    }
+                    return true;
+                }
                 if (!dash.yankBuffer.empty()) {
                     dash.flashNotice("yank: " + dash.yankBuffer);
                 }

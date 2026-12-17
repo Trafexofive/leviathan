@@ -79,6 +79,7 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
             addHelp(reg, "THIS VIEW", "f", "Fork", "copy the session and continue");
             addHelp(reg, "THIS VIEW", "d", "Delete", "remove the session record");
             addHelp(reg, "THIS VIEW", "e", "Export", "write the session out");
+            addHelp(reg, "THIS VIEW", "y", "Yank id", "copy selected session id to clipboard/fallback file");
             addHelp(reg, "THIS VIEW", "k", "Kill live", "stop the running turn");
             addHelp(reg, "THIS VIEW", "u", "Sub-sessions", "toggle sub-agent sessions (nested under parents)");
             addHelp(reg, "THIS VIEW", "*", "Favorite", "star session (pinned first)");

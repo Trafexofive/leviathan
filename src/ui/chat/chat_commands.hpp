@@ -14,6 +14,7 @@
 #include "src/session/controller.hpp"
 #include "src/session/manager.hpp"
 #include "src/ui/chat/chat_command_catalog.hpp"
+#include "src/ui/chat/chat_io.hpp"
 #include "src/voice/voice.hpp"
 
 namespace leviathan::ui::chat {
@@ -355,7 +356,7 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
             "/rename <name>     rename active session",
             "/describe <text>   set active session description",
             "/fork [title]      fork active session",
-            "/session [show|list|export]  active session metadata/export",
+            "/session [show|id|copy|list|export]  active session metadata/export/yank id",
             "/tree              render session/fork/subagent tree",
             "/context           show window, trim/compact state, tokens",
             "/compact [light|balanced|aggressive]  set profile + compact now",
@@ -565,12 +566,36 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
                                 : ("export failed (missing/unloadable): " + ctx.activeSessionId)};
                 return out;
             }
+            if (action == "id") {
+                if (ctx.activeSessionId.empty()) {
+                    out.lines = {"no active session"};
+                } else {
+                    out.lines = {ctx.activeSessionId};
+                }
+                return out;
+            }
+            if (action == "copy" || action == "yank") {
+                if (ctx.activeSessionId.empty()) {
+                    out.lines = {"no active session"};
+                    return out;
+                }
+                auto copied = copyText(ctx.activeSessionId, "/tmp/leviathan-yank.txt");
+                out.lines = {ctx.activeSessionId,
+                             copied.copied ? ("copied session id → " + copied.destination)
+                                           : ("copy failed; wrote → " + copied.destination)};
+                return out;
+            }
             if (action == "show") {
                 if (ctx.activeSessionId.empty()) {
                     out.lines = {"no active session"};
                     return out;
                 }
                 out.lines.push_back("id         " + ctx.activeSessionId);
+                out.lines.push_back("ref        " + ctx.activeSessionId);
+                auto idCopy = copyText(ctx.activeSessionId, "/tmp/leviathan-yank.txt");
+                out.lines.push_back(std::string("yank       ") +
+                                    (idCopy.copied ? ("copied → " + idCopy.destination)
+                                                   : ("saved → " + idCopy.destination)));
                 if (!manager.exists(ctx.activeSessionId)) {
                     out.lines.push_back("state      not on disk yet (armed/lazy)");
                     return out;

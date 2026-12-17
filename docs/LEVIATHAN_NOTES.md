@@ -1,3 +1,9 @@
+## 2026-12-17 20:05 UTC — no-silent lab injection + multi-root management + XML params + autonomous continuation
+- `manifestsSearchRoots`: removed automatic `manifests-lab` inclusion (env sibling, cwd walk-up, binary sibling); lab/overlays only via `--manifest-dir` (now accepts `:`/`;` list), `LEVIATHAN_MANIFEST_DIRS`, config `manifest_dirs`, Settings Extra Manifest Dirs. Coder/qa/etc no longer leak into global Manifests page.
+- Protocol: action bodies accept `<parameter name="k">v</parameter>`, `<param ...>`, and generic `<command>`/`<cmd>`/`<cwd>`/`<path>` tags (shared `src/protocol/xml_params.hpp`); scalar coercion + entity decode. Plain-text action bodies map to tool text conventions (exec accepts input fallback); renderer formats XML params as YAML, never raw tags; provisional streaming tolerant.
+- Autonomous mode (`runtime.mode: autonomous`; default manifest set autonomous): never stops on BARE_TEXT/thought-only/FINALIZE_ON_STALL or max_iterations checkpoint; injects `AUTO_CONTINUE` refiring original mission prompt with protocol reminder and keeps tools enabled; explicit `<response final=true>`, operator cancel, or money cap still end turn. Tests added (completion-policy 28/28; parser 29/29).
+- `/session` command: show auto-copies id + `yank` line; `/session id` prints bare id; `/session copy|yank`; Sessions page `y` copies selected session id; completion/docs updated.
+- Pending: protocol discussion on second (text-only) action type across relic/feed/tool/action; verify installed build via `-c` live test.
 # LEVIATHAN — working notes, steers & open threads (living)
 
 Started 2026-12-16. Keep this file current: every operator steer lands in the

@@ -649,6 +649,24 @@ void test_chat_commands() {
     auto unknown = chat::executeChatCommand("/nope");
     check(unknown.handled && unknown.title == "unknown command",
           "unknown slash command is not sent to model");
+    {
+        chat::ChatCommandContext sctx;
+        sctx.activeSessionId = "substrate-1234567890-0001";
+        auto sid = chat::executeChatCommand("/session id", sctx);
+        check(sid.lines.size() == 1 && sid.lines[0] == sctx.activeSessionId,
+              "/session id prints bare active session id");
+        auto scopy = chat::executeChatCommand("/session copy", sctx);
+        check(!scopy.lines.empty() && scopy.lines[0] == sctx.activeSessionId,
+              "/session copy prints and copies active session id");
+        auto sshow = chat::executeChatCommand("/session", sctx);
+        bool hasId = false, hasYank = false;
+        for (const auto& l : sshow.lines) {
+            if (l.find(sctx.activeSessionId) != std::string::npos) hasId = true;
+            if (l.rfind("yank", 0) == 0) hasYank = true;
+        }
+        check(hasId && hasYank, "/session show includes id + yank line");
+    }
+
 }
 
 void test_chat_prompt_history() {

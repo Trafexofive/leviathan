@@ -1751,20 +1751,24 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
 
     const int caretW = 1;
     const int dotW = 2;
-    const int agentW = showColumns ? 11 : 0;
+    const int agentW = showColumns ? (tier == Tier::Wide ? 9 : 9) : 0;
     const int turnsW = showColumns ? 5 : 0;
-    const int whenW = showColumns ? 10 : 0;
+    const int whenW = showColumns ? 9 : 0;
+    const bool showId = (tier == Tier::Wide);
+    const int idW = showId ? std::min(29, std::max(18, listW / 4)) : 0;
     const int xDot = frame.x + caretW;
     const int xAgent = xDot + dotW;
     const int xTitle = xAgent + agentW + (agentW ? 1 : 0);
-    const int xTurns = frame.x + listW - turnsW - whenW - 2;
     const int xWhen = frame.x + listW - whenW;
-    const int titleW = std::max(10, xTurns - xTitle - 1);
+    const int xTurns = xWhen - turnsW - 1;
+    const int xId = showId ? (xTurns - idW - 1) : xTurns;
+    const int titleW = std::max(10, (showId ? xId : xTurns) - xTitle - 1);
 
     if (showColumns && y < listBottom) {
         const auto head = theme::dim();
         surface.text({xAgent, y}, "AGENT", head);
         surface.text({xTitle, y}, "TITLE", head);
+        if (showId) surface.text({xId, y}, "SESSION ID", head);
         surface.text({xTurns, y}, "TURNS", head);
         surface.text({xWhen, y}, "UPDATED", head);
         ++y;
@@ -1827,6 +1831,11 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
             const int titleX = xTitle + (childRow ? 2 : 0);
             surface.text({titleX, y}, inkcell::text::truncate(title, std::max(4, titleW - (childRow ? 2 : 0))),
                          armedRow ? theme::amber().with_bg(rowBg.bg) : st);
+            if (showId)
+                surface.text({xId, y},
+                             inkcell::text::truncate(s.id, idW),
+                             (selected ? theme::dim().with_bg(rowBg.bg)
+                                       : theme::muted().with_bg(rowBg.bg)));
             surface.text({xTurns, y}, std::to_string(s.turnCount) + "t",
                          theme::dim().with_bg(rowBg.bg));
             surface.text({xWhen, y},
@@ -1837,6 +1846,7 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
             if (active && liveTurn) one += " \u00b7 live";
             one += "  " + nonempty(s.agentName, "?");
             if (s.turnCount) one += "  " + std::to_string(s.turnCount) + "t";
+            one += "  " + suffix(s.id);
             surface.text({xDot + dotW, y},
                          inkcell::text::truncate(one, listW - dotW - 1), st);
         }
@@ -1895,11 +1905,7 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
             field("updated", model::relativeTimeAgo(sel->updated), theme::text());
             if (!sel->description.empty())
                 field("desc", sel->description, theme::text());
-            {
-                std::string sid = sel->id;
-                if (sid.size() > 14) sid = "\u2026" + sid.substr(sid.size() - 13);
-                field("id", sid, theme::dim());
-            }
+            field("id", sel->id, theme::text());
             if (sel->isSubagent()) field("parent", suffix(sel->parentId), theme::dim());
             if (sel->isFork()) field("forked", suffix(sel->forkedFrom), theme::dim());
             if (sel->hasUiTimeline) field("view", "ui timeline", theme::text());
@@ -1939,7 +1945,7 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
                     surface.text({dx, dy++}, "\u21b5  start the first turn", theme::text());
                     surface.text({dx, dy++}, "d  discard", theme::text());
                 } else {
-                    surface.text({dx, dy++}, "\u21b5  resume", theme::text());
+                    surface.text({dx, dy++}, "\u21b5  resume   y  yank id", theme::text());
                     surface.text({dx, dy++}, "f  fork   d  delete   r  rename   i  describe", theme::text());
                     if (active && liveTurn)
                         surface.text({dx, dy++}, "k  stop the running turn", theme::amber());
@@ -1956,7 +1962,7 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         std::string l2 = nonempty(sel->agentName, "?") + "  \u00b7  " +
                          nonempty(sel->model, "model unknown") + "  \u00b7  " +
                          std::to_string(sel->turnCount) + " turns  \u00b7  " +
-                         model::relativeTimeAgo(sel->updated) + "  \u00b7  " + suffix(sel->id);
+                         model::relativeTimeAgo(sel->updated) + "  \u00b7  " + sel->id;
         surface.text({frame.x, py + 2},
                      inkcell::text::truncate(l2, frame.w), theme::dim());
     }
