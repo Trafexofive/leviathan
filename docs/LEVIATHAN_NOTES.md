@@ -599,3 +599,15 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   streaming path not exercised live (no inference/quota probe).
 - docs/SERVER_MODE.md + README server status updated; remaining actor queue,
   idempotency, multi-subscriber fan-out, non-blocking steer/cancel.
+
+## 2026-12-17 08:15 UTC — field frame prefetch (stutter/tearing mitigation)
+- Empirical frame log (180x50 Home, 4s, LEVIATHAN_FRAME_LOG): baseline avg
+  5.5ms/frame with draw spikes up to 13ms (frame 26ms) at 100ms bucket bake
+  rollovers.
+- Implemented shared_ptr FieldFrameCache + one-bucket lookahead prefetch in
+  src/ui/gfx/field_raster.hpp (deduped pending, FIFO cap 72, safe against
+  reference invalidation; old global LRU still used by dedsec shaders).
+  Same run: draw_ms peaks 13 -> 6ms (frame peaks 26 -> 21ms); avg ~5.7ms.
+- test-ui-model/test-chat-scene pass; installed. No visual tearing claim — this
+  removes render-thread bake hitches; terminal visual tearing investigation
+  remains separately open.

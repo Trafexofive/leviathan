@@ -6,7 +6,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <deque>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "inkcell/surface.hpp"
@@ -336,11 +341,70 @@ inline void quantizedBakeDims(int w, int h, int divisor, int& bw, int& bh) {
     bh = ((sh + 7) / 8) * 8;
 }
 
-inline const CellBuffer& bakeActiveField(int w, int h, int variant, float seconds) {
+// Active field frame cache with one-bucket lookahead prefetch.
+// Baking a full-screen bucket on the render thread caused periodic frame spikes
+// (every 100ms bucket rollover) that read as stutter/tearing. Frames are held
+// by shared_ptr so a background prefetch can never invalidate a reference the
+// render thread is currently blitting; the FIFO cap only bounds memory.
+struct FieldFrameKey {
+    int w = 0, h = 0, variant = 0, bucket = 0;
+    uint32_t uniforms = 0;
+    bool operator==(const FieldFrameKey& o) const {
+        return w == o.w && h == o.h && variant == o.variant && bucket == o.bucket &&
+               uniforms == o.uniforms;
+    }
+};
+struct FieldFrameKeyHash {
+    size_t operator()(const FieldFrameKey& k) const {
+        size_t h = static_cast<size_t>(k.w) * 73856093u;
+        h ^= static_cast<size_t>(k.h) * 19349663u;
+        h ^= static_cast<size_t>(k.variant) * 83492791u;
+        h ^= static_cast<size_t>(k.bucket) * 2654435761u;
+        h ^= static_cast<size_t>(k.uniforms) * 2246822519u;
+        return h;
+    }
+};
+struct FieldFrameCache {
+    static constexpr size_t kCap = 72;
+    std::mutex mu;
+    std::unordered_map<FieldFrameKey, std::shared_ptr<const CellBuffer>, FieldFrameKeyHash> map;
+    std::unordered_map<FieldFrameKey, bool, FieldFrameKeyHash> pending;
+    std::deque<FieldFrameKey> fifo;
+
+    std::shared_ptr<const CellBuffer> get(const FieldFrameKey& k) {
+        std::lock_guard<std::mutex> lock(mu);
+        auto it = map.find(k);
+        return it == map.end() ? nullptr : it->second;
+    }
+    void put(const FieldFrameKey& k, std::shared_ptr<const CellBuffer> buf) {
+        std::lock_guard<std::mutex> lock(mu);
+        pending.erase(k);
+        if (map.count(k)) return;
+        map.emplace(k, std::move(buf));
+        fifo.push_back(k);
+        while (map.size() > kCap && !fifo.empty()) {
+            map.erase(fifo.front());
+            fifo.pop_front();
+        }
+    }
+    bool beginPending(const FieldFrameKey& k) {
+        std::lock_guard<std::mutex> lock(mu);
+        if (map.count(k) || pending.count(k) || pending.size() >= 4) return false;
+        pending.emplace(k, true);
+        return true;
+    }
+    void cancelPending(const FieldFrameKey& k) {
+        std::lock_guard<std::mutex> lock(mu);
+        pending.erase(k);
+    }
+};
+inline FieldFrameCache& fieldFrameCache() {
+    static FieldFrameCache c;
+    return c;
+}
+
+inline ShaderEnv makeFieldEnv(int bw, int bh, int variant, float seconds, int bucketOverride = -1) {
     const Shader& sh = makeActiveFieldShader();
-    const int div = fieldResolutionDivisor();
-    int bw = 0, bh = 0;
-    quantizedBakeDims(w, h, div, bw, bh);
     const float speed = static_cast<float>(fieldSpeedPermille()) / 1000.f;
     const float eff = fieldStatic() ? 0.f : seconds * speed;
     const int bucketMs = fieldBucketMs();
@@ -349,12 +413,57 @@ inline const CellBuffer& bakeActiveField(int w, int h, int variant, float second
     env.h = bh;
     env.variant = variant;
     env.t = eff;
-    env.timeBucket =
-        bucketMs > 0 ? static_cast<int>(eff * 1000.f / static_cast<float>(bucketMs)) % sh.buckets : 0;
+    env.timeBucket = bucketOverride >= 0 ? bucketOverride
+                       : (bucketMs > 0 ? static_cast<int>(eff * 1000.f / static_cast<float>(bucketMs)) %
+                                              sh.buckets
+                                       : 0);
     env.uniforms = static_cast<uint32_t>(activeFieldIndex()) |
                    (static_cast<uint32_t>(std::max(0, std::min(255, fieldIntensityPct()))) << 8) |
                    (static_cast<uint32_t>(fieldResolution()) << 24);
-    return globalShaderCache().getOrBake(sh, env);
+    return env;
+}
+
+inline FieldFrameKey fieldKeyFor(const ShaderEnv& env) {
+    return FieldFrameKey{env.w, env.h, env.variant, env.timeBucket, env.uniforms};
+}
+
+inline std::shared_ptr<const CellBuffer> bakeActiveField(int w, int h, int variant, float seconds) {
+    const Shader& sh = makeActiveFieldShader();
+    const int div = fieldResolutionDivisor();
+    int bw = 0, bh = 0;
+    quantizedBakeDims(w, h, div, bw, bh);
+    ShaderEnv env = makeFieldEnv(bw, bh, variant, seconds);
+    const FieldFrameKey key = fieldKeyFor(env);
+    auto& cache = fieldFrameCache();
+    if (auto hit = cache.get(key)) return hit;
+    auto buf = std::make_shared<CellBuffer>(bake(sh, env));
+    cache.put(key, buf);
+    return buf;
+}
+
+// Queue the next bucket bake off-thread so the 100ms rollover does not spike
+// the render frame. Deduped per key; capped pending count; harmless if aspect
+// or knobs change mid-flight (fifo cap bounds memory; render holds its own
+// shared_ptr).
+inline void prefetchNextField(const ShaderEnv& cur, const Shader& sh, float seconds) {
+    if (sh.buckets <= 1 || fieldStatic()) return;
+    FieldFrameKey nextKey = fieldKeyFor(cur);
+    nextKey.bucket = (cur.timeBucket + 1) % sh.buckets;
+    auto& cache = fieldFrameCache();
+    if (cache.get(nextKey)) return;
+    if (!cache.beginPending(nextKey)) return;
+    Shader shCopy = sh;
+    ShaderEnv envNext = cur;
+    envNext.timeBucket = nextKey.bucket;
+    std::thread([&cache, shCopy, envNext, nextKey]() {
+        try {
+            auto buf = std::make_shared<CellBuffer>(bake(shCopy, envNext));
+            cache.put(nextKey, std::move(buf));
+        } catch (...) {
+            cache.cancelPending(nextKey);
+        }
+    }).detach();
+    (void)seconds;
 }
 
 inline void drawFieldBg(inkcell::Surface& s, inkcell::Rect area, int variant, float seconds) {
@@ -363,11 +472,19 @@ inline void drawFieldBg(inkcell::Surface& s, inkcell::Rect area, int variant, fl
         s.fill(area, " ", theme::base_bg());
         return;
     }
-    const auto& frame = bakeActiveField(area.w, area.h, variant, seconds);
-    if (fieldResolutionDivisor() > 1)
-        blitScaled(s, frame, area.x, area.y, area.w, area.h, area);
-    else
-        blit(s, frame, area.x, area.y, BlitMode::Opaque, area);
+    const Shader& sh = makeActiveFieldShader();
+    const int div = fieldResolutionDivisor();
+    int bw = 0, bh = 0;
+    quantizedBakeDims(area.w, area.h, div, bw, bh);
+    ShaderEnv env = makeFieldEnv(bw, bh, variant, seconds);
+    auto frame = bakeActiveField(area.w, area.h, variant, seconds);
+    if (frame) {
+        if (div > 1)
+            blitScaled(s, *frame, area.x, area.y, area.w, area.h, area);
+        else
+            blit(s, *frame, area.x, area.y, BlitMode::Opaque, area);
+    }
+    prefetchNextField(env, sh, seconds);
 }
 
 // Borderless panel — fill only, no ─/│ chrome (field shows at edges).
