@@ -14,6 +14,7 @@
 #include "src/protocol/events.hpp"
 #include "src/protocol/noise.hpp"
 #include "src/ui/text/sanitize.hpp"
+#include "src/protocol/xml_params.hpp"
 
 namespace leviathan::ui {
 
@@ -208,14 +209,40 @@ inline bool tryParseJsonBody(const std::string& body, Json::Value& root) {
     return r->parse(body.data() + i, body.data() + body.size(), &root, &errs);
 }
 
-// Pretty JSON indent. Non-JSON unchanged.
+inline std::string xmlTrimCopy(std::string s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\n' || s.front() == '\r' || s.front() == '\t'))
+        s.erase(0, 1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\n' || s.back() == '\r' || s.back() == '\t'))
+        s.pop_back();
+    return s;
+}
+
+// Tolerant XML parameter extraction: accepts <parameter>, <param>, and
+// generic <command>/<cmd>/<cwd> tags, including a still-streaming last value.
+inline bool xmlParamsToJsonLoose(const std::string& body, Json::Value& out, bool allowPartial) {
+    if (body.find('<') == std::string::npos) return false;
+    return protocol::parseXmlParams(body, out, allowPartial);
+}
+
+inline void jsonToYaml(const Json::Value& v, std::ostringstream& o, int indent);
+
+// Pretty JSON indent. Non-JSON XML parameter bodies render as readable YAML
+// instead of raw <parameter> tags; other non-JSON unchanged.
 inline std::string formatActionBodyPretty(const std::string& body) {
     Json::Value root;
-    if (!tryParseJsonBody(body, root)) return body;
-    Json::StreamWriterBuilder w;
-    w["indentation"] = "  ";
-    w["commentStyle"] = "None";
-    return Json::writeString(w, root);
+    if (tryParseJsonBody(body, root)) {
+        Json::StreamWriterBuilder w;
+        w["indentation"] = "  ";
+        w["commentStyle"] = "None";
+        return Json::writeString(w, root);
+    }
+    Json::Value xml;
+    if (xmlParamsToJsonLoose(body, xml, /*allowPartial=*/true)) {
+        std::ostringstream o;
+        jsonToYaml(xml, o, 0);
+        return o.str();
+    }
+    return body;
 }
 
 // Minimal JSON → YAML-ish (no external yaml lib). Good enough for tool params.
@@ -302,50 +329,12 @@ inline void jsonToYaml(const Json::Value& v, std::ostringstream& o, int indent) 
     }
 }
 
-// Convert XML <param name="k">v</param> blocks into a simple key: value map
-// so tool action bodies display as readable YAML instead of raw XML.
+// Convert XML <parameter>/<param> blocks into readable key: value YAML.
 inline std::string xmlParamsToYaml(const std::string& body) {
+    Json::Value xml;
+    if (!xmlParamsToJsonLoose(body, xml, /*allowPartial=*/true)) return body;
     std::ostringstream o;
-    size_t pos = 0;
-    bool any = false;
-    while (true) {
-        auto start = body.find("<param name=\"", pos);
-        if (start == std::string::npos) start = body.find("<param name='", pos);
-        if (start == std::string::npos) break;
-        char quote = body[start + 12] == '"' ? '"' : '\'';
-        auto nameEnd = body.find(quote, start + 13);
-        if (nameEnd == std::string::npos) break;
-        std::string key = body.substr(start + 13, nameEnd - start - 13);
-        auto tagClose = body.find('>', nameEnd);
-        if (tagClose == std::string::npos) break;
-        auto valEnd = body.find("</param>", tagClose + 1);
-        if (valEnd == std::string::npos) break;
-        std::string val = body.substr(tagClose + 1, valEnd - tagClose - 1);
-        // Trim whitespace
-        auto trim = [](std::string& s) {
-            while (!s.empty() && (s.front() == ' ' || s.front() == '\n' || s.front() == '\r' || s.front() == '\t'))
-                s.erase(0, 1);
-            while (!s.empty() && (s.back() == ' ' || s.back() == '\n' || s.back() == '\r' || s.back() == '\t'))
-                s.pop_back();
-        };
-        trim(key);
-        trim(val);
-        if (!any) any = true;
-        o << key << ": ";
-        // Long values: indent continuation
-        if (val.find('\n') != std::string::npos || val.size() > 60) {
-            o << "|\n";
-            std::istringstream lines(val);
-            std::string line;
-            while (std::getline(lines, line)) {
-                o << "  " << line << '\n';
-            }
-        } else {
-            o << val << '\n';
-        }
-        pos = valEnd + 8;
-    }
-    if (!any) return body;  // no XML params found
+    jsonToYaml(xml, o, 0);
     return o.str();
 }
 
@@ -368,7 +357,9 @@ inline std::string formatActionBodyYaml(const std::string& body) {
 // Short chips for the TOOL header line (path / command / url …).
 inline std::string actionBodyMetaChips(const std::string& body, int maxChips = 3) {
     Json::Value root;
-    if (!tryParseJsonBody(body, root) || !root.isObject()) return {};
+    if (!tryParseJsonBody(body, root) || !root.isObject()) {
+        if (!xmlParamsToJsonLoose(body, root, /*allowPartial=*/true)) return {};
+    }
     static const char* kKeys[] = {"path", "command", "cmd", "url", "pattern",
                                   "query", "name", "file", "cwd", "mode", "op"};
     std::string out;
@@ -397,11 +388,18 @@ inline std::string actionBodyMetaChips(const std::string& body, int maxChips = 3
 
 inline std::string formatActionBodyForChat(const std::string& body,
                                            BodyRenderMode mode = BodyRenderMode::PrettyJson) {
+    auto stripPartialTag = [](const std::string& b) {
+        size_t lt = b.rfind('<');
+        if (lt == std::string::npos) return b;
+        if (b.find('>', lt) != std::string::npos) return b;
+        return b.substr(0, lt);
+    };
+    std::string clean = stripPartialTag(body);
     switch (mode) {
         case BodyRenderMode::Raw: return body;
-        case BodyRenderMode::PrettyYaml: return formatActionBodyYaml(body);
+        case BodyRenderMode::PrettyYaml: return formatActionBodyYaml(clean);
         case BodyRenderMode::PrettyJson:
-        default: return formatActionBodyPretty(body);
+        default: return formatActionBodyPretty(clean);
     }
 }
 

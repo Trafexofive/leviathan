@@ -864,6 +864,26 @@ void test_flush_truncated_response_and_action() {
     PASS();
 }
 
+void test_xml_parameter_tags() {
+    TEST("<parameter name=...> XML params execute like JSON");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<action type=\"tool\" name=\"exec\" id=\"xp1\">"
+                "<parameter name=\"command\">ls -la && git status --short</parameter>"
+                "<parameter name=\"cwd\">/tmp</parameter>"
+                "<parameter name=\"max_entries\">50</parameter>"
+                "</action>", true);
+    CHECK(h.actions.size() == 1, "parameter action executed");
+    CHECK(h.actions[0].params["command"].asString() == "ls -la && git status --short",
+          "command string preserved incl &&");
+    CHECK(h.actions[0].params["cwd"].asString() == "/tmp", "cwd preserved");
+    CHECK(h.actions[0].params["max_entries"].isInt() &&
+              h.actions[0].params["max_entries"].asInt() == 50,
+          "numeric scalar coerced");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -898,6 +918,7 @@ int main() {
     test_no_actions_after_streamed_final();
     test_malformed_timeout_attr_no_throw();
     test_flush_truncated_response_and_action();
+    test_xml_parameter_tags();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";

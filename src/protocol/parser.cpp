@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "parser.hpp"
+#include "xml_params.hpp"
 
 #include <atomic>
 #include <cctype>
@@ -853,42 +854,14 @@ std::shared_ptr<ParsedAction> Parser::buildAction(const std::string& json,
         return action;
     }
 
-    // Helper: extract <param name="k">v</param> blocks into a Json::Value.
-    auto xmlishParamsToJson = [](const std::string& s) -> Json::Value {
-        if (s.find("<param") == std::string::npos)
+    // XML parameter bodies: <parameter name="k">v</parameter>, legacy
+    // <param>, and model-natural <command>v</command>/<cmd>v</cmd>/<cwd>v</cwd>.
+    auto xmlishParamsToJson = [&](const std::string& s) -> Json::Value {
+        Json::Value out;
+        if (s.find('<') == std::string::npos) return Json::Value();
+        if (!protocol::parseXmlParams(s, out, /*allowPartial=*/false))
             return Json::Value();
-        Json::Value out(Json::objectValue);
-        size_t pos = 0;
-        while (true) {
-            auto start = s.find("<param name=", pos);
-            if (start == std::string::npos) start = s.find("<param name='", pos);
-            if (start == std::string::npos) break;
-            char q = s[start + 12] == '"' ? '"' : '\'';
-            auto nameEnd = s.find(q, start + 13);
-            if (nameEnd == std::string::npos) break;
-            std::string key = s.substr(start + 13, nameEnd - start - 13);
-            auto gt = s.find('>', nameEnd);
-            if (gt == std::string::npos) break;
-            auto valEnd = s.find("</param>", gt + 1);
-            if (valEnd == std::string::npos) break;
-            std::string val = s.substr(gt + 1, valEnd - gt - 1);
-            // Trim
-            auto trim = [](std::string& str) {
-                while (!str.empty() &&
-                       (str.front() == ' ' || str.front() == '\n' ||
-                        str.front() == '\r' || str.front() == '\t'))
-                    str.erase(0, 1);
-                while (!str.empty() &&
-                       (str.back() == ' ' || str.back() == '\n' ||
-                        str.back() == '\r' || str.back() == '\t'))
-                    str.pop_back();
-            };
-            trim(key);
-            trim(val);
-            out[key] = val;
-            pos = valEnd + 8;
-        }
-        return out.empty() ? Json::Value() : out;
+        return out;
     };
 
     if (looksLikeJson(cleaned)) {
@@ -934,7 +907,13 @@ std::shared_ptr<ParsedAction> Parser::buildAction(const std::string& json,
     } else {
         // XML <params> block? Extract into params so the model never gets a
         // silent param-drop → confusing "X is required" → retry loop.
-        Json::Value xmlParams = xmlishParamsToJson(cleaned);
+        // Agents keep plain text instruction bodies (don't parse prose tags).
+        const bool agentPlainText =
+            action->type == ActionType::AGENT &&
+            cleaned.find("<parameter") == std::string::npos &&
+            cleaned.find("<param") == std::string::npos;
+        Json::Value xmlParams = agentPlainText ? Json::Value()
+                                               : xmlishParamsToJson(cleaned);
         if (!xmlParams.isNull()) {
             action->params = xmlParams;
             for (const auto& key : attrParams.getMemberNames()) {

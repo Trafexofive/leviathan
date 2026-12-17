@@ -193,6 +193,13 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
         std::string textParam = toolIt->second.textParam();
         if (textParam.empty() && toolIt->second.inputType() == "text")
             textParam = "input";
+        if (textParam.empty() && normalized.params.empty() &&
+            action.content.find_first_not_of(" \t\n\r") != std::string::npos) {
+            // Easy text-only action body for builtin tools: exec accepts
+            // "input" as command fallback, so <action name="exec">ls -la</action>
+            // works without JSON/YAML.
+            textParam = "input";
+        }
         if (!textParam.empty() && !normalized.params.isMember(textParam)) {
             normalized.params[textParam] = action.content;
         }
