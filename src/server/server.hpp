@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -67,6 +68,19 @@ class LeviathanServer {
     mutable std::mutex agentsMtx_;
     std::mutex wsIdempMtx_;
     std::map<std::string, std::string> wsIdemp_;  // request_id -> ack frame JSON
+    // Live WS subscribers per session (fan-out to attached clients).
+    struct WsSubscriber {
+        uint64_t id = 0;
+        std::function<void(const std::string&)> send;
+    };
+    std::mutex wsSubMtx_;
+    std::map<std::string, std::vector<WsSubscriber>> wsSubs_;
+    uint64_t wsSubNext_ = 0;
+    uint64_t addWsSubscriber(const std::string& session,
+                             std::function<void(const std::string&)> send);
+    void removeWsSubscriber(const std::string& session, uint64_t id);
+    void broadcastWsEvent(const std::string& session, const std::string& line,
+                          uint64_t excludeId = 0);
     int agentCounter_ = 0;
 };
 

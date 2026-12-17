@@ -622,3 +622,12 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   delete idle session, clean kill. Prompt streaming path still not live-probed
   (no inference/quota call). Remaining: queue when busy, multi-subscriber
   fan-out, snapshots; docs updated.
+
+## 2026-12-17 08:50 UTC — WS multi-subscriber live fan-out
+- Added LeviathanServer wsSubs_ registry (attach registers callback, detach/
+  close removes); worker emit broadcasts seq-framed event to other attached
+  sockets while origin gets direct frame (no duplicates); callbacks copied
+  under lock and invoked outside; handler joins workers before removing subs.
+- Build/install clean; local handshake/attach/detach/steer/cancel tests still
+  pass (fan-out live events not exercised with real inference). Remaining:
+  busy prompt queue, snapshot events, peer federation.

@@ -6,6 +6,7 @@
 
 #include <json/json.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -348,6 +349,7 @@ void LeviathanServer::setupRoutes() {
         };
         bool authed = headerAuth();
         std::vector<std::thread> workers;
+        std::map<std::string, uint64_t> mySubs;
         std::string msg;
         while (true) {
             int rr = static_cast<int>(ws.read(msg));
@@ -437,14 +439,25 @@ void LeviathanServer::setupRoutes() {
                 a["replayed"] = static_cast<Json::UInt>(replay.size());
                 writeJson(a);
                 for (const auto& ev : replay) ws.send(ev);
+                if (!mySubs.count(sid)) {
+                    uint64_t subId = addWsSubscriber(
+                        sid, [&ws](const std::string& line) { ws.send(line); });
+                    mySubs[sid] = subId;
+                }
                 continue;
             }
             if (type == "detach") {
+                const std::string sid = in.get("session", "").asString();
+                auto sit = mySubs.find(sid);
+                if (sit != mySubs.end()) {
+                    removeWsSubscriber(sid, sit->second);
+                    mySubs.erase(sit);
+                }
                 Json::Value d;
                 d["v"] = 1;
                 d["type"] = "ack";
                 d["detached"] = true;
-                d["session"] = in.get("session", "").asString();
+                d["session"] = sid;
                 writeJson(d);
                 continue;
             }
@@ -502,7 +515,12 @@ void LeviathanServer::setupRoutes() {
                 // steer/cancel/ping/attach while the turn streams; send() is
                 // internally write-mutex protected. Handler joins workers
                 // before returning so `ws` outlives every sender.
-                workers.emplace_back([agent, inst, sid, turn, prompt, &ws]() {
+                uint64_t originSubId = 0;
+                {
+                    auto sit = mySubs.find(sid);
+                    if (sit != mySubs.end()) originSubId = sit->second;
+                }
+                workers.emplace_back([this, agent, inst, sid, turn, prompt, originSubId, &ws]() {
                     auto emit = [&](const char* kind, const Json::Value& data) {
                         uint64_t seq;
                         {
@@ -527,6 +545,12 @@ void LeviathanServer::setupRoutes() {
                             inst->wsLog.push_back(line);
                             if (inst->wsLog.size() > 256) inst->wsLog.pop_front();
                         }
+                        // Fan-out: origin socket always receives; other
+                        // attached sockets get the same seq-framed line.
+                        if (originSubId != 0)
+                            broadcastWsEvent(sid, line, originSubId);
+                        else
+                            broadcastWsEvent(sid, line, 0);
                         ws.send(line);
                     };
                     Json::Value started;
@@ -603,6 +627,8 @@ void LeviathanServer::setupRoutes() {
         // Ensure no worker sends on ws after the handler returns.
         for (auto& w : workers)
             if (w.joinable()) w.join();
+        for (const auto& [sid, subId] : mySubs) removeWsSubscriber(sid, subId);
+        mySubs.clear();
     });
 
     // ── Node capability manifest (S1 handshake surface) ──
@@ -723,6 +749,43 @@ void LeviathanServer::setupRoutes() {
 // ═══════════════════════════════════════════════════════════════════════
 // Agent Management
 // ═══════════════════════════════════════════════════════════════════════
+
+uint64_t LeviathanServer::addWsSubscriber(
+    const std::string& session, std::function<void(const std::string&)> send) {
+    std::lock_guard<std::mutex> lock(wsSubMtx_);
+    uint64_t id = ++wsSubNext_;
+    wsSubs_[session].push_back(WsSubscriber{id, std::move(send)});
+    return id;
+}
+
+void LeviathanServer::removeWsSubscriber(const std::string& session, uint64_t id) {
+    std::lock_guard<std::mutex> lock(wsSubMtx_);
+    auto it = wsSubs_.find(session);
+    if (it == wsSubs_.end()) return;
+    auto& v = it->second;
+    v.erase(std::remove_if(v.begin(), v.end(),
+                           [id](const WsSubscriber& s) { return s.id == id; }),
+            v.end());
+    if (v.empty()) wsSubs_.erase(it);
+}
+
+void LeviathanServer::broadcastWsEvent(const std::string& session, const std::string& line,
+                                       uint64_t excludeId) {
+    // Copy callbacks under lock, invoke outside (a send may close a dead peer).
+    std::vector<WsSubscriber> targets;
+    {
+        std::lock_guard<std::mutex> lock(wsSubMtx_);
+        auto it = wsSubs_.find(session);
+        if (it != wsSubs_.end()) {
+            targets.reserve(it->second.size());
+            for (const auto& s : it->second)
+                if (s.id != excludeId) targets.push_back(s);
+        }
+    }
+    for (auto& s : targets) {
+        if (s.send) s.send(line);
+    }
+}
 
 std::string LeviathanServer::createAgent(const std::string& name, AgentConfig agentCfg) {
     std::lock_guard<std::mutex> lock(agentsMtx_);
