@@ -1060,14 +1060,31 @@ inline void drawMetersPanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S)
         const float arm = S.armFrac;
         const float f = S.ctxFrac;
         const auto st = f > 0.92f ? theme::red() : (f > 0.72f ? theme::amber() : theme::cyan_soft());
-        std::string val = formatTokensShort(static_cast<int>(S.ctxShown));
-        const std::string maxS = "/" + formatTokensShort(S.lv.ctxMax);
+        // Match chat-footer token formatting ("4.0M" not "4.00M").
+        auto tok = [](int n) {
+            std::string s = formatTokensShort(n);
+            auto dot = s.find('.');
+            if (dot != std::string::npos) {
+                size_t end = s.find_first_not_of("0123456789", dot + 1);
+                if (end == std::string::npos) end = s.size();
+                while (end > dot + 2 && s[end - 1] == '0') {
+                    s.erase(end - 1, 1);
+                    --end;
+                }
+            }
+            return s;
+        };
+        std::string val = tok(static_cast<int>(S.ctxShown));
+        const std::string maxS = "/" + tok(S.lv.ctxMax);
         if (mw >= 30 && static_cast<int>(val.size() + maxS.size()) < 14) val += maxS;
         meter(s, mx, my, mw, "ctx", val, f, st, arm, S.live ? S.now : -1);
-        // pressure chip on far right if space
+        // pressure chip on far right if space (one decimal under 10%)
         if (mw >= 34) {
-            const int pct = static_cast<int>(f * 100.f + 0.5f);
-            putRight(s, mx + mw, my, std::to_string(pct) + "%",
+            char pb[16];
+            const float pct = f * 100.f;
+            if (pct < 9.95f) std::snprintf(pb, sizeof(pb), "%.1f%%", pct);
+            else std::snprintf(pb, sizeof(pb), "%d%%", static_cast<int>(pct + 0.5f));
+            putRight(s, mx + mw, my, pb,
                      f > 0.72f ? (f > 0.92f ? theme::red() : theme::amber()) : theme::dim(),
                      mx + mw - 4);
         }
