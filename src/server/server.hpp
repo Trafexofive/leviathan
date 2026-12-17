@@ -24,6 +24,30 @@ struct QueuedWsTurn {
     std::string turn;
 };
 
+// Safe per-connection sink: WS handler owns ws on its stack; worker threads
+// and subscriber fan-out hold a shared_ptr<WsSink>. close() blocks until any
+// in-flight send completes and prevents any later send from touching ws.
+struct WsSink {
+    std::mutex mu;
+    httplib::ws::WebSocket* ws = nullptr;
+    bool closed = false;
+    void bind(httplib::ws::WebSocket* w) {
+        std::lock_guard<std::mutex> lock(mu);
+        ws = w;
+        closed = false;
+    }
+    bool send(const std::string& data) {
+        std::lock_guard<std::mutex> lock(mu);
+        if (closed || !ws) return false;
+        return ws->send(data);
+    }
+    void close() {
+        std::lock_guard<std::mutex> lock(mu);
+        closed = true;
+        ws = nullptr;
+    }
+};
+
 struct ServerConfig {
     std::string host = "0.0.0.0";
     int port = 8080;
@@ -71,7 +95,7 @@ class LeviathanServer {
         std::atomic<bool> wsRunning{false}; // a WS worker drains wsQueue
     };
 
-    std::map<std::string, std::unique_ptr<AgentInstance>> agents_;
+    std::map<std::string, std::shared_ptr<AgentInstance>> agents_;
     mutable std::mutex agentsMtx_;
     std::mutex wsIdempMtx_;
     std::map<std::string, std::string> wsIdemp_;  // request_id -> ack frame JSON
@@ -88,6 +112,7 @@ class LeviathanServer {
     void removeWsSubscriber(const std::string& session, uint64_t id);
     void broadcastWsEvent(const std::string& session, const std::string& line,
                           uint64_t excludeId = 0);
+    std::shared_ptr<AgentInstance> getInstance(const std::string& id);
     int agentCounter_ = 0;
 };
 

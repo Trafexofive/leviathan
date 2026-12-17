@@ -124,21 +124,16 @@ void LeviathanServer::setupRoutes() {
         }
         std::string prompt = body.get("prompt", body.get("text", "")).asString();
         std::string sessionId = body.get("session_id", "").asString();
-        auto* agent = getAgent(agentId);
-        if (!agent) {
+        auto inst = getInstance(agentId);
+        Agent* agent = inst && inst->agent ? inst->agent.get() : nullptr;
+        if (!inst || !agent) {
             res.status = 404;
             res.set_content(stream ? "data: {\"error\":\"session not found\"}\n\n"
                                    : "{\"error\":\"session not found\"}",
                             stream ? "text/event-stream" : "application/json");
             return;
         }
-        std::unique_ptr<AgentInstance>* instPtr = nullptr;
-        {
-            std::lock_guard<std::mutex> lock(agentsMtx_);
-            auto it = agents_.find(agentId);
-            if (it != agents_.end()) instPtr = &it->second;
-        }
-        if (!instPtr || (*instPtr)->busy.exchange(true)) {
+        if (inst->busy.exchange(true)) {
             res.status = 429;
             res.set_content(stream ? "data: {\"error\":\"session busy\"}\n\n"
                                    : "{\"error\":\"session busy\"}",
@@ -175,7 +170,7 @@ void LeviathanServer::setupRoutes() {
                                 "application/json");
             }
         } catch (const std::exception& e) {
-            (*instPtr)->busy = false;
+            inst->busy = false;
             res.status = 500;
             Json::Value err;
             err["error"] = e.what();
@@ -183,7 +178,7 @@ void LeviathanServer::setupRoutes() {
             else res.set_content(Json::writeString(Json::StreamWriterBuilder(), err), "application/json");
             return;
         }
-        (*instPtr)->busy = false;
+        inst->busy = false;
     };
 
     // ── Agents (legacy) prompt endpoints ──
@@ -231,7 +226,6 @@ void LeviathanServer::setupRoutes() {
         }
         if (prompt.empty()) prompt = body.get("prompt", "Hello").asString();
         bool stream = body.get("stream", false).asBool();
-        bool statusOnly = body.get("max_tokens", 0).asInt() == 0 && body.get("max_tokens", 0).asInt() != 0;
 
         std::string sessionHeader = req.get_header_value("X-Session-Id");
         std::unique_ptr<Agent> ephemeral;
@@ -242,7 +236,13 @@ void LeviathanServer::setupRoutes() {
         if (body.isMember("temperature")) acfg.temperature = body["temperature"].asDouble();
         if (body.isMember("max_tokens")) acfg.maxTokens = body["max_tokens"].asInt();
         std::string reqId = "chatcmpl-leviathan";
-        auto* agent = getAgent(sessionHeader);
+        std::shared_ptr<AgentInstance> sessionInst;
+        Agent* agent = nullptr;
+        if (!sessionHeader.empty()) {
+            sessionInst = getInstance(sessionHeader);
+            if (sessionInst && sessionInst->agent)
+                agent = sessionInst->agent.get();
+        }
         if (!agent) {
             auto prov = providers::createProvider(provider, model);
             if (!prov) {
@@ -257,7 +257,6 @@ void LeviathanServer::setupRoutes() {
             ephemeral = std::make_unique<Agent>(acfg, prov);
             agent = ephemeral.get();
         }
-        (void)statusOnly;
         if (stream) {
             res.set_header("Content-Type", "text/event-stream");
             res.set_header("Cache-Control", "no-cache");
@@ -326,15 +325,16 @@ void LeviathanServer::setupRoutes() {
         for (const auto& p : providers::availableProviders()) arr.append(p);
         res.set_content(Json::writeString(Json::StreamWriterBuilder(), arr), "application/json");
     });
-    // ── WebSocket S1 subset: hello/welcome, attach/replay, prompt stream,
-    //    ping/pong. Events carry monotonic per-session seq + envelope.
-    //    Steer/cancel over a blocking synchronous turn are not supported yet
-    //    (use REST /cancel from another client; full actors next).
+    // ── WebSocket S1: hello/welcome, attach+since replay, async prompt
+    //    worker, bounded per-session queue, steer/cancel, request_id
+    //    idempotency (session-scoped), and safe multi-subscriber fan-out.
     svr_.WebSocket("/ws/v1", [this](const httplib::Request& req, httplib::ws::WebSocket& ws) {
-        auto writeJson = [&ws](const Json::Value& v) {
-            ws.send(Json::writeString(Json::StreamWriterBuilder(), v));
+        auto sink = std::make_shared<WsSink>();
+        sink->bind(&ws);
+        auto writeJson = [sink](const Json::Value& v) {
+            sink->send(Json::writeString(Json::StreamWriterBuilder(), v));
         };
-        auto sendErr = [&](const std::string& code, const std::string& message) {
+        auto sendErr = [&writeJson](const std::string& code, const std::string& message) {
             Json::Value e;
             e["v"] = 1;
             e["type"] = "error";
@@ -350,12 +350,19 @@ void LeviathanServer::setupRoutes() {
         bool authed = headerAuth();
         std::vector<std::thread> workers;
         std::map<std::string, uint64_t> mySubs;
+        auto ensureSub = [&](const std::string& sid) {
+            if (mySubs.count(sid)) return;
+            uint64_t id = addWsSubscriber(sid, [sink](const std::string& line) {
+                sink->send(line);
+            });
+            mySubs[sid] = id;
+        };
         std::string msg;
         while (true) {
             int rr = static_cast<int>(ws.read(msg));
-            if (rr == 0) break;      // Fail / closed
-            if (rr == 3) continue;   // Timeout (no message)
-            if (rr != 1) continue;   // ignore binary
+            if (rr == 0) break;      // closed / fail
+            if (rr == 3) continue;   // read timeout
+            if (rr != 1) continue;   // binary ignored
             Json::Value in;
             {
                 Json::CharReaderBuilder rb;
@@ -368,8 +375,7 @@ void LeviathanServer::setupRoutes() {
             }
             const std::string type = in.get("type", "").asString();
             if (type == "hello") {
-                if (!authed && cfg_.apiKey.empty())
-                    authed = true;
+                if (!authed && cfg_.apiKey.empty()) authed = true;
                 if (!authed && in.isMember("token"))
                     authed = (in["token"].asString() == cfg_.apiKey);
                 if (!authed) {
@@ -381,9 +387,10 @@ void LeviathanServer::setupRoutes() {
                 w["type"] = "welcome";
                 w["version"] = "leviathan-1.0";
                 w["node"] = cfg_.host + ":" + std::to_string(cfg_.port);
-                w["session_api"] = "s1-rest-ws-subset";
+                w["session_api"] = "s1-rest-ws";
                 w["methods"] = Json::Value(Json::arrayValue);
-                for (const char* m : {"hello", "attach", "detach", "prompt", "ping"})
+                for (const char* m : {"hello", "attach", "detach", "prompt", "steer",
+                                      "cancel", "ping"})
                     w["methods"].append(m);
                 writeJson(w);
                 continue;
@@ -404,8 +411,8 @@ void LeviathanServer::setupRoutes() {
             }
             if (type == "attach") {
                 const std::string sid = in.get("session", "").asString();
-                auto* agent = getAgent(sid);
-                if (!agent) {
+                auto inst = getInstance(sid);
+                if (!inst) {
                     sendErr("session_not_found", "no such session: " + sid);
                     continue;
                 }
@@ -413,22 +420,16 @@ void LeviathanServer::setupRoutes() {
                 std::vector<std::string> replay;
                 uint64_t head = 0;
                 {
-                    std::lock_guard<std::mutex> lock(agentsMtx_);
-                    auto it = agents_.find(sid);
-                    if (it != agents_.end()) {
-                        std::lock_guard<std::mutex> wl(it->second->wsMtx);
-                        head = it->second->wsSeq;
-                        for (const auto& ev : it->second->wsLog) {
-                            // Replay is bounded to the ring; emit entries whose seq > since.
-                            Json::Value tmp;
-                            Json::CharReaderBuilder rb;
-                            std::string errs;
-                            std::istringstream ss(ev);
-                            if (Json::parseFromStream(rb, ss, &tmp, &errs) &&
-                                tmp.isMember("seq") &&
-                                tmp["seq"].asUInt64() > since)
-                                replay.push_back(ev);
-                        }
+                    std::lock_guard<std::mutex> wl(inst->wsMtx);
+                    head = inst->wsSeq;
+                    for (const auto& ev : inst->wsLog) {
+                        Json::Value tmp;
+                        Json::CharReaderBuilder rb;
+                        std::string errs;
+                        std::istringstream ss(ev);
+                        if (Json::parseFromStream(rb, ss, &tmp, &errs) &&
+                            tmp.isMember("seq") && tmp["seq"].asUInt64() > since)
+                            replay.push_back(ev);
                     }
                 }
                 Json::Value a;
@@ -438,12 +439,8 @@ void LeviathanServer::setupRoutes() {
                 a["seq"] = static_cast<Json::UInt64>(head);
                 a["replayed"] = static_cast<Json::UInt>(replay.size());
                 writeJson(a);
-                for (const auto& ev : replay) ws.send(ev);
-                if (!mySubs.count(sid)) {
-                    uint64_t subId = addWsSubscriber(
-                        sid, [&ws](const std::string& line) { ws.send(line); });
-                    mySubs[sid] = subId;
-                }
+                for (const auto& ev : replay) sink->send(ev);
+                ensureSub(sid);
                 continue;
             }
             if (type == "detach") {
@@ -469,66 +466,74 @@ void LeviathanServer::setupRoutes() {
                     sendErr("empty_prompt", "prompt text required");
                     continue;
                 }
+                auto inst = getInstance(sid);
+                if (!inst || !inst->agent) {
+                    sendErr("session_not_found", "no such session: " + sid);
+                    continue;
+                }
+                // Idempotency is scoped to (session, request_id): colliding
+                // client ids across sessions must never hijack another turn.
+                const std::string idemKey = sid + "\x1f" + reqId;
                 if (!reqId.empty()) {
                     std::lock_guard<std::mutex> il(wsIdempMtx_);
-                    auto hit = wsIdemp_.find(reqId);
+                    auto hit = wsIdemp_.find(idemKey);
                     if (hit != wsIdemp_.end()) {
-                        ws.send(hit->second);  // idempotent resend: same turn_id
+                        sink->send(hit->second);
                         continue;
                     }
                 }
                 std::string turn = "ws-t" + std::to_string(
                     std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::system_clock::now().time_since_epoch()).count());
-                auto* agent = getAgent(sid);
-                std::unique_ptr<AgentInstance>* instPtr = nullptr;
+                bool startNow = false, nonWsBusy = false, queueFull = false;
+                int queuePos = 0;
                 {
-                    std::lock_guard<std::mutex> lock(agentsMtx_);
-                    auto it = agents_.find(sid);
-                    if (it != agents_.end()) instPtr = &it->second;
+                    // Claim/queue atomically under wsMtx; worker releases the
+                    // same mutex when it finishes/claims the next queued turn.
+                    std::lock_guard<std::mutex> wl(inst->wsMtx);
+                    if (!inst->busy.load()) {
+                        inst->busy.store(true);
+                        inst->wsRunning.store(true);
+                        startNow = true;
+                    } else if (inst->wsRunning.load()) {
+                        if (inst->wsQueue.size() >= 8) {
+                            queueFull = true;
+                        } else {
+                            inst->wsQueue.push_back({prompt, turn});
+                            queuePos = static_cast<int>(inst->wsQueue.size());
+                        }
+                    } else {
+                        nonWsBusy = true;
+                    }
                 }
-                if (!agent || !instPtr) {
-                    sendErr("session_not_found", "no such session: " + sid);
+                if (!startNow) {
+                    if (queueFull) sendErr("queue_full", "session prompt queue is full (cap 8)");
+                    else if (nonWsBusy) sendErr("session_busy", "session has a non-WS running turn");
+                    else {
+                        // Queued: ensure the submitting socket receives events
+                        // when its turn runs (even without an explicit attach).
+                        ensureSub(sid);
+                        Json::Value ack;
+                        ack["v"] = 1;
+                        ack["type"] = "ack";
+                        ack["request_id"] = reqId;
+                        ack["session"] = sid;
+                        ack["turn_id"] = turn;
+                        ack["accepted"] = true;
+                        ack["queued"] = true;
+                        ack["position"] = queuePos;
+                        const std::string ackStr =
+                            Json::writeString(Json::StreamWriterBuilder(), ack);
+                        if (!reqId.empty()) {
+                            std::lock_guard<std::mutex> il(wsIdempMtx_);
+                            if (wsIdemp_.size() > 512) wsIdemp_.erase(wsIdemp_.begin());
+                            wsIdemp_[idemKey] = ackStr;
+                        }
+                        sink->send(ackStr);
+                    }
                     continue;
                 }
-                auto* inst = instPtr->get();
-                bool startNow = false;
-                int queuePos = 0;
-                if (!inst->busy.exchange(true)) {
-                    startNow = true;
-                    inst->wsRunning.store(true);
-                } else {
-                    bool wsOwnsTurn = false;
-                    {
-                        std::lock_guard<std::mutex> wl(inst->wsMtx);
-                        if (!inst->busy.load()) {
-                            // Previous worker just finished; claim the turn.
-                            inst->busy.store(true);
-                            inst->wsRunning.store(true);
-                            startNow = true;
-                        } else {
-                            wsOwnsTurn = inst->wsRunning.load();
-                            if (wsOwnsTurn) {
-                                if (inst->wsQueue.size() >= 8) {
-                                    queuePos = -1;  // queue full
-                                } else {
-                                    inst->wsQueue.push_back({prompt, turn});
-                                    queuePos = static_cast<int>(inst->wsQueue.size());
-                                }
-                            }
-                        }
-                    }
-                    if (!startNow) {
-                        if (!wsOwnsTurn) {
-                            sendErr("session_busy", "session has a non-WS running turn");
-                            continue;
-                        }
-                        if (queuePos < 0) {
-                            sendErr("queue_full", "session prompt queue is full (cap 8)");
-                            continue;
-                        }
-                    }
-                }
+                ensureSub(sid);
                 Json::Value ack;
                 ack["v"] = 1;
                 ack["type"] = "ack";
@@ -536,28 +541,19 @@ void LeviathanServer::setupRoutes() {
                 ack["session"] = sid;
                 ack["turn_id"] = turn;
                 ack["accepted"] = true;
-                const bool queued = !startNow;
-                ack["queued"] = queued;
-                if (queued) ack["position"] = queuePos;
+                ack["queued"] = false;
                 const std::string ackStr = Json::writeString(Json::StreamWriterBuilder(), ack);
                 if (!reqId.empty()) {
                     std::lock_guard<std::mutex> il(wsIdempMtx_);
-                    if (wsIdemp_.size() > 512) wsIdemp_.clear();
-                    wsIdemp_[reqId] = ackStr;
+                    if (wsIdemp_.size() > 512) wsIdemp_.erase(wsIdemp_.begin());
+                    wsIdemp_[idemKey] = ackStr;
                 }
-                ws.send(ackStr);
-                if (queued) continue;
-                uint64_t originSubId = 0;
-                {
-                    auto sit = mySubs.find(sid);
-                    if (sit != mySubs.end()) originSubId = sit->second;
-                }
-                // Async WS turn worker. Drains queued prompts sequentially;
-                // read loop stays responsive for steer/cancel/ping/attach.
-                workers.emplace_back([this, agent, inst, sid, turn, prompt, originSubId, &ws]() {
+                sink->send(ackStr);
+                workers.emplace_back([this, inst, sid, turn, prompt]() {
+                    Agent* agent = inst->agent.get();
+                    if (!agent) return;
                     std::string curPrompt = prompt;
                     std::string curTurn = turn;
-                    bool initial = true;
                     while (true) {
                         auto emit = [&](const char* kind, const Json::Value& data) {
                             uint64_t seq;
@@ -583,11 +579,7 @@ void LeviathanServer::setupRoutes() {
                                 inst->wsLog.push_back(line);
                                 if (inst->wsLog.size() > 256) inst->wsLog.pop_front();
                             }
-                            if (initial && originSubId != 0)
-                                broadcastWsEvent(sid, line, originSubId);
-                            else
-                                broadcastWsEvent(sid, line, 0);
-                            if (initial) ws.send(line);
+                            broadcastWsEvent(sid, line, 0);
                         };
                         Json::Value started;
                         started["text"] = curPrompt;
@@ -615,7 +607,6 @@ void LeviathanServer::setupRoutes() {
                         fd["usage"]["total_tokens"] =
                             static_cast<Json::Int64>(agent->sessionTotalTokens());
                         emit("turn_finished", fd);
-                        // Pop next queued WS prompt, or release the session.
                         QueuedWsTurn next;
                         bool hasNext = false;
                         {
@@ -632,7 +623,6 @@ void LeviathanServer::setupRoutes() {
                         if (!hasNext) break;
                         curPrompt = std::move(next.text);
                         curTurn = std::move(next.turn);
-                        initial = false;
                     }
                 });
                 continue;
@@ -644,12 +634,12 @@ void LeviathanServer::setupRoutes() {
                     sendErr("empty_steer", "steer text required");
                     continue;
                 }
-                auto* agent = getAgent(sid);
-                if (!agent) {
+                auto inst = getInstance(sid);
+                if (!inst || !inst->agent) {
                     sendErr("session_not_found", "no such session: " + sid);
                     continue;
                 }
-                agent->queueSteer(text);
+                inst->agent->queueSteer(text);
                 Json::Value a;
                 a["v"] = 1;
                 a["type"] = "ack";
@@ -660,12 +650,12 @@ void LeviathanServer::setupRoutes() {
             }
             if (type == "cancel") {
                 const std::string sid = in.get("session", "").asString();
-                auto* agent = getAgent(sid);
-                if (!agent) {
+                auto inst = getInstance(sid);
+                if (!inst || !inst->agent) {
                     sendErr("session_not_found", "no such session: " + sid);
                     continue;
                 }
-                agent->requestStop(RunStopKind::Operator);
+                inst->agent->requestStop(RunStopKind::Operator);
                 Json::Value a;
                 a["v"] = 1;
                 a["type"] = "ack";
@@ -676,7 +666,9 @@ void LeviathanServer::setupRoutes() {
             }
             sendErr("unknown_type", "unknown frame type: " + type);
         }
-        // Ensure no worker sends on ws after the handler returns.
+        // Close the hole before joining workers: any late worker/subscriber
+        // send becomes a harmless no-op, then we can safely let ws die.
+        sink->close();
         for (auto& w : workers)
             if (w.joinable()) w.join();
         for (const auto& [sid, subId] : mySubs) removeWsSubscriber(sid, subId);
@@ -766,12 +758,19 @@ void LeviathanServer::setupRoutes() {
     svr_.Delete("/api/v1/sessions/([^/]+)", [this, checkAuth](const httplib::Request& req,
                                                              httplib::Response& res) {
         if (!checkAuth(req, res)) return;
-        if (removeAgent(req.matches[1]))
-            res.set_content("{\"status\":\"deleted\"}", "application/json");
-        else {
+        const std::string sid = req.matches[1];
+        auto inst = getInstance(sid);
+        if (!inst) {
             res.status = 404;
             res.set_content("{\"error\":\"session not found\"}", "application/json");
+            return;
         }
+        if (!removeAgent(sid)) {
+            res.status = 409;
+            res.set_content("{\"error\":\"session busy\"}", "application/json");
+            return;
+        }
+        res.set_content("{\"status\":\"deleted\"}", "application/json");
     });
     svr_.Post("/api/v1/sessions/([^/]+)/prompt", [this, checkAuth, doPrompt](const httplib::Request& req,
                                                                             httplib::Response& res) {
@@ -786,13 +785,13 @@ void LeviathanServer::setupRoutes() {
     svr_.Post("/api/v1/sessions/([^/]+)/cancel", [this, checkAuth](const httplib::Request& req,
                                                                   httplib::Response& res) {
         if (!checkAuth(req, res)) return;
-        auto* agent = getAgent(req.matches[1]);
-        if (!agent) {
+        auto inst = getInstance(req.matches[1]);
+        if (!inst || !inst->agent) {
             res.status = 404;
             res.set_content("{\"error\":\"session not found\"}", "application/json");
             return;
         }
-        agent->requestStop(RunStopKind::Operator);
+        inst->agent->requestStop(RunStopKind::Operator);
         res.set_content("{\"status\":\"cancelled\"}", "application/json");
     });
 
@@ -850,7 +849,7 @@ std::string LeviathanServer::createAgent(const std::string& name, AgentConfig ag
         prov = providers::createProvider(agentCfg.provider, agentCfg.model);
     }
 
-    auto inst = std::make_unique<AgentInstance>();
+    auto inst = std::make_shared<AgentInstance>();
     inst->id = id;
     inst->name = name;
     inst->provider = prov;
@@ -880,9 +879,14 @@ std::vector<std::string> LeviathanServer::listAgents() const {
 }
 
 Agent* LeviathanServer::getAgent(const std::string& id) {
+    auto inst = getInstance(id);
+    return inst && inst->agent ? inst->agent.get() : nullptr;
+}
+
+std::shared_ptr<LeviathanServer::AgentInstance> LeviathanServer::getInstance(const std::string& id) {
     std::lock_guard<std::mutex> lock(agentsMtx_);
     auto it = agents_.find(id);
-    return (it != agents_.end()) ? it->second->agent.get() : nullptr;
+    return (it != agents_.end()) ? it->second : nullptr;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
