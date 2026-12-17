@@ -12,6 +12,8 @@
 #include "../utils/ansi.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -46,33 +48,65 @@ workflows::WorkflowResult Agent::handleWorkflowDelegate(
     rt.executeAgent =
         [this, &ctx](const workflows::WorkflowAgentInvocation &inv)
         -> Json::Value {
-        auto it = subAgents_.find(inv.name);
-        if (it == subAgents_.end() && !config_.manifestPath.empty()) {
-            ManifestLoader::loadSubAgents(config_.manifestPath, *this,
-                                          config_.provider);
-            it = subAgents_.find(inv.name);
+        std::shared_ptr<Agent> child;
+        std::mutex* childMu = nullptr;
+        {
+            std::lock_guard<std::mutex> lk(subAgentMuMapMu_);
+            auto it = subAgents_.find(inv.name);
+            if (it == subAgents_.end() && !config_.manifestPath.empty()) {
+                ManifestLoader::loadSubAgents(config_.manifestPath, *this,
+                                              config_.provider);
+                it = subAgents_.find(inv.name);
+            }
+            if (it != subAgents_.end()) {
+                child = it->second;
+                auto& slot = subAgentRunMus_[inv.name];
+                if (!slot) slot = std::make_unique<std::mutex>();
+                childMu = slot.get();
+            }
         }
-        if (it == subAgents_.end()) {
+        if (!child || !childMu) {
             Json::Value err;
             err["success"] = false;
             err["error"] = "Unknown sub-agent: " + inv.name;
             return err;
         }
+        // Same per-child serialization + delegation seatbelt as
+        // handleAgentDelegate: parallel_race branches must not race history or
+        // burn an inherited huge iteration budget.
+        std::unique_lock<std::mutex> childGuard(*childMu);
+        constexpr int kDelegatedChildIterCap = 32;
+        if (child->config().iterationCap <= 0 ||
+            child->config().iterationCap > kDelegatedChildIterCap)
+            child->setIterationCap(kDelegatedChildIterCap);
+        if (child->config().actionTimeoutSec <= 0 ||
+            child->config().actionTimeoutSec > 600)
+            child->setActionTimeoutSec(600);
+
         std::string childSessionId =
             inv.ephemeral
                 ? std::string()
                 : deriveSubAgentSessionId(ctx, config_, inv.name);
-        std::string result =
-            childSessionId.empty()
-                ? it->second->prompt(inv.instruction, "", inv.ephemeral)
-                : it->second->prompt(inv.instruction, childSessionId,
-                                     false);
+        std::string result;
+        try {
+            result = childSessionId.empty()
+                         ? child->prompt(inv.instruction, "", inv.ephemeral)
+                         : child->prompt(inv.instruction, childSessionId, false);
+        } catch (const std::exception& e) {
+            Json::Value err;
+            err["success"] = false;
+            err["error"] = std::string("workflow agent failed: ") + e.what();
+            return err;
+        }
         if (inv.dumpContext) {
             std::string trace =
                 formatDelegatedTrace(inv.name, inv.instruction,
-                                     it->second->iterationPrompts(),
-                                     it->second->iterationOutputs());
-            subAgentTraces_.push_back(trace);
+                                     child->iterationPrompts(),
+                                     child->iterationOutputs());
+            {
+                std::lock_guard<std::mutex> lk(delegateTokenMu_);
+                subAgentTraces_.push_back(trace);
+            }
             Json::Value r;
             r["success"] = true;
             r["output"] = result;
@@ -155,11 +189,9 @@ workflows::WorkflowResult Agent::handleWorkflowDelegate(
             checkpointHandler_(id, state);
     };
 
-    // Slice 6: parallel_race — fire all in parallel, first to succeed
-    // wins. Implementation: launch all steps on background threads,
-    // wait for the first success, then return that result. Losers
-    // continue running in the background but their results are
-    // discarded.
+    // Slice 6: parallel_race — fire all branches in parallel, first success
+    // wins. Workers are owned and joined before returning (never detached);
+    // this keeps the local WorkflowRuntime/ctx/this alive for all branches.
     rt.executeParallelRace =
         [this, &rt](const std::vector<workflows::WorkflowStep> &steps,
                     const std::map<std::string, Json::Value> & /*symbols*/)
@@ -168,56 +200,65 @@ workflows::WorkflowResult Agent::handleWorkflowDelegate(
         std::condition_variable cv;
         Json::Value winner(Json::objectValue);
         std::atomic<bool> hasWinner{false};
+        std::atomic<bool> cancel{false};
         std::vector<std::thread> workers;
         workers.reserve(steps.size());
         for (const auto &s : steps) {
             workers.emplace_back([&, s]() {
+                if (cancel.load(std::memory_order_acquire)) return;
                 Json::Value p;
                 for (const auto &k : s.params.getMemberNames())
                     p[k] = s.params[k];
                 Json::Value r;
-                if (s.type == "tool" && rt.executeTool)
-                    r = rt.executeTool(s.tool, p);
-                else if (s.type == "agent" && rt.executeAgent) {
-                    workflows::WorkflowAgentInvocation inv;
-                    inv.name = s.agent;
-                    inv.instruction = p.toStyledString();
-                    r = rt.executeAgent(inv);
-                } else {
-                    r["success"] = true;
-                    r["note"] = "no runtime for type=" + s.type;
+                try {
+                    if (s.type == "tool" && rt.executeTool) {
+                        r = rt.executeTool(s.tool, p);
+                    } else if (s.type == "agent" && rt.executeAgent) {
+                        workflows::WorkflowAgentInvocation inv;
+                        inv.name = s.agent;
+                        inv.instruction = p.toStyledString();
+                        r = rt.executeAgent(inv);
+                    } else {
+                        r["success"] = true;
+                        r["note"] = "no runtime for type=" + s.type;
+                    }
+                } catch (const std::exception& e) {
+                    r = Json::Value(Json::objectValue);
+                    r["success"] = false;
+                    r["error"] = std::string("parallel_race branch failed: ") + e.what();
                 }
-                // Was the winner taken while we were running?
-                if (!hasWinner.load() && r.isObject() &&
+                if (cancel.load(std::memory_order_acquire)) return;
+                if (!hasWinner.load(std::memory_order_acquire) && r.isObject() &&
                     r.get("success", false).asBool()) {
                     std::lock_guard<std::mutex> lock(mtx);
-                    if (!hasWinner.load()) {
+                    if (!hasWinner.load(std::memory_order_acquire)) {
                         winner = r;
                         winner["_winner_id"] = s.id;
-                        hasWinner.store(true);
+                        hasWinner.store(true, std::memory_order_release);
                         cv.notify_all();
                     }
                 }
             });
         }
-        // Wait briefly for the first success (1s timeout for now).
         {
             std::unique_lock<std::mutex> lock(mtx);
             cv.wait_for(lock, std::chrono::milliseconds(1000),
-                        [&] { return hasWinner.load(); });
+                        [&] { return hasWinner.load(std::memory_order_acquire); });
         }
+        // Signal branches that have not begun their side effect, then join all
+        // workers before allowing rt/ctx/this to go out of scope.
+        if (hasWinner.load(std::memory_order_acquire))
+            cancel.store(true, std::memory_order_release);
+        for (auto &w : workers)
+            if (w.joinable()) w.join();
         Json::Value out(Json::objectValue);
-        if (hasWinner.load()) {
+        if (hasWinner.load(std::memory_order_acquire)) {
             out["winner"] = winner;
             out["race_strategy"] = "first-success";
         } else {
             out["winner"] = Json::Value(Json::objectValue);
             out["race_strategy"] = "timeout-no-winner";
         }
-        // Detach workers — they finish in the background; results
-        // discarded
-        for (auto &w : workers)
-            w.detach();
         return out;
     };
 
