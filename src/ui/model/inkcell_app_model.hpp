@@ -556,6 +556,11 @@ struct ShellModel : TimelineStore {
         if (text.empty()) return;
         if (!promptHistory.empty() && promptHistory.back() == text) return;
         promptHistory.push_back(text);
+        // Keep the in-memory history bounded the same way persistence is
+        // (500 entries; oldest evicted first, index stays at live edge).
+        if (promptHistory.size() > 500)
+            promptHistory.erase(promptHistory.begin(),
+                                promptHistory.begin() + (promptHistory.size() - 500));
         promptHistoryIndex = static_cast<int>(promptHistory.size());
         promptHistoryDraft.clear();
     }
