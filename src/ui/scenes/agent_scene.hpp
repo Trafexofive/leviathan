@@ -3033,17 +3033,76 @@ class AgentScene final : public BaseScene {
         std::string cmd = value.substr(0, sp);
         std::string argPrefix =
             value.substr(sp + 1, static_cast<size_t>(std::max(0, cur - static_cast<int>(sp) - 1)));
-        std::vector<std::string> extra;
-        if (cmd == "/model" || cmd == "/models") {
+        std::vector<chat::ChatCompletionItem> extra;
+        auto addArg = [&](const std::string& v, const std::string& desc,
+                          const std::string& kind = "arg") {
+            if (!v.empty()) extra.push_back({v, desc.empty() ? v : desc, kind});
+        };
+        if (cmd == "/model" || cmd == "/models" || cmd == "/provider") {
             for (const auto& p : providers::availableProviders()) {
-                extra.push_back(p);
-                std::string dm = providers::defaultProviderModel(p);
-                if (!dm.empty()) extra.push_back(p + "/" + dm);
+                addArg(p, "provider " + p, "provider");
+                if (cmd != "/provider") {
+                    std::string dm = providers::defaultProviderModel(p);
+                    if (!dm.empty())
+                        addArg(p + "/" + dm, dm + "  ·  default model", "model");
+                }
             }
         } else if (cmd == "/theme") {
-            extra = {"graphite", "neon"};
+            addArg("graphite", "dark graphite palette", "theme");
+            addArg("neon", "high-contrast neon palette", "theme");
         } else if (cmd == "/debug") {
-            extra = {"export-chat", "export-dump", "prompts", "dump-prompt", "copy-raw"};
+            addArg("export-chat", "write transcript markdown", "debug");
+            addArg("export-dump", "write full dev dump", "debug");
+            addArg("prompts", "list resolved prompts", "debug");
+            addArg("dump-prompt", "dump assembled harness prompt", "debug");
+            addArg("copy-raw", "copy raw last protocol block", "debug");
+        } else if (cmd == "/compact") {
+            addArg("light", "minimal drop · keep most context", "profile");
+            addArg("balanced", "default compaction profile", "profile");
+            addArg("aggressive", "drop most old context", "profile");
+            addArg("status", "show compaction state", "profile");
+        } else if (cmd == "/trim") {
+            addArg("on", "enable context trim", "toggle");
+            addArg("off", "disable context trim", "toggle");
+            addArg("filter", "cycle trim filter", "filter");
+            addArg("tokens", "trim budget in tokens (e.g. tokens 8000)", "arg");
+        } else if (cmd == "/thinking") {
+            for (const char* lv : {"minimal", "low", "medium", "high", "off"})
+                addArg(lv, std::string(lv) + " reasoning level", "level");
+        } else if (cmd == "/field") {
+            for (const char* v : {"on", "off", "next", "prev", "shader", "intensity", "speed",
+                                  "interval", "alpha"})
+                addArg(v, std::string("field ") + v, "field");
+        } else if (cmd == "/settings") {
+            for (const char* s : {"LOOK", "CHAT", "CONTEXT", "MODEL", "SESSION", "OVERLAYS",
+                                  "STYLE", "KEYS", "DEV", "ACTIONS"})
+                addArg(s, std::string("open ") + s + " section", "section");
+        } else if (cmd == "/session" || cmd == "/copy" || cmd == "/export" ||
+                   cmd == "/summarize" || cmd == "/ask") {
+            std::vector<std::pair<std::string, std::string>> subs;
+            if (cmd == "/session")
+                subs = {{"show", "show active session"}, {"list", "list sessions"},
+                        {"export", "export active session"}};
+            else if (cmd == "/copy")
+                subs = {{"last", "copy last response"}, {"all", "copy transcript"},
+                        {"selection", "copy selected blocks"}};
+            else if (cmd == "/export")
+                subs = {{"chat", "export markdown"}, {"dump", "export dev dump"}};
+            else if (cmd == "/summarize")
+                subs = {{"selection", "summarize selected blocks"},
+                        {"last", "summarize last response"}};
+            else if (cmd == "/ask")
+                subs = {{"--refs", "attach selected/yanked refs"},
+                        {"--last", "ask about last response"}};
+            for (const auto& [v, d] : subs) addArg(v, d, "sub");
+        } else if (cmd == "/tools" || cmd == "/workflows" || cmd == "/relics" ||
+                   cmd == "/feeds" || cmd == "/agents") {
+            std::string kind = cmd.substr(1);
+            if (kind == "agents") kind = "agent";
+            if (!kind.empty() && kind.back() == 's') kind.pop_back();
+            for (const auto& m : catalog::discoverManifestsCached(model_->dashboard.manifestDir)) {
+                if (m.kind == kind) addArg(m.name, m.summary.empty() ? m.name : m.summary, kind);
+            }
         }
         st.argMode = true;
         st.items = chat::completeChatArgItems(cmd, argPrefix, model_->promptHistory, extra);
