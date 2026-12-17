@@ -64,7 +64,8 @@ struct ChatCommandResult {
     std::string composerReplacement;
 
     // New command batch (scene executes runtime-bound parts).
-    bool showContext = false;            // /context
+    bool showContext = false;            // /context [show|dump]
+    std::string contextArg;
     bool compactCommand = false;         // /compact [profile]
     std::string compactProfile;
     bool trimCommand = false;            // /trim ...
@@ -358,7 +359,7 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
             "/fork [title]      fork active session",
             "/session [show|id|copy|list|export]  active session metadata/export/yank id",
             "/tree              render session/fork/subagent tree",
-            "/context           show window, trim/compact state, tokens",
+            "/context [show|dump]  context state or export raw context JSON to /tmp",
             "/compact [light|balanced|aggressive]  set profile + compact now",
             "/trim [on|off|filter|tokens <n>]      trim window/filter",
             "/pin [text|selection]  pin path/selection/inline text",
@@ -694,8 +695,9 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
     // ── Commands whose runtime parts live in AgentScene (result flags) ──
     {
         std::string arg;
-        if (matches("/context", nullptr)) {
+        if (matches("/context", &arg)) {
             out.showContext = true;
+            out.contextArg = arg;
             out.title = "context";
             return out;
         }

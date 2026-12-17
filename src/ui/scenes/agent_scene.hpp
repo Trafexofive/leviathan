@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 
 #include "base_scene.hpp"
@@ -2402,6 +2403,63 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         Agent* slashAg = model_->rootAgent;
         if (result.showContext) {
             std::vector<std::string> L;
+            std::string carg = result.contextArg;
+            while (!carg.empty() && std::isspace(static_cast<unsigned char>(carg.front())))
+                carg.erase(carg.begin());
+            while (!carg.empty() && std::isspace(static_cast<unsigned char>(carg.back())))
+                carg.pop_back();
+            if (carg.rfind("dump", 0) == 0) {
+                if (!slashAg) {
+                    noticeLines("context", {"no live agent"});
+                } else {
+                    Json::Value d(Json::objectValue);
+                    std::string sid = model_->activeSessionId.empty()
+                                          ? std::string("current")
+                                          : model_->activeSessionId;
+                    const auto& c = slashAg->config();
+                    d["session_id"] = model_->activeSessionId;
+                    d["agent"] = c.name;
+                    d["provider"] = c.provider;
+                    d["model"] = c.model;
+                    d["runtime_mode"] = c.runtimeMode;
+                    d["thinking_level"] = c.thinkingLevel;
+                    d["manifest_path"] = c.manifestPath;
+                    d["estimated_prompt_tokens"] = slashAg->estimatedPromptTokens();
+                    d["session_tokens"] = static_cast<Json::Int64>(slashAg->sessionTotalTokens());
+                    d["cost_usd"] = slashAg->sessionCostUsd();
+                    Json::Value hist(Json::arrayValue);
+                    for (const auto& h : slashAg->history()) hist.append(h);
+                    d["history"] = hist;
+                    Json::Value prompts(Json::arrayValue);
+                    for (const auto& pp : slashAg->iterationPrompts()) prompts.append(pp);
+                    d["iteration_prompts"] = prompts;
+                    Json::Value outs(Json::arrayValue);
+                    for (const auto& oo : slashAg->iterationOutputs()) outs.append(oo);
+                    d["iteration_outputs"] = outs;
+                    d["raw_llm_output"] = slashAg->rawLlOutput();
+                    d["response_output"] = slashAg->responseOutput();
+                    d["thought_output"] = slashAg->thoughtOutput();
+                    d["protocol_events"] = static_cast<Json::Int64>(slashAg->protocolEvents().size());
+                    std::string path = "/tmp/leviathan-context-" + sid + ".json";
+                    std::ofstream of(path, std::ios::trunc);
+                    if (!of) {
+                        noticeLines("context", {"dump failed: cannot write " + path});
+                    } else {
+                        Json::StreamWriterBuilder w;
+                        w["indentation"] = "  ";
+                        of << Json::writeString(w, d);
+                        size_t bytes = static_cast<size_t>(of.tellp());
+                        of.close();
+                        noticeLines("context", {
+                            "dumped → " + path + " (" + std::to_string(bytes) + "B)",
+                            "analyze: call tool context_analyze with context_file=" + path +
+                                " task=\"...\" mode=both",
+                        });
+                    }
+                }
+                model_->rebuildViews();
+                return true;
+            }
             if (!slashAg) {
                 L.push_back("no live agent");
             } else {
@@ -3253,6 +3311,9 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             for (const char* v : {"on", "off", "next", "prev", "shader", "intensity", "speed",
                                   "interval", "alpha"})
                 addArg(v, std::string("field ") + v, "field");
+        } else if (cmd == "/context") {
+            addArg("show", "show window, trim/compact state, tokens", "arg");
+            addArg("dump", "export raw context JSON to /tmp", "arg");
         } else if (cmd == "/settings") {
             for (const char* s : {"LOOK", "CHAT", "CONTEXT", "MODEL", "SESSION", "OVERLAYS",
                                   "VOICE", "STYLE", "KEYS", "DEV", "ACTIONS"})

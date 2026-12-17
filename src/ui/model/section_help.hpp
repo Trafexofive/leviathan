@@ -51,6 +51,7 @@ inline const char* sectionDisplayName(DashboardSection s) {
         case DashboardSection::Sessions: return "Sessions";
         case DashboardSection::Manifests: return "Manifests";
         case DashboardSection::Workflows: return "Workflows";
+        case DashboardSection::Evals: return "Evals";
         case DashboardSection::Tools: return "Tools";
         case DashboardSection::Relics: return "Relics";
         case DashboardSection::Settings: return "Settings";
@@ -104,6 +105,12 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
             addHelp(reg, "THIS VIEW", ".", "Frame", "fit canvas to selection");
             addHelp(reg, "THIS VIEW", "Z", "Expand", "toggle expanded workflow canvas");
             addHelp(reg, "THIS VIEW", "[ / ]", "Node", "previous / next canvas node");
+            break;
+        case DashboardSection::Evals:
+            addHelp(reg, "THIS VIEW", "j/k", "Move", "eval artifacts (cases/scenarios/results/scripts)");
+            addHelp(reg, "THIS VIEW", "Enter", "Preview", "preview selected eval file");
+            addHelp(reg, "THIS VIEW", "y", "Yank path", "copy selected eval path");
+            addHelp(reg, "THIS VIEW", "r", "Refresh", "re-scan evals/ tree");
             break;
         case DashboardSection::Tools:
             addHelp(reg, "THIS VIEW", "j/k", "Move", "tool rows");

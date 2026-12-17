@@ -193,6 +193,7 @@ class MainScene final : public BaseScene {
                 {"g", "Home"},
                 {"s", "Sessions"},
                 {"w", "Workflows"},
+                {"e", "Evals"},
                 {"?", "Settings"},
             };
             const int restBottomY = page.bottom() - 1;
@@ -260,6 +261,7 @@ class MainScene final : public BaseScene {
     void drawTools(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawRelics(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawWorkflows(inkcell::Surface& surface, inkcell::Rect frame) const;
+    void drawEvals(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const;
     // Shared kind-list helper for Tools / Relics hub pages.
     void drawKindRegistry(inkcell::Surface& surface, inkcell::Rect frame, const char* kind,
@@ -297,6 +299,10 @@ class MainScene final : public BaseScene {
             dash.select(model::DashboardSection::Workflows);
             dash.manifestFilter = "workflow";
             dash.refreshManifests();
+            model_->launchError.clear();
+        } else if (id == "nav.evals") {
+            dash.select(model::DashboardSection::Evals);
+            dash.refreshEvals();
             model_->launchError.clear();
         } else if (id == "nav.help" || id == "nav.settings") {
             dash.select(model::DashboardSection::Settings);

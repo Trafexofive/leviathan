@@ -33,24 +33,38 @@ enum class DashboardSection {
     Tools = 3,      // tool registry list → ↵ tool page
     Relics = 4,     // relic registry list → ↵ relic page
     Workflows = 5,  // canvas + run (not jammed into cards)
-    Settings = 6
+    Settings = 6,
+    Evals = 7       // eval artifacts / cases / results browser
 };
 
-inline constexpr DashboardSection kPillOrder[7] = {
+inline constexpr DashboardSection kPillOrder[8] = {
     DashboardSection::Manifests, DashboardSection::Tools, DashboardSection::Relics,
     DashboardSection::Home,      DashboardSection::Sessions, DashboardSection::Workflows,
-    DashboardSection::Settings,
+    DashboardSection::Evals,     DashboardSection::Settings,
 };
 inline int pillSlotOf(DashboardSection s) {
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 8; ++i)
         if (kPillOrder[i] == s) return i;
     return 3;
 }
 inline DashboardSection sectionAtPill(int slot) {
-    if (slot < 0) slot = 6;
-    if (slot > 6) slot = 0;
+    if (slot < 0) slot = 7;
+    if (slot > 7) slot = 0;
     return kPillOrder[slot];
 }
+
+struct EvalEntry {
+    std::string kind;     // case | scenario | result | script | doc
+    std::string id;
+    std::string title;
+    std::string path;     // absolute file path
+    std::string relPath;
+    std::string summary;
+    std::string status;
+    size_t bytes = 0;
+};
+
+inline const char* dashboardSectionName(DashboardSection section);
 
 // ISO-8601 UTC (`%Y-%m-%dT%H:%M:%SZ`) → relative. Garbage in → original.
 inline std::string relativeTimeAgo(const std::string& iso) {
@@ -135,6 +149,11 @@ struct DashboardState {
     std::map<std::string, bool> pendingRelicHealth;
 
     std::vector<session::SessionManager::SessionInfo> sessions;
+    std::vector<EvalEntry> evals;
+    int evalIndex = 0;
+    std::string evalRoot;
+    std::string evalPreview;
+    std::string pendingEvalId;
     std::vector<catalog::ManifestEntry> manifests;
     std::vector<catalog::AgentEntry> agents;
     std::string notice;
@@ -163,7 +182,7 @@ struct DashboardState {
     int navAnimDir = 1;
     int64_t navAnimStartMs = 0;
     static constexpr int navAnimDurationMs = 280;
-    static constexpr int sectionCount = 7;
+    static constexpr int sectionCount = 8;
 
     // Floating pill visibility (zen auto-hide + master enable live on ShellModel).
     // lastNavActivityMs bumped on section change / dock focus / nav binds.
@@ -420,6 +439,7 @@ struct DashboardState {
         }
         applySectionFacet();
         if (next == DashboardSection::Manifests) refreshManifests();
+        if (next == DashboardSection::Evals) refreshEvals();
         bumpNavActivity();
     }
 
@@ -815,6 +835,195 @@ struct DashboardState {
     void refreshAll(bool globalScope = false) {
         refreshSessions(session::SessionManager(), globalScope);
         refreshManifests();
+        refreshEvals();
+    }
+
+    // ── Evals page (evals/ tree) ─────────────────────────────────────────
+    const EvalEntry* selectedEval() const {
+        if (evalIndex < 0 || evalIndex >= static_cast<int>(evals.size())) return nullptr;
+        return &evals[static_cast<size_t>(evalIndex)];
+    }
+    void moveEval(int delta) {
+        if (evals.empty()) { evalIndex = 0; return; }
+        evalIndex = std::max(0, std::min(static_cast<int>(evals.size()) - 1,
+                                         evalIndex + delta));
+        loadEvalPreview();
+    }
+    void loadEvalPreview() {
+        evalPreview.clear();
+        const auto* e = selectedEval();
+        if (!e || e->path.empty()) return;
+        std::ifstream f(e->path);
+        if (!f) return;
+        std::string out;
+        out.reserve(4096);
+        std::string line;
+        int n = 0;
+        while (std::getline(f, line) && n < 120 && out.size() < 5000) {
+            out += line;
+            out += '\n';
+            ++n;
+        }
+        evalPreview = std::move(out);
+    }
+    void refreshEvals() {
+        std::string keepId = pendingEvalId;
+        if (keepId.empty()) {
+            if (const auto* s = selectedEval()) keepId = s->id + "\x1f" + s->path;
+        }
+        pendingEvalId.clear();
+        std::vector<EvalEntry> out;
+        namespace fsx = std::filesystem;
+        std::error_code ec;
+        fsx::path root;
+        auto tryRoot = [&](const fsx::path& p) {
+            if (!root.empty()) return;
+            std::error_code e2;
+            if (fsx::is_directory(p / "evals", e2)) root = fsx::weakly_canonical(p / "evals", e2);
+            else if (p.filename() == "evals" && fsx::is_directory(p, e2))
+                root = fsx::weakly_canonical(p, e2);
+        };
+        tryRoot(fsx::current_path(ec));
+        {
+            fsx::path cur = fsx::current_path(ec);
+            for (int i = 0; i < 6 && !cur.empty() && cur != cur.root_path(); ++i) {
+                tryRoot(cur);
+                if (fsx::exists(cur / ".git", ec)) { tryRoot(cur); break; }
+                cur = cur.parent_path();
+            }
+        }
+        if (!manifestDir.empty()) {
+            fsx::path cur(manifestDir);
+            if (fsx::is_regular_file(cur, ec)) cur = cur.parent_path();
+            for (int i = 0; i < 10 && !cur.empty() && cur != cur.root_path(); ++i) {
+                tryRoot(cur);
+                cur = cur.parent_path();
+            }
+        }
+        evalRoot = root.empty() ? std::string() : root.string();
+        if (!root.empty()) {
+            auto readFirstSummary = [](const fsx::path& p) {
+                std::ifstream f(p);
+                std::string line;
+                while (std::getline(f, line)) {
+                    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+                    if (line.empty() || line[0] == '#' || line[0] == '-' || line[0] == '=') continue;
+                    size_t a = line.find_first_not_of(" \t>#*\"'");
+                    if (a == std::string::npos) continue;
+                    line = line.substr(a);
+                    if (line.rfind("//", 0) == 0 || line.rfind("#", 0) == 0) continue;
+                    if (line.size() > 120) line = line.substr(0, 117) + "…";
+                    return line;
+                }
+                return std::string();
+            };
+            // cases.json — live headless eval cases
+            fsx::path casesPath = root / "cases.json";
+            if (fsx::is_regular_file(casesPath, ec)) {
+                std::ifstream cf(casesPath);
+                Json::Value rootJson;
+                Json::CharReaderBuilder rb;
+                std::string errs;
+                if (Json::parseFromStream(rb, cf, &rootJson, &errs) &&
+                    rootJson.isObject() && rootJson["cases"].isArray()) {
+                    for (const auto& c : rootJson["cases"]) {
+                        EvalEntry e;
+                        e.kind = rootJson.get("$comment", "").isString() ? "case" : "case";
+                        e.kind = "case";
+                        e.id = c.get("id", "case").asString();
+                        e.title = e.id;
+                        e.path = casesPath.string();
+                        e.relPath = "cases.json";
+                        e.summary = c.get("why", "").asString();
+                        e.status = "live case";
+                        std::error_code be;
+                        e.bytes = fsx::file_size(casesPath, be);
+                        out.push_back(std::move(e));
+                    }
+                }
+            }
+            // scenarios/*/scenario.yml (optional)
+            fsx::path scenRoot = root / "scenarios";
+            if (fsx::is_directory(scenRoot, ec)) {
+                for (auto& ent : fsx::directory_iterator(scenRoot, ec)) {
+                    if (!ent.is_directory()) continue;
+                    fsx::path sy = ent.path() / "scenario.yml";
+                    if (!fsx::is_regular_file(sy, ec)) continue;
+                    EvalEntry e;
+                    e.kind = "scenario";
+                    e.id = ent.path().filename().string();
+                    e.title = e.id;
+                    e.path = sy.string();
+                    e.relPath = "scenarios/" + e.id + "/scenario.yml";
+                    e.summary = readFirstSummary(sy);
+                    e.status = "scenario";
+                    e.bytes = fsx::file_size(sy, ec);
+                    out.push_back(std::move(e));
+                }
+            }
+            // results/*
+            fsx::path resRoot = root / "results";
+            if (fsx::is_directory(resRoot, ec)) {
+                for (auto& ent : fsx::directory_iterator(resRoot, ec)) {
+                    if (!ent.is_regular_file()) continue;
+                    EvalEntry e;
+                    e.kind = "result";
+                    e.id = ent.path().filename().string();
+                    e.title = ent.path().stem().string();
+                    e.path = ent.path().string();
+                    e.relPath = "results/" + e.id;
+                    e.summary = readFirstSummary(ent.path());
+                    e.status = "result";
+                    e.bytes = fsx::file_size(ent.path(), ec);
+                    out.push_back(std::move(e));
+                }
+            }
+            // top-level scripts/docs
+            for (auto& ent : fsx::directory_iterator(root, ec)) {
+                if (!ent.is_regular_file()) continue;
+                const std::string fn = ent.path().filename().string();
+                if (fn == "cases.json" || fn.rfind("runs", 0) == 0) continue;
+                const bool py = fn.size() > 3 && fn.substr(fn.size() - 3) == ".py";
+                const bool sh = fn.size() > 3 && fn.substr(fn.size() - 3) == ".sh";
+                const bool md = fn.size() > 3 && fn.substr(fn.size() - 3) == ".md";
+                if (!py && !sh && !md) continue;
+                EvalEntry e;
+                e.kind = md ? "doc" : "script";
+                e.id = fn;
+                e.title = fn;
+                e.path = ent.path().string();
+                e.relPath = fn;
+                e.summary = readFirstSummary(ent.path());
+                e.status = md ? "doc" : "script";
+                e.bytes = fsx::file_size(ent.path(), ec);
+                out.push_back(std::move(e));
+            }
+        }
+        auto rank = [](const std::string& k) {
+            if (k == "scenario") return 0;
+            if (k == "case") return 1;
+            if (k == "result") return 2;
+            if (k == "script") return 3;
+            return 4;
+        };
+        std::stable_sort(out.begin(), out.end(), [&](const EvalEntry& a, const EvalEntry& b) {
+            int ra = rank(a.kind), rb = rank(b.kind);
+            if (ra != rb) return ra < rb;
+            return a.title < b.title;
+        });
+        evals = std::move(out);
+        evalIndex = 0;
+        if (!keepId.empty()) {
+            for (int i = 0; i < static_cast<int>(evals.size()); ++i) {
+                const std::string key = evals[static_cast<size_t>(i)].id + "\x1f" +
+                                        evals[static_cast<size_t>(i)].path;
+                if (key == keepId || evals[static_cast<size_t>(i)].id == keepId) {
+                    evalIndex = i;
+                    break;
+                }
+            }
+        }
+        loadEvalPreview();
     }
 
     void setKindFilter(const std::string& kind) {
@@ -908,6 +1117,7 @@ inline const char* dashboardSectionName(DashboardSection section) {
         case DashboardSection::Tools: return "Tools";
         case DashboardSection::Relics: return "Relics";
         case DashboardSection::Workflows: return "Workflows";
+        case DashboardSection::Evals: return "Evals";
         case DashboardSection::Settings: return "Settings";
     }
     return "Home";

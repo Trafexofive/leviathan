@@ -322,6 +322,23 @@ void test_workflow_run_hub_transitions() {
           "workflow_spec is not runnable");
 }
 
+void test_evals_model() {
+    model::DashboardState d;
+    d.refreshEvals();
+    check(!d.evals.empty(), "refreshEvals discovers evals/ artifacts");
+    bool sawCase = false, sawScript = false;
+    for (const auto& e : d.evals) {
+        if (e.kind == "case" && e.id == "plain_reply") sawCase = true;
+        if (e.kind == "script" && e.relPath == "contextmax_efficiency.py") sawScript = true;
+    }
+    check(sawCase, "evals cases.json entries parsed");
+    check(sawScript, "eval scripts discovered");
+    d.evalIndex = 0;
+    d.moveEval(1);
+    check(d.evalIndex == 1 || d.evals.size() <= 1, "eval selection moves");
+    check(!d.evalPreview.empty(), "selected eval preview loaded");
+}
+
 void test_dashboard_model() {
     model::DashboardState dashboard;
     // Pill: Manifests · Tools · Relics · Home · Sessions · Workflows · Settings
@@ -1237,6 +1254,7 @@ int main() {
     test_context_status_line();
     test_navigation_stack_agent_drill();
     test_workflow_run_hub_transitions();
+    test_evals_model();
     test_dashboard_model();
     test_dashboard_session_controller();
     test_chat_persistence();

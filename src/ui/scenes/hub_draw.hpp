@@ -133,6 +133,11 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, inkcell::Rect page,
             right = std::to_string(dash.manifests.size()) + "  ·  " +
                     dash.manifestFilter;
             break;
+        case model::DashboardSection::Evals:
+            right = std::to_string(dash.evals.size()) + " evals" +
+                    (dash.evalRoot.empty() ? std::string("  ·  no evals/ root")
+                                           : ("  ·  " + dash.evalRoot));
+            break;
         case model::DashboardSection::Settings:
             right = "settings.yml";
             break;
@@ -172,6 +177,7 @@ inline void MainScene::drawContent(inkcell::Surface& surface, inkcell::Rect fram
         case model::DashboardSection::Tools: drawTools(surface, frame); break;
         case model::DashboardSection::Relics: drawRelics(surface, frame); break;
         case model::DashboardSection::Workflows: drawWorkflows(surface, frame); break;
+        case model::DashboardSection::Evals: drawEvals(surface, frame); break;
         case model::DashboardSection::Settings: drawSettings(surface, frame); break;
     }
 }
@@ -2643,6 +2649,103 @@ inline void MainScene::drawWorkflows(inkcell::Surface& surface, inkcell::Rect fr
     if (stage.w >= 12 && stage.h >= 6 && sel >= 0 && sel < (int)wfs.size())
         drawWorkflowStage(surface, stage, *wfs[(size_t)sel], gfx::nowSeconds());
 }
+inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame) const {
+    detail::ScopedProbe probe("evals.page");
+    const auto& dash = model_->dashboard;
+    surface.text({frame.x, frame.y}, "EVALS", theme::bright());
+    {
+        std::string stat = "  " + std::to_string(dash.evals.size()) + " artifacts";
+        if (!dash.evalRoot.empty()) stat += "  ·  " + chat::shortHomePath(dash.evalRoot);
+        surface.text({frame.x + 6, frame.y},
+                     inkcell::text::truncate(stat, std::max(0, frame.w - 6)),
+                     theme::italic_dim());
+    }
+    int y = frame.y + 2;
+    if (dash.evals.empty()) {
+        surface.text({frame.x, y++}, "No evals found.", theme::text());
+        surface.text({frame.x, y++}, "  expected evals/ with cases.json, scenarios/, results/, scripts",
+                     theme::muted());
+        surface.text({frame.x, y++}, "  r  refresh after adding eval files", theme::muted());
+        return;
+    }
+    const int footerRow = frame.bottom() - 1;
+    const bool twoCol = frame.w >= 104;
+    const int detailW = twoCol ? std::min(60, std::max(34, frame.w / 2 - 4)) : 0;
+    const int listW = twoCol ? frame.w - detailW - 2 : frame.w;
+    const int listBottom = footerRow;
+    if (twoCol) {
+        surface.text({frame.x, y}, "KIND", theme::dim());
+        surface.text({frame.x + 9, y}, "EVAL", theme::dim());
+        surface.text({frame.x + 39, y}, "SUMMARY", theme::dim());
+        ++y;
+    }
+    const int visible = std::max(1, listBottom - y);
+    int start = std::max(0, std::min(dash.evalIndex - visible / 2,
+                                     static_cast<int>(dash.evals.size()) - visible));
+    if (start < 0) start = 0;
+    for (int row = start; row < static_cast<int>(dash.evals.size()) && y < listBottom; ++row) {
+        const auto& e = dash.evals[static_cast<size_t>(row)];
+        const bool sel = row == dash.evalIndex;
+        auto rowBg = sel ? theme::panel_3() : theme::panel_bg();
+        surface.fill({frame.x, y, listW, 1}, " ", rowBg);
+        if (sel) surface.text({frame.x, y}, "\u258c", theme::cyan().with_bg(rowBg.bg));
+        auto st = (sel ? theme::bright() : theme::text()).with_bg(rowBg.bg);
+        surface.text({frame.x + 2, y},
+                     inkcell::text::truncate(e.kind, 6), theme::kindAccent(e.kind, true).with_bg(rowBg.bg));
+        surface.text({frame.x + 9, y},
+                     inkcell::text::truncate(e.title, twoCol ? 28 : std::max(8, listW - 16)), st);
+        if (twoCol) {
+            surface.text({frame.x + 39, y},
+                         inkcell::text::truncate(e.summary, std::max(8, listW - 40)),
+                         theme::dim().with_bg(rowBg.bg));
+        }
+        ++y;
+    }
+    if (twoCol) {
+        const auto* e = dash.selectedEval();
+        const int dx = frame.x + listW + 2;
+        const int dy0 = frame.y + 2;
+        const int dw = detailW;
+        const int dh = frame.bottom() - dy0 - 1;
+        if (e && dw >= 24 && dh >= 6) {
+            surface.fill({dx, dy0, dw, dh}, " ", theme::panel_bg());
+            int dy = dy0;
+            surface.text({dx, dy}, inkcell::text::truncate(e->title, dw), theme::bright());
+            ++dy;
+            surface.text({dx, dy}, inkcell::text::truncate(e->kind + "  ·  " + e->status, dw),
+                         theme::kindAccent(e->kind, true));
+            ++dy;
+            surface.text({dx, dy}, inkcell::text::truncate(e->relPath, dw), theme::dim());
+            ++dy;
+            surface.text({dx, dy}, inkcell::text::truncate(
+                                       std::to_string(e->bytes) + "B  ·  y yank path", dw),
+                         theme::dim());
+            dy += 2;
+            if (!e->summary.empty() && dy < dy0 + dh - 2) {
+                auto lines = chat::wrapWordsLossless(e->summary, dw);
+                for (const auto& ln : lines) {
+                    if (dy >= dy0 + dh - 1) break;
+                    surface.text({dx, dy++}, ln, theme::text());
+                }
+                ++dy;
+            }
+            if (!dash.evalPreview.empty()) {
+                std::istringstream ps(dash.evalPreview);
+                std::string line;
+                while (std::getline(ps, line) && dy < dy0 + dh) {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    surface.text({dx, dy++},
+                                 inkcell::text::truncate(line, dw), theme::muted());
+                }
+            }
+        }
+    }
+    surface.text({frame.x, footerRow},
+                 inkcell::text::truncate(
+                     "j/k select  ·  y yank path  ·  r refresh  ·  ? keys", frame.w),
+                 theme::italic_dim());
+}
+
 inline void MainScene::drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const {
     // Settings surface is the inkcell SettingsPage widget, as in the calendar
     // daily-driver: sections, search, inline edit, confirm modals and YAML

@@ -365,6 +365,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
             if (up) {
                 if (dash.section == model::DashboardSection::Home) dash.moveHome(-1);
                 else if (dash.section == model::DashboardSection::Sessions) dash.moveSession(-1);
+                else if (dash.section == model::DashboardSection::Evals) dash.moveEval(-1);
                 else if (dash.section == model::DashboardSection::Manifests ||
                          dash.section == model::DashboardSection::Tools ||
                          dash.section == model::DashboardSection::Relics ||
@@ -375,6 +376,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
             if (down) {
                 if (dash.section == model::DashboardSection::Home) dash.moveHome(1);
                 else if (dash.section == model::DashboardSection::Sessions) dash.moveSession(1);
+                else if (dash.section == model::DashboardSection::Evals) dash.moveEval(1);
                 else if (dash.section == model::DashboardSection::Manifests ||
                          dash.section == model::DashboardSection::Tools ||
                          dash.section == model::DashboardSection::Relics ||
@@ -672,13 +674,17 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 return true;
             case 'e':
             case 'E':
-                // Settings editing is the widget's (Working Directory row).
-                if (dash.section == model::DashboardSection::Sessions)
+                if (dash.section == model::DashboardSection::Sessions) {
                     exportSelectedSession();
-                else if (dash.section == model::DashboardSection::Manifests ||
-                         dash.section == model::DashboardSection::Tools ||
-                         dash.section == model::DashboardSection::Relics)
+                } else if (dash.section == model::DashboardSection::Manifests ||
+                           dash.section == model::DashboardSection::Tools ||
+                           dash.section == model::DashboardSection::Relics) {
                     exportSelectedManifest();
+                } else {
+                    dash.select(model::DashboardSection::Evals);
+                    model_->launchError.clear();
+                    bumpNotice();
+                }
                 return true;
             case 'k':  // alias — lowercase k for quick kill on Sessions
             case 'K':
@@ -699,11 +705,26 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     }
                     return true;
                 }
+                if (dash.section == model::DashboardSection::Evals) {
+                    if (const auto* sel = dash.selectedEval()) {
+                        auto copied = chat::copyText(sel->path, "/tmp/leviathan-yank.txt");
+                        dash.yankBuffer = sel->path;
+                        dash.flashNotice(copied.copied
+                                             ? ("yanked eval path " + sel->relPath)
+                                             : ("yanked eval path → " + copied.destination));
+                    }
+                    return true;
+                }
                 if (!dash.yankBuffer.empty()) {
                     dash.flashNotice("yank: " + dash.yankBuffer);
                 }
                 return true;
             case 'r':
+                if (dash.section == model::DashboardSection::Evals) {
+                    dash.refreshEvals();
+                    dash.flashNotice("evals refreshed");
+                    return true;
+                }
                 if (dash.section == model::DashboardSection::Sessions) {
                     if (const auto* sel = dash.selectedSession()) {
                         dash.renameSessionId = sel->id;

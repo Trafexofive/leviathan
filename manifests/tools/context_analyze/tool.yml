@@ -1,0 +1,83 @@
+kind: Tool
+name: context_analyze
+version: "1.0"
+summary: "Audit raw/agent context with offline stats + SubQ Snap decisions + Savant LLM"
+description: |
+  Context and raw-context analysis utility. Offline stats always run; mode=snap
+  asks SubQ Snap typed questions (sufficient / contradictory / quality / next focus);
+  mode=llm asks Savant for a structured context audit (contents, contradictions,
+  gaps, noise, next action); mode=both runs both. Secrets come from SUBQ_API_KEY
+  or ~/.config/zsh/secrets.zsh and are never emitted.
+category: context
+tags: [context, analysis, evals, snap, decision-model, diagnostic]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./probe_analyze.py
+  timeout: 120
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    context:
+      type: string
+      description: "Raw context text to analyze."
+    context_file:
+      type: string
+      description: "Path to context file (alternative to context)."
+    task:
+      type: string
+      description: "Task/mission the context supports."
+    question:
+      type: string
+      description: "Optional specific question for the LLM audit."
+    mode:
+      type: string
+      enum: [both, snap, llm, offline]
+      default: both
+      description: "Which analyzers to run (offline = stats only)."
+    max_context_chars:
+      type: integer
+      default: 200000
+      description: "Cap context sent to live models (stats cover full text)."
+    snap_model:
+      type: string
+      default: subq-snap-1.3
+    llm_model:
+      type: string
+      default: subq-savant-1.4
+    timeout:
+      type: number
+      default: 90
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: {type: boolean}
+    mode: {type: string}
+    stats:
+      type: object
+      properties:
+        bytes: {type: integer}
+        chars: {type: integer}
+        lines: {type: integer}
+        approx_tokens: {type: integer}
+        truncated: {type: boolean}
+    snap:
+      type: object
+      properties:
+        model: {type: string}
+        answers: {type: object}
+        usage: {type: object}
+    llm:
+      type: object
+      properties:
+        model: {type: string}
+        analysis: {type: string}
+        usage: {type: object}
+    warnings:
+      type: array
+      items: {type: string}

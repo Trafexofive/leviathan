@@ -824,3 +824,13 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - XML params generic renderer fixes, autonomous continuation always-on in
   autonomous mode; verified XML action end-to-end + refire with fake ollama.
 - Default manifest mode: autonomous (operator provider edits preserved).
+
+## 2026-12-17 21:30 UTC — evals page, support agent + context analyzer, protocol leniency/render fixes
+- **Evals hub page** (`DashboardSection::Evals`, pill key `e` from non-export pages):
+  scans evals/ (cases.json, scenarios/*, results/*, scripts/docs), list+preview pane, j/k select, y yank path, r refresh; model refreshEvals tested.
+- **Support agent** (`manifests/agents/support/`): harness's harness — context/session/manifest/eval diagnostics; imports standard tools + context_analyze.
+- **context_analyze tool** (`manifests/tools/context_analyze/`): offline stats + SubQ Snap typed decisions (sufficient/contradictory/quality/next_focus) + Savant structured audit (`mode: snap|llm|both|offline`), secret-safe. Added to default agent imports.
+- **/context dump**: exports current agent raw context JSON (`/tmp/leviathan-context-<session>.json`) for context_analyze; `/context show` unchanged; completion updated.
+- **Protocol leniency**: missing/empty action name/id auto-inferred/generated (command->exec; auto_action fallback) instead of protocol_error; self-closing action attrs supported; XML params render cleanly as YAML (fix formatActionBodyYaml gate); streaming partial tag strip.
+- **Input text mode** added for feeds/relics/tools (`input_type: text`, `text_param`), feed/relic schemas surfaced in prompt; docs CANON/harness updated (prefer scalar attrs on `<action>`).
+- Tests: parser 31/31; manifest-catalog 18/18; ui-model all pass (incl evals model tests); pill geometry pass.
