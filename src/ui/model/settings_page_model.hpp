@@ -825,7 +825,7 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
     // Read-only live provider status (env/config-driven; never prints keys).
     p.add_info("VOICE", "voice.stt_provider", "STT Provider", [] {
         auto o = voice::defaultSttOptions();
-        return o.provider + " · " + (o.baseUrl.empty() ? "local command" : o.baseUrl) +
+        return o.provider + " · " + voice::endpointLabel(o.provider, o.baseUrl) +
                " · key " + (o.apiKey.empty() ? "not set" : "set");
     }).desc("Speech-to-text backend (LEVIATHAN_STT_* / GROQ_API_KEY)");
     p.add_info("VOICE", "voice.stt_model", "STT Model", [] {
@@ -834,7 +834,7 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
     }).desc("STT transcription model (LEVIATHAN_STT_MODEL)");
     p.add_info("VOICE", "voice.tts_provider", "TTS Provider", [] {
         auto o = voice::defaultTtsOptions();
-        return o.provider + " · " + (o.baseUrl.empty() ? "local command" : o.baseUrl) +
+        return o.provider + " · " + voice::endpointLabel(o.provider, o.baseUrl) +
                " · key " + (o.apiKey.empty() ? "not set" : "set");
     }).desc("Text-to-speech backend (LEVIATHAN_TTS_* / GROQ_API_KEY / espeak-ng)");
     p.add_info("VOICE", "voice.tts_model", "TTS Model", [] {

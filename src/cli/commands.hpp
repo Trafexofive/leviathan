@@ -1044,11 +1044,11 @@ static int cmdVoice(const CliConfig& cli) {
         auto tts = voice::defaultTtsOptions();
         std::cout << "\033[1mVoice providers\033[0m\n";
         std::cout << "  STT  " << stt.provider << "  ·  base "
-                  << (stt.baseUrl.empty() ? "(local command)" : stt.baseUrl)
+                  << voice::endpointLabel(stt.provider, stt.baseUrl)
                   << "  ·  model " << stt.model << "  ·  key "
                   << (stt.apiKey.empty() ? "not set" : "set") << "\n";
         std::cout << "  TTS  " << tts.provider << "  ·  base "
-                  << (tts.baseUrl.empty() ? "(local command)" : tts.baseUrl)
+                  << voice::endpointLabel(tts.provider, tts.baseUrl)
                   << "  ·  model " << tts.model << "  ·  voice " << tts.voice << "  ·  key "
                   << (tts.apiKey.empty() ? "not set" : "set") << "\n";
         std::cout << "  env: LEVIATHAN_STT_PROVIDER/BASE_URL/API_KEY/MODEL/CMD · "

@@ -180,8 +180,19 @@ inline TtsOptions defaultTtsOptions() {
     o.baseUrl = detail::envOr("LEVIATHAN_TTS_BASE_URL",
                               o.apiKey.empty() ? "" : "https://api.groq.com/openai/v1");
     o.model = detail::envOr("LEVIATHAN_TTS_MODEL", "playai-tts");
-    o.voice = detail::envOr("LEVIATHAN_TTS_VOICE", "Fritz-PlayAI");
+    // Provider-appropriate default voice: Groq's PlayAI voice is invalid for
+    // local espeak-ng and made the no-key fallback fail even when installed.
+    const char* envVoice = std::getenv("LEVIATHAN_TTS_VOICE");
+    if (envVoice && envVoice[0]) o.voice = envVoice;
+    else if (o.provider == "espeak") o.voice = "en-us";
+    else o.voice = "Fritz-PlayAI";
     return o;
+}
+
+inline std::string endpointLabel(const std::string& provider, const std::string& baseUrl) {
+    if (!baseUrl.empty()) return baseUrl;
+    if (provider == "command" || provider == "espeak") return "(local)";
+    return "(not configured)";
 }
 
 // Transcribe an audio file to text. Providers:
@@ -329,7 +340,11 @@ inline VoiceResult synthesize(const std::string& text, const std::string& outPat
                        "\",\"input\":\"" + detail::jsonEscape(text) +
                        "\",\"voice\":\"" + detail::jsonEscape(opts.voice) +
                        "\",\"response_format\":\"mp3\"}";
-    std::vector<std::string> args = {"curl", "-sS", "--max-time", "120", "-X", "POST",
+    {
+        std::error_code ec;
+        std::filesystem::remove(out, ec);
+    }
+    std::vector<std::string> args = {"curl", "-sS", "--fail", "--max-time", "120", "-X", "POST",
                                      opts.baseUrl + "/audio/speech",
                                      "-H", "Authorization: Bearer " + opts.apiKey,
                                      "-H", "Content-Type: application/json",
@@ -337,7 +352,10 @@ inline VoiceResult synthesize(const std::string& text, const std::string& outPat
     std::string errOut;
     int rc = detail::runArgvCapture(args, &errOut);
     if (rc != 0 || !detail::fileExists(out)) {
-        res.error = "TTS request failed (curl exit " + std::to_string(rc) + ")";
+        std::error_code ec;
+        std::filesystem::remove(out, ec);
+        res.error = "TTS request failed (curl exit " + std::to_string(rc) +
+                    "; check key/base URL/HTTP status)";
         return res;
     }
     res.ok = true;
