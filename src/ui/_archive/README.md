@@ -9,7 +9,7 @@ a second live consumer.
 | File | Why archived |
 |------|----------------|
 | `dashboard_scene.hpp` | Superseded by `MainScene` hub |
-| `help_scene.hpp` | Never registered in `mk3_tui_app.hpp` |
+| `help_scene.hpp` | Never registered in `leviathan_tui_app.hpp` |
 | `inspector_scene.hpp` | Never registered; inspector lives in hub/settings |
 | `welcome_scene.hpp` | Alias shim of `MainScene` |
 

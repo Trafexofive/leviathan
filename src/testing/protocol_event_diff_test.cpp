@@ -15,8 +15,8 @@
 #include "src/core/types.hpp"
 #include "src/ui/model/protocol_event_diff.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::ui;
+using namespace leviathan;
+using namespace leviathan::ui;
 
 static int passed = 0, failed = 0;
 

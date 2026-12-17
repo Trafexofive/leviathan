@@ -13,9 +13,9 @@
 #include "src/ui/gfx/blit.hpp"
 #include "src/ui/gfx/cache.hpp"
 #include "src/ui/gfx/shader.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::gfx {
+namespace leviathan::ui::gfx {
 
 struct Rgb8 {
     uint8_t r, g, b;
@@ -176,26 +176,41 @@ inline bool& fieldStaticFlag() { static bool st = false; return st; }
 inline bool fieldStatic() { return fieldStaticFlag(); }
 inline void setFieldStatic(bool v) { fieldStaticFlag() = v; }
 inline bool fieldAnimated() { return !fieldStaticFlag(); }
-inline int& fieldBucketMsFlag() { static int ms = 250; return ms; }
+inline int& fieldBucketMsFlag() { static int ms = 100; return ms; }
 inline int fieldBucketMs() { return fieldBucketMsFlag(); }
 inline void setFieldBucketMs(int ms) {
-    fieldBucketMsFlag() = std::max(16, std::min(5000, ms));
+    fieldBucketMsFlag() = std::max(50, std::min(2000, ms));
 }
 inline int& fieldIntensityPctFlag() { static int pct = 100; return pct; }
 inline int fieldIntensityPct() { return fieldIntensityPctFlag(); }
 inline void setFieldIntensityPct(int pct) {
-    fieldIntensityPctFlag() = std::max(0, std::min(300, pct));
+    // Settings exposes 50..200%; below 50% the field washes out to black-on-black.
+    fieldIntensityPctFlag() = std::max(50, std::min(200, pct));
 }
 inline int& fieldSpeedPermilleFlag() { static int sp = 1000; return sp; }
 inline int fieldSpeedPermille() { return fieldSpeedPermilleFlag(); }
 inline void setFieldSpeedPermille(int sp) {
-    fieldSpeedPermilleFlag() = std::max(100, std::min(4000, sp));
+    fieldSpeedPermilleFlag() = std::max(500, std::min(2000, sp));
 }
 // Redraw cadence for animated fields (bucket shortened by speed).
 inline int fieldAnimIntervalMs() {
     if (fieldStatic()) return 0;
     int sp = std::max(100, fieldSpeedPermille());
     return std::max(16, fieldBucketMs() * 1000 / sp);
+}
+
+// ── Overlay translucency ────────────────────────────────────────────────
+// How opaque UI drawn ABOVE the field is: 100 = solid panel blocks (legacy),
+// 0 = field untouched by fills (max see-through, text still renders on a
+// field-averaged bg). Blend happens in Surface::put compositing; chat/
+// scenes enable it via scoped_compositing(fieldOverlayAlpha8()).
+inline int& fieldOverlayAlphaPctFlag() { static int pct = 80; return pct; }
+inline int fieldOverlayAlphaPct() { return fieldOverlayAlphaPctFlag(); }
+inline void setFieldOverlayAlphaPct(int pct) {
+    fieldOverlayAlphaPctFlag() = std::max(0, std::min(100, pct));
+}
+inline uint8_t fieldOverlayAlpha8() {
+    return static_cast<uint8_t>(std::min(255, fieldOverlayAlphaPct() * 255 / 100));
 }
 
 inline int fieldCount() { return static_cast<int>(fieldShaders().size()); }
@@ -271,8 +286,10 @@ inline Shader makeFieldShader(int idx) {
     const auto& info = all[static_cast<size_t>(std::max(0, std::min(idx, static_cast<int>(all.size()) - 1)))];
     Shader s;
     s.id = std::string("field.") + info.id;
-    s.buckets = 12;
-    s.bucketMs = 250;
+    // 30 phase slices: at the default 100ms bucket that keeps the original
+    // 3s visual cycle (was 12 x 250ms) at 10 fps instead of 4 fps.
+    s.buckets = 30;
+    s.bucketMs = 100;
     FieldFn fn = info.fn;
     s.shade = [fn, idx](int x, int y, const ShaderEnv& env) -> CellPx {
         CellPx px;
@@ -359,4 +376,4 @@ inline void drawBorderlessPanel(inkcell::Surface& s, inkcell::Rect r, inkcell::S
     s.fill(r, " ", fill);
 }
 
-}  // namespace cortex::mk3::ui::gfx
+}  // namespace leviathan::ui::gfx

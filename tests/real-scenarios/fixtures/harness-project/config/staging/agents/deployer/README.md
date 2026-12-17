@@ -4,7 +4,7 @@ Packages and deploys applications to target environments.
 
 ## Usage
 ```bash
-./cortex-mk3 -m config/staging/agents/deployer/agent.yml
+./leviathan -m config/staging/agents/deployer/agent.yml
 ```
 Then: `deploy to staging`
 

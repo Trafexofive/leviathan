@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Agent Implementation
+// agent-lib-LEVIATHAN — Agent Implementation
 // Core loop: prompt → build messages → LLM generate → parse actions → dispatch
 // → loop
 // =============================================================================
@@ -30,7 +30,7 @@
 #include "dispatch.hpp"
 #include "../manifest/manifest_loader.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 // ── XML attribute escaping ──────────────────────────────────────────────
 
@@ -38,9 +38,9 @@ namespace cortex::mk3 {
 // (any cwd, any host) so the agent never falls back to a hardcoded
 // developer-machine absolute path. The order favours:
 //   1. exact path the manifest loader resolved to (config_.harnessPath)
-//   2. $CORTEX_HOME/manifests/harness/<relative>
+//   2. $LEVIATHAN_HOME/manifests/harness/<relative>
 //   3. ./manifests/harness/<relative>      (cwd-relative; standard repo layout)
-//   4. ~/.config/cortex-mk3/manifests/harness/<relative>  (installed layout)
+//   4. ~/.config/leviathan/manifests/harness/<relative>  (installed layout)
 // If none match and the relative hint is empty, fall back to default.md in
 // the same roots, in the same order. Returns empty string when nothing
 // resolves; caller throws.
@@ -85,7 +85,7 @@ Agent::Agent(AgentConfig cfg, LlmProviderPtr provider)
     // The previous fallback was a developer-machine absolute path that
     // crashed on any other host and silently mis-resolved on the dev's
     // host when the build tree moved. Operator wants harness to load
-    // consistently from $CORTEX_HOME -> ./manifests -> ~/.config lookups
+    // consistently from $LEVIATHAN_HOME -> ./manifests -> ~/.config lookups
     // regardless of where the agent was compiled or run.
     {
         std::vector<std::string> looked;
@@ -99,7 +99,7 @@ Agent::Agent(AgentConfig cfg, LlmProviderPtr provider)
             }
             throw std::runtime_error(
                 "harness prompt not found — searched:\n  " + routes +
-                "\nUse --manifest-dir <path> or set CORTEX_HOME. Default "
+                "\nUse --manifest-dir <path> or set LEVIATHAN_HOME. Default "
                 "fallback is manifests/harness/default.md");
         }
         config_.harnessPath = resolved; // remember what we resolved to
@@ -288,4 +288,4 @@ Json::Value Agent::inspectContext(int lastN) const {
     return r;
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

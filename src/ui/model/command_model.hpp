@@ -7,7 +7,7 @@
 #include "src/ui/model/app_context.hpp"
 #include "src/ui/model/timeline_model.hpp"
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 enum class CommandGroup {
     Run,
@@ -186,4 +186,4 @@ inline std::vector<KeyHint> footerHintsForContext(const UiContext& ctx) {
     return hints;
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

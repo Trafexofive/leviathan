@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# harness-prompt-measure.sh — measure MK3 harness protocol prompt quality
+# harness-prompt-measure.sh — measure LEVIATHAN harness protocol prompt quality
 # TDD baseline: run before edits, run after, compare.
 set -euo pipefail
 

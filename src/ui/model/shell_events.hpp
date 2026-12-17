@@ -4,10 +4,10 @@
 #include <chrono>
 #include <string>
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 inline bool ShellModel::isProgressPlaceholder(const ProtocolResult& result) {
-    return cortex::mk3::ui::isProgressPlaceholder(result);
+    return leviathan::ui::isProgressPlaceholder(result);
 }
 
 inline void ShellModel::upsertProtocolRow(size_t index, TimelineRow row) {
@@ -86,7 +86,8 @@ inline void ShellModel::apply(const UiEvent& e) {
         const auto& pe = e.protocol;
         if (pe.kind == ProtocolEventKind::ACTION)
             eventLog.push_back("action " + pe.action.type + ":" + pe.action.name + " #" + pe.action.id);
-        else if (pe.kind == ProtocolEventKind::RESULT && !isProgressPlaceholder(pe.result))
+        else if (pe.kind == ProtocolEventKind::RESULT && !pe.result.partial &&
+                 !isProgressPlaceholder(pe.result))
             eventLog.push_back(std::string("result ") + (pe.result.ok ? "ok " : "err ") + pe.result.id);
         else if (pe.kind == ProtocolEventKind::THOUGHT) {
             // Skip noise/symbol-dump thoughts — they are not operator-facing.
@@ -147,9 +148,16 @@ inline void ShellModel::drain(AgentBridge& bridge) {
             composer.cursor = 0;
             composer.scroll_row = 0;
         }
+        // Shell output lands at the bottom — drop the insert-mode viewport to
+        // it without touching selectedBlock (nav mode snaps back on focus).
+        const bool insertedIntoComposer = shellInsertMode;
         shellBusyCmd.clear();
         shellInsertMode = false;
         rebuildViews();
+        if (!insertedIntoComposer) {
+            transcriptView.stick_bottom = true;
+            transcriptView.scroll_to_end();
+        }
     }
     auto batch = bridge.drain();
     if (!batch.empty()) {
@@ -181,4 +189,4 @@ inline void ShellModel::drain(AgentBridge& bridge) {
 }
 
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

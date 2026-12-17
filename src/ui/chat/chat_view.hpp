@@ -20,13 +20,14 @@
 #include "src/ui/chat/notification.hpp"
 #include "src/ui/chat/transcript_cache.hpp"
 #include "src/ui/model/timeline_codec.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/model/inkcell_commands.hpp"
+#include "src/ui/model/ui_prefs.hpp"
 
 #include <deque>
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 struct ChatLine {
     std::string text;
@@ -34,7 +35,7 @@ struct ChatLine {
 };
 
 struct ChatSurfaceModel {
-    std::string title = "CORTEX MK3";
+    std::string title = "LEVIATHAN";
     std::string path;
     std::string provider;
     std::string model;
@@ -67,7 +68,7 @@ struct ChatSurfaceModel {
     int inputScrollRow = 0;   // first visible logical/wrapped row in multi-line prompt
     int inputMaxRows = 8;     // hard cap for grow-with-content prompt box
     std::string hint;
-    std::string agentName;  // real agent display name for the assistant label (replaces CORTEX)
+    std::string agentName;  // real agent display name for the assistant label (replaces LEVIATHAN)
     std::string scopeName;  // drilled-in subagent name (empty at root) for header/status scope indicator
     // 0 stream · 1 compact — Ctrl-O cycle
     int bodyMode = 0;
@@ -83,6 +84,8 @@ struct ChatSurfaceModel {
     // Drawn between the body separator and the status line; cleared when the
     // operator types, submits, or leaves the stem.
     std::vector<std::string> completionMenu;
+    std::vector<std::string> completionDescriptions;  // parallel to completionMenu
+    std::vector<std::string> completionKinds;         // cmd|skill|prompt|history|arg
     int completionSelected = -1;  // index highlighted while cycling; -1 = none
     // Optional transient feedback strip (above status). Not owned; may be null.
     const NotificationStack* notifications = nullptr;
@@ -106,9 +109,9 @@ inline inkcell::Style lineStyle(const std::string& line, bool selected,
     size_t first = line.find_first_not_of(' ');
     std::string content = first == std::string::npos ? std::string() : line.substr(first);
     if (content.rfind("YOU", 0) == 0 || content.rfind("PARENT", 0) == 0) return theme::green();
-    // Assistant label is the real agent name (or CORTEX fallback) + meta.
+    // Assistant label is the real agent name (or LEVIATHAN fallback) + meta.
     if (!agentName.empty() && content.rfind(agentName, 0) == 0) return theme::cyan();
-    if (content.rfind("CORTEX", 0) == 0) return theme::cyan();
+    if (content.rfind("LEVIATHAN", 0) == 0) return theme::cyan();
     if (content.rfind("AGENT", 0) == 0 || content.rfind("TOOL", 0) == 0 ||
         content.rfind("FEED", 0) == 0 || content.rfind("RELIC", 0) == 0 ||
         content.rfind("WORKFLOW", 0) == 0 || content.rfind("ACTION", 0) == 0)
@@ -300,112 +303,160 @@ inline int promptCursorDisplayRow(const std::string& input, int cursor, int maxW
     return row;
 }
 
-// Height of the grow-with-content prompt box (1..inputMaxRows).
+// Height of the grow-with-content prompt box: top rule + content rows +
+// bottom rule (pi-editor style box: horizontal rules, no side borders).
 inline int promptBoxHeight(const ChatSurfaceModel& m, int frameW) {
-    const int maxW = std::max(1, frameW - 4);  // accent + gutter
-    if (m.input.empty()) return 1;
-    auto rows = promptDisplayLines(m.input, maxW);
-    int n = static_cast<int>(rows.size());
-    int cap = std::max(1, m.inputMaxRows);
-    if (n < 1) n = 1;
-    if (n > cap) n = cap;
-    return n;
+    const int maxW = std::max(1, frameW - 4);
+    int n = 1;
+    if (!m.input.empty()) {
+        auto rows = promptDisplayLines(m.input, maxW);
+        n = static_cast<int>(rows.size());
+        int cap = std::max(1, m.inputMaxRows);
+        if (n < 1) n = 1;
+        if (n > cap) n = cap;
+    }
+    return 1 + n + 1;
 }
 
-inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const ChatSurfaceModel& m) {
-    // Multi-line elevated prompt (pi-style). Grows with content up to box.h.
-    // Single-row footer was the usability killer: newlines existed in state but
-    // painted as one flattened horizontal scrap.
-    if (box.w <= 0 || box.h <= 0) return;
+inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const ChatSurfaceModel& m,
+                          const ChatFooterModel* foot = nullptr) {
+    // Pi-style composer: rules above/below (no side borders, no rail), status
+    // embedded in the top rule, scroll counters in the rule, text padded.
+    if (box.w <= 0 || box.h < 3) return;
     const bool focusBar = m.inputFocused;
-    auto bg = focusBar ? theme::footer_bg_focus() : theme::footer_bg();
+    auto bg = theme::footer_bg();
     surface.fill(box, " ", bg);
 
-    auto accent = m.running  ? theme::footer_accent_live()
-                  : focusBar ? theme::footer_accent_focus()
-                             : theme::footer_accent_idle();
-    auto textSt = focusBar ? theme::footer_bright() : theme::footer_dim();
-    auto dim = theme::footer_dim();
-    const int maxW = std::max(1, box.w - 4);
+    auto borderSt = theme::footer_dim().with_bg(bg.bg);
+    if (m.running) borderSt = theme::footer_accent_live().with_bg(bg.bg);
+    else if (m.failed) borderSt = theme::footer_warn().with_bg(bg.bg);
+    else if (focusBar) borderSt = theme::footer_chip().with_bg(bg.bg);
+    auto textSt = theme::footer_text().with_bg(bg.bg);
+    auto dimSt = theme::footer_dim().with_bg(bg.bg);
+    dimSt.dim = false;
+    auto brightSt = theme::footer_bright().with_bg(bg.bg);
+    auto cursorInv = theme::footer_bright().with_bg(
+        theme::color(inkcell::Color::rgb(206, 210, 222), inkcell::Color::rgb(200, 225, 250)));
+    cursorInv.fg = bg.bg;
+    cursorInv.bold = false;
 
-    // Left accent bar on every prompt row.
-    for (int r = 0; r < box.h; ++r)
-        surface.text({box.x, box.y + r}, "▌", accent);
-
-    if (m.input.empty() && !m.running && focusBar) {
-        surface.text({box.x + 2, box.y},
-                     inkcell::text::truncate(
-                         "› type to run  ·  ↵ send  ·  ⇧↵ newline  ·  / commands  ·  ? help",
-                         maxW),
-                     dim);
-        return;
-    }
+    const int padX = 2;
+    const int maxW = std::max(1, box.w - padX * 2);
+    const int contentTop = box.y + 1;
+    const int contentH = std::max(1, box.h - 2);
 
     auto lines = promptDisplayLines(m.input, maxW);
-    int scroll = std::max(0, m.inputScrollRow);
-    if (scroll > static_cast<int>(lines.size()) - 1)
-        scroll = std::max(0, static_cast<int>(lines.size()) - 1);
+    if (lines.empty()) lines.push_back(std::string());
 
-    // Cursor location in display rows + column within that row.
     const int cursor = std::max(0, std::min(m.inputCursor, static_cast<int>(m.input.size())));
     const int cursorRow = promptCursorDisplayRow(m.input, cursor, maxW);
-    // Column: re-wrap the logical line that contains the cursor and measure.
     int cursorCol = 0;
     {
-        // Find byte offset of start of the display-row's content by replaying wrap
-        // on the full prefix — simpler: width of last display line of prefix.
-        std::string prefix = m.input.substr(0, static_cast<size_t>(cursor));
-        auto prefRows = promptDisplayLines(prefix, maxW);
-        if (!prefRows.empty())
-            cursorCol = inkcell::text::display_width(prefRows.back());
+        auto prefRows = promptDisplayLines(m.input.substr(0, static_cast<size_t>(cursor)), maxW);
+        if (!prefRows.empty()) cursorCol = inkcell::text::display_width(prefRows.back());
     }
+    int scroll = std::max(0, m.inputScrollRow);
+    if (scroll > std::max(0, static_cast<int>(lines.size()) - contentH))
+        scroll = std::max(0, static_cast<int>(lines.size()) - contentH);
+    if (cursorRow < scroll) scroll = cursorRow;
+    if (cursorRow >= scroll + contentH) scroll = cursorRow - contentH + 1;
+    if (scroll < 0) scroll = 0;
+
+    auto ruleRow = [&](int y, const std::string& label, inkcell::Style labelSt) {
+        surface.fill({box.x, y, box.w, 1}, " ", bg);
+        auto dash = [&](int x, int n) {
+            if (n <= 0) return;
+            std::string s;
+            s.reserve(static_cast<size_t>(n) * 3);
+            for (int i = 0; i < n; ++i) s += "─";
+            surface.text({x, y}, s, borderSt);
+        };
+        if (label.empty()) {
+            dash(box.x, box.w);
+            return;
+        }
+        const int lw = static_cast<int>(inkcell::text::display_width(label));
+        if (lw + 6 > box.w) {
+            dash(box.x, box.w);
+            return;
+        }
+        surface.text({box.x, y}, "── ", borderSt);
+        surface.text({box.x + 3, y}, label, labelSt);
+        surface.text({box.x + 3 + lw, y}, " ", borderSt);
+        dash(box.x + 4 + lw, box.w - (4 + lw));
+    };
+
+    // Top rule: scroll-up counter, else live working status, else quiet.
+    std::string topLabel;
+    inkcell::Style topSt = borderSt;
+    const int hiddenAbove = scroll;
+    if (hiddenAbove > 0) {
+        topLabel = "↑ " + std::to_string(hiddenAbove) + " more";
+        topSt = dimSt;
+    } else if (foot && (foot->running || foot->failed)) {
+        const bool stalled = footerStalled(*foot);
+        std::string glyph = foot->failed ? "✖" : (stalled ? "▲" : footerSpinner(foot->nowMs));
+        topLabel = glyph + " " + footerStateWord(*foot);
+        if (foot->running && !foot->failed && foot->turnElapsedMs > 0)
+            topLabel += " · " + footerFmtElapsed(foot->turnElapsedMs);
+        if (foot->failed || stalled) topSt = theme::footer_warn().with_bg(bg.bg);
+        else topSt = theme::footer_live().with_bg(bg.bg);
+    } else if (foot && foot->queuedSteer > 0) {
+        topLabel = "steer queued ×" + std::to_string(foot->queuedSteer);
+        topSt = theme::amber().with_bg(bg.bg);
+    }
+    ruleRow(box.y, topLabel, topSt);
+
     const bool showCursor = cursorVisible(m.nowMs, focusBar);
-
-    for (int r = 0; r < box.h; ++r) {
-        int li = scroll + r;
-        std::string line = (li >= 0 && li < static_cast<int>(lines.size()))
-                               ? lines[static_cast<size_t>(li)]
-                               : std::string();
-        // First visible row gets the › glyph; continuation rows indent to align.
-        const char* g = (r == 0 && focusBar) ? "› " : "  ";
-        std::string shown = std::string(g) + line;
-
-        if (focusBar && showCursor && li == cursorRow) {
-            // Paint block cursor by inserting █ at display column in the raw line,
-            // then re-prefix glyph. Approximate: insert at byte pos matching col.
-            std::string withCur = line;
-            // Walk display width to byte offset.
+    for (int r = 0; r < contentH; ++r) {
+        const int li = scroll + r;
+        if (li < 0 || li >= static_cast<int>(lines.size())) continue;
+        const std::string& line = lines[static_cast<size_t>(li)];
+        const int lx = box.x + padX;
+        if (focusBar && li == cursorRow && showCursor) {
+            std::string before;
             int col = 0;
             size_t bi = 0;
-            while (bi < withCur.size() && col < cursorCol) {
+            while (bi < line.size()) {
                 size_t len = 1;
-                while (bi + len < withCur.size() &&
-                       (static_cast<unsigned char>(withCur[bi + len]) & 0xc0) == 0x80)
+                while (bi + len < line.size() &&
+                       (static_cast<unsigned char>(line[bi + len]) & 0xc0) == 0x80)
                     ++len;
-                col += inkcell::text::display_width(withCur.substr(bi, len));
+                std::string cp = line.substr(bi, len);
+                int cw = inkcell::text::display_width(cp);
+                if (col + cw > cursorCol) break;
+                before += cp;
+                col += cw;
                 bi += len;
             }
-            withCur.insert(bi, "█");
-            shown = std::string(g) + withCur;
-        } else if (focusBar && !showCursor && li == cursorRow &&
-                   cursor >= static_cast<int>(m.input.size()) &&
-                   r == box.h - 1) {
-            shown.push_back(' ');  // layout stable at EOL blink-off
+            std::string after = line.substr(bi);
+            if (!before.empty()) surface.text({lx, contentTop + r}, before, textSt);
+            if (after.empty()) {
+                surface.text({lx + col, contentTop + r}, "█", brightSt);
+            } else {
+                size_t len = 1;
+                while (len < after.size() &&
+                       (static_cast<unsigned char>(after[len]) & 0xc0) == 0x80)
+                    ++len;
+                const std::string glyph = after.substr(0, len);
+                const std::string rest = after.substr(len);
+                surface.text({lx + col, contentTop + r}, glyph, cursorInv);
+                const int cw = inkcell::text::display_width(glyph);
+                if (!rest.empty() && col + cw < maxW)
+                    surface.text({lx + col + cw, contentTop + r},
+                                 inkcell::text::truncate(rest, maxW - col - cw), textSt);
+            }
+        } else {
+            surface.text({lx, contentTop + r}, inkcell::text::truncate(line, maxW), textSt);
         }
-
-        surface.text({box.x + 2, box.y + r},
-                     inkcell::text::truncate(shown, maxW + 2),
-                     textSt);
     }
 
-    // Scroll affordance when content exceeds box height.
-    if (static_cast<int>(lines.size()) > box.h) {
-        auto mark = theme::footer_dim();
-        if (scroll > 0)
-            surface.text({box.x + box.w - 1, box.y}, "▴", mark);
-        if (scroll + box.h < static_cast<int>(lines.size()))
-            surface.text({box.x + box.w - 1, box.y + box.h - 1}, "▾", mark);
-    }
+    // Bottom rule: scroll-down counter when content continues below.
+    const int hiddenBelow =
+        std::max(0, static_cast<int>(lines.size()) - (scroll + contentH));
+    std::string botLabel;
+    if (hiddenBelow > 0) botLabel = "↓ " + std::to_string(hiddenBelow) + " more";
+    ruleRow(box.y + box.h - 1, botLabel, dimSt);
 }
 
 // Back-compat name used by older call sites.
@@ -549,7 +600,7 @@ inline int countTranscriptLineSpan(const std::string& original, int width, bool&
                                     : content;
     bool semanticHeader = semanticProbe.rfind("YOU", 0) == 0 ||
                           (!agentName.empty() && semanticProbe.rfind(agentName, 0) == 0) ||
-                          semanticProbe.rfind("CORTEX", 0) == 0 ||
+                          semanticProbe.rfind("LEVIATHAN", 0) == 0 ||
                           semanticProbe.rfind("AGENT", 0) == 0 || semanticProbe.rfind("TOOL", 0) == 0 ||
                           semanticProbe.rfind("FEED", 0) == 0 || semanticProbe.rfind("RELIC", 0) == 0 ||
                           semanticProbe.rfind("WORKFLOW", 0) == 0 || semanticProbe.rfind("ACTION", 0) == 0 ||
@@ -611,7 +662,7 @@ inline void wrapTranscriptRange(const std::vector<std::string>& source, size_t b
                                         : content;
         bool semanticHeader = semanticProbe.rfind("YOU", 0) == 0 ||
                               (!agentName.empty() && semanticProbe.rfind(agentName, 0) == 0) ||
-                              semanticProbe.rfind("CORTEX", 0) == 0 ||
+                              semanticProbe.rfind("LEVIATHAN", 0) == 0 ||
                               semanticProbe.rfind("AGENT", 0) == 0 || semanticProbe.rfind("TOOL", 0) == 0 ||
                               semanticProbe.rfind("FEED", 0) == 0 || semanticProbe.rfind("RELIC", 0) == 0 ||
                               semanticProbe.rfind("WORKFLOW", 0) == 0 || semanticProbe.rfind("ACTION", 0) == 0 ||
@@ -1093,9 +1144,16 @@ inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
     // Calendar help sheet: bottom-anchored, rises with a 160ms ease, left
     // accent bar, header strip, cyan key column, one-line globals footer.
     // No category rules, no full-page dump (operator directive).
-    float rawT = std::min(1.f, std::max(0.f, static_cast<float>(openElapsedMs) / 160.f));
+    // Presentation prefs (Settings · OVERLAYS): style 0 classic bottom sheet,
+    // 1 floating card, 2 fullscreen; animation ms; backdrop dim level.
+    const auto& uprefs = ::leviathan::ui::uiPrefShadow();
+    const int animMs = uprefs.overlayAnimMs;
+    float rawT = (animMs <= 0 || openElapsedMs >= 100000)
+                     ? 1.f
+                     : std::min(1.f, std::max(0.f, static_cast<float>(openElapsedMs) /
+                                                          static_cast<float>(animMs)));
     float ease = 1.f - std::pow(1.f - rawT, 3.f);
-    float openFrac = std::max(0.24f, ease);
+    float openFrac = (animMs <= 0) ? 1.f : std::max(0.24f, ease);
 
     struct HelpRow { std::string key; std::string title; std::string desc; };
     std::vector<HelpRow> viewRows;
@@ -1117,12 +1175,20 @@ inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
                 if (cmd.visible && cmd.enabled) viewRows.push_back({cmd.default_key, cmd.title, cmd.description});
     }
 
-    const int sheetW = std::min(page.w - 4, 68);
+    const int style = std::max(0, std::min(2, uprefs.helpStyle));
+    const int sheetW = style == 2 ? page.w
+                                 : (style == 1 ? std::min(page.w - 8, 76)
+                                               : std::min(page.w - 4, 68));
     const int wantH = static_cast<int>(viewRows.size()) + 4;
-    const int fullH = std::min(page.h - 2, wantH);
-    const int curH = std::max(2, static_cast<int>(std::lround(fullH * openFrac)));
-    const int px = page.x + (page.w - sheetW) / 2;
-    const int py = page.bottom() - curH;
+    const int fullH = style == 2 ? page.h : std::min(page.h - 2, wantH);
+    const int curH = style == 2
+                         ? fullH
+                         : std::max(2, static_cast<int>(std::lround(fullH * openFrac)));
+    const int px = style == 2 ? page.x : page.x + (page.w - sheetW) / 2;
+    const int py = style == 2
+                       ? page.y
+                       : (style == 1 ? page.y + std::max(0, (page.h - fullH) / 2)
+                                     : page.bottom() - curH);
     if (sheetW < 12 || curH < 2) return;
 
     auto lerpCol = [](inkcell::Color a, inkcell::Color b, float t) {
@@ -1131,8 +1197,10 @@ inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
         };
         return inkcell::Color::rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b));
     };
+    const float dimStrength =
+        openFrac * (0.55f + 0.18f * static_cast<float>(uprefs.overlayBgDim));
     auto dimBg = theme::panel_2().with_bg(
-        lerpCol(theme::panel_bg().bg, theme::base_bg().bg, openFrac * 0.78f));
+        lerpCol(theme::panel_bg().bg, theme::base_bg().bg, std::min(1.f, dimStrength)));
     surface.fill(page, " ", dimBg);
 
     inkcell::Rect sheet{px, py, sheetW, curH};
@@ -1171,9 +1239,42 @@ inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
                      theme::dim().with_bg(theme::panel_2().bg));
     }
 }
-// Default: chat command registry (palette + slash inventory).
+// Default chat help: keybinds only. Slash command catalogue belongs to /help,
+// never the ? overlay (no command dump in the help sheet).
+inline inkcell::CommandRegistry chatKeysHelpRegistry() {
+    inkcell::CommandRegistry reg;
+    auto add = [&](const char* id, const char* key, const char* title, const char* desc,
+                   const char* cat = "THIS VIEW") {
+        inkcell::Command cmd;
+        cmd.id = id;
+        cmd.category = cat;
+        cmd.default_key = key;
+        cmd.title = title;
+        cmd.description = desc;
+        cmd.visible = true;
+        cmd.enabled = true;
+        reg.add(cmd);
+    };
+    add("chat.enter", "Enter", "Send", "submit prompt or run slash command");
+    add("chat.tab", "Tab", "Complete", "slash / arg completion to LCP (no cycle)");
+    add("chat.history", "↑/↓", "History / rows", "prompt history or completion row");
+    add("chat.pages", "Ctrl-J/K", "Menu / Page", "traverse completion rows or cycle pages");
+    add("chat.palette", "Ctrl-P", "Palette", "command palette");
+    add("chat.stop", "Ctrl-C/X", "Stop", "stop the running turn");
+    add("chat.view", "Ctrl-O", "View", "cycle stream / compact / alt view");
+    add("chat.thoughts", "Ctrl-T", "Thoughts", "toggle thought rows");
+    add("chat.footer", "Ctrl-F", "Footer", "cycle footer pane");
+    add("chat.select", "j/k · Enter", "Blocks", "select block · read / drill");
+    add("chat.visual", "v / V", "Visual", "pick blocks / grab range");
+    add("chat.yank", "y · p · a", "Yank / Pipe / Ask", "copy · stage in composer · ask context");
+    add("chat.collapse", "z", "Collapse", "toggle selected block body");
+    add("chat.bang", "!cmd", "Shell", "run shell from composer · !! inserts output");
+    add("chat.help", "?", "Help", "toggle this sheet", "GLOBAL");
+    add("chat.esc", "Esc", "Focus", "composer ↔ timeline / close overlay", "GLOBAL");
+    return reg;
+}
 inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page) {
-    drawHelpOverlay(surface, page, chatCommandRegistry());
+    drawHelpOverlay(surface, page, chatKeysHelpRegistry());
 }
 
 inline void drawAskDialog(inkcell::Surface& surface, inkcell::Rect page, const DialogState& state,
@@ -1264,88 +1365,112 @@ inline void drawAskDialog(inkcell::Surface& surface, inkcell::Rect page, const D
     surface.text({x, frame.bottom() - 2}, inkcell::text::truncate(hint, inner), theme::dim());
 }
 
-// Paint a readline-style completion listing just above the status/prompt chrome.
-// Multi-column when it fits; wraps to extra rows. Never touches the transcript.
+// Stacked slash/arg completion dropdown (one row per item) with kind tag and
+// description. Scrolls a window around the selection; caps at 8 visible rows.
 inline int completionMenuHeight(const ChatSurfaceModel& m, int width) {
-    if (m.completionMenu.empty() || width <= 0) return 0;
-    // Cap at 4 rows so a huge catalog does not eat the whole screen.
-    const int maxRows = 4;
-    int colW = 1;
-    for (const auto& s : m.completionMenu)
-        colW = std::max(colW, inkcell::text::display_width(s) + 2);
-    colW = std::min(colW, std::max(8, width));
-    int cols = std::max(1, width / colW);
-    int rows = static_cast<int>((m.completionMenu.size() + static_cast<size_t>(cols) - 1) /
-                               static_cast<size_t>(cols));
-    return std::min(maxRows, std::max(1, rows));
+    (void)width;
+    if (m.completionMenu.empty()) return 0;
+    return static_cast<int>(std::min<size_t>(8, m.completionMenu.size()));
 }
 
 inline void drawCompletionMenu(inkcell::Surface& surface, inkcell::Rect area,
                                const ChatSurfaceModel& m) {
     if (m.completionMenu.empty() || area.h <= 0 || area.w <= 0) return;
-    int colW = 1;
+    const int n = static_cast<int>(m.completionMenu.size());
+    int sel = m.completionSelected;
+    if (sel < 0 || sel >= n) sel = 0;
+    const int visible = std::min(area.h, n);
+    int start = 0;
+    if (n > visible) {
+        start = sel - visible / 2;
+        start = std::max(0, std::min(start, n - visible));
+    }
+    int valW = 8;
     for (const auto& s : m.completionMenu)
-        colW = std::max(colW, inkcell::text::display_width(s) + 2);
-    colW = std::min(colW, std::max(8, area.w));
-    int cols = std::max(1, area.w / colW);
-    int maxItems = cols * area.h;
-    for (int i = 0; i < static_cast<int>(m.completionMenu.size()) && i < maxItems; ++i) {
-        int row = i / cols;
-        int col = i % cols;
-        int x = area.x + col * colW;
-        bool selected = (i == m.completionSelected);
-        std::string cell = m.completionMenu[static_cast<size_t>(i)];
-        if (selected) cell = cell;  // style carries selection
-        surface.text({x, area.y + row},
-                     inkcell::text::truncate(cell, colW - 1),
-                     selected ? theme::selected_style() : theme::dim());
+        valW = std::max(valW, inkcell::text::display_width(s));
+    valW = std::min(valW, std::min(30, std::max(8, area.w / 3)));
+    const int x = area.x + 1;
+    for (int row = 0; row < visible; ++row) {
+        const int i = start + row;
+        const int y = area.y + row;
+        const bool selected = (i == sel) && (m.completionSelected >= 0);
+        const std::string kind = i < static_cast<int>(m.completionKinds.size())
+                                     ? m.completionKinds[static_cast<size_t>(i)]
+                                     : std::string();
+        const std::string desc = i < static_cast<int>(m.completionDescriptions.size())
+                                     ? m.completionDescriptions[static_cast<size_t>(i)]
+                                     : std::string();
+        int cx = x;
+        surface.text({cx, y}, selected ? "▸" : " ", selected ? theme::amber() : theme::dim());
+        cx += 2;
+        const std::string vt =
+            inkcell::text::truncate(m.completionMenu[static_cast<size_t>(i)], valW);
+        surface.text({cx, y}, vt, selected ? theme::bright() : theme::text());
+        cx += valW + 2;
+        if (!kind.empty() && cx + 4 < area.right() - 2) {
+            const std::string kt = "[" + kind + "]";
+            const int kw = inkcell::text::display_width(kt);
+            if (cx + kw < area.right() - 2) {
+                surface.text({cx, y}, kt, selected ? theme::amber_soft() : theme::dim());
+                cx += kw + 1;
+            }
+        }
+        if (!desc.empty() && cx < area.right() - 4) {
+            const int dw = area.right() - 1 - cx;
+            surface.text({cx, y}, inkcell::text::truncate(desc, dw),
+                         selected ? theme::text() : theme::italic_dim());
+        }
     }
-    if (static_cast<int>(m.completionMenu.size()) > maxItems) {
-        // Last cell slot: overflow marker
-        int i = maxItems - 1;
-        int row = i / cols;
-        int col = i % cols;
-        surface.text({area.x + col * colW, area.y + row}, "…",
-                     theme::dim());
-    }
+    if (start > 0) surface.text({area.right() - 2, area.y}, "↑", theme::dim());
+    if (start + visible < n)
+        surface.text({area.right() - 2, area.y + visible - 1}, "↓", theme::dim());
 }
 
 // Footer height is density/pane-driven (see chat_footer.hpp).
 inline int chatFooterReserve(const ChatFooterModel* footer, int frameH, int promptH,
                              int menuH) {
     if (!footer) return 0;
-    const int avail = std::max(1, frameH - promptH - menuH - 4);
+    const int avail = std::max(1, frameH - promptH - menuH - 2);
     if (frameH < 12) return std::min(footerHeightFor(*footer, 5), std::max(1, frameH / 4));
     return footerHeightFor(*footer, avail);
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat
 
 #include "src/ui/chat/chat_body_views.hpp"
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, const ChatSurfaceModel& m,
                             const ChatFooterModel* footer = nullptr) {
     if (m.fieldEnabled)
-        gfx::drawFieldBg(surface, frame, m.fieldVariant, m.fieldSeconds);
+        gfx::drawFieldBg(surface, surface.bounds(), m.fieldVariant, m.fieldSeconds);
     else
         surface.clear(theme::base_bg());
+    // Translucent UI over the field: with compositing on, every later
+    // fill/text/prompt write blends with the half-block underlay (veils for
+    // panel fills, field-tinted bg for glyphs) instead of painting opaque
+    // blocks — the field stays visible on the sides and behind panels.
+    // RAII guard survives every early return below.
+    auto compGuard = surface.scoped_compositing(m.fieldEnabled, gfx::fieldOverlayAlpha8());
     if (frame.w <= 0 || frame.h <= 0) return;
     // Layout (bottom-up): footer(5) · prompt · menu · transcript.
-    const int promptH = std::max(1, promptBoxHeight(m, frame.w));
+    const int promptH = std::max(3, promptBoxHeight(m, frame.w));
     int menuH = completionMenuHeight(m, frame.w);
     const int footerH = chatFooterReserve(footer, frame.h, promptH, menuH);
     const int footerY = frame.bottom() - footerH;
-    // No dead spacer band — footer plate owns the join (top hairline).
-    const int promptY = footerY - promptH;
-    int menuY = promptY - menuH;
-    // Legacy thin status only when no footer model (tests / old callers).
+    // Pi-editor layout: prompt box (rules embedded), completion menu BELOW
+    // its bottom rule, then the footer instrument.
+    int menuY = footerY - menuH;
+    int promptY = menuY - promptH;
+    if (!footer || footerH <= 0) {
+        promptY = footerY - promptH;
+        menuY = promptY - menuH;
+    }
     const int legacyStatusH = footer ? 0 : 1;
     const int statusY = promptY - legacyStatusH;
-    if (!footer) menuY = statusY - menuH;
-
-    inkcell::Rect body{frame.x, frame.y, frame.w, std::max(1, menuY - frame.y)};
+    const int bodyBottom = (footer && footerH > 0) ? promptY : std::min(menuY, statusY);
+    inkcell::Rect body{frame.x, frame.y, frame.w, std::max(1, bodyBottom - frame.y)};
     // Alt view (bodyMode 2): transcript left, selected-block inspector right.
     if (m.bodyMode == 2) {
         const int leftW = std::max(24, body.w * 55 / 100);
@@ -1442,9 +1567,9 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
         drawCompletionMenu(surface, {frame.x, menuY, frame.w, menuH}, m);
     if (!footer)
         drawStatusLine(surface, {frame.x, statusY, frame.w, 1}, m);
-    drawPromptBox(surface, {frame.x, promptY, frame.w, promptH}, m);
+    drawPromptBox(surface, {frame.x, promptY, frame.w, promptH}, m, footer);
     if (footer && footerH > 0)
         drawChatFooter(surface, {frame.x, footerY, frame.w, footerH}, *footer);
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

@@ -10,7 +10,7 @@
 
 #include "inkcell/text.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 // Display-line count for one source row (aligned with chat wrap semantics).
 // Kept local to avoid pulling chat_view.hpp into the model include graph.
@@ -295,7 +295,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
         }
         case TimelineKind::Response:
         case TimelineKind::Final:
-            label = scopeName.empty() ? "CORTEX" : scopeName;
+            label = scopeName.empty() ? "LEVIATHAN" : scopeName;
             if (atRoot() && (!agentModel.empty() || !agentProvider.empty())) {
                 label += "  ";
                 std::string meta;
@@ -581,7 +581,7 @@ inline bool ShellModel::tryRebuildViewsIncremental() {
     blockRowIndex.swap(newBlocks);
     rootRowLineStart.resize(projDirtyFrom);
 
-    std::string scopeName = agentName.empty() ? "CORTEX" : agentName;
+    std::string scopeName = agentName.empty() ? "LEVIATHAN" : agentName;
     if (!agentModel.empty() || !agentProvider.empty()) {
         // scopeName for Response labels is just agentName; model meta added in projectOneRow
     }
@@ -661,4 +661,4 @@ inline void ShellModel::ensureSelectionVisible() {
 }
 
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

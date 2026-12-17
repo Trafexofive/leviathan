@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Manifest semantics tests
+// agent-lib-LEVIATHAN — Manifest semantics tests
 //
 // Verifies agent.yml is the source of truth for runtime/context/provider and
 // that sub-agents keep their own cognitive_engine instead of inheriting root
@@ -18,7 +18,7 @@
 #include "src/providers/factory.hpp"
 #include "src/sandbox/policy.hpp"
 
-using namespace cortex::mk3;
+using namespace leviathan;
 namespace fs = std::filesystem;
 
 static int passed = 0, failed = 0;
@@ -53,7 +53,7 @@ static void writeFile(const fs::path& p, const std::string& s) {
 
 void test_context_section_wires_to_agent_config() {
     TEST("agent.yml context section drives AgentConfig");
-    fs::path root = fs::temp_directory_path() / "mk3-manifest-semantics-context";
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-context";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: context-agent
@@ -77,7 +77,7 @@ context:
 
 void test_prompt_building_runtime_capabilities_parse() {
     TEST("prompt_building.runtime_capabilities parses");
-    fs::path root = fs::temp_directory_path() / "mk3-manifest-semantics-prompt-building";
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-prompt-building";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: prompt-building-agent
@@ -102,7 +102,7 @@ prompt_building:
 
 void test_tool_schema_xml_respects_prompt_building_flags() {
     TEST("tool schema XML respects prompt_building flags");
-    fs::path root = fs::temp_directory_path() / "mk3-manifest-semantics-prompt-building-xml";
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-prompt-building-xml";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: prompt-building-xml-agent
@@ -131,7 +131,7 @@ import:
 
 void test_runtime_subagent_persistence_parses() {
     TEST("runtime.subagents.persistence parses");
-    fs::path root = fs::temp_directory_path() / "mk3-manifest-semantics-subagent-persistence";
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-subagent-persistence";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: persistence-agent
@@ -152,7 +152,7 @@ runtime:
 
 void test_tool_implementation_input_type_parses() {
     TEST("tool implementation.input_type parses");
-    fs::path root = fs::temp_directory_path() / "mk3-manifest-semantics-tool-input-type";
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-tool-input-type";
     fs::remove_all(root);
     writeFile(root / "tool.yml", R"YAML(kind: Tool
 name: writer
@@ -174,7 +174,7 @@ implementation:
 
 void test_builtin_tool_schemas_render_for_prompt_surface() {
     TEST("builtin tool schemas load for prompt surface");
-    fs::path root = fs::temp_directory_path() / "mk3-manifest-semantics-builtin-tools";
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-builtin-tools";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: builtin-schema-agent
@@ -210,7 +210,7 @@ import:
 
 void test_session_tools_do_not_autoload_without_manifest_import() {
     TEST("session tools do not autoload into fresh agent capability surface");
-    fs::path root = fs::temp_directory_path() / "mk3-manifest-semantics-session-tools";
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-session-tools";
     fs::remove_all(root);
     writeFile(root / "_session" / "tools.json", R"JSON([
   {
@@ -236,7 +236,7 @@ void test_session_tools_do_not_autoload_without_manifest_import() {
 
 void test_subagent_keeps_own_provider_and_model() {
     TEST("sub-agent keeps own cognitive_engine provider/model");
-    fs::path root = fs::temp_directory_path() / "mk3-manifest-semantics-subagent";
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-subagent";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: root-agent
@@ -274,7 +274,7 @@ cognitive_engine:
 
 void test_global_subagent_resolution_and_prompt_metadata() {
     TEST("global sub-agent import renders metadata");
-    fs::path root = fs::temp_directory_path() / "mk3-manifest-semantics-global-subagent";
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-global-subagent";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: root-agent
@@ -320,7 +320,7 @@ import:
 
 void test_sandbox_block_parses_full_surface() {
     TEST("sandbox: block parses gates + bind + files");
-    fs::path root = fs::temp_directory_path() / "mk3-manifest-semantics-sandbox";
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-sandbox";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: sandbox-agent
@@ -390,7 +390,7 @@ sandbox:
 
 void test_process_bind_materialize_symlinks() {
     TEST("process binds materialize as live symlinks");
-    fs::path root = fs::temp_directory_path() / "mk3-sandbox-bind-mat";
+    fs::path root = fs::temp_directory_path() / "leviathan-sandbox-bind-mat";
     fs::remove_all(root);
     fs::create_directories(root / "host-ctx");
     writeFile(root / "host-ctx" / "note.txt", "live\n");
@@ -418,7 +418,7 @@ void test_process_bind_materialize_symlinks() {
 
 void test_compaction_block_and_history_cap_every() {
     TEST("compaction: + max_turns_per_cycle parse and engine");
-    fs::path root = fs::temp_directory_path() / "mk3-compaction-parse";
+    fs::path root = fs::temp_directory_path() / "leviathan-compaction-parse";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: compact-agent
@@ -492,7 +492,7 @@ compaction:
 
 void test_import_files_remain_prompt_only() {
     TEST("import.files still loads as prompt modules (not sandbox binds)");
-    fs::path root = fs::temp_directory_path() / "mk3-import-files-prompt";
+    fs::path root = fs::temp_directory_path() / "leviathan-import-files-prompt";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: import-files-agent
@@ -517,7 +517,7 @@ import:
 
 void test_trim_peer_of_compaction() {
     TEST("trim: is a peer of compaction: and owns the tail");
-    fs::path root = fs::temp_directory_path() / "mk3-trim-peer";
+    fs::path root = fs::temp_directory_path() / "leviathan-trim-peer";
     fs::remove_all(root);
     writeFile(root / "agent.yml", R"YAML(kind: Agent
 name: trim-peer
@@ -572,7 +572,7 @@ void test_coder_trim_and_compaction_window() {
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
-    std::cout << "║   MK3 Manifest Semantics Tests           ║\n";
+    std::cout << "║   LEVIATHAN Manifest Semantics Tests           ║\n";
     std::cout << "╚══════════════════════════════════════════╝\n\n";
 
     test_context_section_wires_to_agent_config();

@@ -1,12 +1,12 @@
 #pragma once
 // Density tiers — borrowed from sbtui/gtui DESIGN discipline.
-// Cortex-local; inkcell stays dumb about layout policy.
+// Leviathan-local; inkcell stays dumb about layout policy.
 
 #include <algorithm>
 
 #include "inkcell/surface.hpp"
 
-namespace cortex::mk3::ui::layout {
+namespace leviathan::ui::layout {
 
 enum class DensityTier { Narrow, Standard, Wide };
 
@@ -66,4 +66,4 @@ inline ManifestLayout manifestLayoutFor(int frameW) {
     return L;
 }
 
-}  // namespace cortex::mk3::ui::layout
+}  // namespace leviathan::ui::layout

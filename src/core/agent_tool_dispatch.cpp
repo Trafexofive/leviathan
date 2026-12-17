@@ -15,7 +15,7 @@
 #include "dispatch.hpp"
 #include "../manifest/manifest_loader.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 Json::Value Agent::dispatchAskTool(const Json::Value& params) {
     const Json::Value norm = tools::normalizeAskParams(params);
@@ -157,7 +157,33 @@ Json::Value Agent::executeToolByName(const std::string& name, const Json::Value&
     return dispatchTool(act);
 }
 
-Json::Value Agent::dispatchTool(const protocol::ParsedAction& action) {
+void Agent::pushPartialToolResult(const std::string& id, const std::string& toolName,
+                                  const std::string& text) {
+    ProtocolResult pr;
+    pr.id = id;
+    pr.ok = true;
+    pr.summary = text;
+    pr.toolName = toolName;
+    pr.outputBytes = text.size();
+    pr.partial = true;
+    protocol_.mutate([&](std::vector<ProtocolEvent>& evs) {
+        for (auto it = evs.rbegin(); it != evs.rend(); ++it) {
+            if (it->kind == ProtocolEventKind::RESULT && it->result.partial &&
+                it->result.id == id) {
+                it->result.summary = text;
+                it->result.outputBytes = text.size();
+                return;
+            }
+        }
+        ProtocolEvent ev;
+        ev.kind = ProtocolEventKind::RESULT;
+        ev.result = pr;
+        evs.push_back(std::move(ev));
+    });
+}
+
+Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool streamLive,
+                                const std::function<void()>& nudge) {
     protocol::ParsedAction normalized = action;
     auto toolIt = tools_.find(action.name);
     if (action.type == protocol::ActionType::TOOL && toolIt != tools_.end() &&
@@ -284,23 +310,51 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action) {
         return fallback;
     };
 
+    // Live tool-output streaming: every chunk updates a partial RESULT event
+    // in place (same action id) so exec/list/grep/etc paint output as it runs.
+    std::string partialAccum;
+    tools::ToolStreamCallback streamCb;
+    if (streamLive) {
+        const std::string actionId = normalized.id;
+        const std::string toolName = normalized.name;
+        streamCb = [this, actionId, toolName, &partialAccum, nudge](
+                       const std::string& chunk, bool /*stderrStream*/) {
+            if (chunk.empty()) return;
+            partialAccum += chunk;
+            if (partialAccum.size() > 262144)  // cap live UI buffer (tail)
+                partialAccum.erase(0, partialAccum.size() - 262144);
+            this->pushPartialToolResult(actionId, toolName, partialAccum);
+            if (nudge) nudge();
+        };
+    }
+
     if (it != tools_.end()) {
         // For natives without a local callback, do NOT call execute() — it
         // returns "No callback registered". Route through ToolRegistry.
         const tools::Tool& local = it->second;
         if (local.isNative() && !local.isValid()) {
-            std::string raw = tools::dispatch(normalized.name, normalized.params);
+            const tools::Tool* regTool =
+                tools::ToolRegistry::instance().findTool(normalized.name);
+            std::string raw = regTool ? regTool->execute(normalized.params, streamCb)
+                                      : tools::dispatch(normalized.name, normalized.params);
             return parseToolJson(raw);
         }
-        std::string raw = local.execute(normalized.params);
+        std::string raw = local.execute(normalized.params, streamCb);
         // Recover if local execute still reports missing callback.
         if (raw.find("No callback registered for native tool") != std::string::npos) {
-            raw = tools::dispatch(normalized.name, normalized.params);
+            const tools::Tool* regTool =
+                tools::ToolRegistry::instance().findTool(normalized.name);
+            raw = regTool ? regTool->execute(normalized.params, streamCb)
+                          : tools::dispatch(normalized.name, normalized.params);
         }
         return parseToolJson(raw);
     }
 
     // Not in tools_ map (should have been gated earlier) — last-chance registry.
+    if (const tools::Tool* regTool =
+            tools::ToolRegistry::instance().findTool(normalized.name)) {
+        return parseToolJson(regTool->execute(normalized.params, streamCb));
+    }
     if (tools::ToolRegistry::instance().has(normalized.name)) {
         return parseToolJson(tools::dispatch(normalized.name, normalized.params));
     }
@@ -347,7 +401,7 @@ Json::Value Agent::executeScriptTool(const tools::Tool& tool, const Json::Value&
 
     auto now = std::chrono::steady_clock::now().time_since_epoch().count();
     fs::path tmpFile = fs::temp_directory_path() /
-                       ("cortex-tool-" + toolName + "-" + std::to_string(now) + ".json");
+                       ("leviathan-tool-" + toolName + "-" + std::to_string(now) + ".json");
     {
         std::ofstream tf(tmpFile);
         tf << paramsJson;
@@ -436,4 +490,4 @@ Json::Value Agent::executeScriptTool(const tools::Tool& tool, const Json::Value&
     return r;
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

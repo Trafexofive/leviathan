@@ -13,7 +13,7 @@
 #include "src/ui/scenes/workflow_scene.hpp"
 #include "src/ui/scenes/feed_scene.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 inline inkcell::App makeInkcellApp(const InkcellAppConfig &cfg,
                                    AgentBridge &bridge,
@@ -60,4 +60,4 @@ inline inkcell::App makeInkcellApp(const InkcellAppConfig &cfg,
         .initial_scene(startAtDashboard ? "main" : "agent");
     return app;
 }
-} // namespace cortex::mk3::ui
+} // namespace leviathan::ui

@@ -17,11 +17,11 @@
 #include "src/testing/scripted_provider.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::testing;
-using cortex::mk3::ui::ShellModel;
-using cortex::mk3::ui::TimelineKind;
-using cortex::mk3::ui::TimelineRow;
+using namespace leviathan;
+using namespace leviathan::testing;
+using leviathan::ui::ShellModel;
+using leviathan::ui::TimelineKind;
+using leviathan::ui::TimelineRow;
 namespace fs = std::filesystem;
 
 static int g_fail = 0;
@@ -45,7 +45,7 @@ static bool sameRow(const TimelineRow& a, const TimelineRow& b) {
 
 int main() {
     std::cout << "live == resume parity…\n";
-    char tmpl[] = "/tmp/cortexmk3-parXXXXXX";
+    char tmpl[] = "/tmp/leviathan-parXXXXXX";
     char* dir = ::mkdtemp(tmpl);
     assert(dir);
     auto prev = fs::current_path();

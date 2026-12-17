@@ -1,0 +1,76 @@
+# Example: offline heuristic run on this repo (2026-12-17)
+# cmd: python3 tools/discovery/subq_discover.py --task "fix slash completion arg parsing" --path . --offline --format tree
+
+PIN TREE — fix slash completion arg parsing
+root: /home/mlamkadm/repos/active/agent-lib-cpp | mode: offline | model: heuristic-v1
+selected 20 / 80 evaluated (870 scanned) | ~90,760 tokens | 363,012 bytes | budget: unlimited
+
+|-- src/
+|   |-- ui/
+|   |   |-- chat/
+|   |   |   |-- chat_command_catalog.hpp  [HIGH p=0.90] ~4,368 tok · 17.1KB — matched task terms: slash, completion, arg, parsing, co-located (same directory as related file)
+|   |   |   |-- chat_commands.hpp  [HIGH p=0.89] ~2,778 tok · 10.9KB — matched task terms: slash, completion, arg, co-located (same directory as related file)
+|   |   |   |-- ask_dialog_model.hpp  [MEDIUM p=0.63] ~3,201 tok · 12.5KB — matched task terms: completion, arg, parsing, co-located (same directory as related file)
+|   |   |   |-- chat_view.hpp  [MEDIUM p=0.63] ~18,789 tok · 73.4KB — matched task terms: slash, completion, arg, parsing, co-located (same directory as related file)
+|   |   |   |-- composer_extras.hpp  [MEDIUM p=0.57] ~1,255 tok · 4.9KB — matched task terms: slash, completion, co-located (same directory as related file)
+|   |   |   `-- chat_io.hpp  [MEDIUM p=0.57] ~2,010 tok · 7.9KB — matched task terms: slash, arg, co-located (same directory as related file)
+|   |   |-- components/
+|   |   |   `-- cmd_palette.hpp  [HIGH p=0.78] ~5,930 tok · 23.2KB — matched task terms: slash, completion
+|   |   `-- model/
+|   |       |-- inkcell_commands.hpp  [MEDIUM p=0.74] ~902 tok · 3.5KB — matched task terms: slash
+|   |       `-- command_model.hpp  [MEDIUM p=0.74] ~2,074 tok · 8.1KB — matched task terms: slash
+|   |-- protocol/
+|   |   |-- parser.cpp  [HIGH p=0.90] ~15,708 tok · 61.4KB — matched task terms: slash, completion, arg, parsing, co-located (same directory as related file)
+|   |   `-- parser.hpp  [HIGH p=0.89] ~2,142 tok · 8.4KB — matched task terms: completion, arg, parsing, co-located (same directory as related file)
+|   |-- cli/
+|   |   |-- commands.hpp  [HIGH p=0.89] ~6,893 tok · 26.9KB — matched task terms: slash, completion, arg, co-located (same directory as related file)
+|   |   |-- cli_types.hpp  [MEDIUM p=0.63] ~1,015 tok · 4.0KB — matched task terms: slash, completion, arg, co-located (same directory as related file)
+|   |   |-- options.hpp  [MEDIUM p=0.63] ~7,018 tok · 27.4KB — matched task terms: slash, completion, arg, parsing, co-located (same directory as related file)
+|   |   `-- cli_flags.hpp  [MEDIUM p=0.57] ~3,812 tok · 14.9KB — matched task terms: arg, parsing, co-located (same directory as related file)
+|   `-- testing/
+|       |-- parser_test.cpp  [HIGH p=0.77] ~9,635 tok · 37.6KB — matched task terms: slash, completion, arg, parsing
+|       |-- parser_debug.cpp  [MEDIUM p=0.66] ~574 tok · 2.2KB — matched task terms: parsing
+|       `-- completion_policy_test.cpp  [MEDIUM p=0.66] ~2,495 tok · 9.7KB — matched task terms: completion
+|-- tools/
+|   `-- discovery/
+|       `-- examples/
+|           `-- example_slash_completion_pin_tree.txt  [MEDIUM p=0.74] ~46 tok · 0.2KB — matched task terms: slash, completion, arg, parsing
+`-- tests/
+    `-- real-scenarios/
+        `-- fixtures/
+            `-- harness-project/
+                `-- config/
+                    `-- staging/
+                        `-- agents/
+                            `-- decoupler/
+                                `-- agents/
+                                    `-- reviewer/
+                                        `-- tools/
+                                            `-- diff-analyze/
+                                                `-- src/
+                                                    `-- diff/
+                                                        `-- parser.py  [MEDIUM p=0.66] ~115 tok · 0.4KB — matched task terms: parsing
+
+Recommended pin order (budget: unlimited):
+   1. [HIGH  ] src/ui/chat/chat_command_catalog.hpp (~4,368 tok, cumulative ~4,368)
+   2. [HIGH  ] src/protocol/parser.cpp (~15,708 tok, cumulative ~20,076)
+   3. [HIGH  ] src/protocol/parser.hpp (~2,142 tok, cumulative ~22,218)
+   4. [HIGH  ] src/ui/chat/chat_commands.hpp (~2,778 tok, cumulative ~24,996)
+   5. [HIGH  ] src/cli/commands.hpp (~6,893 tok, cumulative ~31,889)
+   6. [HIGH  ] src/ui/components/cmd_palette.hpp (~5,930 tok, cumulative ~37,819)
+   7. [HIGH  ] src/testing/parser_test.cpp (~9,635 tok, cumulative ~47,454)
+   8. [MEDIUM] tools/discovery/examples/example_slash_completion_pin_tree.txt (~46 tok, cumulative ~47,500)
+   9. [MEDIUM] src/ui/model/inkcell_commands.hpp (~902 tok, cumulative ~48,402)
+  10. [MEDIUM] src/ui/model/command_model.hpp (~2,074 tok, cumulative ~50,476)
+  11. [MEDIUM] tests/real-scenarios/fixtures/harness-project/config/staging/agents/decoupler/agents/reviewer/tools/diff-analyze/src/diff/parser.py (~115 tok, cumulative ~50,591)
+  12. [MEDIUM] src/testing/parser_debug.cpp (~574 tok, cumulative ~51,165)
+  13. [MEDIUM] src/testing/completion_policy_test.cpp (~2,495 tok, cumulative ~53,660)
+  14. [MEDIUM] src/cli/cli_types.hpp (~1,015 tok, cumulative ~54,675)
+  15. [MEDIUM] src/ui/chat/ask_dialog_model.hpp (~3,201 tok, cumulative ~57,876)
+  16. [MEDIUM] src/cli/options.hpp (~7,018 tok, cumulative ~64,894)
+  17. [MEDIUM] src/ui/chat/chat_view.hpp (~18,789 tok, cumulative ~83,683)
+  18. [MEDIUM] src/ui/chat/composer_extras.hpp (~1,255 tok, cumulative ~84,938)
+  19. [MEDIUM] src/ui/chat/chat_io.hpp (~2,010 tok, cumulative ~86,948)
+  20. [MEDIUM] src/cli/cli_flags.hpp (~3,812 tok, cumulative ~90,760)
+Root dirs: src/ui/chat, src/protocol, src/cli, src/ui/components, src/testing, tools/discovery/examples, src/ui/model, tests/real-scenarios/fixtures/harness-project/config/staging/agents/decoupler/agents/reviewer/tools/diff-analyze/src/diff
+Total pin estimate: ~90,760 tokens (363,012 bytes, 20 files)

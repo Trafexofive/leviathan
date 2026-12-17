@@ -15,9 +15,9 @@
 #include "inkcell/style.hpp"
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 inline constexpr int64_t kDefaultToastLifetimeMs = 4000;
 
@@ -179,4 +179,4 @@ inline int drawNotificationToasts(inkcell::Surface& surface, inkcell::Rect area,
 // Kept as no-op so call sites compile until removed.
 inline void drawNoticeToast(inkcell::Surface&, inkcell::Rect, const std::string&) {}
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

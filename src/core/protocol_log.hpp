@@ -8,7 +8,7 @@
 
 #include "../protocol/events.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 struct ProtocolLog {
     void clear() {
@@ -72,4 +72,4 @@ private:
     std::vector<size_t> exchangeStarts_;
 };
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

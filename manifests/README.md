@@ -7,7 +7,7 @@
 | `manifests/` | **PROD / std global registry** — auto-discovered by the hub, name-resolvable |
 | `config/` | **DEV / MVP / experiments** — not auto-hubbed; promote into `manifests/` when battle-tested |
 
-Inkcell is a separate terminal primitive kit. Cortex UI chrome lives in `src/ui/{assets,components}/`.
+Inkcell is a separate terminal primitive kit. Leviathan UI chrome lives in `src/ui/{assets,components}/`.
 
 ## Layout
 
@@ -43,7 +43,7 @@ runtime:
   max_iterations: N
   history_cap: N
   mode: normal            # normal | autonomous
-  # dev_mode: true        # live dumps → ~/.cortex/dev/<session>/
+  # dev_mode: true        # live dumps → ~/.leviathan/dev/<session>/
   subagents:
     persistence: session  # when children exist
 ```

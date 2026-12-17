@@ -8,7 +8,7 @@
 #include "src/core/agent.hpp"
 #include "src/ui/model/timeline_model.hpp"
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 inline Agent* resolveAgentPath(Agent* root, const AgentPath& path) {
     if (!root) return nullptr;
@@ -38,4 +38,4 @@ bool pathExists(const AgentPath& path, ChildExistsFn childExists) {
     return true;
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

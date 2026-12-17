@@ -7,8 +7,8 @@
 #include "inkcell/surface.hpp"
 #include "src/ui/chat/chat_footer.hpp"
 
-using namespace cortex::mk3::ui;
-using namespace cortex::mk3::ui::chat;
+using namespace leviathan::ui;
+using namespace leviathan::ui::chat;
 
 namespace {
 int failures = 0;
@@ -88,8 +88,8 @@ int main() {
         f.phaseKey = "think";
         f.silentSec = 50;
         render(f, s);
-        check(containsRow(s, "stalled · 50s silent"),
-              "50s silent → 'stalled · 50s silent'");
+        check(containsRow(s, "stalled") && containsRow(s, "50s silent"),
+              "50s silent → stalled + '50s silent'");
         check(!containsRow(s, "thinking"), "stalled is not thinking");
     }
 

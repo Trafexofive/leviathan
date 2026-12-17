@@ -6,11 +6,11 @@
 
 #include "src/cli/options.hpp"
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 static int cmdServe(const CliConfig& cli) {
-    std::cout << "Server mode — use cortex-mk3-server binary instead.\n";
-    std::cout << "  cortex-mk3-server --host " << cli.serverHost << " --port " << cli.serverPort
+    std::cout << "Server mode — use leviathan-server binary instead.\n";
+    std::cout << "  leviathan-server --host " << cli.serverHost << " --port " << cli.serverPort
               << " --threads " << cli.serverThreads;
     if (!cli.serverApiKey.empty())
         std::cout << " --api-key " << cli.serverApiKey;
@@ -20,4 +20,4 @@ static int cmdServe(const CliConfig& cli) {
     return 1;
 }
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

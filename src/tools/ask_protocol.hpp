@@ -6,7 +6,7 @@
 
 #include <string>
 
-namespace cortex::mk3::tools {
+namespace leviathan::tools {
 
 // Canonical params: title, message, cards[], timeout_sec.
 // Legacy aliases accepted once here: question/prompt → title,
@@ -69,4 +69,4 @@ inline Json::Value askResult(bool success, bool cancelled, bool timedOut,
     return out;
 }
 
-}  // namespace cortex::mk3::tools
+}  // namespace leviathan::tools

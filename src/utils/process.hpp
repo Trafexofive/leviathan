@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::process {
+namespace leviathan::process {
 
 struct Spec {
     bool shell = false;
@@ -39,4 +39,4 @@ struct Result {
 
 Result run(const Spec& spec);
 
-}  // namespace cortex::mk3::process
+}  // namespace leviathan::process

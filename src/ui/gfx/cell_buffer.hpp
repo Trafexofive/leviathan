@@ -8,7 +8,7 @@
 
 #include "inkcell/style.hpp"
 
-namespace cortex::mk3::ui::gfx {
+namespace leviathan::ui::gfx {
 
 struct CellPx {
     std::string glyph = " ";  // UTF-8, usually 1 display column
@@ -65,4 +65,4 @@ struct BakeKeyHash {
     }
 };
 
-}  // namespace cortex::mk3::ui::gfx
+}  // namespace leviathan::ui::gfx

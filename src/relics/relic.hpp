@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Relic Abstract Base Class
+// agent-lib-LEVIATHAN — Relic Abstract Base Class
 // Single-responsibility: a Relic is a named service endpoint with standard
 // request/response semantics. Concrete relics implement specific backends
 // (session journal, state checkpoint, HTTP proxy, Docker containers).
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::relics {
+namespace leviathan::relics {
 
 // ── Relic result ──
 struct RelicResult {
@@ -96,4 +96,4 @@ inline RelicResult relicResultFromJson(const std::string& jsonStr) {
     return res;
 }
 
-}  // namespace cortex::mk3::relics
+}  // namespace leviathan::relics

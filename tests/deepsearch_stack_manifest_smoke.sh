@@ -6,7 +6,7 @@ cd "$ROOT"
 
 MANIFEST="config/staging/agents/deepsearch-stack/agent.yml"
 
-./cortex-mk3 --manifest "$MANIFEST" --dry-run >/tmp/dss-module-dry-run.out
+./leviathan --manifest "$MANIFEST" --dry-run >/tmp/dss-module-dry-run.out
 
 python3 config/staging/agents/deepsearch-stack/tools/dss_health/src/main.py '{"checks":["health","warehouse_stats"]}' >/tmp/dss-health-tool.json
 python3 -m json.tool /tmp/dss-health-tool.json >/dev/null

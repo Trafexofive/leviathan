@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — GenericOpenAI Provider
+// agent-lib-LEVIATHAN — GenericOpenAI Provider
 // ONE implementation for all OpenAI-compatible APIs.
 // DeepSeek, OpenRouter, Groq, Together, Fireworks, Zen, NVIDIA — all here.
 // No more 18 separate classes. Just configs.
@@ -23,7 +23,7 @@
 
 #include "../core/provider.hpp"
 
-namespace cortex::mk3::providers {
+namespace leviathan::providers {
 
 // ---------------------------------------------------------------------------
 // Provider preset — just a config struct, no code duplication
@@ -69,7 +69,7 @@ struct OpenAIProviderConfig {
             const char* home = std::getenv("HOME");
             if (home && home[0]) {
                 // First-class pi auth store. `pi /login openai-codex` refreshes
-                // and persists credentials here; Cortex should reuse that
+                // and persists credentials here; Leviathan should reuse that
                 // working credential instead of an older ~/.codex token.
                 {
                     std::ifstream f(std::string(home) + "/.pi/agent/auth.json");
@@ -329,6 +329,10 @@ class GenericOpenAIClient : public ILlmProvider {
         // >0 = abort if zero bytes arrive for this many seconds.
         int stallTimeoutSec = 0;
         std::atomic<bool>* abortFlag = nullptr;
+        long long promptTokens = 0;
+        long long completionTokens = 0;
+        long long cachedTokens = 0;
+        long long totalTokens = 0;
     };
 
     mutable StreamStats lastStats_;
@@ -357,7 +361,7 @@ inline OpenAIProviderConfig deepseekConfig() {
             "",
             "deepseek-chat",
             {
-                {"X-Title", "Cortex-MK3"},
+                {"X-Title", "Leviathan-LEVIATHAN"},
             },
             true,
             true,
@@ -376,8 +380,8 @@ inline OpenAIProviderConfig openrouterConfig() {
             "",
             "google/gemma-4-31b-it:free",
             {
-                {"HTTP-Referer", "https://github.com/Cortex-Prime-MK1"},
-                {"X-Title", "Cortex-MK3"},
+                {"HTTP-Referer", "https://github.com/Trafexofive/leviathan"},
+                {"X-Title", "Leviathan-LEVIATHAN"},
             },
             true,
             false,  // OpenRouter is model-specific; direct runs omit top_k unless /models says it
@@ -419,7 +423,7 @@ inline OpenAIProviderConfig xaiConfig() {
             "",
             "grok-4.5",
             {
-                {"X-Title", "Cortex-MK3"},
+                {"X-Title", "Leviathan-LEVIATHAN"},
             },
             true,
             false,
@@ -466,8 +470,8 @@ inline OpenAIProviderConfig zenConfig() {
             "public",
             "deepseek-v4.1-flash-free",
             {
-                {"X-Title", "Cortex-MK3"},
-                {"HTTP-Referer", "https://github.com/Cortex-Prime-MK1"},
+                {"X-Title", "Leviathan-LEVIATHAN"},
+                {"HTTP-Referer", "https://github.com/Trafexofive/leviathan"},
             },
             true,
             false,  // supportsTopK — opencode upstream rejects top_k
@@ -488,14 +492,36 @@ inline OpenAIProviderConfig opencodeGoConfig() {
             "",
             "deepseek-v4.1-flash",
             {
-                {"X-Title", "Cortex-MK3"},
-                {"HTTP-Referer", "https://github.com/Cortex-Prime-MK1"},
+                {"X-Title", "Leviathan-LEVIATHAN"},
+                {"HTTP-Referer", "https://github.com/Trafexofive/leviathan"},
             },
             true,
             false,  // supportsTopK — opencode upstream rejects top_k (unsupported_parameter)
             "/chat/completions",
             "/models",
             "high",
+            65536,
+            "chat-completions"};
+}
+
+// SubQ — Subquadratic Savant 4M-context chat model (Contextmaxxing).
+// API: https://api.subq.ai/v1, key: SUBQ_API_KEY. Savant requires temperature
+// 1 (or omitted; enforced in buildRequestBody) and rejects reasoning_effort=none.
+inline OpenAIProviderConfig subqConfig() {
+    return {"subq",
+            "https://api.subq.ai/v1",
+            "SUBQ_API_KEY",
+            "",
+            "subq-savant-1.4",
+            {
+                {"X-Title", "Leviathan-LEVIATHAN"},
+                {"HTTP-Referer", "https://github.com/Trafexofive/leviathan"},
+            },
+            true,
+            false,  // supportsTopK — SubQ rejects top_k
+            "/chat/completions",
+            "/models",
+            "",
             65536,
             "chat-completions"};
 }
@@ -675,4 +701,4 @@ inline OpenAIProviderConfig llamacppConfig() {
             "chat-completions"};
 }
 
-}  // namespace cortex::mk3::providers
+}  // namespace leviathan::providers

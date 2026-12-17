@@ -1,4 +1,4 @@
-# Cortex UI layout (inkcell product)
+# Leviathan UI layout (inkcell product)
 
 Convention target: `libs/inkcell/examples/inkcell-tetris/src/` and aart.
 
@@ -10,7 +10,7 @@ src/ui/
   components/   reusable chrome (pills, palette, chips, workflow widgets)
   chat/         transcript / composer / ask / footer (chat-domain, not generic widgets)
   model/        state, reducers, timeline, dashboard — no Surface draws
-  theme/        Cortex theme pack (product-local; not inkcell catalog)
+  theme/        Leviathan theme pack (product-local; not inkcell catalog)
   gfx/          field-raster, shaders, blit cache
   layout/       density + page geometry
   bridge/       Agent ↔ UI events (ask, protocol)

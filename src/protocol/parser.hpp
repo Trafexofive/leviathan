@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Streaming Protocol Parser
+// agent-lib-LEVIATHAN — Streaming Protocol Parser
 // XML-based: <action>, <response>, <thought>, <result>
 // Leaner than MK2 but same protocol semantics.
 // =============================================================================
@@ -18,7 +18,7 @@
 
 #include "../core/types.hpp"
 
-namespace cortex::mk3::protocol {
+namespace leviathan::protocol {
 
 // ---------------------------------------------------------------------------
 // Action types
@@ -185,6 +185,7 @@ class Parser {
     // At most one incomplete action while its body streams — stable id for UI card.
     bool hasProvisionalAction_ = false;
     std::string provisionalActionId_;
+    size_t provisionalBodySent_ = 0;  // live action-body streaming watermark
 
     // Results
     std::map<std::string, Json::Value> results_;
@@ -214,4 +215,4 @@ class Parser {
     int idCounter_ = 0;
 };
 
-}  // namespace cortex::mk3::protocol
+}  // namespace leviathan::protocol

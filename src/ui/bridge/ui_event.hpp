@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// Cortex MK3 — inkcell UI event contract
+// Leviathan LEVIATHAN — inkcell UI event contract
 // =============================================================================
 
 #include <json/json.h>
@@ -11,7 +11,7 @@
 
 #include "src/protocol/events.hpp"  // ProtocolEvent — no Agent runtime
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 enum class UiEventKind {
     Token,
@@ -124,4 +124,4 @@ struct UiSnapshot {
     bool running = false;
 };
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

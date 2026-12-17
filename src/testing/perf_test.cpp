@@ -10,9 +10,9 @@
 #include "src/ui/chat/chat_view.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::protocol;
-using namespace cortex::mk3::ui;
+using namespace leviathan;
+using namespace leviathan::protocol;
+using namespace leviathan::ui;
 
 namespace {
 int failures = 0;
@@ -72,7 +72,7 @@ void cached_transcript_render_budget() {
     std::vector<std::string> transcript;
     transcript.reserve(3000);
     for (int i = 0; i < 1000; ++i) {
-        transcript.push_back(i % 2 == 0 ? "  CORTEX" : "  TOOL  read  #r");
+        transcript.push_back(i % 2 == 0 ? "  LEVIATHAN" : "  TOOL  read  #r");
         transcript.push_back("    representative wrapped transcript body " + std::to_string(i));
         transcript.push_back("");
     }
@@ -145,7 +145,7 @@ void async_timeline_commit_budget() {
     // Non-blocking enqueue: UI thread must return immediately; flush may block.
     namespace fs = std::filesystem;
     auto dir = fs::temp_directory_path() /
-               ("mk3-perf-async-" +
+               ("leviathan-perf-async-" +
                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(dir);
     session::SessionManager sm(dir.string());
@@ -307,7 +307,7 @@ void incremental_projection_stream_budget() {
 }  // namespace
 
 int main() {
-    std::cout << "Cortex performance regression gates\n";
+    std::cout << "Leviathan performance regression gates\n";
     parser_response_stream_budget();
     parser_action_stream_budget();
     reducer_batch_budget();

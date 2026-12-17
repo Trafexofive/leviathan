@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-harness-compliance.py — Test MK3 harness protocol compliance across providers/models.
+harness-compliance.py — Test LEVIATHAN harness protocol compliance across providers/models.
 
 Checks whether models emit correct XML protocol tags when given a harness prompt:
   - Rf✅ = <response final="true">  (fully compliant)
@@ -30,7 +30,7 @@ except ImportError:
     print("ERROR: httpx required. pip install httpx", file=sys.stderr)
     sys.exit(1)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]  # agent-lib-MK3/
+PROJECT_ROOT = Path(__file__).resolve().parents[1]  # agent-lib-LEVIATHAN/
 # Harnesses live under manifests/ (global surface). Legacy config/harness/ is gone.
 HARNESS_DIR = PROJECT_ROOT / "manifests" / "harness"
 SYSTEM_PROMPT_TEMPLATE = PROJECT_ROOT / "manifests" / "harness" / "system-prompt-template.txt"
@@ -139,10 +139,10 @@ def classify_output(text: str, expect: str = "final_response") -> dict:
 
 # ─── System prompt builder ─────────────────────────────────────────────────
 
-def build_system_prompt(harness_text: str, mk3_mode: bool = False) -> str:
-    """Build the system prompt. If mk3_mode=True, wrap the harness in the real
-    cortex-mk3 system prompt template (with persona, tools, feeds)."""
-    if not mk3_mode:
+def build_system_prompt(harness_text: str, leviathan_mode: bool = False) -> str:
+    """Build the system prompt. If leviathan_mode=True, wrap the harness in the real
+    leviathan system prompt template (with persona, tools, feeds)."""
+    if not leviathan_mode:
         return harness_text
 
     if not SYSTEM_PROMPT_TEMPLATE.exists():
@@ -199,8 +199,8 @@ def call_model(provider: str, model_id: str, harness_text: str, user_prompt: str
         "Content-Type": "application/json",
     }
     if provider == "openrouter":
-        headers["HTTP-Referer"] = "https://cortex-prime.local"
-        headers["X-Title"] = "Cortex MK3 Compliance Test"
+        headers["HTTP-Referer"] = "https://leviathan-prime.local"
+        headers["X-Title"] = "Leviathan LEVIATHAN Compliance Test"
 
     url = f"{prov['base_url']}/chat/completions"
 
@@ -254,10 +254,10 @@ def call_model(provider: str, model_id: str, harness_text: str, user_prompt: str
 
 # ─── Runner ───────────────────────────────────────────────────────────────
 
-def run_test(harness_path: Path, model_key: str, prompt: dict, mk3_mode: bool = False) -> dict:
+def run_test(harness_path: Path, model_key: str, prompt: dict, leviathan_mode: bool = False) -> dict:
     """Run a single test: harness + model + prompt."""
     harness_text = harness_path.read_text()
-    system_prompt = build_system_prompt(harness_text, mk3_mode=mk3_mode)
+    system_prompt = build_system_prompt(harness_text, leviathan_mode=leviathan_mode)
     model_def = MODELS[model_key]
     provider = model_def["provider"]
     model_id = model_def["model"]
@@ -296,7 +296,7 @@ def format_result(r: dict) -> str:
 # ─── Main ─────────────────────────────────────────────────────────────────
 
 def main():
-    ap = argparse.ArgumentParser(description="MK3 harness compliance test")
+    ap = argparse.ArgumentParser(description="LEVIATHAN harness compliance test")
     ap.add_argument("--harness", type=Path, default=None,
                     help="Single harness file to test (default: default.md)")
     ap.add_argument("--all-harnesses", action="store_true",
@@ -313,8 +313,8 @@ def main():
                     help="Repeat each test N times for stability")
     ap.add_argument("--delay", type=float, default=2.0,
                     help="Delay between API calls in seconds (rate limiting)")
-    ap.add_argument("--mk3", action="store_true",
-                    help="Wrap harness in full cortex-mk3 system prompt (persona + tools + feeds)")
+    ap.add_argument("--leviathan", action="store_true",
+                    help="Wrap harness in full leviathan system prompt (persona + tools + feeds)")
     args = ap.parse_args()
 
     # Resolve harness files
@@ -364,7 +364,7 @@ def main():
             for prompt in test_prompts:
                 for run_idx in range(args.repeat):
                     label = f"[{run_idx+1}/{args.repeat}]" if args.repeat > 1 else ""
-                    result = run_test(harness_path, model_key, prompt, mk3_mode=args.mk3)
+                    result = run_test(harness_path, model_key, prompt, leviathan_mode=args.leviathan)
                     result["run_idx"] = run_idx
                     all_results.append(result)
                     print(format_result(result) + (f" {label}" if label else ""))

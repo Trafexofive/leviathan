@@ -15,7 +15,7 @@
 
 extern char** environ;
 
-namespace cortex::mk3::process {
+namespace leviathan::process {
 
 static bool setNonblocking(int fd) {
     int flags = fcntl(fd, F_GETFL, 0);
@@ -228,4 +228,4 @@ Result run(const Spec& spec) {
     return result;
 }
 
-}  // namespace cortex::mk3::process
+}  // namespace leviathan::process

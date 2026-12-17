@@ -6,7 +6,7 @@
 #include <sstream>
 #include <vector>
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 inline void ShellModel::appendNotice(const std::string& title, const std::vector<std::string>& lines) {
     TimelineRow row;
@@ -145,4 +145,4 @@ inline bool ShellModel::submitComposer() {
     return true;
 }
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

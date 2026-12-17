@@ -5,6 +5,6 @@
 
 int main() {
     std::cout << "docker-relic-test\n";
-    cortex::mk3::tests::DockerRelicTest test;
+    leviathan::tests::DockerRelicTest test;
     return test.run() ? 0 : 1;
 }

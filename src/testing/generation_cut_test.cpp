@@ -10,7 +10,7 @@
 #include "src/core/types.hpp"
 #include "src/tools/tool.hpp"
 
-using namespace cortex::mk3;
+using namespace leviathan;
 
 static int passed = 0, failed = 0;
 

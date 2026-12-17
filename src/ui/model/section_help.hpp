@@ -5,7 +5,7 @@
 // active view (Month / Week / Daily / Tasks ...). That is the point — help is
 // only useful if it describes where the operator actually is.
 //
-// Cortex covered chat with its own registry, but the hub had no help at all and
+// Leviathan covered chat with its own registry, but the hub had no help at all and
 // the chat card listed unrelated commands. This builds a registry per surface
 // from the keys the handlers really implement, so the card cannot drift into
 // documentation of features that do not exist.
@@ -16,7 +16,7 @@
 #include "inkcell/input/command.hpp"
 #include "src/ui/model/dashboard_model.hpp"
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 inline void addHelp(inkcell::CommandRegistry& reg, const char* category, const char* key,
                     const char* title, const char* description = "") {
@@ -71,6 +71,8 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
             addHelp(reg, "THIS VIEW", "j/k", "Move", "session rows");
             addHelp(reg, "THIS VIEW", "Enter", "Resume", "load the selected session");
             addHelp(reg, "THIS VIEW", "n", "New", "arm a new session");
+            addHelp(reg, "THIS VIEW", "r", "Rename", "edit the session display name");
+            addHelp(reg, "THIS VIEW", "i", "Describe", "edit the session description");
             addHelp(reg, "THIS VIEW", "f", "Fork", "copy the session and continue");
             addHelp(reg, "THIS VIEW", "d", "Delete", "remove the session record");
             addHelp(reg, "THIS VIEW", "e", "Export", "write the session out");
@@ -81,24 +83,30 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
             break;
         case DashboardSection::Manifests:
             addHelp(reg, "THIS VIEW", "j/k", "Move", "manifest rows");
-            addHelp(reg, "THIS VIEW", "Enter", "Open", "launch agent / page");
-            addHelp(reg, "THIS VIEW", "Tab", "Canvas", "toggle workflow canvas focus");
-            addHelp(reg, "THIS VIEW", "r", "Resume", "resume last workflow");
-            addHelp(reg, "THIS VIEW", ".", "Frame", "fit canvas to selection");
-            addHelp(reg, "THIS VIEW", "[ ]", "Node", "step canvas node");
+            addHelp(reg, "THIS VIEW", "Enter", "Open", "launch agent / open page");
             addHelp(reg, "THIS VIEW", "0-9", "Facet", "filter by kind");
             addHelp(reg, "THIS VIEW", "/", "Filter", "search manifests");
+            addHelp(reg, "THIS VIEW", "v", "Tree", "nested ownership view (on by default)");
+            addHelp(reg, "THIS VIEW", "a", "All", "back to all manifests");
+            addHelp(reg, "THIS VIEW", "R", "Reload", "re-scan manifests");
             break;
         case DashboardSection::Workflows:
             addHelp(reg, "THIS VIEW", "j/k", "Move", "workflow rows");
             addHelp(reg, "THIS VIEW", "Enter", "Open", "workflow page");
-            addHelp(reg, "THIS VIEW", "x", "Cancel", "stop the running workflow");
+            addHelp(reg, "THIS VIEW", "r", "Resume", "resume last workflow");
             break;
         case DashboardSection::Tools:
+            addHelp(reg, "THIS VIEW", "j/k", "Move", "tool rows");
+            addHelp(reg, "THIS VIEW", "Enter", "Open", "tool page");
+            addHelp(reg, "THIS VIEW", "v", "Tree", "nested ownership view");
+            addHelp(reg, "THIS VIEW", "a", "All", "back to all manifests");
+            break;
         case DashboardSection::Relics:
-            addHelp(reg, "THIS VIEW", "j/k", "Move", "entry rows");
-            addHelp(reg, "THIS VIEW", "Enter", "Open", "entry page");
-            addHelp(reg, "THIS VIEW", "/", "Filter", "search entries");
+            addHelp(reg, "THIS VIEW", "j/k", "Move", "relic rows");
+            addHelp(reg, "THIS VIEW", "Enter", "Open", "relic page");
+            addHelp(reg, "THIS VIEW", "p", "Probe", "probe relic health");
+            addHelp(reg, "THIS VIEW", "v", "Tree", "nested ownership view");
+            addHelp(reg, "THIS VIEW", "a", "All", "back to all manifests");
             break;
         case DashboardSection::Settings:
             addHelp(reg, "THIS VIEW", "j/k", "Sections", "walk LOOK/CHAT/CHROME/...");
@@ -114,4 +122,4 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
     return reg;
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

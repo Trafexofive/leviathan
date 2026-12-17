@@ -16,7 +16,7 @@
 #include "src/relics/reliquary.hpp"
 #include "src/relics/docker_dispatcher.hpp"
 
-namespace cortex::mk3::tests {
+namespace leviathan::tests {
 namespace fs = std::filesystem;
 
 struct DockerRelicTest {
@@ -159,7 +159,7 @@ struct DockerRelicTest {
 
     // ── Test: Reliquary unified registry dispatches to registered Relics ──
     void testReliquaryRegistry() {
-        using namespace cortex::mk3::relics;
+        using namespace leviathan::relics;
 
         // Mock Relic implementation for testing.
         struct MockRelic : public Relic {
@@ -231,7 +231,7 @@ struct DockerRelicTest {
 
     // ── Test: DockerRelicDef parser uses ManifestYaml (handles real-world quirks) ──
     void testDockerRelicYamlParserRobust() {
-        using namespace cortex::mk3::relics;
+        using namespace leviathan::relics;
         namespace fs = std::filesystem;
 
         // Standalone relic dir with edge-case YAML: quoted strings, comments
@@ -281,4 +281,4 @@ struct DockerRelicTest {
     }
 };
 
-}  // namespace cortex::mk3::tests
+}  // namespace leviathan::tests

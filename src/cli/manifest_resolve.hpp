@@ -9,7 +9,7 @@
 #include "src/cli/cli_types.hpp"
 #include "src/manifest/agent_catalog.hpp"
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 // ═══════════════════════════════════════════════════════════════════════
 // Bare -m / --manifest: defer to the inkcell app's manifest browser
@@ -24,9 +24,9 @@ static bool resolveCliManifest(CliConfig& cli) {
                 for (const auto& [root, source] : catalog::manifestsSearchRoots(cli.manifestDir))
                     std::cerr << "  [" << source << "] " << root << "\n";
                 std::cerr << "\nInstall:\n"
-                             "  $CORTEX_HOME/manifests/agents/<name>/agent.yml\n"
-                             "  ~/.config/cortex/manifests/agents/<name>/agent.yml\n"
-                             "List: cortex-mk3 list --agents\n";
+                             "  $LEVIATHAN_HOME/manifests/agents/<name>/agent.yml\n"
+                             "  ~/.config/leviathan/manifests/agents/<name>/agent.yml\n"
+                             "List: leviathan list --agents\n";
             } else {
                 std::cerr << "Agents (" << agents.size()
                           << ") under manifests/ — re-run with -m <name> or a TTY:\n\n";
@@ -62,4 +62,4 @@ static bool resolveCliManifest(CliConfig& cli) {
     return true;
 }
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

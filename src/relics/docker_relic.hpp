@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — DockerManagedRelic: a Relic backed by a Docker-managed
+// agent-lib-LEVIATHAN — DockerManagedRelic: a Relic backed by a Docker-managed
 // HTTP-fronted service.
 //
 // A DockerManagedRelic wraps a DockerRelicDef (loaded from relic.yml) and
@@ -25,7 +25,7 @@
 #include "docker_dispatcher.hpp"
 #include "relic.hpp"
 
-namespace cortex::mk3::relics {
+namespace leviathan::relics {
 
 class DockerManagedRelic : public Relic {
    public:
@@ -204,4 +204,4 @@ inline std::shared_ptr<Relic> loadDockerRelicFromDir(const std::string& relicDir
     return std::make_shared<DockerManagedRelic>(std::move(def));
 }
 
-}  // namespace cortex::mk3::relics
+}  // namespace leviathan::relics

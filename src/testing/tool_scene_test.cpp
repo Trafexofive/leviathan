@@ -9,8 +9,8 @@
 
 #include "src/ui/scenes/tool_scene.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::ui;
+using namespace leviathan;
+using namespace leviathan::ui;
 
 namespace {
 int failures = 0;
@@ -41,7 +41,7 @@ std::string surfaceText(const inkcell::Surface& surface) {
 }
 
 std::string writeManifest() {
-    const std::string dir = "/tmp/mk3-toolscene-smoke";
+    const std::string dir = "/tmp/leviathan-toolscene-smoke";
     ::system(("mkdir -p " + dir).c_str());
     const std::string path = dir + "/tool.yml";
     std::ofstream f(path);

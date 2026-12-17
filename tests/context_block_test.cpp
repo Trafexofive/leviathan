@@ -5,7 +5,7 @@
 #include "../src/providers/factory.hpp"
 
 int main() {
-    using namespace cortex::mk3;
+    using namespace leviathan;
 
     // Load the default agent manifest
     auto cfg = ManifestLoader::loadAgentConfig("manifests/agents/default/agent.yml");

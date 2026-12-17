@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 inline std::vector<TimelineRow> rowsFromAgent(Agent* agent) {
     std::vector<TimelineRow> out;
@@ -579,12 +579,13 @@ inline void ShellModel::clearTranscript() {
 
 
 // ── Manifest page ring (Ctrl-J/K) ────────────────────────────────────
-// Pages for the ACTIVE agent manifest: Chat, then owned Workflows, Tools,
-// Relics, Feeds (each in catalog order). Built lazily from catalog
-// ownership; cached per activeManifestPath. Builtin name-only imports with
-// no manifestCounterpart on disk are skipped (nothing to page to).
+// One page per manifest KIND owned by the active agent — Chat, Workflows,
+// Tools, Relics, Feeds — never one page per manifest instance. Each kind
+// page is a browser of the owned instances; Enter opens the instance,
+// Backspace returns to the kind list.
 inline void ShellModel::buildManifestPages() {
     manifestPages.clear();
+    manifestKindItems.clear();
     const std::string agentPath = activeManifestPath;
     ManifestPageRef chat;
     chat.kind = "chat";
@@ -604,19 +605,18 @@ inline void ShellModel::buildManifestPages() {
             break;
         }
     }
-    std::set<std::string> seen;
-    auto addPage = [&](const std::string& kind, const std::string& path,
+    std::map<std::string, std::set<std::string>> seenPaths;
+    auto addItem = [&](const std::string& kind, const std::string& path,
                        const std::string& name) {
-        if (path.empty() || !seen.insert(path).second) return;
+        if (path.empty()) return;
+        if (!seenPaths[kind].insert(catalog::absPath(path)).second) return;
         ManifestPageRef pg;
         pg.kind = kind;
         pg.path = path;
         pg.name = name.empty() ? std::filesystem::path(path).parent_path().filename().string()
                                : name;
-        manifestPages.push_back(std::move(pg));
+        manifestKindItems[kind].push_back(std::move(pg));
     };
-
-    // Owned workflows on disk (workflows/ dir) even when not import-listed.
     std::string relDir;
     {
         auto p = std::filesystem::path(wantAbs);
@@ -627,20 +627,66 @@ inline void ShellModel::buildManifestPages() {
             if (!ec) relDir = rel.generic_string();
         }
     }
+    // Owned workflows on disk (workflows/ dir) even when not import-listed.
     if (!relDir.empty()) {
         for (const auto& e : catalog::discoverManifestsCached(mdir)) {
             if (e.kind != "workflow") continue;
             if (catalog::workflowOwnerOf(e) == relDir)
-                addPage("workflow", e.path, e.name);
+                addItem("workflow", e.path, e.name);
         }
     }
     if (mine) {
         for (const char* wantKind : {"workflow", "tool", "relic", "feed"}) {
             for (const auto& o : mine->owned) {
                 if (o.kind != wantKind || !o.exists || o.resolved.empty()) continue;
-                addPage(o.kind, o.resolved, o.name);
+                addItem(o.kind, o.resolved, o.name);
             }
         }
+    }
+    // One ring page per manifest KIND, always (even when empty) so the ring is
+    // stable: Chat → Workflows → Tools → Relics → Feeds.
+    for (const char* kind : {"workflow", "tool", "relic", "feed"}) {
+        auto& items = manifestKindItems[kind];
+        std::sort(items.begin(), items.end(),
+                  [](const ManifestPageRef& a, const ManifestPageRef& b) {
+                      return a.name < b.name;
+                  });
+        ManifestPageRef pg;
+        pg.kind = kind;
+        pg.path.clear();
+        pg.name = std::string(kind) == "workflow" ? "Workflows"
+                  : std::string(kind) == "tool"   ? "Tools"
+                  : std::string(kind) == "relic"  ? "Relics"
+                                                  : "Feeds";
+        manifestPages.push_back(std::move(pg));
+    }
+}
+
+inline const std::vector<ShellModel::ManifestPageRef>&
+ShellModel::kindPageItems(const std::string& kind) {
+    if (manifestPages.empty() || manifestPagesForPath != activeManifestPath)
+        buildManifestPages();
+    return manifestKindItems[kind];
+}
+
+inline void ShellModel::openKindItem(const std::string& kind, int idx) {
+    const auto& items = kindPageItems(kind);
+    if (idx < 0 || idx >= static_cast<int>(items.size())) return;
+    const auto& it = items[static_cast<size_t>(idx)];
+    pageKindIndex = idx;
+    pageKindList = false;
+    detailFromKindList = true;
+    if (kind == "workflow") {
+        activeWorkflowManifestPath = it.path;
+        activeWorkflowName = it.name;
+    } else if (kind == "tool") {
+        activeToolManifestPath = it.path;
+        activeToolName = it.name;
+    } else if (kind == "relic") {
+        activeRelicManifestPath = it.path;
+        activeRelicName = it.name;
+    } else if (kind == "feed") {
+        activeFeedManifestPath = it.path;
     }
 }
 
@@ -658,18 +704,23 @@ inline bool ShellModel::cycleManifestPage(int dir) {
         return PendingRoute::Agent;
     };
     auto rowFor = [](const ManifestPageRef& pg) {
-        return pg.kind == "chat" ? std::string("chat") : pg.kind + " · " + pg.name;
+        return pg.kind == "chat" ? std::string("chat") : pg.name;
     };
 
     int cur = 0;
     for (int i = 0; i < static_cast<int>(manifestPages.size()); ++i) {
         const auto& pg = manifestPages[static_cast<size_t>(i)];
         bool here = false;
-        if (pg.kind == "chat") here = (activePage == "Chat");
-        else if (pg.kind == "workflow") here = (activePage == "Workflow" && activeWorkflowManifestPath == pg.path);
-        else if (pg.kind == "tool") here = (activePage == "Tool" && activeToolManifestPath == pg.path);
-        else if (pg.kind == "relic") here = (activePage == "Relic" && activeRelicManifestPath == pg.path);
-        else if (pg.kind == "feed") here = (activePage == "Feed" && activeFeedManifestPath == pg.path);
+        if (pg.kind == "chat")
+            here = (activePage == "Chat");
+        else if (pg.kind == "workflow")
+            here = (activePage == "Workflow");
+        else if (pg.kind == "tool")
+            here = (activePage == "Tool");
+        else if (pg.kind == "relic")
+            here = (activePage == "Relic");
+        else if (pg.kind == "feed")
+            here = (activePage == "Feed");
         if (here) {
             cur = i;
             break;
@@ -678,23 +729,19 @@ inline bool ShellModel::cycleManifestPage(int dir) {
     const int n = static_cast<int>(manifestPages.size());
     const int next = ((cur + dir) % n + n) % n;
     const auto& pg = manifestPages[static_cast<size_t>(next)];
-    if (pg.kind == "workflow") {
-        activeWorkflowManifestPath = pg.path;
-        activeWorkflowName = pg.name;
-    } else if (pg.kind == "tool") {
-        activeToolManifestPath = pg.path;
-        activeToolName = pg.name;
-    } else if (pg.kind == "relic") {
-        activeRelicManifestPath = pg.path;
-        activeRelicName = pg.name;
-    } else if (pg.kind == "feed") {
-        activeFeedManifestPath = pg.path;
+    if (pg.kind == "chat") {
+        pageKindList = false;
+        detailFromKindList = false;
+    } else {
+        pageKindList = true;
+        detailFromKindList = false;
+        pageKindIndex = 0;
     }
     routeAnimDir = dir > 0 ? 1 : -1;
     dashboard.flashNotice("page · " + rowFor(pg) + "  (ctrl-j/k)");
+    pageKindCycleRoute = true;
     requestRoute(routeFor(pg.kind));
     return true;
 }
 
-
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

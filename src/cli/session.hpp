@@ -19,7 +19,7 @@
 
 namespace fs = std::filesystem;
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 static std::vector<session::SessionManager::SessionInfo> sortedSessions() {
     ui::loadUiPrefs();
@@ -179,10 +179,10 @@ static void applySessionMetadata(CliConfig& cli, const std::string& sessionId) {
         cli.manifestPath = get("manifest_path");
     // Resume identity: if manifest_path was never saved (older sessions) or
     // the path vanished, resolve by session.agentName so --continue does not
-    // silently fall through to cortext-builtin-agent while the transcript
+    // silently fall through to leviathant-builtin-agent while the transcript
     // still looks like the original agent.
     if (cli.manifestPath.empty() && !session.agentName.empty() &&
-        session.agentName != "cortext-builtin-agent" && session.agentName != "cortex") {
+        session.agentName != "leviathant-builtin-agent" && session.agentName != "leviathan") {
         std::string err;
         std::string resolved =
             catalog::resolveAgent(session.agentName, cli.manifestDir, &err);
@@ -246,22 +246,22 @@ static void persistSessionMetadata(const std::string& sessionId, const CliConfig
                        ? sm.load(sessionId)
                        : sm.create(sessionId, acfg.name, acfg.model, acfg.provider);
 
-    // Identity: never demote a real agent to cortext-builtin-agent on -c resume.
+    // Identity: never demote a real agent to leviathant-builtin-agent on -c resume.
     // That was the --continue bug — bare resume without -m rebuilt acfg as
     // builtin, then this write stamped the session permanently as builtin.
     const std::string prevName = session.agentName;
     const bool acfgBuiltin =
-        acfg.name.empty() || acfg.name == "cortext-builtin-agent" || acfg.name == "cortex";
+        acfg.name.empty() || acfg.name == "leviathant-builtin-agent" || acfg.name == "leviathan";
     const bool prevReal =
-        !prevName.empty() && prevName != "cortext-builtin-agent" && prevName != "cortex";
+        !prevName.empty() && prevName != "leviathant-builtin-agent" && prevName != "leviathan";
     if (!acfgBuiltin) {
         session.agentName = acfg.name;
     } else if (prevReal) {
         session.agentName = prevName;  // keep on-disk identity
-    } else if (!cli.sessionAgentName.empty() && cli.sessionAgentName != "cortext-builtin-agent") {
+    } else if (!cli.sessionAgentName.empty() && cli.sessionAgentName != "leviathant-builtin-agent") {
         session.agentName = cli.sessionAgentName;
     } else if (session.agentName.empty()) {
-        session.agentName = acfg.name.empty() ? "cortext-builtin-agent" : acfg.name;
+        session.agentName = acfg.name.empty() ? "leviathant-builtin-agent" : acfg.name;
     }
 
     // Engine tracks live /model switches; always refresh.
@@ -376,7 +376,7 @@ static void printResumeBanner(const std::string& sessionId, const std::string& k
             << "\033[2m[session]\033[0m Last records will render in the TUI above the prompt.\n";
     else
         std::cerr << "\033[2m[session]\033[0m (no records — this is an empty session)\n";
-    std::cerr << "\033[2m[session]\033[0m To start fresh: \033[1mcortex-mk3 --no-session\033[0m\n";
+    std::cerr << "\033[2m[session]\033[0m To start fresh: \033[1mleviathan --no-session\033[0m\n";
 }
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

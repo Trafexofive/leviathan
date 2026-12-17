@@ -22,7 +22,7 @@ int main(int argc, char* argv[]) {
     std::string paramsJson = (argc >= 3) ? argv[2] : "{}";
 
     // Register built-in tools
-    cortex::mk3::tools::registerDefaults();
+    leviathan::tools::registerDefaults();
 
     // Parse params
     Json::Value params;
@@ -38,7 +38,7 @@ int main(int argc, char* argv[]) {
     }
 
     // Dispatch
-    auto& reg = cortex::mk3::tools::ToolRegistry::instance();
+    auto& reg = leviathan::tools::ToolRegistry::instance();
     auto fn = reg.get(toolName);
     if (!fn) {
         Json::Value err;

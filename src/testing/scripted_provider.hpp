@@ -37,7 +37,7 @@
 #include "src/core/provider.hpp"
 #include "src/core/types.hpp"
 
-namespace cortex::mk3::testing {
+namespace leviathan::testing {
 
 class ScriptedProvider : public ILlmProvider {
    public:
@@ -109,4 +109,4 @@ class ScriptedProvider : public ILlmProvider {
     StreamStats lastStats_;
 };
 
-}  // namespace cortex::mk3::testing
+}  // namespace leviathan::testing

@@ -38,7 +38,7 @@ ImageFile.LOAD_TRUNCATED_IMAGES = True
 # Environment knobs (self-hosted first, no SaaS dependency by default)
 # --------------------------------------------------------------------------
 SEARXNG_URL = os.environ.get("SEARXNG_URL", "").rstrip("/")
-UA = os.environ.get("DISCOVERY_USER_AGENT", "cortex-discovery/1.0 (read-only recon)")
+UA = os.environ.get("DISCOVERY_USER_AGENT", "leviathan-discovery/1.0 (read-only recon)")
 
 REQUEST_TIMEOUT = float(os.environ.get("DISCOVERY_TIMEOUT", "30"))
 MAX_BODY_BYTES = int(os.environ.get("DISCOVERY_MAX_BODY", str(2 * 1024 * 1024)))
@@ -51,7 +51,7 @@ IMAGE_MAX_BYTES = int(os.environ.get("DISCOVERY_MAX_IMAGE", str(25 * 1024 * 1024
 def read_params() -> dict[str, Any]:
     """Decode tool params from argv[1].
 
-    The Cortex tool runtime passes either a path to a JSON temp file (json
+    The Leviathan tool runtime passes either a path to a JSON temp file (json
     input type) or the raw text (text input type). We accept both.
     """
     if len(sys.argv) < 2 or not sys.argv[1].strip():

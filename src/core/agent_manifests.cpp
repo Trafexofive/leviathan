@@ -6,7 +6,7 @@
 #include "agent.hpp"
 #include "../manifest/manifest_loader.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 namespace {
 
@@ -154,4 +154,4 @@ void Agent::loadSessionTools() {
     }
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

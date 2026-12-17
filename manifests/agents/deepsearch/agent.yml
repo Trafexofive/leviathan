@@ -14,7 +14,7 @@ tags: [agent, launchable, prod, research, deepsearch, cited, free-tier]
 cognitive_engine:
   primary:
     provider: opencode-go
-    model: muse-ember-1.1-free
+    model: subq-savant-1.4-free
     parameters:
       temperature: 0.5
       max_tokens: 32768
@@ -52,14 +52,14 @@ runtime:
   trim:
     enabled: true
     tail:
-      cap: 2400
-      every_turns: 15
+      cap: 12400
+      every_turns: 35
 
   compaction:
     enabled: true
     profile: balanced
     trigger:
-      context_tokens: 190k
+      context_tokens: 290k
       context_pct: 0.65
       turns: 15
     cooldown:

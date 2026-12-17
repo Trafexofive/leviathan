@@ -12,10 +12,10 @@
 
 namespace fs = std::filesystem;
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 static fs::path artifactRoot(const Json::Value& p) {
-    std::string root = p.get("root", ".cortex/artifacts").asString();
+    std::string root = p.get("root", ".leviathan/artifacts").asString();
     return fs::path(root).lexically_normal();
 }
 
@@ -392,4 +392,4 @@ std::string artifactStreaming(const Json::Value& p,
     return raw;
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

@@ -1,0 +1,447 @@
+# LEVIATHAN — working notes, steers & open threads (living)
+
+Started 2026-12-16. Keep this file current: every operator steer lands in the
+ledger below; decisions and verified facts live here so context resets don't
+lose them. **Harness name: LEVIATHAN** (drop the `leviathan` / `leviathan` proto names;
+release is real). Repo: `Trafexofive/leviathan` (competition fork of
+`agent-lib-cpp`); daily harness dev continues in `agent-lib-cpp`.
+
+## Workstreams (priority order, operator steers can reorder anytime)
+
+| # | Track | State |
+|---|---|---|
+| 1 | **Chat page finalization** — visual, feel, streaming, seamlessness, navigation, QOL, ergonomics | active; footer/dock redesign landing |
+| 2 | **Shader / field lag + speed** — UI/animations FPS generally good; field got laggy and "lost" (chat settings still shows active) | open, investigate now |
+| 3 | **Manifest page cycling (Ctrl-J/K)** — keybind overlap stops cycling | open, fix |
+| 4 | **Manifest pages** — Workflows/Tools/Relics/Feeds UI/UX/QOL/features/animations | backlog |
+| 5 | **Prompt box + history/context tree** — model after pi agent heuristics | backlog |
+| 6 | **Harness/system prompt tuning** — operator heavily involved; compliance issues seen live | active collaboration |
+| 7 | **Server mode** — multi-client/multi-node session runtime (S0 doc done) | S0 ✅ · S1 next |
+| 8 | **Manifest module packages** — import/export, registry CRUD (plan §12 exists) | backlog |
+| 9 | **STT + TTS free-provider abstractions** | backlog |
+| 10 | **CLI parity** — CLI as important as TUI; must access most harness capability | backlog |
+| 11 | **LEVIATHAN rename** — drop leviathan proto name everywhere | partial (repo renamed; `leviathan` alias installed) |
+| 12 | **Code health** — clean, modularize, organize as we go; inkcell can get agents too | continuous |
+| 13 | **Use the harness + free opencode-go sub-agents** — expose issues → TICKETS; improve/create manifests (QA, TUI-QA, …) | continuous |
+| 14 | **Competition (SubQ Contextmaxxing)** — deadline 2026-12-18 23:59 PT / 2026-12-19 07:59 UTC | scaffold pushed; integration pending |
+| 15 | **Conflicting-signal audit** — questions pending with operator | findings below |
+
+## Operator steer ledger (2026-12-15 → 2026-12-16, don't drop any)
+
+1. New project for SubQ Contextmaxxing Competition; scaffold, plan, git init,
+   docs, GitHub via gh; develop mostly in `agent-lib-cpp` (leviathan best
+   chance). Entry added under `substrate/projects/`.
+2. Harness designed for big context windows + decision models (Savant 4M +
+   Snap); upcoming days are agentic engineering + research; good GitHub/LinkedIn
+   participation post.
+3. Fork `agent-lib-cpp` as the entry; extremely minor cleanup only (true AI
+   slop + conflicting signals).
+4. Project name brainstorm → **LEVIATHAN** (full rebrand; "I was going to start
+   mk4 soon anyways"). Repo renamed `Trafexofive/leviathan`, local
+   `substrate/projects/leviathan`, docs rebranded, `leviathan` CLI alias.
+5. Add entry in `substrate/projects/` (fill subfolder/category gaps as needed).
+6. Server mode: start working on it; multi-client + multi-server, server-to-server
+   as resources; zero-cost abstraction; no extra binaries needed; discuss first.
+   Card answers: WebSocket transport; sessions identical client/server (every
+   node = mini server; today mostly client↔client, design for S↔C and S↔S);
+   all peer resources eventually; trust = single shared token now (future-proof
+   hooks); S0 contract doc + S1 single-node session API first; fold `serve` back
+   into the main binary; rename with MK4. → `docs/SERVER_MODE.md` written.
+7. Package management = **manifest modules management**; import/export valuable.
+8. Find conflicting signals/docs → ask questions until aligned (pending below).
+9. **Chat page/view finalization is the top ask**: visually, feel, streaming,
+   seamlessness, navigation, QOL, ERGONOMICS. "My superpower is my taste, I do
+   not play with my TUIs."
+10. Complete this session's goals in LEVIATHAN **today**; harness/system prompt
+    redo+tuning needed, operator heavily involved.
+11. Harness = **modularity & flexibility**: user configures/turns on/off any
+    feature/runtime module (compaction, decision models, memory tool or a
+    different backend e.g. graph db...). Steers never mean dropping backlog.
+12. Taste guidance: look at operator's polished TUIs (tetris, calendar, weather
+    TUI) for UI/UX/feel/animations/dynamic UI/layout/composition. Operator rates
+    /10 with specific feedback.
+13. Full agency given to redo footer/dashboard visual (chat page) — "show me
+    your limits".
+14. Infinite free opencode-go sub-agents available: use the harness, expose
+    issues as TICKETS, improve/create manifest modules (QA, TUI-QA, …).
+15. Always deploy to user bin (`make install` → `~/.local/bin/leviathan`,
+    `leviathan` alias) — operator tests in parallel and must not test stale builds.
+16. `SUBQ_API_KEY` added to `~/.config/zsh/secrets.zsh` (was `SUBQ_API`; renamed).
+17. **Shader lag + speed immediately**; UI/animations/fps generally good; "now
+    we just lost them fully, I still see it active in chat settings section".
+18. **Chat page cycling (other manifest pages) broken** — Ctrl-J/K overlapping
+    keybind stops cycling; manifest pages need much more UI/UX/QOL/animations.
+19. **Prompt box + history/context tree** → model fully after pi agent heuristics.
+20. Code architecture/code health: cleanup, modularize, organize as we go;
+    dispatch agents to inkcell if needed (inkcell is even messier).
+21. Hook up **free STT + TTS providers** + abstractions.
+22. **CLI is as important as TUI**, currently lacking severely; should do/access
+    most of what the harness can.
+23. **Drop proto name leviathan** — this harness is going to actually get
+    released. Take notes/docs, keep tab of what operator says.
+24. Deployed leviathan build expected in zsh env (`~/.local/bin/leviathan`).
+
+## Verified facts & live state (2026-12-16)
+
+- **SubQ API works** from box (`~/.config/zsh/secrets.zsh` → `SUBQ_API_KEY`):
+  Savant `subq-savant-1.4` tiny chat 200 OK; Snap `subq-snap-1.3` noul
+  probability 0.998. Base `https://api.subq.ai/v1`. `/v1/models` lists savant
+  1.4/latest + snap 1.1/1.2/1.3.
+- **Savant streaming** works with `stream:true` + `stream_options:
+  {include_usage:true}`: SSE `choices[0].delta.content`, final chunk has
+  `choices:[]` + `usage` (prompt_tokens, completion_tokens,
+  prompt_tokens_details.cached_tokens, completion_tokens_details.reasoning_tokens),
+  ends `data: [DONE]`. Docs also mention `choices[0].delta.reasoning` (separate
+  field from `reasoning_content`).
+- **Free opencode-go model ids live now** (`leviathan list --provider
+  opencode-go`): `iceman-contributor-free` (262K), `subq-savant-1.4-free`
+  (4M ctx, free — OpenCode counts for the contest), `beam-contributor` (1M).
+  Dead: `muse-ember-1.1-free`, `deepseek-v4-flash-free` (opencode zen now has
+  `deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free` 200K).
+- **Manifests fixed** to remove dead free ids: all `muse-ember-1.1-free` /
+  `deepseek-v4-flash-free` under `manifests/agents/` → `subq-savant-1.4-free`
+  (opencode provider rows switched to opencode-go where needed). QA script
+  model updated too.
+- **knownContextWindow** now knows `subq-savant-1.4-free`, `subq-savant-1.4`,
+  `subq-savant-latest` = 4,000,000 (footer ctx meter + economy math correct).
+- **Default agent runs** again with `-m default` (no `--model`): primary
+  opencode-go/`subq-savant-1.4-free`, fallback `iceman-contributor-free`.
+- Live default-agent turn with `subq-savant-1.4-free`: replies, but free lane
+  emitted bare text first (`[BARE_TEXT] untagged kept as thought — loop
+  continues`) then a final duplicate response — protocol compliance/prompt
+  tuning to investigate with operator.
+- `iceman-contributor-free` fails protocol hard (bare "OK" → FINALIZE_ON_STALL
+  → STOP error, no salvage because thought <80 chars).
+- Installed CLI: `~/.local/bin/leviathan` rebuilt 2026-12-16 (new dock) and
+  `~/.local/bin/leviathan → leviathan` symlink created; `zsh -ic 'which
+  leviathan'` resolves. Fork Makefile install also links leviathan.
+- Default agent manifest has `trim.tail.cap: 1700` + `compaction.enabled:
+  archive_first` trigger `context_tokens: 30k` (truthful dock tags show
+  `tail 1700 · compact archive_first`). For contextmax work these will be
+  disabled via mode, not by editing defaults.
+- SubQ API snippets live in `substrate/projects/leviathan/docs/RESEARCH.md`.
+
+## Decisions
+
+- **ADR 0002** (entry repo): fork `agent-lib-cpp` for the competition; minor
+  cleanup only (24MB test binary untracked, test-run outputs + `.artifacts`
+  left out, stale model summary, COMPACTION_PLAN status, harness prompt
+  thought contradiction+typos, README legacy-tui conflict fixed in fork).
+- **ADR 0003**: rebrand to LEVIATHAN (MK4 generation); staged code rename
+  (binary alias now, identifiers later).
+- **Server mode S0** (`docs/SERVER_MODE.md`): WebSocket session streams + REST
+  stateless surfaces; session actors own turns; same API local/remote; single
+  shared token now; S1 = actors + WS + session REST + fixed OpenAI-compat +
+  `leviathan serve` folded into main binary; S2 = peers/resources.
+- **Dock redesign (in progress)**: hairline dock rule; composer with colored
+  `›` + steer hint while running; identity row (agent · provider/model, right
+  state chip with spinner/elapsed/ready/failed); NOW row while live (detail +
+  telemetry) / quiet summary idle; context instrument row (ctx label, used/win,
+  solid bar warming cyan→amber→red, pct, truthful economy tags — no invented
+  fallback arms); auto density 2 rows idle / 3 live (no dead rows);
+  compact=2; expanded=5 with occupancy + place; panes restyled.
+
+## Conflicting signals found (questions pending with operator)
+
+1. `manifests/agents/generalist/` is a **verbatim duplicate of `coder`**
+   (`name: coder`, same system/persona/agent.yml). What should generalist be —
+   delete/retire, or rewrite as an actual generalist? (fork cleanup left it as
+   is for now.)
+2. `default` + `deepsearch` agents import
+   `../../../playground/diagram-junky/manifests/tools/diagram-render/tool.yml`
+   from `playground/` scratch. Promote the tool into `manifests/tools/` (and
+   drop playground import) or remove the import?
+3. README (upstream `agent-lib-cpp`) still says legacy `src/tui` is
+   `--tui legacy` oracle; code removed legacy and errors out. Fork README fixed;
+   fix upstream README too?
+4. `docs/AGENDA.md` / `docs/TICKETS.md` are stale (dated Aug 19; reference
+   `--tui legacy`, old ticket states) vs `TODO.md` as live backlog. Archive/
+   banner them, or leave?
+5. `docs/CONTINUATION.md` still has old `--serve` T07 notes + deepseek-chat
+   assumptions. Update or archive?
+6. `CHAT_UI_IMPROVEMENT_PLAN.md` says "Status: for operator review/discussion"
+   while most items shipped. Update status?
+7. `manifests/harness/default.md` thought-count contradiction fixed in fork;
+   synced upstream. Other prompt tuning pending operator session.
+8. Old QA scripts & tests used `muse-ember-1.1-free` (dead) — updated to
+   `subq-savant-1.4-free`.
+9. `docs/AUDITS/REPORTS/README.md` has 2 broken relative links
+   (`../../docs/...` should be `../../...`). Fix when docs pass happens.
+10. `src/ui/model/workflow_runner.hpp` has hub-stub agent steps (success stubs)
+    — documented in workflows comments; decide whether to surface as "stub"
+    badge or wire real agents later.
+
+## Open questions / next steps
+
+- **Shader/field**: why laggy and why "lost" while chat settings shows active?
+  Check `gfx::drawFieldBg`, `chat.field_bg`/hub field prefs wiring, cached
+  bake sizes, `makeActiveFieldShader`, tick marking, paint cost per frame.
+- **Ctrl-J/K cycling**: Ctrl-J is LF/Enter; find overlapping binds in
+  `agent_scene` / timeline scroll and restore manifest-page cycling.
+- **pi-agent prompt box + history/context tree heuristics**: read pi source for
+  composer editing/history/search/tree behavior, then mirror the simple ones.
+- **STT/TTS**: pick free providers (e.g. whisper.cpp / faster-whisper local,
+  Piper/Kokoro TTS) and define provider abstraction + CLI/TUI surfaces.
+- **CLI parity**: inventory TUI actions → CLI subcommands/flags (`leviathan`
+  sessions, prompts, tools, workflows, manifests, settings, server attach…).
+- **Rename**: Makefile target/binaries, version string, config/data dirs,
+  C++ namespaces `leviathan` → Leviathan (staged, with compat symlinks/paths).
+- **Competition (hard deadline)**: Savant provider row, contextmax mode, Snap
+  decision layer, Demo 1–4 evals, README results, X post + entry form.
+
+---
+
+## 2026-12-16 evening addendum — ships, steers, open items
+
+### Steers captured since the first ledger
+25. **Help card mismatch:** hub Manifests help listed workflow-canvas keys
+    ("Tab Canvas", "r Resume", ". Frame", "[ ] Node") on a manifest list that
+    isn't previewing a workflow. → fixed in `section_help.hpp` (truthful per-view
+    keys; Tools/Relics `/` claim removed; Workflows r, Relics p added).
+26. **Sub-agent tree under parent + toggle — generalized:** "we lost the
+    subagents under parent agent thing, which also had a toggle. This should be
+    general: show the tree structure toggle (full view vs tree/structured) —
+    agnostic to manifest; an agent could own a workflow that owns other agents
+    and prompts and really any manifest type." → BACKLOG (design a generic
+    manifest tree/full-view toggle; needs operator alignment).
+27. **Shaders/fields:** "lost them fully, still see it active in chat settings"
+    → root cause: `ui.json` held out-of-enum legacy values
+    (`field_intensity_pct=0`, `field_interval_ms=16`, `field_speed_permille=100`)
+    while Settings enum displayed them as nearest label ("50%"/"100ms"/"0.5x").
+    Fixed: ui_prefs normalization on load (snap to enum domain; legacy minima →
+    defaults 100/100/1000), setter clamps (intensity 50..200, interval 50..2000,
+    speed 500..2000), default interval 100ms, field buckets 30 (same 3s visual
+    cycle at 10fps vs old 12@250ms=4fps). Operator confirmed fields back online.
+    STILL OPEN: tearing in chat + main shell looks slow/off; hyperoptimize
+    inkcell side (precompute/cache/blit).
+28. **Operator says inkcell is shit generally** — performance, utilities,
+    especially ergonomics. Open invitation to dispatch agents to inkcell.
+29. **Ctx bar limit zone:** draw the user-limited part of the context window in
+    another color on the footer meter (compaction/trim threshold %, or other
+    configured limit). No other bars until operator acks. → implemented:
+    armed triggers (trim gate/compat threshold) derive limitFrac; cells past
+    the limit paint in warm "beyond budget" tone; tags now show fractional
+    thresholds (`compact archive_first 0.8%`) from context_tokens OR context_pct.
+30. **Prompt box → model after pi agent (as a start):** horizontal rules above
+    and below (no side borders/left rail), working status embedded in top rule
+    (`── ⠋ thinking · 4.5s ────`), scroll counters (↑/↓ N more) in rules,
+    autocomplete menu BELOW bottom rule (pi placement), padded text, cursor
+    highlight. → implemented v1 in chat_view.hpp; operator will iterate.
+31. **Bare text outside protocol → promote to non-final message, not THOUGHTS**
+    (keep in mind; design properly later, no implementation yet).
+32. **Still waiting on manifest pages** (Workflows/Tools/Relics/Feeds UI/UX/QOL/
+    features/animations) → next workstream.
+33. **Keep documenting as we go**, create (meta)prompts/skills, conserve gold
+    context + solid heuristics so compaction keeps performance.
+34. **Cost analysis / at least a dollar counter** (reference: pi-mono / pi
+    agent provisioning). → to build.
+
+### Ships this batch (deployed to ~/.local/bin/leviathan + leviathan symlink)
+- LEVIATHAN rebrand begun: repo `Trafexofive/leviathan`, `leviathan` alias
+  (`~/.local/bin/leviathan -> leviathan`), docs/ADR 0003.
+- Chat dock redesign (footer/dashboard): identity/state row (spinner, phase,
+  elapsed, ready/failed), NOW row (live detail+telemetry; idle summary),
+  context instrument (solid bar, %, economy tags; truthful, no invented arms),
+  auto density 2 rows idle / 3 live, compact 2, expanded 5 (occupancy + place),
+  panes restyled, hairline rules. Tests: `make test-footer` passes.
+- Context limit zone implemented (see 29).
+- Field restore/perf basics (see 27).
+- Manifest free-model ids fixed (`muse-ember-1.1-free` / `deepseek-v4-flash-free`
+  → `subq-savant-1.4-free`; opencode provider rows → opencode-go);
+  knownContextWindow knows 4M savant ids; default agent runs again.
+- Contextual help keys corrected (see 25).
+- Ring cycling verified live (chat→workflow→tools…; `ctrl-j/k` handlers exist
+  in all page scenes). Operator's earlier perception may have been help/modal
+  state; keep an eye out.
+
+### Open bugs / tickets
+- Field tearing in chat; main shell field slow/off (inkcell perf).
+- Prompt box pi parity follow-ups: history draft/dedupe/cap semantics, paste
+  markers, kill ring/undo, autocomplete max-visible/below-rule styling,
+  padding setting.
+- Manifest page tree/full-view toggle (generic across manifest kinds).
+- Manifest pages unified chrome/ring indicator + Relay/Feed sample views etc.
+- Server mode S1 (S0 doc done).
+- Manifest module packages (plan §12) not started.
+- STT/TTS free-provider abstractions; CLI parity; cost counter.
+- Inkcell ergonomics/perf cleanup (can dispatch agents).
+- Competition integration (Savant provider row, contextmax mode, Snap client,
+  evals/demos, README numbers, submission) — deadline 2026-12-18 23:59 PT.
+
+### Bugs/ideas (new, from live test)
+- **Text over field is opaque:** empty-state text ("No conversation yet" / "Type a prompt…")
+  and other overlays paint panel_bg cells over the animated field, showing black blocks.
+  Wanted: opacity/transparency for text drawn over field (inkcell blend / alpha / preserve
+  underlying field bg) — add to list. Applies to transcript/overlay text broadly.
+- **Feed page ring direction bug FIXED:** feed_scene used Ctrl-J=+1 / Ctrl-K=-1
+  while every other page/manifest uses Ctrl-J=prev(-1), Ctrl-K=next(+1) — it
+  bounced Feed→Chat instead of continuing the ring. Unified to -1/+1.
+- Manifest page chrome shipped: shared `components/page_chrome.hpp`
+  (`LEVIATHAN · KIND · name ... ring i/n ctrl-j/k · status` + sub line) wired
+  into Tool / Relic / Feed / Workflow; brand LEVIATHAN in hub app bar,
+  manifest config bar, shell topbar, chat title. Feed page shows LAST SAMPLE
+  from cached poll (no forced poll), Relic chrome carries health status +
+  probe summary hint.
+
+
+## 2026-12-16 night addendum — rename deployed + live findings
+- **LEVIATHAN rename shipped:** binary `leviathan` (+`leviathan-server`),
+  namespace `leviathan`, env `LEVIATHAN_*` with legacy `CORTEX_*` fallback
+  (migrateLegacyEnv — offset fixed), config/data paths `~/.config/leviathan`,
+  `~/.leviathan` / `$LEVIATHAN_HOME/.leviathan`; one-time migration of
+  `~/.config/cortex-mk3`, `~/.cortex`, `$CORTEX_HOME/.cortex`, cwd `.cortex`,
+  XDG dirs; `make install` symlinks `~/.local/share/leviathan/manifests` →
+  repo manifests so `leviathan` launches from ANY cwd; old ~/.local/bin
+  cortex-mk3* archived under ~/.local/bin/.attic; old repo binaries in
+  /tmp/old_leviathan_bins.
+- **CRITICAL BUG (operator live):** in TUI, creating a new session with `n`
+  while another session was working stopped the other session, messed names /
+  sessions / other state. Harness 101 primitive — must investigate & fix
+  (unrelated to rename; sessions list shows duplicate default/armed entries).
+- **Slash-completion UX (operator):** current horizontal flat line is
+  embarrassing. Need standard stacked dropdown (one per row), descriptions,
+  type prefix/tag (skills / prompts / commands, prefix them),
+  traversable with Ctrl-J/K + arrows, Enter commits; `/models` deserves a
+  polished popup at minimum standard list. `/cmd` under-box removed (good).
+  **TODO: also autocomplete command ARGS and show command history in the
+  dropdown** (great QOL; pi doesn't have it either).
+- **STREAMING EVERYWHERE:** all blocks should stream/paint live, not just
+  text; actual XML protocol args can wait (tolerated for now, but should
+  stream too eventually).
+- **Field in chat:** shader/field should show on the sides & background
+  generally; currently transparent gaps/overlays look blocky. Text over field
+  remains opaque (add transparency/blend).
+- **Settings:** keybinds section wanted + much more chat customization.
+- **Cost:** dollars in footer + money cap configured in manifest (and from
+  dedicated agent settings bound to YAML, most manifest pages will get
+  menu/settings binding YAML both ways) + CLI arg.
+- **Structured nested view:** still requested, on by default, must be in `?`
+  help; "we already had it implemented before, not a big UI change" (show
+  owners/what owns what). Tools/Relics hub pages should look like Manifests
+  page (consistency).
+- Keep tab on what LEVIATHAN is doing (activity/cost log) so loops/runaways
+  are visible.
+
+## Status check 2026-12-16 23:46 UTC (~32h to competition deadline)
+- LEVIATHAN rename committed `54a732c`; binary built/deployed
+  `~/.local/bin/leviathan` (build 19:26:41). Legacy bins archived in
+  `~/.local/bin/.attic`. Migration verified: repo `.cortex` → `.leviathan`
+  (229 sessions), `~/.cortex` → `~/.leviathan`; env fallback `CORTEX_HOME` →
+  `LEVIATHAN_HOME` works when run from project cwd (sessions listing is
+  per-project unless `global_sessions` ui pref; from /tmp `sessions` shows
+  none by design). Manifests install symlink
+  `~/.local/share/leviathan/manifests` → repo manifests (any-cwd launch).
+- **Still unverified/known broken:** TUI new-session (`n`) while another
+  session runs → stops the other session + name/session corruption (harness
+  101 bug, must fix). Slash menu still flat single-line (needs stacked list,
+  descriptions, kinds/prefixes, Ctrl-J/K, `/models` popup, arg autocomplete +
+  history). Tree/nested manifest view toggle not implemented yet (on by
+  default, must appear in `?`). Tools/Relics hub pages still distinct from
+  Manifests page style. Field in chat side/background + text transparency
+  pending. Keybinds settings + chat customization pending. Streaming all
+  blocks pending. Cost footer + money cap pending. Server S1 pending.
+  Manifest module packages pending. STT/TTS pending. CLI parity pending.
+- **Competition: no code integration yet** (Savant provider row, contextmax
+  mode, Snap client, demos/evals, README numbers, X post, entry form).
+  Deadline 2026-12-18 23:59 PT = 2026-12-19 07:59 UTC. This is the hard
+  external deadline; 32h left.
+
+## 2026-12-17 03:00 UTC — autonomous push checkpoint
+- **Shipped since 54a732c (commit pending):**
+  - Cost/money: provider usage parsing (stream include_usage + nonstream),
+    core/cost.hpp hybrid pricing (deepseek v4 pro/flash metered; flat/free
+    $0+tokens), Agent session spend/tokens, money cap via manifest
+    `runtime.max_cost_usd` / `--max-cost` / config `max_cost` (BUDGET_CAP
+    harness stop), footer money tag with cap coloring.
+  - Manifests hub: ownership tree on by default + `v` toggle + help entries;
+    Tools/Relics reuse Manifests browser.
+  - Slash completion: stacked rows with descriptions/[cmd|skill|prompt|history|arg]
+    kinds, Ctrl-J/K traversal, Tab = LCP only (no cycling), args completion
+    (history + /model /theme /debug suggestions), `/models`; commands cleaned:
+    removed aliases (/cont /art /dp /exit /cancel /rerun /restart /commands),
+    `/debug <export-chat|export-dump|prompts|dump-prompt|copy-raw>` holds all
+    dev cmds, `/help` updated.
+  - Sessions page: static legends + `/` search header removed; sectionHead
+    drops legends (right `? keys` affordance); `r` rename, `i` describe
+    (metadata.description persisted + shown in detail), double-`d` delete
+    confirm, delete live session kills+deletes (or discards armed).
+  - Chat `?` overlay: animated (helpOpenedAtMs elapsed now passed), select
+    mode shows block-scoped ops with per-kind Enter default; insert/no-block
+    shows clean keybind registry (no slash dump in `?`; slash list is `/help`).
+  - `!cmd` output drops viewport to bottom without losing selectedBlock; nav
+    focus snaps back to highlighted block.
+  - Per-kind chat pages: Ctrl-J/K ring is now Chat + ONE page per manifest
+    KIND (Workflows/Tools/Relics/Feeds) with owned-instance lists (Enter opens
+    instance, Backspace returns to kind list); no per-instance pages.
+  - Subagent fleet: Settings overhaul (~50 wired rows across 9 sections,
+    theme switcher restored, ui_prefs help/overlay prefs), Home dashboard
+    redesign (live hero/meters/registry/recent/workflow rail/animations),
+    field overlay transparency (inkcell Surface compositing + field veil with
+    fieldOverlayAlphaPct default 80, chat wraps draw in scoped compositing).
+  - Zen: app bar now retracts with pill (sticky notices no longer pin header).
+  - Harness resolver cwd return bug fixed; createSession refuses while live
+    turn running (no clobber); tests ui-model/chat-scene/footer all pass.
+- **Operator decisions (commands):** almost ALL proposed commands approved
+  (both lists) — implement/documented even where rough, add popups where
+  needed, and **commands must also become manifests** (kind command; builtins
+  remain for runtime-bound ones). Settings/manifest YAML must sync logically
+  both ways. Compile full list in docs.
+- **Still queued high priority:** streaming ALL blocks (vibe killer), block
+  operators delete/move/undo/redo + V/VLINE refs + per-block actions, pi-style
+  ctx/session tree + fork, command manifests + approved slash batch + arg
+  autocomplete, bidirectional ownership jumps in per-kind pages, Settings/
+  Home polish after operator test, field tearing/perf, server S1, CLI parity,
+  manifest modules, STT/TTS, competition Savant/Snap/evals/demos/submission.
+
+## 2026-12-17 05:30 UTC — release repo switch + multi-root/lab + styles + plans
+- **Active repo = `projects/leviathan` (`Trafexofive/leviathan`)** — synced all
+  work from agent-lib-cpp (which operator declared dead); build/install now
+  from release repo (`INKCELL_ROOT=../../../inkcell`), manifests symlink +
+  CORTEX_HOME zsh env switched to release repo.
+- Streaming: action body partial streaming (provisional ACTION_START updates)
+  + tool output partial RESULT streaming (pushPartialToolResult, callback from
+  Tool::execute for native/registry tools); same-slot growth coalesced 33ms.
+- SubQ provider preset added (`subq` / subq-savant-1.4 / SUBQ_API_KEY /
+  api.subq.ai/v1, temp forced 1.0, top_k off, reasoning_effort != none);
+  default agent primary+fallback now subq/subq-savant-1.4.
+- Approved slash commands implemented (see commands manifest + chat_commands):
+  context/cost/budget/compact/trim/pin/unpin/peek/refs/rename/describe/fork/
+  session/tree/cwd/attach/ask/summarize/provider/thinking/max-tokens/
+  temperature/tools/agents/workflows/relics/feeds/settings/keys/field/zen/
+  copy/search/reload/export/debug. Command manifests discovered from
+  `manifests{,-lab}/commands/**/command.yml` (sample plan/review/commit-msg).
+- Statefulness: Manifests filter/tag/selected-path memo across section switch
+  + persisted in ui.json (manifest_filter/tag_filter/selected_path); manifest
+  tree ownership stays within same manifests root; origin field in detail.
+- Chat: field now drawn full-bleed (surface.bounds incl sides/top); bare `/`
+  opens completion from timeline focus; Ctrl-U clears composer.
+- Settings: new STYLE section — Settings Layout (Auto/Sidebar/Stacked/Compact/
+  Arcade HUD), Toggle Style, Cycle Glyphs, Row Highlight, Show YAML/Defaults/
+  Inspector (applied via SettingsPage::style_mut every draw, persisted);
+  KEYBINDS section redesigned into curated context groups (no giant dump);
+  Extra Manifest Dirs path row wired to env LEVIATHAN_MANIFEST_DIRS + config
+  manifest_dirs + cache invalidation.
+- Manifests-lab policy: `manifests/` = PROD only. Main agents now only
+  default, brainstormer, deepsearch; coder/generalist/inkcell-builder/
+  live-lab/qa/tui-operator + stage/morpheus moved to `manifests-lab/`.
+  Discovery tool moved to `manifests-lab/tools/context_discover/` (tool.yml +
+  subq_discover.py + subq_snap.py + tests + README/examples sibling);
+  removed from main manifests & default import; `LEVIATHAN_MANIFEST_DIRS` +
+  auto `manifests-lab` roots discovered (origin labeled lab); command manifest
+  kind shows in hub Manifests (facet 9/command, CMD tag).
+- Chat page ring now always 5 pages Chat→Workflows→Tools→Relics→Feeds (empty
+  kinds included; per-kind owned-instance lists; Enter instance, Backspace
+  back to list).
+- Plans: artifacts `leviathan-idle-screen-plan` (design only, NOT built) and
+  `leviathan-home-overhaul-plan` (dynamic layout solver at any aspect, ≥8/10
+  bar). Home currently rated 4/10 — overhaul pending.
+- TUI test summary captured docs/LEVIATHAN_ISSUES.md (slash bare `/` fixed,
+  ring relics fixed, Ctrl-U fixed; composer state/backspace-edge/artifact Esc
+  check remains).
+- Open high priority: Home overhaul per plan; block operators (delete/move/
+  undo/redo + V/VLINE refs combine) ; pi-style ctx/session tree fork branch
+  navigation; settings view live verify; multiple manifest folders remaining
+  polish; server S1; CLI parity; manifest module import/export; STT/TTS;
+  competition Savant/Snap evals/demos/README/X post/entry (deadline
+  2026-12-19 07:59 UTC); streaming remaining (workflow/subagent rails,
+  action args done); field tearing/perf.

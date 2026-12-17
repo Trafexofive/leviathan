@@ -16,7 +16,7 @@
 #include "src/core/agent.hpp"
 #include "src/session/manager.hpp"
 
-using namespace cortex::mk3;
+using namespace leviathan;
 namespace fs = std::filesystem;
 
 static int g_fail = 0;
@@ -58,7 +58,7 @@ class NoopProvider : public ILlmProvider {
     } while (0)
 
 static fs::path makeTmpCwd() {
-    char tmpl[] = "/tmp/cortexmk3-sessXXXXXX";
+    char tmpl[] = "/tmp/leviathan-sessXXXXXX";
     char* dir = ::mkdtemp(tmpl);
     assert(dir);
     return fs::path(dir);
@@ -141,11 +141,11 @@ static void test_checkpoint_repairs_empty_records(const fs::path& tmp) {
     sm.save(empty);
 
     // Sibling state checkpoint still has full history.
-    fs::create_directories(tmp / ".cortex" / "state");
+    fs::create_directories(tmp / ".leviathan" / "state");
     {
-        std::ofstream f((tmp / ".cortex" / "state" / "wiped-sess.json").string());
+        std::ofstream f((tmp / ".leviathan" / "state" / "wiped-sess.json").string());
         f << R"({
-  "format": "cortex-agent-state",
+  "format": "leviathan-agent-state",
   "version": 1,
   "agent_name": "brainstormer",
   "history": [

@@ -10,7 +10,7 @@ inputs:
   - id: grep_then_read
     prompt: "Search for all files containing 'TODO' in the src/ directory, then read the first one found."
   - id: write_then_read
-    prompt: "Write 'hello from mk3' to /tmp/mk3-test.txt, then read it back to confirm."
+    prompt: "Write 'hello from leviathan' to /tmp/leviathan-test.txt, then read it back to confirm."
   - id: json_validate
     prompt: "Validate this JSON: {\"name\": \"test\", \"version\": 1}"
   - id: parallel_exec

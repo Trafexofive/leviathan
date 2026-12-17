@@ -37,7 +37,7 @@ def scaffold_cpp_class(name, path, options):
 #include <string>
 #include <memory>
 
-namespace cortex {{
+namespace leviathan {{
 
 class {class_name} {{
 public:
@@ -57,12 +57,12 @@ private:
     std::unique_ptr<Impl> impl_;
 }};
 
-}} // namespace cortex
+}} // namespace leviathan
 """
 
     cpp = f"""#include "{class_name}.hpp"
 
-namespace cortex {{
+namespace leviathan {{
 
 struct {class_name}::Impl {{
     // Implementation details
@@ -73,7 +73,7 @@ struct {class_name}::Impl {{
 
 {class_name}::~{class_name}() = default;
 
-}} // namespace cortex
+}} // namespace leviathan
 """
 
     os.makedirs(path, exist_ok=True)

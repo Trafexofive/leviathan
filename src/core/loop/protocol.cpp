@@ -21,7 +21,7 @@
 #include <thread>
 #include <unordered_set>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 void Agent::publishCleanThought(ProtocolStreamState &st, const std::string &rawAppend) {
     if (st.thoughtDroppedAsNoise) return;  // rest of segment is dead air
@@ -254,6 +254,11 @@ void Agent::handleProtocolEvent(AgentContext &ctx, ProtocolStreamState &st,
         // card must render first; results arrive later.
         if (ctx.onToken)
             ctx.onToken("", false);
+        if (provisional) {
+            // Provisional/streaming updates are UI-only — the final action
+            // event (on close) appends the authoritative transcript text once.
+            break;
+        }
         std::ostringstream ax;
         ax << "<action type=\""
            << (ev.action->type == protocol::ActionType::TOOL
@@ -335,4 +340,4 @@ void Agent::handleProtocolEvent(AgentContext &ctx, ProtocolStreamState &st,
 }
 
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

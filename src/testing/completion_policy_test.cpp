@@ -8,8 +8,8 @@
 #include "src/core/types.hpp"
 #include "src/testing/scripted_provider.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::testing;
+using namespace leviathan;
+using namespace leviathan::testing;
 
 static int passed = 0, failed = 0;
 

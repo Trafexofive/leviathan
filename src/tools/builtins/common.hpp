@@ -9,7 +9,7 @@
 #include "../../core/types.hpp"
 #include "../../utils/process.hpp"
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 inline std::string jsonStr(const Json::Value& v) {
     Json::StreamWriterBuilder w;
@@ -49,7 +49,7 @@ inline std::string shellEscape(const std::string& input) {
 inline bool skipDirName(const std::string& name) {
     static const char* kSkip[] = {
         ".git",       "build",      "Build",     "cmake-build-debug",
-        "cmake-build-release", "node_modules", ".cache", ".cortex",
+        "cmake-build-release", "node_modules", ".cache", ".leviathan",
         ".artifacts", "sessions",    "state",
         "__pycache__", ".tox",      "target",      "dist",
         ".venv",      "venv",       ".mypy_cache", ".pytest_cache",
@@ -85,4 +85,4 @@ inline int runCmd(const std::string& cmd, std::string& output, int timeoutSec = 
     return pr.exitCode;
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

@@ -9,9 +9,9 @@
 #include "inkcell/text.hpp"
 #include "src/ui/layout/sbtui_layout.hpp"
 #include "src/ui/model/timeline_model.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::views {
+namespace leviathan::ui::views {
 
 struct TimelineViewModel {
     std::vector<model::TimelineBlock> blocks;
@@ -118,4 +118,4 @@ inline void drawTimeline(inkcell::Surface& surface, inkcell::Rect frame, const T
     }
 }
 
-}  // namespace cortex::mk3::ui::views
+}  // namespace leviathan::ui::views

@@ -4,6 +4,7 @@
 // Harness/Runtime live on Home (not peer tabs).
 
 #include <algorithm>
+#include <functional>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -20,7 +21,7 @@
 #include "src/session/controller.hpp"
 #include "src/session/manager.hpp"
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 // Enum values are identity, not dock slots.
 // Visual pill (Home is the capsule center):
@@ -98,7 +99,16 @@ struct DashboardState {
 
     // Facets — kind is primary; tag secondary; search tertiary.
     std::string manifestFilter;  // empty = all kinds
+    bool manifestTree = true;    // structured nested view (owner -> owned), toggle v
     std::string tagFilter;
+    // Statefulness: Manifests page keeps its own filter/tag/selection while
+    // other sections reuse the shared filter fields (Tools/Relics/Workflows).
+    std::string manifestsFilterMemo;
+    std::string manifestsTagMemo;
+    std::string manifestsPathMemo;
+    int manifestsIndexMemo = 0;
+    bool manifestsMemoInit = false;
+    std::string pendingManifestPath;  // restore selection by path after refresh
     std::string searchQuery;
     bool searchMode = false;
 
@@ -171,7 +181,7 @@ struct DashboardState {
 
     void startHubEntry() {
         // Snapshot / non-TTY (tests, pipes): settle immediately so layout asserts.
-        const char* snap = std::getenv("MK3_TUI_SNAPSHOT");
+        const char* snap = std::getenv("LEVIATHAN_TUI_SNAPSHOT");
         if ((snap && snap[0]) || !isatty(STDOUT_FILENO)) {
             hubEntryStartMs = 0;
             return;
@@ -200,6 +210,9 @@ struct DashboardState {
     std::string armedSessionId;
     std::string renameSessionId;  // non-empty = rename edit active
     std::string renameBuffer;
+    std::string describeSessionId;  // non-empty = description edit active
+    std::string describeBuffer;
+    std::string pendingDeleteSessionId;  // two-step delete confirmation (d, d)
     std::string armedAgent;
     std::string armedModel;
 
@@ -265,6 +278,7 @@ struct DashboardState {
     static const std::vector<std::string>& kindFacets() {
         static const std::vector<std::string> k = {
             "", "agent", "tool", "feed", "workflow", "harness", "prompt", "skill", "relic",
+            "command",
         };
         return k;
     }
@@ -381,11 +395,28 @@ struct DashboardState {
         int from = navigationIndex;
         int idx = pillSlotOf(next);
         if (idx < 0 || idx >= sectionCount) return;
+        const DashboardSection prev = section;
+        if (next != prev && prev == DashboardSection::Manifests) {
+            // Remember the operator's Manifests filter/selection before
+            // dedicated kind pages borrow the shared filter fields.
+            manifestsFilterMemo = manifestFilter;
+            manifestsTagMemo = tagFilter;
+            manifestsPathMemo = selectedManifest() ? selectedManifest()->path : std::string();
+            manifestsIndexMemo = manifestIndex;
+            manifestsMemoInit = true;
+        }
         if (idx != navigationIndex) beginNavAnim(from, idx > from ? 1 : -1);
         section = next;
         navigationIndex = idx;
         focus = DashboardFocus::Content;
+        if (next == DashboardSection::Manifests && manifestsMemoInit) {
+            manifestFilter = manifestsFilterMemo;
+            tagFilter = manifestsTagMemo;
+            if (!manifestsPathMemo.empty()) pendingManifestPath = manifestsPathMemo;
+            manifestIndex = manifestsIndexMemo;
+        }
         applySectionFacet();
+        if (next == DashboardSection::Manifests) refreshManifests();
         bumpNavActivity();
     }
 
@@ -405,6 +436,7 @@ struct DashboardState {
     }
 
     void moveSession(int delta) {
+        pendingDeleteSessionId.clear();
         if (sessions.empty()) {
             sessionIndex = 0;
             return;
@@ -583,7 +615,7 @@ struct DashboardState {
         for (const auto& s : sessions) {
             if (s.isSubagent()) continue;
             const std::filesystem::path dir =
-                session::cortexDataRoot() / "compact" / s.id;
+                session::leviathanDataRoot() / "compact" / s.id;
             std::string last;
             for (const char* fname : {"records.jsonl", "index.jsonl"}) {
                 std::ifstream in(dir / fname);
@@ -636,7 +668,8 @@ struct DashboardState {
         allManifestsTotal = static_cast<int>(all.size());
         for (const auto& m : all) kindCountsCache[m.kind]++;
         manifests.clear();
-        for (auto& m : all) {
+        for (const auto& m0 : all) {
+            auto m = m0;
             if (!manifestFilter.empty() && m.kind != manifestFilter) continue;
             if (!tagFilter.empty()) {
                 bool hit = (m.category == tagFilter);
@@ -660,6 +693,84 @@ struct DashboardState {
                 if (!hit) continue;
             }
             manifests.push_back(std::move(m));
+        }
+        // Ownership tree: a manifest nested under another manifest's directory
+        // belongs to that owner (nearest ancestor wins). Standalone = root.
+        {
+            auto dirOf = [](const catalog::ManifestEntry& e) {
+                auto p = e.relPath.find_last_of('/');
+                return p == std::string::npos ? std::string() : e.relPath.substr(0, p);
+            };
+            struct OwnerLink { std::string name, path; };
+            std::map<std::string, OwnerLink> links;  // manifest path -> owner
+            for (const auto& m : all) {
+                std::string rd = dirOf(m);
+                std::string bestPath, bestName, bestDir;
+                for (const auto& o : all) {
+                    if (o.path == m.path) continue;
+                    if (o.manifestsRoot != m.manifestsRoot) continue;
+                    std::string od = dirOf(o);
+                    if (od.empty() || od == rd) continue;
+                    if (rd.size() > od.size() && rd.compare(0, od.size(), od) == 0 &&
+                        rd[od.size()] == '/') {
+                        if (od.size() > bestDir.size()) {
+                            bestDir = od;
+                            bestPath = o.path;
+                            bestName = o.name;
+                        }
+                    }
+                }
+                links[m.path] = {bestName, bestPath};
+            }
+            for (auto& m : manifests) {
+                auto it = links.find(m.path);
+                if (it != links.end()) {
+                    m.ownerName = it->second.name;
+                    m.ownerPath = it->second.path;
+                }
+            }
+            std::map<std::string, int> idxByPath;
+            for (int i = 0; i < static_cast<int>(manifests.size()); ++i)
+                idxByPath[manifests[i].path] = i;
+            auto parentIdx = [&](int i) -> int {
+                auto it = idxByPath.find(manifests[static_cast<size_t>(i)].ownerPath);
+                return it == idxByPath.end() ? -1 : it->second;
+            };
+            if (manifestTree) {
+                std::vector<std::vector<int>> kids(manifests.size());
+                std::vector<int> roots;
+                for (int i = 0; i < static_cast<int>(manifests.size()); ++i) {
+                    int p = parentIdx(i);
+                    if (p < 0 || p == i) roots.push_back(i);
+                    else kids[static_cast<size_t>(p)].push_back(i);
+                }
+                std::vector<catalog::ManifestEntry> ordered;
+                ordered.reserve(manifests.size());
+                std::vector<char> seen(manifests.size(), 0);
+                std::function<void(int, int)> visit = [&](int i, int d) {
+                    if (i < 0 || i >= static_cast<int>(manifests.size()) || seen[(size_t)i]) return;
+                    seen[(size_t)i] = 1;
+                    auto e = manifests[(size_t)i];
+                    e.depth = d;
+                    ordered.push_back(std::move(e));
+                    for (int c : kids[(size_t)i]) visit(c, d + 1);
+                };
+                for (int r : roots) visit(r, 0);
+                for (int i = 0; i < static_cast<int>(manifests.size()); ++i)
+                    if (!seen[(size_t)i]) visit(i, 0);
+                manifests = std::move(ordered);
+            } else {
+                for (auto& m : manifests) m.depth = 0;
+            }
+        }
+        if (!pendingManifestPath.empty()) {
+            for (int i = 0; i < static_cast<int>(manifests.size()); ++i) {
+                if (manifests[static_cast<size_t>(i)].path == pendingManifestPath) {
+                    manifestIndex = i;
+                    break;
+                }
+            }
+            pendingManifestPath.clear();
         }
         if (manifests.empty())
             manifestIndex = 0;
@@ -738,6 +849,7 @@ struct DashboardState {
         refreshManifests();
     }
 
+    bool isManifestsSection() const { return section == DashboardSection::Manifests; }
     const session::SessionManager::SessionInfo* selectedSession() const {
         if (sessionIndex < 0 || sessionIndex >= static_cast<int>(sessions.size())) return nullptr;
         return &sessions[static_cast<size_t>(sessionIndex)];
@@ -777,4 +889,4 @@ inline const char* dashboardSectionName(DashboardSection section) {
     return "Home";
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

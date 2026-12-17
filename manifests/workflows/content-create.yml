@@ -6,7 +6,7 @@
 #
 # NOTE: MiniYaml only accepts single-line values — keep commands one-line.
 # Hub Enter runs without an LLM. Human defaults to "y" if ask cancelled.
-# Output: ${input.out_dir} (default /tmp/cortex-content)
+# Output: ${input.out_dir} (default /tmp/leviathan-content)
 # =============================================================================
 
 kind: Workflow
@@ -39,7 +39,7 @@ input_schema:
       default: builders
     out_dir:
       type: string
-      default: /tmp/cortex-content
+      default: /tmp/leviathan-content
     angle:
       type: string
       default: first-principles
@@ -130,7 +130,7 @@ steps:
     name: "Write brief"
     tool: exec
     params:
-      command: "printf '%s\n' '# Brief — ${input.topic}' '' '- format: ${input.format}' '- tone: ${input.tone}' '- audience: ${input.audience}' '- angle: ${input.angle}' '- generated: cortex content-create' '' '## Thesis' 'First-principles take on ${input.topic} for ${input.audience}.' > '${input.out_dir}/brief.md' && printf '%s\n' '${input.out_dir}/brief.md'"
+      command: "printf '%s\n' '# Brief — ${input.topic}' '' '- format: ${input.format}' '- tone: ${input.tone}' '- audience: ${input.audience}' '- angle: ${input.angle}' '- generated: leviathan content-create' '' '## Thesis' 'First-principles take on ${input.topic} for ${input.audience}.' > '${input.out_dir}/brief.md' && printf '%s\n' '${input.out_dir}/brief.md'"
     on_error: abort
 
   - id: ideate
@@ -237,7 +237,7 @@ steps:
         name: "Concatenate sections"
         tool: exec
         params:
-          command: "( printf '%s\n' '# ${input.topic}' '' '> ${input.format} / ${input.tone} / ${input.audience} / angle: ${input.angle}' '' '---' ''; cat '${input.out_dir}/brief.md'; printf '%s\n' '' '---' ''; cat '${input.out_dir}/sections'/*.md; printf '%s\n' '' '---' '' '_assembled by cortex content-create_' ) > '${input.out_dir}/draft.md' && wc -l '${input.out_dir}/draft.md'"
+          command: "( printf '%s\n' '# ${input.topic}' '' '> ${input.format} / ${input.tone} / ${input.audience} / angle: ${input.angle}' '' '---' ''; cat '${input.out_dir}/brief.md'; printf '%s\n' '' '---' ''; cat '${input.out_dir}/sections'/*.md; printf '%s\n' '' '---' '' '_assembled by leviathan content-create_' ) > '${input.out_dir}/draft.md' && wc -l '${input.out_dir}/draft.md'"
         on_error: abort
       - id: wordcount
         type: tool

@@ -16,7 +16,7 @@
 #include "inkcell/ansi.hpp"
 #include "inkcell/key.hpp"
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 struct ListPickerConfig {
     std::string title;  // header line (bold cyan), may be empty
@@ -153,4 +153,4 @@ int run_list_picker(int count, const std::function<std::string(int row, bool sel
     return sel;
 }
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

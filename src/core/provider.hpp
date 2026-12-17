@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — LLM Provider Interface
+// agent-lib-LEVIATHAN — LLM Provider Interface
 // Single clean interface. All providers implement this.
 // =============================================================================
 
@@ -11,7 +11,7 @@
 
 #include "types.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 struct RetrySignal {
     enum class Kind { Network, Http };   // network = transient transport; http = HTTP code retry
@@ -86,6 +86,11 @@ class ILlmProvider {
         std::string finishReason;
         std::string lastError;
         long httpStatus = 0;
+        // Token usage (from provider response / final streaming usage chunk).
+        long long promptTokens = 0;
+        long long completionTokens = 0;
+        long long cachedTokens = 0;  // cache-read subset of prompt tokens
+        long long totalTokens = 0;
     };
     virtual StreamStats lastStreamStats() const {
         return {};
@@ -101,4 +106,4 @@ class ILlmProvider {
 
 using LlmProviderPtr = std::shared_ptr<ILlmProvider>;
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

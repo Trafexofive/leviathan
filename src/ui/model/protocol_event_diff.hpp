@@ -11,7 +11,7 @@
 #include "src/core/types.hpp"
 #include "src/ui/bridge/ui_event.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 inline bool sameProtocolEvent(const ProtocolEvent& a, const ProtocolEvent& b) {
     if (a.kind != b.kind) return false;
@@ -33,6 +33,7 @@ inline bool sameProtocolEvent(const ProtocolEvent& a, const ProtocolEvent& b) {
     }
     if (a.kind == ProtocolEventKind::RESULT) {
         return a.result.id == b.result.id && a.result.ok == b.result.ok &&
+               a.result.partial == b.result.partial &&
                a.result.summary.size() == b.result.summary.size() &&
                a.result.toolName == b.result.toolName &&
                a.result.exitCode == b.result.exitCode && a.result.elapsedMs == b.result.elapsedMs &&
@@ -87,4 +88,4 @@ inline void collectProtocolChanges(std::vector<UiEvent>& out,
     }
 }
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

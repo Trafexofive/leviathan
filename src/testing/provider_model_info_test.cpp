@@ -16,10 +16,10 @@ static void expect(bool condition, const char* message) {
 }
 
 int main() {
-    auto cfg = cortex::mk3::providers::openrouterConfig();
+    auto cfg = leviathan::providers::openrouterConfig();
     expect(!cfg.supportsTopK, "openrouter defaults top_k off for direct runs");
 
-    auto xaiCfg = cortex::mk3::providers::xaiConfig();
+    auto xaiCfg = leviathan::providers::xaiConfig();
     expect(xaiCfg.defaultModel == "grok-4.5", "xai default model");
     expect(xaiCfg.baseUrl == "https://api.x.ai/v1", "xai base url");
     expect(!xaiCfg.supportsTopK, "xai defaults top_k off for direct runs");
@@ -37,7 +37,7 @@ int main() {
     ultra["supported_parameters"].append("tools");
     ultra["supported_parameters"].append("top_p");
 
-    auto ultraInfo = cortex::mk3::providers::GenericOpenAIClient::modelInfoFromJson(cfg, ultra);
+    auto ultraInfo = leviathan::providers::GenericOpenAIClient::modelInfoFromJson(cfg, ultra);
     expect(ultraInfo.id == "nvidia/nemotron-3-ultra-550b-a55b:free", "ultra id");
     expect(ultraInfo.contextWindow == 1000000, "ultra context_length parsed");
     expect(ultraInfo.isFree, "ultra pricing detected as free");
@@ -52,7 +52,7 @@ int main() {
     nex["supported_parameters"].append("top_k");
     nex["supported_parameters"].append("top_p");
 
-    auto nexInfo = cortex::mk3::providers::GenericOpenAIClient::modelInfoFromJson(cfg, nex);
+    auto nexInfo = leviathan::providers::GenericOpenAIClient::modelInfoFromJson(cfg, nex);
     expect(nexInfo.contextWindow == 65536, "nex context_length parsed");
     expect(nexInfo.supportsTopK, "nex top_k supported");
 
@@ -61,7 +61,7 @@ int main() {
     fallback["name"] = "NVIDIA: Nemotron 3 Ultra";
 
     auto fallbackInfo =
-        cortex::mk3::providers::GenericOpenAIClient::modelInfoFromJson(cfg, fallback);
+        leviathan::providers::GenericOpenAIClient::modelInfoFromJson(cfg, fallback);
     expect(fallbackInfo.contextWindow == 1000000, "openrouter known fallback context");
     expect(!fallbackInfo.supportsTopK, "missing supported_parameters defaults to provider support");
 
@@ -69,11 +69,11 @@ int main() {
     grok["id"] = "grok-4.5";
     grok["name"] = "Grok 4.5";
 
-    auto grokInfo = cortex::mk3::providers::GenericOpenAIClient::modelInfoFromJson(xaiCfg, grok);
+    auto grokInfo = leviathan::providers::GenericOpenAIClient::modelInfoFromJson(xaiCfg, grok);
     expect(grokInfo.contextWindow == 500000, "xai known fallback context");
     expect(!grokInfo.supportsTopK, "xai missing supported_parameters defaults to no top_k");
 
-    auto goCfg = cortex::mk3::providers::opencodeGoConfig();
+    auto goCfg = leviathan::providers::opencodeGoConfig();
     expect(goCfg.name == "opencode-go", "opencode-go provider name");
     expect(goCfg.baseUrl == "https://opencode.ai/zen/go/v1", "opencode-go base url");
 
@@ -81,7 +81,7 @@ int main() {
     ox["id"] = "ox-alpha-free";
     ox["name"] = "Ox Alpha Free (Unlimited)";
     auto oxInfo =
-        cortex::mk3::providers::GenericOpenAIClient::modelInfoFromJson(goCfg, ox);
+        leviathan::providers::GenericOpenAIClient::modelInfoFromJson(goCfg, ox);
     expect(oxInfo.id == "ox-alpha-free", "ox id");
     expect(oxInfo.contextWindow == 1000000, "ox-alpha-free 1M context from catalog");
     expect(oxInfo.isFree, "ox-alpha-free detected as free via -free suffix");

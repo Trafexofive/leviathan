@@ -17,7 +17,7 @@
 #include "run_control.hpp"
 #include "types.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 // Collapse stream stutter: same action id emitted twice in one generation
 // (hollow {} then full, or full then full). Keep the last body per id.
@@ -701,4 +701,4 @@ inline CatchDecision decideTransportCatch(TransportClass tc, RunStopKind sk,
     return d;
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

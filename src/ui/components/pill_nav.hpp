@@ -17,9 +17,9 @@
 
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::components {
+namespace leviathan::ui::components {
 
 struct PillItem {
     std::string key;
@@ -229,4 +229,4 @@ inline int drawPillDock(inkcell::Surface& s, int pageX, int pageW, int bottomY,
     return dockH;
 }
 
-}  // namespace cortex::mk3::ui::components
+}  // namespace leviathan::ui::components

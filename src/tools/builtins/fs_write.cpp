@@ -11,7 +11,7 @@
 
 namespace fs = std::filesystem;
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 static std::string uniqueTempPath(const fs::path& target) {
     auto now = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -286,4 +286,4 @@ std::string fsWriteStreaming(const Json::Value& p,
     return replaceFileAtomically(target, before, after, op, stream);
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

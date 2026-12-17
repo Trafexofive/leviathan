@@ -11,10 +11,10 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BIN="$ROOT/cortex-mk3"
+BIN="$ROOT/leviathan"
 MODEL="${MODEL:-muse-ember-1.1-free}"
 SID="eval-compaction-1"
-SESSDIR="$ROOT/.cortex/sessions"
+SESSDIR="$ROOT/.leviathan/sessions"
 OUT="$(mktemp -d)"
 
 [[ -x "$BIN" ]] || { echo "eval-compaction: $BIN not built" >&2; exit 2; }
@@ -93,7 +93,7 @@ check_id() { # check_id <label> <file-exists-path>
 
 [[ $rc -eq 0 ]] || { echo "FAIL  run exit=$rc"; fail=1; }
 ARCHIVE_DIR=""
-for cand in "$ROOT/.cortex/compact/$SID" "$HOME/.cortex/compact/$SID"; do [[ -d "$cand" ]] && ARCHIVE_DIR="$cand" && break; done
+for cand in "$ROOT/.leviathan/compact/$SID" "$HOME/.leviathan/compact/$SID"; do [[ -d "$cand" ]] && ARCHIVE_DIR="$cand" && break; done
 if [[ "$PROFILE" == "aggressive" ]]; then
   # No-archive profile: fact elides with NO archive and must NOT appear
   # anywhere (unrecoverable by design; never fabricated back).

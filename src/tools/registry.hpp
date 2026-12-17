@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Tool Registry
+// agent-lib-LEVIATHAN — Tool Registry
 // Holds sovereign Tool objects. Backward-compatible with raw callback API.
 // =============================================================================
 
@@ -14,7 +14,7 @@
 
 #include "tool.hpp"
 
-namespace cortex::mk3::tools {
+namespace leviathan::tools {
 
 std::string dispatch(const std::string& toolName, const Json::Value& params);
 void registerDefaults();
@@ -22,7 +22,7 @@ void registerDefaults();
 // ── Convenience macro for static auto-registration ───────────────────────
 #define REGISTER_TOOL(identifier, func_ptr)               \
     static bool ANONYMOUS_VAR(auto_register_##func_ptr) = \
-        cortex::mk3::tools::ToolRegistry::instance().registerFunction(identifier, func_ptr)
+        leviathan::tools::ToolRegistry::instance().registerFunction(identifier, func_ptr)
 
 #define ANONYMOUS_VAR(str) ANONYMOUS_CONCAT(str, __LINE__)
 #define ANONYMOUS_CONCAT(str, line) ANONYMOUS_CONCAT_(str, line)
@@ -211,4 +211,4 @@ class ToolRegistry {
     std::map<std::string, Tool> tools_;
 };
 
-}  // namespace cortex::mk3::tools
+}  // namespace leviathan::tools

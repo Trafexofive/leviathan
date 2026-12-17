@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Streaming Protocol Parser Implementation
+// agent-lib-LEVIATHAN — Streaming Protocol Parser Implementation
 // =============================================================================
 
 #include "parser.hpp"
@@ -14,7 +14,7 @@
 
 #include "src/core/run_control.hpp"  // runIsActive / g_running
 
-namespace cortex::mk3::protocol {
+namespace leviathan::protocol {
 
 // ---------------------------------------------------------------------------
 // Constructor / Destructor
@@ -274,13 +274,32 @@ void Parser::processBuffer() {
             closingPos = findClosingTag(tagName, contentStart);
             if (closingPos == std::string::npos) {
                 // Provisional UI-only emit (no execute, no usedActionIds).
+                // Stream the action body incrementally too: each feed emits an
+                // in-place update (partial_update) so the card fills live; the
+                // parser still executes only on the closing tag.
+                std::string partialBody = buffer_.substr(contentStart);
                 if (!finalResponseSeen_ && !hasProvisionalAction_) {
                     auto provisional = buildAction("", openAttrs);
                     if (provisional) {
                         hasProvisionalAction_ = true;
                         provisionalActionId_ = provisional->id;
+                        provisionalBodySent_ = partialBody.size();
+                        if (!partialBody.empty()) provisional->content = partialBody;
                         TokenEvent pev{TokenEvent::ACTION_START, "", provisional, {}};
                         pev.metadata["provisional"] = "true";
+                        emit(pev);
+                    }
+                } else if (hasProvisionalAction_ &&
+                           (partialBody.size() > provisionalBodySent_ ||
+                            partialBody.size() < provisionalBodySent_)) {
+                    auto provisional = buildAction("", openAttrs);
+                    if (provisional) {
+                        provisional->id = provisionalActionId_;
+                        provisional->content = partialBody;
+                        provisionalBodySent_ = partialBody.size();
+                        TokenEvent pev{TokenEvent::ACTION_START, "", provisional, {}};
+                        pev.metadata["provisional"] = "true";
+                        pev.metadata["partial_update"] = "true";
                         emit(pev);
                     }
                 }
@@ -294,6 +313,7 @@ void Parser::processBuffer() {
                 openAttrs["id"] = provisionalActionId_;
             hasProvisionalAction_ = false;
             provisionalActionId_.clear();
+            provisionalBodySent_ = 0;
             handleAction(content, openAttrs);
             readPos_ = closingPos;
             continue;
@@ -1207,6 +1227,7 @@ void Parser::clearResults() {
     responseAttrs_.clear();
     hasProvisionalAction_ = false;
     provisionalActionId_.clear();
+    provisionalBodySent_ = 0;
     buffer_.clear();
     readPos_ = 0;
     lastCloseLen_ = 0;
@@ -1574,4 +1595,4 @@ void Parser::emit(const TokenEvent& ev) {
         eventCb_(ev);
 }
 
-}  // namespace cortex::mk3::protocol
+}  // namespace leviathan::protocol

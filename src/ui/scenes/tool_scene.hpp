@@ -35,9 +35,10 @@
 #include "src/ui/chat/chat_view.hpp"
 #include "src/ui/components/chrome.hpp"
 #include "src/ui/components/cmd_palette.hpp"
+#include "src/ui/components/page_chrome.hpp"
 #include "src/ui/model/ui_prefs.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 class ToolScene final : public BaseScene {
    public:
@@ -77,6 +78,10 @@ class ToolScene final : public BaseScene {
         formScroll_ = 0;
         outView_ = inkcell::widgets::ScrollViewState{};
 
+        if (model_->pageKindList) {
+            model_->status = "ready";
+            return;
+        }
         if (model_->activeToolManifestPath.empty()) {
             model_->dashboard.flashNotice("tool · no manifest path");
             return;
@@ -93,7 +98,7 @@ class ToolScene final : public BaseScene {
             model_->lastToolRun = ShellModel::ToolRunRecord{};
         }
         model_->status = "ready";
-        model_->dashboard.notice = "tool · " + tool_.name + " · e edit · ↵ run · m hub";
+        model_->dashboard.notice = "tool · " + tool_.name;
     }
 
     bool on_key(const inkcell::KeyEvent& event) override {
@@ -120,6 +125,47 @@ class ToolScene final : public BaseScene {
             if (model_->cycleManifestPage((event.ch == 'j' || event.ch == 'J') ? -1 : 1))
                 return true;
         }
+        if (model_->pageKindList) {
+            const auto& items = model_->kindPageItems("tool");
+            const int n = static_cast<int>(items.size());
+            if (event.code == KeyCode::Escape || event.code == KeyCode::Backspace ||
+                (event.code == KeyCode::Character && (event.ch == 'm' || event.ch == 'M'))) {
+                model_->pageKindList = false;
+                model_->requestRoute(PendingRoute::Main);
+                return true;
+            }
+            if (event.code == KeyCode::ArrowDown ||
+                (event.code == KeyCode::Character && (event.ch == 'j' || event.ch == 'J') && !event.ctrl())) {
+                if (n > 0) model_->pageKindIndex = std::min(model_->pageKindIndex + 1, n - 1);
+                return true;
+            }
+            if (event.code == KeyCode::ArrowUp ||
+                (event.code == KeyCode::Character && (event.ch == 'k' || event.ch == 'K') && !event.ctrl())) {
+                if (n > 0) model_->pageKindIndex = std::max(model_->pageKindIndex - 1, 0);
+                return true;
+            }
+            if (event.code == KeyCode::Enter) {
+                if (n > 0) model_->openKindItem("tool", model_->pageKindIndex);
+                return true;
+            }
+            if (event.code == KeyCode::Character && event.ch == '?') {
+                model_->helpVisible = !model_->helpVisible;
+                if (model_->helpVisible) {
+                    model_->helpOpenedAtMs = model::DashboardState::nowMs();
+                    model_->openModalFocus("help");
+                } else {
+                    model_->closeModalFocus("help");
+                }
+                return true;
+            }
+            return true;
+        }
+        if (model_->detailFromKindList && event.code == KeyCode::Backspace &&
+            !model_->composer.focused) {
+            model_->detailFromKindList = false;
+            model_->pageKindList = true;
+            return true;
+        }
         // Esc: cancel edit → blur modal → hub.
         if (event.code == KeyCode::Escape) {
             if (model_->cmdPalette.open && !model_->cmdPalette.closing) {
@@ -135,6 +181,11 @@ class ToolScene final : public BaseScene {
             if (model_->helpVisible) {
                 model_->helpVisible = false;
                 model_->closeModalFocus("help");
+                return true;
+            }
+            if (model_->detailFromKindList) {
+                model_->detailFromKindList = false;
+                model_->pageKindList = true;
                 return true;
             }
             model_->requestRoute(PendingRoute::Main);
@@ -280,6 +331,14 @@ class ToolScene final : public BaseScene {
         auto page = layout::page(surface);
         page.y += model_->routeEntryLift();
         surface.clear(theme::base_bg());
+        if (model_->pageKindList) {
+            components::drawKindListPage(surface, page, *model_, "tool", "TOOLS");
+            if (model_->cmdPalette.open || model_->cmdPalette.closing)
+                components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
+            if (model_->helpVisible)
+                chat::drawHelpOverlay(surface, page);
+            return;
+        }
 
         const int left = page.x;
         const int right = page.x + page.w;  // exclusive
@@ -289,39 +348,17 @@ class ToolScene final : public BaseScene {
         std::string title =
             tool_.name.empty() ? (model_->activeToolName.empty() ? "tool" : model_->activeToolName)
                                : tool_.name;
-        auto barBg = theme::panel_2();
-        surface.fill({page.x, page.y, page.w, 2}, " ", barBg);
-        auto onBar = [barBg](inkcell::Style st) { return st.with_bg(barBg.bg); };
-        surface.text({page.x, page.y}, "CORTEX ", onBar(theme::bright()));
-        surface.text({page.x + 7, page.y}, "MK3", onBar(theme::cyan()));
-        std::string sec = "  ·  TOOL  ·  " + title;
-        surface.text({page.x + 11, page.y},
-                     inkcell::text::truncate(sec, std::max(1, page.w - 11)),
-                     onBar(theme::italic_accent()));
-        std::string ident = nonempty(cfg_.provider, "provider") + "/" +
-                            nonempty(cfg_.model, "default");
-        int iw = inkcell::text::display_width(ident);
-        surface.text({std::max(page.x + 11, right - iw - 1), page.y},
-                     inkcell::text::truncate(ident, page.w - 11), onBar(theme::dim()));
-        std::string sub = model_->dashboard.notice.empty()
-                              ? (model_->toolRunsBusy ? "running " + title
-                                                      : "manifest · tool")
-                              : model_->dashboard.notice;
-        surface.text({page.x, page.y + 1}, inkcell::text::truncate(sub, page.w),
-                     onBar(theme::dim()));
-
-        int y = page.y + 3;  // after the 2-row bar + one gap row
-
-        // ── Tool identity (3 tight rows; no PE wall) ──────────────────
-        surface.text({left, y}, inkcell::text::truncate(title, std::max(20, page.w - 18)),
-                     theme::bright());
         auto pill = statusPill();
-        if (!pill.first.empty()) {
-            int pw = inkcell::text::display_width(pill.first);
-            surface.text({std::max(left, right - pw - 1), y},
-                         inkcell::text::truncate(pill.first, page.w), pill.second);
-        }
-        if (y < bottom) ++y;
+        components::PageChrome pc;
+        pc.kind = "TOOL";
+        pc.name = title;
+        pc.sub = model_->dashboard.notice.empty()
+                     ? (model_->toolRunsBusy ? "running " + title : "manifest · tool")
+                     : model_->dashboard.notice;
+        pc.status = pill.first;
+        pc.statusSt = pill.second;
+        components::drawPageChrome(surface, page, *model_, pc);
+        int y = page.y + 3;  // shared chrome = 2 rows + one gap row
 
         // meta row: kind chip + runtime·entry, path right-aligned
         std::string meta;
@@ -788,7 +825,7 @@ class ToolScene final : public BaseScene {
             model_->dashboard.flashNotice("tool · nothing to copy");
             return;
         }
-        auto path = "/tmp/mk3-tool-" + r->toolName + "-" + std::to_string(r->timestampMs) + ".out";
+        auto path = "/tmp/leviathan-tool-" + r->toolName + "-" + std::to_string(r->timestampMs) + ".out";
         auto res = chat::copyText(body, path);
         model_->dashboard.flashNotice(
             res.copied
@@ -832,7 +869,7 @@ class ToolScene final : public BaseScene {
         if (model_->composer.focused) return "↵ commit value · Esc cancel";
         if (outFocused_)
             return "j/k scroll · PgDn/Up · Home/End · ↵ run · tab form · c copy · [ ] hist · o load";
-        return "tab output · j/k field · e edit · space toggle · ↵/r run · c copy · [ ] hist · ? help";
+        return "? help";
     }
 
     void drawInputPane(inkcell::Surface& s, inkcell::Rect p) const {
@@ -1105,7 +1142,7 @@ class ToolScene final : public BaseScene {
         } else if (outFocused_) {
             hint = "j/k scroll · ↑/↓ page · Home/End · ↵ run · tab form · c copy · [ ] hist · o load · m hub";
         } else {
-            hint = "tab output · j/k field · e edit · space toggle · ↵/r run · c copy · [ ] hist · ? help";
+            hint = "? help";
         }
         s.text({x, y}, inkcell::text::truncate(hint, w), st);
     }
@@ -1158,4 +1195,4 @@ class ToolScene final : public BaseScene {
     mutable inkcell::widgets::ScrollViewState outView_;
 };
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

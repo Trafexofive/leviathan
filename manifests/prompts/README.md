@@ -1,4 +1,4 @@
-# MK3 Prompt Library
+# LEVIATHAN Prompt Library
 
 Reusable persona/task prompts for bespoke agents. These are stdlib building blocks: copy, adapt, version, and promote only what survives real use.
 

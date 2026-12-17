@@ -11,7 +11,7 @@
 #include <cctype>
 #include <string>
 
-namespace cortex::mk3::protocol {
+namespace leviathan::protocol {
 
 inline bool isWs(char c) {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
@@ -408,4 +408,4 @@ inline bool isThoughtNoise(const std::string& raw) {
     return stripProtocolNoise(raw).empty();
 }
 
-}  // namespace cortex::mk3::protocol
+}  // namespace leviathan::protocol

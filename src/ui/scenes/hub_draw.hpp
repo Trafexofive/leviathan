@@ -15,15 +15,17 @@
 #include <vector>
 
 #include "src/ui/components/workflow_stage.hpp"
+#include "src/ui/scenes/chat_metrics.hpp"
+#include "src/core/cost.hpp"
 #include "src/relics/reliquary.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
-// Scoped draw probe. CORTEX_FRAME_LOG makes every block >= 2ms append its
+// Scoped draw probe. LEVIATHAN_FRAME_LOG makes every block >= 2ms append its
 // own cost line, so a slow page can be attributed to a specific sub-draw
 // instead of guessed at. No-op with the variable unset.
 namespace detail {
-inline const char* probeLogPath() { return std::getenv("CORTEX_FRAME_LOG"); }
+inline const char* probeLogPath() { return std::getenv("LEVIATHAN_FRAME_LOG"); }
 struct ScopedProbe {
     const char* name;
     std::chrono::steady_clock::time_point t0;
@@ -35,7 +37,7 @@ struct ScopedProbe {
         const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
                             std::chrono::steady_clock::now() - t0)
                             .count();
-        static const long long minUs = [] { const char* e = std::getenv("CORTEX_PROBE_US"); return e ? std::atoll(e) : 2000LL; }();
+        static const long long minUs = [] { const char* e = std::getenv("LEVIATHAN_PROBE_US"); return e ? std::atoll(e) : 2000LL; }();
         if (us < minUs) return;
         if (FILE* f = std::fopen(path, "a")) {
             std::fprintf(f, "    probe %-22s %lld us%c", name,
@@ -52,24 +54,23 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, inkcell::Rect page,
     // Two rows only — no hairline under bar; wallpaper/ripple owns the gap.
     surface.fill({page.x, page.y, page.w, 2}, " ", bar);
 
-    // Brand: CORTEX bold + MK3 cyan — contiguous "CORTEX MK3" for scan/tests
+    // Brand: LEVIATHAN bold (single word after cortex/mk3 drop)
     auto brand = theme::bright().with_bg(bar.bg);
     auto mk = theme::cyan().with_bg(bar.bg);
-    surface.text({page.x, page.y}, "CORTEX ", brand);
-    surface.text({page.x + 7, page.y}, "MK3", mk);
+    surface.text({page.x, page.y}, "LEVIATHAN", brand);
     auto sec = theme::italic_accent().with_bg(bar.bg);
-    surface.text({page.x + 10, page.y},
+    surface.text({page.x + 9, page.y},
                  "  ·  " + std::string(model::dashboardSectionName(model_->dashboard.section)),
                  sec);
 
     // Right-hand identity block. It is right-aligned, so it MUST be measured
     // against the space left of the brand. The previous version aligned to
     // page.right() unconditionally: on a narrow page that x landed inside the
-    // brand and printed through it (the CORTEX/builtin-agent collision). It
+    // brand and printed through it (the LEVIATHAN/builtin-agent collision). It
     // also computed the same string twice, discarding the first result.
     const std::string section =
         "  ·  " + std::string(model::dashboardSectionName(model_->dashboard.section));
-    const int leftW = inkcell::text::display_width("CORTEX MK3") +
+    const int leftW = inkcell::text::display_width("LEVIATHAN") +
                       inkcell::text::display_width(section) + 2;
     const int avail = page.w - leftW - 1;
 
@@ -168,12 +169,13 @@ inline void MainScene::drawContent(inkcell::Surface& surface, inkcell::Rect fram
 }
 
 inline void MainScene::sectionHead(inkcell::Surface& surface, inkcell::Rect frame, const std::string& title,
-                 const std::string& subtitle) const {
-    // No ─ rules — title + italic subtitle only; field/theme is the chrome.
+                 const std::string& /*subtitle*/) const {
+    // No static legends — keys live in the dynamic ? help sheet.
     surface.text({frame.x, frame.y}, title, theme::bright());
-    if (!subtitle.empty())
-        surface.text({frame.x, frame.y + 1}, inkcell::text::truncate(subtitle, frame.w),
-                     theme::italic_dim());
+    const std::string hint = "? keys";
+    const int hw = inkcell::text::display_width(hint);
+    if (frame.w > hw + 6)
+        surface.text({frame.right() - hw, frame.y}, hint, theme::dim());
 }
 
 inline void MainScene::metricTile(inkcell::Surface& surface, inkcell::Rect r, const std::string& label,
@@ -184,6 +186,211 @@ inline void MainScene::metricTile(inkcell::Surface& surface, inkcell::Rect r, co
     surface.text({r.x + 2, r.y + 2}, inkcell::text::truncate(value, r.w - 4), valueSt);
 }
 
+// ── Home dashboard toolkit ─────────────────────────────────────────────
+// Free helpers (no MainScene membership) so the Home redesign lives wholly
+// inside this peel — main_scene.hpp keeps only the drawHome declaration.
+namespace homeui {
+
+inline float clamp01(float v) { return v < 0.f ? 0.f : (v > 1.f ? 1.f : v); }
+
+inline float easeOut(float t) {
+    t = clamp01(t);
+    const float u = 1.f - t;
+    return 1.f - u * u;
+}
+
+inline inkcell::Color lerpColor(inkcell::Color a, inkcell::Color b, float t) {
+    t = clamp01(t);
+    const auto mix = [&](uint8_t va, uint8_t vb) {
+        return static_cast<uint8_t>(
+            static_cast<int>(va) +
+            static_cast<int>((static_cast<float>(vb) - static_cast<float>(va)) * t));
+    };
+    return inkcell::Color::rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b));
+}
+
+// Braille spinner — same frames and pace as the chat footer live chip.
+inline const char* spinFrame(int64_t nowMs) {
+    static const char* kFrames[] = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
+    return kFrames[(nowMs / 90) % 10];
+}
+
+inline std::string fmtDur(int64_t ms) {
+    if (ms < 0) ms = 0;
+    const long long s = ms / 1000;
+    char buf[32];
+    if (s < 60) std::snprintf(buf, sizeof(buf), "%llds", s);
+    else if (s < 3600) std::snprintf(buf, sizeof(buf), "%lldm%02llds", s / 60, s % 60);
+    else std::snprintf(buf, sizeof(buf), "%lldh%02lldm", s / 3600, (s % 3600) / 60);
+    return buf;
+}
+
+// Selection ease for the Home cursor. Same clock discipline as selAnimTFor
+// (updates the shared anim clock through the const ref on purpose); Home
+// keys are section-0 index space, so they never collide with other pages.
+inline float focusT(const model::DashboardState& dashIn, int key) {
+    auto& dash = const_cast<model::DashboardState&>(dashIn);
+    const int64_t now = model::DashboardState::nowMs();
+    if (key != dash.selAnimKey) {
+        dash.selAnimKey = key;
+        dash.selAnimStartMs = now;
+    }
+    const float t = static_cast<float>(now - dash.selAnimStartMs) / 120.f;
+    return clamp01(t);
+}
+
+// Recent-session ordering — MUST match activate()'s ordering exactly
+// (live first, then disk order, capped) so ↵ resumes what j/k selected.
+inline std::vector<int> recentIdx(const model::DashboardState& dash,
+                                  const std::string& liveId, int cap) {
+    std::vector<int> out;
+    if (cap <= 0) return out;
+    out.reserve(static_cast<size_t>(cap));
+    if (!liveId.empty()) {
+        for (int i = 0; i < static_cast<int>(dash.sessions.size()); ++i)
+            if (dash.sessions[static_cast<size_t>(i)].id == liveId) {
+                out.push_back(i);
+                break;
+            }
+    }
+    for (int i = 0; i < static_cast<int>(dash.sessions.size()) &&
+                  static_cast<int>(out.size()) < cap; ++i) {
+        if (!liveId.empty() && dash.sessions[static_cast<size_t>(i)].id == liveId)
+            continue;
+        out.push_back(i);
+    }
+    return out;
+}
+
+// First display line of a response body, control-char scrubbed. Cheap
+// enough for a per-frame draw (sanitizeForDisplay scans KBs; don't).
+inline std::string firstLineSnippet(const std::string& body, int maxChars) {
+    if (body.empty() || maxChars <= 0) return {};
+    std::string out;
+    out.reserve(static_cast<size_t>(maxChars));
+    for (char c : body) {
+        if (c == '\n' || c == '\r') break;
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) c = ' ';
+        out.push_back(c);
+        if (static_cast<int>(out.size()) >= maxChars) break;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+// Inline block gauge: `label value ███│░░░` with an optional compact-arm
+// tick and a single bright scan cell while data is flowing. O(width).
+inline void meter(inkcell::Surface& surface, int x, int y, int w, const char* label,
+                  const std::string& value, float frac, inkcell::Style accent,
+                  float armFrac = -1.f, int64_t nowMs = -1) {
+    if (w < 16) return;
+    frac = clamp01(frac);
+    surface.text({x, y}, label, theme::dim());
+    surface.text({x + 5, y}, value, accent);
+    const int vw = inkcell::text::display_width(value);
+    const int bw = w - 7 - vw;
+    if (bw < 3) return;
+    const int fillN = static_cast<int>(frac * static_cast<float>(bw) + 0.5f);
+    const int armCell = armFrac >= 0.f
+        ? static_cast<int>(clamp01(armFrac) * static_cast<float>(bw))
+        : -1;
+    const int scanPos =
+        nowMs >= 0 ? static_cast<int>((nowMs / 110) % static_cast<int64_t>(bw)) : -1;
+    for (int i = 0; i < bw; ++i) {
+        std::string g = i < fillN ? "█" : "░";
+        inkcell::Style st = i < fillN ? accent : theme::muted();
+        if (i == armCell) {
+            g = "│";
+            st = theme::amber();
+        } else if (i == scanPos) {
+            st = accent;
+            st.bold = true;
+        }
+        surface.put({x + 7 + vw + i, y}, g, st);
+    }
+}
+
+// Live runtime snapshot — degrades to zero when no Agent is wired, so the
+// hero never invents numbers it cannot back.
+struct Live {
+    bool wired = false;
+    double cost = 0.0, maxCost = 0.0;
+    long long tokens = 0;
+    int ctxUsed = 0, ctxMax = 0;
+    int compactAt = 0;   // nearest live trigger (trim first, like the footer)
+    int iterCur = 0, iterCap = 0;
+    int stallMs = 45000;
+};
+
+inline Live liveSnapshot(const Agent* ra) {
+    Live lv;
+    if (!ra) return lv;
+    lv.wired = true;
+    lv.cost = ra->sessionCostUsd();
+    lv.maxCost = ra->maxCostUsd();
+    lv.tokens = ra->sessionTotalTokens();
+    lv.ctxUsed = ra->estimatedPromptTokens();
+    lv.iterCur = ra->liveIteration();
+    if (lv.iterCur <= 0) lv.iterCur = ra->lastIteration();
+    const auto& c = ra->config();
+    lv.iterCap = c.iterationCap;
+    lv.stallMs = c.streamStallTimeoutSec > 0 ? c.streamStallTimeoutSec * 1000 : 45000;
+    if (c.trim.modelContextTokens > 0) lv.ctxMax = c.trim.modelContextTokens;
+    if (c.compaction.modelContextTokens > lv.ctxMax)
+        lv.ctxMax = c.compaction.modelContextTokens;
+    if (lv.ctxMax <= 0) lv.ctxMax = metrics::kFallbackCtxWindow;
+    auto armTokens = [&](int tokens, double pct) -> int {
+        if (tokens > 0) return tokens;
+        if (pct > 0.0 && lv.ctxMax > 0)
+            return static_cast<int>(pct * static_cast<double>(lv.ctxMax));
+        return 0;
+    };
+    const int trimArm = armTokens(c.trim.triggerContextTokens, c.trim.triggerContextPct);
+    const int compArm =
+        armTokens(c.compaction.triggerContextTokens, c.compaction.triggerContextPct);
+    if (c.trim.filterEnabled && trimArm > 0) lv.compactAt = trimArm;
+    else if (compArm > 0) lv.compactAt = compArm;
+    return lv;
+}
+
+// One-line workflow rail: `run  name  status  ○○●○  3/7  42s`.
+inline void workflowRail(inkcell::Surface& surface, int x, int y, int w, int64_t nowMs,
+                         const model::WorkflowRunState& wf) {
+    if (w < 20) return;
+    surface.text({x, y}, "run", theme::dim());
+    inkcell::Style st = theme::muted();
+    if (model::runStatusActive(wf.status)) st = theme::violet();
+    else if (wf.status == model::RunStatus::Succeeded) st = theme::green();
+    else if (wf.status == model::RunStatus::Failed) st = theme::red();
+    else if (wf.status == model::RunStatus::Cancelled) st = theme::italic_dim();
+    std::string head = wf.name.empty() ? std::string("workflow") : wf.name;
+    if (model::runStatusActive(wf.status)) head += std::string("  ") + spinFrame(nowMs);
+    head += "  " + std::string(model::runStatusLabel(wf.status));
+    surface.text({x + 4, y}, inkcell::text::truncate(head, std::max(1, w - 4)), st);
+    // Step strip: one glyph per top-level step, colored by status.
+    int sx = x + 4 + inkcell::text::display_width(
+                         inkcell::text::truncate(head, std::max(1, w - 4))) + 2;
+    const int maxSteps = std::min<int>(wf.steps.size(), std::max(0, w - 18));
+    for (int i = 0; i < maxSteps; ++i, sx += 2) {
+        const auto ss = wf.steps[static_cast<size_t>(i)].status;
+        inkcell::Style gs = theme::muted();
+        if (ss == model::StepStatus::Running) gs = theme::violet();
+        else if (ss == model::StepStatus::Ok) gs = theme::green();
+        else if (ss == model::StepStatus::Fail) gs = theme::red();
+        else if (ss == model::StepStatus::Skip) gs = theme::italic_dim();
+        surface.put({sx, y}, model::stepStatusGlyph(ss), gs);
+    }
+    if (sx + 9 < x + w) {
+        char tail[40];
+        std::snprintf(tail, sizeof(tail), "%d/%d  %s",
+                      wf.currentIdx + 1, static_cast<int>(wf.steps.size()),
+                      fmtDur(static_cast<int64_t>(wf.elapsedMs)).c_str());
+        surface.text({x + w - 12, y}, tail, theme::italic_dim());
+    }
+}
+
+}  // namespace homeui
+
 inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) const {
     detail::ScopedProbe probe("home.page");
     const auto& dash = model_->dashboard;
@@ -191,96 +398,418 @@ inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) 
     const std::string engine =
         nonempty(model_->agentProvider, nonempty(cfg_.provider, "?")) + "/" +
         nonempty(model_->agentModel, nonempty(cfg_.model, "?"));
+    const std::string liveId = model_->activeSessionId;
     const bool live = model_->running;
     const bool contentFocus = dash.focus == model::DashboardFocus::Content;
+    const int64_t now = model::DashboardState::nowMs();
+    const int W = frame.w;
+    const int YB = frame.bottom() - 2;  // reserve cwd strip + error line
 
-    surface.text({frame.x, frame.y}, inkcell::text::truncate(name, std::max(8, frame.w / 2)),
-                 theme::bright());
-    surface.text({frame.x + inkcell::text::display_width(name) + 2, frame.y},
-                 live ? "● LIVE" : "○ READY", live ? theme::green() : theme::muted());
-    if (frame.h > 1)
-        surface.text({frame.x, frame.y + 1}, inkcell::text::truncate(engine, frame.w),
-                     theme::italic_dim());
+    const homeui::Live lv = homeui::liveSnapshot(model_->rootAgent);
 
-    int y = frame.y + 3;
-    if (y < frame.bottom()) {
-        std::string now = "NOW  ";
-        if (live) {
-            now += model_->status.empty() ? "running" : model_->status;
-            if (model_->pendingOps > 0)
-                now += "  ·  " + std::to_string(model_->pendingOps) + " open";
-            if (!model_->activeSessionId.empty())
-                now += "  ·  " + suffix(model_->activeSessionId);
-        } else if (!model_->activeSessionId.empty()) {
-            now += "idle  ·  " + suffix(model_->activeSessionId);
+    // ── Phase: what the harness is actually doing right now ─────────────
+    enum class Phase { Empty, Ready, Live, Stalled };
+    Phase phase = Phase::Empty;
+    if (live) {
+        const int64_t beat =
+            model_->lastTokenMs > 0 ? model_->lastTokenMs : model_->turnStartMs;
+        phase = (beat > 0 && now - beat > lv.stallMs) ? Phase::Stalled : Phase::Live;
+    } else {
+        phase = liveId.empty() ? Phase::Empty : Phase::Ready;
+    }
+    auto phaseStyle = [&]() -> inkcell::Style {
+        switch (phase) {
+            case Phase::Live: return theme::green();
+            case Phase::Stalled: return theme::amber();
+            case Phase::Ready: return theme::cyan();
+            case Phase::Empty: break;
+        }
+        return theme::muted();
+    };
+    const inkcell::Style accent = phaseStyle();
+
+    // ── Hero (2 rows) ───────────────────────────────────────────────────
+    // Gradient accent rail: hot at the name line, cooling into the page.
+    // Graphite, subtle, and the only decoration the hero needs.
+    for (int r = 0; r < 2 && frame.y + r < frame.bottom(); ++r) {
+        const float t = (phase == Phase::Live ? 0.95f : 0.55f) * (1.f - 0.45f * r);
+        surface.put({frame.x, frame.y + r}, "▌",
+                    inkcell::Style::normal()
+                        .with_bg(theme::panel_bg().bg)
+                        .with_fg(homeui::lerpColor(theme::panel_bg().bg, accent.fg, t)));
+    }
+    const int hx = frame.x + 2;
+    const std::string nameCut = inkcell::text::truncate(name, std::max(8, W / 3));
+    surface.text({hx, frame.y}, nameCut, theme::bright());
+    const int nameW = inkcell::text::display_width(nameCut);
+    int cx = hx + nameW + 2;
+    std::string chip;
+    switch (phase) {
+        case Phase::Live: chip = std::string("● LIVE  ") + homeui::spinFrame(now); break;
+        case Phase::Stalled:
+            chip = ((now / 480) % 2 == 0) ? "▲ STALLED" : "  stalled";
+            break;
+        case Phase::Ready: chip = "○ READY"; break;
+        case Phase::Empty: chip = "○ NO SESSION"; break;
+    }
+    surface.text({cx, frame.y}, chip, accent);
+    {  // engine right-aligned, only where it truly fits beside the chip
+        const int used = cx + inkcell::text::display_width(chip) - frame.x;
+        const int avail = W - used - 1;
+        if (avail > 8) {
+            const std::string eng = inkcell::text::truncate(engine, avail);
+            surface.text({frame.right() - inkcell::text::display_width(eng), frame.y},
+                         eng, theme::italic_dim());
+        }
+    }
+
+    // Hero row 2 — session state line; idle pages echo the last response so
+    // Home answers "what did this agent do" without opening chat.
+    if (frame.y + 1 < frame.bottom()) {
+        std::string line;
+        if (phase == Phase::Empty) {
+            line = "no session armed  ·  n starts one";
         } else {
-            now += "idle  ·  no session";
+            line = "sess " + suffix(liveId);
+            if (live) {
+                line += "  ·  turn " + homeui::fmtDur(now - model_->turnStartMs);
+                if (lv.iterCur > 0 && lv.iterCap > 0)
+                    line += "  ·  iter " + std::to_string(lv.iterCur) + "/" +
+                            std::to_string(lv.iterCap);
+                if (model_->pendingOps > 0)
+                    line += "  ·  " + std::to_string(model_->pendingOps) + " open";
+                if (model_->tokenBytes > 0)
+                    line += "  ·  " + std::to_string(model_->tokenBytes / 1024) + "k rx";
+            } else if (model_->lastTurnElapsedMs > 0) {
+                line += "  ·  last turn " + homeui::fmtDur(model_->lastTurnElapsedMs);
+            }
+            if (!live && !model_->status.empty() && model_->status != "idle")
+                line += "  ·  " + model_->status;
         }
-        surface.text({frame.x, y++}, inkcell::text::truncate(now, frame.w),
-                     live ? theme::cyan() : theme::muted());
+        const std::string lineCut = inkcell::text::truncate(line, std::max(0, W - 2));
+        surface.text({hx, frame.y + 1}, lineCut,
+                     (phase == Phase::Live || phase == Phase::Stalled) ? theme::text()
+                                                                       : theme::muted());
+        if (phase == Phase::Ready && W >= 60) {
+            const std::string snip = homeui::firstLineSnippet(model_->lastResponseBody(), 64);
+            if (!snip.empty()) {
+                const int left = W - 2 - inkcell::text::display_width(lineCut);
+                if (left >= 24) {
+                    const std::string cut = inkcell::text::truncate(snip, left - 3);
+                    surface.text(
+                        {frame.right() - inkcell::text::display_width(cut), frame.y + 1},
+                        cut, theme::italic_dim());
+                }
+            }
+        }
     }
 
-    ++y;
-    static const char* kActs[] = {"OPEN", "NEW", "SESS", "REG"};
-    int tileW = std::max(10, (frame.w - 3) / 4);
-    if (y + 2 < frame.bottom()) {
-        for (int i = 0; i < 4; ++i) {
-            bool on = contentFocus && dash.homeCursor == i;
-            inkcell::Rect t{frame.x + i * (tileW + 1), y, tileW, 2};
-            auto bg = on ? theme::panel_3() : theme::panel_2();
-            surface.fill(t, " ", bg);
-            auto st = (on ? theme::bright() : theme::dim()).with_bg(bg.bg);
-            st.bold = on;
-            surface.text({t.x + 1, t.y}, on ? "▌" : " ", st);
-            surface.text({t.x + 2, t.y}, kActs[i], st);
-            const char* sub = i == 0 ? "chat" : i == 1 ? "session" : i == 2 ? "list" : "agents";
-            surface.text({t.x + 2, t.y + 1}, sub, theme::muted().with_bg(bg.bg));
+    if (frame.y + 3 >= frame.bottom()) return;  // ultra-short frame: hero only
+    int y = frame.y + 3;
+
+    // ── Live meters band (only when an agent is wired) ──────────────────
+    // ctx gauge with compact-arm tick · money · iter-or-tokens. The scan
+    // shimmer only moves while a turn is actually streaming.
+    if (lv.wired && y < YB) {
+        const float ctxFrac = static_cast<float>(lv.ctxUsed) /
+                              static_cast<float>(std::max(1, lv.ctxMax));
+        const float armFrac = lv.compactAt > 0
+            ? static_cast<float>(lv.compactAt) / static_cast<float>(std::max(1, lv.ctxMax))
+            : -1.f;
+        if (W >= 76) {
+            const int ctxW = std::max(20, W * 42 / 100);
+            const int costW = std::max(16, W * 30 / 100);
+            homeui::meter(surface, frame.x, y, ctxW, "ctx",
+                          formatTokensShort(lv.ctxUsed), ctxFrac, theme::cyan_soft(),
+                          armFrac, live ? now : -1);
+            if (lv.maxCost > 0.0) {
+                homeui::meter(surface, frame.x + ctxW, y, costW, "cost",
+                              formatUsd(lv.cost) + "/" + formatUsd(lv.maxCost),
+                              static_cast<float>(lv.cost / lv.maxCost),
+                              theme::amber_soft());
+            } else {
+                surface.text({frame.x + ctxW, y}, "cost", theme::dim());
+                surface.text({frame.x + ctxW + 5, y},
+                             formatUsd(lv.cost) + "  ·  no cap", theme::amber_soft());
+            }
+            const int tailW = W - ctxW - costW;
+            if (tailW >= 16) {
+                if (live && lv.iterCap > 0) {
+                    homeui::meter(surface, frame.x + ctxW + costW, y, tailW, "iter",
+                                  std::to_string(std::max(1, lv.iterCur)) + "/" +
+                                      std::to_string(lv.iterCap),
+                                  static_cast<float>(std::max(1, lv.iterCur)) /
+                                      static_cast<float>(lv.iterCap),
+                                  theme::violet_soft());
+                } else {
+                    surface.text({frame.x + ctxW + costW, y}, "tok",
+                                 theme::dim());
+                    surface.text({frame.x + ctxW + costW + 5, y},
+                                 formatTokensShort(lv.tokens) + " session",
+                                 theme::violet_soft());
+                }
+            }
+            ++y;
+        } else {
+            // Narrow: ctx owns a full row; economy compresses to a line.
+            homeui::meter(surface, frame.x, y, W, "ctx", formatTokensShort(lv.ctxUsed),
+                          ctxFrac, theme::cyan_soft(), armFrac, live ? now : -1);
+            ++y;
+            if (y < YB) {
+                std::string eco = "cost " + formatUsd(lv.cost);
+                if (lv.maxCost > 0.0) eco += "/" + formatUsd(lv.maxCost);
+                eco += "  ·  " + formatTokensShort(lv.tokens) + " tok";
+                if (live && lv.iterCap > 0)
+                    eco += "  ·  iter " + std::to_string(std::max(1, lv.iterCur)) + "/" +
+                           std::to_string(lv.iterCap);
+                surface.text({frame.x, y++}, inkcell::text::truncate(eco, W),
+                             theme::amber_soft());
+            }
         }
-        y += 3;
+        ++y;  // breathing room under the band
     }
 
-    std::vector<int> recentIdx;
-    recentIdx.reserve(6);
+    // ── Layout split: wide frames get a right-hand ops column ───────────
+    const bool wide = W >= 104;
+    const int listW = wide ? std::max(52, W * 58 / 100) : W;
+    const int yActions = y;
+
+    // ── Quick actions (homeCursor 0..3) ─────────────────────────────────
+    if (y + 1 < YB) {
+        const float selT = homeui::easeOut(homeui::focusT(dash, dash.homeCursor));
+        static const char* kActs[] = {"OPEN", "NEW", "SESS", "REG"};
+        if (listW >= 47) {
+            const int tileW = std::max(10, (listW - 3) / 4);
+            for (int i = 0; i < 4; ++i) {
+                const bool on = contentFocus && dash.homeCursor == i;
+                inkcell::Rect t{frame.x + i * (tileW + 1), y, tileW, 2};
+                const auto bg =
+                    on ? inkcell::Style::normal().with_bg(homeui::lerpColor(
+                             theme::panel_2().bg, theme::panel_3().bg, selT))
+                       : theme::panel_2();
+                surface.fill(t, " ", bg);
+                auto st = (on ? theme::bright() : theme::dim()).with_bg(bg.bg);
+                st.bold = on;
+                if (on) {
+                    // focus rail eases in with the same clock
+                    surface.put(
+                        {t.x, t.y}, "▌",
+                        inkcell::Style::normal().with_bg(bg.bg).with_fg(homeui::lerpColor(
+                            bg.bg, theme::cyan().fg, 0.4f + 0.6f * selT)));
+                    surface.text({t.x + 2, t.y}, kActs[i], st);
+                } else {
+                    surface.text({t.x + 1, t.y}, kActs[i], st);
+                }
+                std::string sub;
+                if (i == 0) sub = live ? "● live · open" : "open chat";
+                else if (i == 1) sub = "arm + chat";
+                else if (i == 2) sub = std::to_string(dash.sessions.size()) + " sessions";
+                else sub = std::to_string(dash.allManifestsTotal) + " manifests";
+                surface.text({t.x + 2, t.y + 1},
+                             inkcell::text::truncate(sub, std::max(1, tileW - 3)),
+                             (on ? theme::muted() : theme::dim()).with_bg(bg.bg));
+            }
+            y += 3;
+        } else {
+            // Very narrow: one row, four focused segments.
+            const int segW = std::max(6, (listW - 3) / 4);
+            for (int i = 0; i < 4; ++i) {
+                const bool on = contentFocus && dash.homeCursor == i;
+                inkcell::Rect t{frame.x + i * (segW + 1), y, segW, 1};
+                const auto bg =
+                    on ? inkcell::Style::normal().with_bg(homeui::lerpColor(
+                             theme::panel_2().bg, theme::panel_3().bg, selT))
+                       : theme::panel_2();
+                surface.fill(t, " ", bg);
+                auto st = (on ? theme::bright() : theme::dim()).with_bg(bg.bg);
+                st.bold = on;
+                surface.text({t.x + 1, t.y},
+                             inkcell::text::truncate(kActs[i], std::max(1, segW - 1)), st);
+            }
+            ++y;
+        }
+    }
+
+    // ── Recent sessions (homeCursor 4..) ───────────────────────────────
+    const auto recents = homeui::recentIdx(dash, liveId, 6);
+    if (y < YB) {
+        int favN = 0, armedN = 0;
+        for (const auto& s : dash.sessions) {
+            if (dash.favoriteSessionIds.count(s.id)) ++favN;
+            if (s.id == dash.armedSessionId && s.turnCount == 0) ++armedN;
+        }
+        surface.text({frame.x, y}, "RECENT", theme::violet());
+        std::string meta = "  " + std::to_string(dash.sessions.size()) + " on disk";
+        if (favN > 0) meta += "  ·  ★" + std::to_string(favN);
+        if (armedN > 0) meta += "  ·  " + std::to_string(armedN) + " armed";
+        if (live) meta += "  ·  1 live";
+        surface.text({frame.x + 6, y}, inkcell::text::truncate(meta, std::max(1, listW - 6)),
+                     theme::italic_dim());
+        ++y;
+        if (recents.empty()) {
+            if (y < YB)
+                surface.text({frame.x, y++}, "  n  arm a new session", theme::muted());
+        } else {
+            const float rowSelT = homeui::easeOut(homeui::focusT(dash, dash.homeCursor));
+            for (int r = 0; r < static_cast<int>(recents.size()) && y < YB; ++r) {
+                const auto& s =
+                    dash.sessions[static_cast<size_t>(recents[static_cast<size_t>(r)])];
+                const bool on = contentFocus &&
+                                dash.homeCursor == model::DashboardState::kHomeActionN + r;
+                const bool cur = !liveId.empty() && s.id == liveId;
+                const bool fav = dash.favoriteSessionIds.count(s.id) > 0;
+                const auto bg =
+                    on ? inkcell::Style::normal().with_bg(homeui::lerpColor(
+                             theme::panel_bg().bg, theme::panel_3().bg, rowSelT))
+                       : theme::panel_bg();
+                surface.fill({frame.x, y, listW, 1}, " ", bg);
+                const std::string mark = on ? "▸ " : (cur && live ? "● " : "  ");
+                std::string lab = !s.title.empty()
+                    ? s.title
+                    : (s.agentName.empty() ? suffix(s.id) : s.agentName);
+                if (fav) lab = "★ " + lab;
+                std::string rowLine =
+                    mark + lab + "  ·  " + nonempty(s.agentName, "?") + "  ·  " +
+                    std::to_string(s.turnCount) + "t  ·  " +
+                    model::relativeTimeAgo(s.updated);
+                if (cur && live) rowLine += "  ·  live";
+                auto st = (on ? theme::bright()
+                              : (cur && live ? theme::green()
+                                             : (cur ? theme::text() : theme::muted())))
+                              .with_bg(bg.bg);
+                if (on) st.bold = true;
+                surface.text({frame.x, y++},
+                             inkcell::text::truncate(rowLine, listW), st);
+            }
+        }
+    }
+
+    // ── Ops widgets ──────────────────────────────────────────────────────
+    // Kind counts (registry surface) — draw order is the priority order:
+    // registry, live run, compaction. Each line is dropped (never clipped)
+    // when the frame runs out of rows.
+    std::vector<std::pair<std::string, int>> kinds;
+    for (const char* k : {"agent", "workflow", "tool", "relic", "feed", "harness",
+                           "skill", "prompt"}) {
+        const auto it = dash.kindCountsCache.find(k);
+        if (it != dash.kindCountsCache.end() && it->second > 0)
+            kinds.emplace_back(k, it->second);
+    }
+    const std::string* comp = nullptr;
     {
-        const std::string& liveId = model_->activeSessionId;
-        if (!liveId.empty()) {
-            for (int i = 0; i < static_cast<int>(dash.sessions.size()); ++i)
-                if (dash.sessions[static_cast<size_t>(i)].id == liveId) {
-                    recentIdx.push_back(i);
+        const auto it = dash.lastCompaction.find(liveId);
+        if (!liveId.empty() && it != dash.lastCompaction.end() && !it->second.empty())
+            comp = &it->second;
+        else
+            for (const auto& kv : dash.lastCompaction)
+                if (!kv.second.empty()) {
+                    comp = &kv.second;
                     break;
                 }
-        }
-        for (int i = 0; i < static_cast<int>(dash.sessions.size()) &&
-                         static_cast<int>(recentIdx.size()) < 6;
-             ++i) {
-            if (!liveId.empty() && dash.sessions[static_cast<size_t>(i)].id == liveId)
-                continue;
-            recentIdx.push_back(i);
-        }
     }
 
-    if (y < frame.bottom()) {
-        surface.text({frame.x, y++}, "RECENT", theme::violet());
-        if (recentIdx.empty()) {
-            surface.text({frame.x, y++}, "  n  new session", theme::muted());
-        } else {
-            for (int r = 0; r < static_cast<int>(recentIdx.size()) && y < frame.bottom() - 2; ++r) {
-                const auto& s = dash.sessions[static_cast<size_t>(recentIdx[static_cast<size_t>(r)])];
-                bool on = contentFocus && dash.homeCursor == model::DashboardState::kHomeActionN + r;
-                bool cur = !model_->activeSessionId.empty() && s.id == model_->activeSessionId;
-                auto bg = on ? theme::panel_3() : theme::panel_bg();
-                surface.fill({frame.x, y, frame.w, 1}, " ", bg);
-                std::string mark = on ? "▸ " : (cur ? "● " : "  ");
-                std::string lab = !s.title.empty() ? s.title
-                                                   : (s.agentName.empty() ? suffix(s.id) : s.agentName);
-                std::string line = mark + lab + "  ·  " + nonempty(s.agentName, "?") + "  ·  " +
-                                   std::to_string(s.turnCount) + "t  ·  " +
-                                   model::relativeTimeAgo(s.updated);
-                if (cur && live) line += "  LIVE";
-                auto st = (on ? theme::bright() : (cur ? theme::text() : theme::muted())).with_bg(bg.bg);
-                if (on || cur) st.bold = true;
-                surface.text({frame.x, y++}, inkcell::text::truncate(line, frame.w), st);
+    if (wide) {
+        const int rx = frame.x + listW + 2;
+        const int rw = W - listW - 2;
+        if (rw >= 24) {
+            int ry = yActions;
+            if (ry < YB) {
+                surface.text({rx, ry}, "REGISTRY", theme::bright());
+                surface.text({rx + 8, ry},
+                             std::to_string(dash.allManifestsTotal) + " total",
+                             theme::italic_dim());
+                ++ry;
             }
+            int maxN = 0;
+            for (const auto& k : kinds) maxN = std::max(maxN, k.second);
+            const int barW = rw - 14;
+            for (size_t ki = 0; ki < kinds.size() && ki < 7 && ry < YB; ++ki) {
+                const auto& k = kinds[ki];
+                surface.text({rx, ry}, inkcell::text::truncate(k.first, 8),
+                             theme::kindAccent(k.first, false));
+                char cnt[8];
+                std::snprintf(cnt, sizeof(cnt), "%3d", k.second);
+                surface.text({rx + 9, ry}, cnt, theme::text());
+                if (barW > 2) {
+                    const int fillN = maxN > 0 ? k.second * barW / maxN : 0;
+                    for (int i = 0; i < barW; ++i)
+                        surface.put({rx + 14 + i, ry}, i < fillN ? "█" : "░",
+                                    i < fillN ? theme::kindAccent(k.first, false)
+                                              : theme::muted());
+                }
+                ++ry;
+            }
+            if (ry < YB) {
+                std::string st = std::to_string(dash.sessions.size()) + " sessions";
+                if (live) st += " · 1 live";
+                int favN = 0, armedN = 0;
+                for (const auto& s : dash.sessions) {
+                    if (dash.favoriteSessionIds.count(s.id)) ++favN;
+                    if (s.id == dash.armedSessionId && s.turnCount == 0) ++armedN;
+                }
+                if (favN > 0) st += " · ★" + std::to_string(favN);
+                if (armedN > 0) st += " · " + std::to_string(armedN) + " armed";
+                surface.text({rx, ry}, "state", theme::dim());
+                surface.text({rx + 7, ry},
+                             inkcell::text::truncate(st, std::max(1, rw - 7)),
+                             theme::text());
+                ++ry;
+            }
+            if (ry < YB && !dash.relicHealth.empty()) {
+                int up = 0;
+                for (const auto& kv : dash.relicHealth)
+                    if (kv.second) ++up;
+                surface.text({rx, ry}, "relics", theme::dim());
+                const std::string val =
+                    std::to_string(up) + "/" + std::to_string(dash.relicHealth.size()) +
+                    " up";
+                surface.text({rx + 7, ry}, val,
+                             up == static_cast<int>(dash.relicHealth.size())
+                                 ? theme::green_soft()
+                                 : theme::amber_soft());
+                ++ry;
+            }
+            const auto wf = model_->workflowRun.snapshot();
+            if (ry < YB && (wf.live || wf.status != model::RunStatus::Idle)) {
+                homeui::workflowRail(surface, rx, ry, rw, now, wf);
+                ++ry;
+            }
+            if (ry < YB && comp) {
+                surface.text({rx, ry}, "compact", theme::dim());
+                surface.text({rx + 8, ry},
+                             inkcell::text::truncate(*comp, std::max(1, rw - 8)),
+                             theme::violet_soft());
+                ++ry;
+            }
+        }
+    } else if (y < YB) {
+        // Medium/narrow: chips strip + one-line rails.
+        std::string strip;
+        int x = frame.x + 4;
+        surface.text({frame.x, y}, "reg", theme::dim());
+        for (const auto& k : kinds) {
+            std::string chipS = std::to_string(k.second) + " " + k.first;
+            if (x + inkcell::text::display_width(chipS) + 3 > frame.x + W) break;
+            if (!strip.empty()) {
+                surface.text({x, y}, "·", theme::muted());
+                x += 2;
+            }
+            surface.text({x, y}, chipS, theme::kindAccent(k.first, false));
+            x += inkcell::text::display_width(chipS) + 2;
+            strip = chipS;
+        }
+        ++y;
+        const auto wf = model_->workflowRun.snapshot();
+        if (y < YB && (wf.live || wf.status != model::RunStatus::Idle)) {
+            homeui::workflowRail(surface, frame.x, y, W, now, wf);
+            ++y;
+        }
+        if (y < YB && comp) {
+            surface.text({frame.x, y}, "compact", theme::dim());
+            surface.text({frame.x + 8, y},
+                         inkcell::text::truncate(*comp, std::max(1, W - 8)),
+                         theme::violet_soft());
+            ++y;
         }
     }
 
@@ -294,9 +823,7 @@ inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) 
         zenSlide = static_cast<int>(std::lround((1.f - reveal) * 4.f));
     }
     // Clamp the info strip so it can never occupy the footer row. On short
-    // frames (frame.bottom() - 3 <= y + 1) the computed y landed on
-    // frame.bottom() - 1 and printed straight through the key-hint line, which
-    // is where the garbled "sessionslib-cpp" collision came from at 80x24.
+    // frames the computed y must stay off the key-hint line (80x24 garble).
     y = std::max(y + 1, frame.bottom() - 3) + zenSlide;
     if (y > frame.bottom() - 2) y = frame.bottom() - 2;
     if (y < frame.bottom()) {
@@ -315,14 +842,7 @@ inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) 
         surface.text({frame.x, y++},
                      inkcell::text::truncate("⚠  " + model_->launchError, frame.w), theme::red());
     }
-    if (frame.bottom() - 1 >= frame.y)
-        surface.text({frame.x, frame.bottom() - 1},
-                     inkcell::text::truncate(
-                         "j/k move  ·  ↵ act  ·  n new  ·  / sessions",
-                         frame.w),
-                     theme::italic_dim());
 }
-
 // Selection animation: returns 0..1 ease since the selection key changed.
 // Key encodes section+index so any list move restarts the highlight ease.
 inline float selAnimTFor(const model::DashboardState& dashIn, int key) {
@@ -365,8 +885,6 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         if (armed > 0) stat += "  \u00b7  " + std::to_string(armed) + " armed";
         if (!dash.showSubSessions) stat += "  \u00b7  subs hidden (u)";
         if (!liveId.empty()) stat += liveTurn ? "  \u00b7  1 live" : "  \u00b7  1 open";
-        if (dash.searchMode || !dash.searchQuery.empty())
-            stat += "  \u00b7  /" + dash.searchQuery;
         surface.text({frame.x + 9, frame.y},
                      inkcell::text::truncate(stat, frame.w - 9), theme::italic_dim());
     }
@@ -568,6 +1086,8 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
           if (lc != dash.lastCompaction.end()) field("compact", lc->second, theme::dim()); }
             field("turns", std::to_string(sel->turnCount), theme::text());
             field("updated", model::relativeTimeAgo(sel->updated), theme::text());
+            if (!sel->description.empty())
+                field("desc", sel->description, theme::text());
             {
                 std::string sid = sel->id;
                 if (sid.size() > 14) sid = "\u2026" + sid.substr(sid.size() - 13);
@@ -589,6 +1109,19 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
                     ++dy;
                 }
             }
+            if (!dash.describeSessionId.empty() && dash.describeSessionId == sel->id &&
+                dy < dy0 + dh - 3) {
+                surface.text({dx, dy}, "describe>", theme::kindAccent("session", true));
+                surface.text({dx + 10, dy},
+                             inkcell::text::truncate(dash.describeBuffer + "▊",
+                                                     std::max(0, dw - 10)),
+                             theme::bright());
+                ++dy;
+                if (dy < dy0 + dh - 3) {
+                    surface.text({dx, dy}, "↵ commit · Esc cancel", theme::dim());
+                    ++dy;
+                }
+            }
 
             if (dy < dy0 + dh - 4) {
                 ++dy;
@@ -599,7 +1132,7 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
                     surface.text({dx, dy++}, "d  discard", theme::text());
                 } else {
                     surface.text({dx, dy++}, "\u21b5  resume", theme::text());
-                    surface.text({dx, dy++}, "f  fork   d  delete", theme::text());
+                    surface.text({dx, dy++}, "f  fork   d  delete   r  rename   i  describe", theme::text());
                     if (active && liveTurn)
                         surface.text({dx, dy++}, "k  stop the running turn", theme::amber());
                 }
@@ -620,14 +1153,6 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
                      inkcell::text::truncate(l2, frame.w), theme::dim());
     }
 
-    // ── Key hints ─────────────────────────────────────────────────────────
-    if (footerRow >= frame.y) {
-        const char* hints = (tier == Tier::Narrow)
-            ? "j/k  \u21b5 resume  n new  N rename  / filter"
-            : "j/k move  \u00b7  \u21b5 resume  \u00b7  n new  \u00b7  f fork  \u00b7  d delete  \u00b7  u subs  \u00b7  / filter";
-        surface.text({frame.x, footerRow},
-                     inkcell::text::truncate(hints, frame.w), theme::italic_dim());
-    }
 }
 // Live relic health, cached 2s. Refresh runs on a worker thread:
 // isHealthy() shells out to curl per relic — never block draw on it.
@@ -689,6 +1214,18 @@ inline void MainScene::paintManifestDetail(inkcell::Surface& s, inkcell::Rect in
             components::fieldLine(s, ix, dy++, iw, "version", m.version);
         if (dy < inner.bottom())
             components::fieldLine(s, ix, dy++, iw, "category", m.category);
+        if (dy < inner.bottom() && !m.ownerName.empty())
+            components::fieldLine(s, ix, dy++, iw, "owner", m.ownerName);
+        if (dy < inner.bottom() && (!m.manifestsRoot.empty() || !m.source.empty())) {
+            std::string rootName = m.manifestsRoot.empty()
+                                       ? std::string()
+                                       : std::filesystem::path(m.manifestsRoot)
+                                             .filename().string();
+            std::string origin = rootName.empty() ? m.source
+                                                  : (rootName + (m.source.empty() ? ""
+                                                                               : " · " + m.source));
+            components::fieldLine(s, ix, dy++, iw, "origin", origin);
+        }
 
         // ── Per-kind card data (operator-visible, not path soup) ──
         if (m.kind == "agent") {
@@ -839,7 +1376,9 @@ inline void MainScene::paintManifestDetail(inkcell::Surface& s, inkcell::Rect in
         }
 }
 
-inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect frame) const {
+inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect frame,
+                                     const std::string& title, bool showKindChips,
+                                     const std::string& legendOverride) const {
     detail::ScopedProbe probe("manifests.page");
     const auto& dash = model_->dashboard;
     auto L = layout::manifestLayoutFor(frame.w);
@@ -867,7 +1406,8 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
     } else {
         legend = fmt(focused->kind, "· ↵ inspect");
     }
-    sectionHead(surface, frame, "Manifests", legend);
+    if (!legendOverride.empty()) legend = legendOverride;
+    sectionHead(surface, frame, title, legend);
 
     int y = frame.y + 2;  // sectionHead is 2 rows; no dead gap
 
@@ -887,8 +1427,10 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
                              dash.manifestFilter == k});
     }
     int after = y;
-    components::drawChipStrip(surface, {frame.x, y, frame.w, 2}, kindChips, &after);
-    y = after;
+    if (showKindChips) {
+        components::drawChipStrip(surface, {frame.x, y, frame.w, 2}, kindChips, &after);
+        y = after;
+    }
 
     // Category strip (secondary) — only when useful
     std::map<std::string, int> catCounts;
@@ -922,7 +1464,7 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
     std::string last;
     for (int i = 0; i < static_cast<int>(dash.manifests.size()); ++i) {
         const auto& m = dash.manifests[static_cast<size_t>(i)];
-        if (m.category != last) {
+        if (m.depth == 0 && m.category != last) {
             last = m.category;
             rows.push_back({true,
                             "▸ " + m.category + "  (" + std::to_string(catCounts[m.category]) + ")",
@@ -971,9 +1513,13 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
         int rowX = frame.x + (selected ? nudge : (wasPrev ? -nudge / 2 : 0));
         int rowW = std::max(8, listW - (rowX - frame.x));
         components::drawCardRow(surface, {rowX, y, rowW, 1}, selected, active, selAnimTFor(dash, static_cast<int>(dash.section) * 1000000 + dash.manifestIndex));
-        components::kindChip(surface, rowX + 2, y, m.kind, selected);
+        const int depth = std::max(0, std::min(3, m.depth));
+        const int indent = depth * 2;
+        components::kindChip(surface, rowX + 2 + indent, y, m.kind, selected);
 
-        std::string name = std::string(active ? "● " : "  ") + m.name;
+        std::string name = std::string(active ? "● " : "  ");
+        if (depth > 0) name += "\u21b3 ";
+        name += m.name;
         if (m.launchable && m.kind == "agent") name += selected ? "  ↵ launch" : "";
         if (m.kind == "workflow") {
             name += selected ? "  ↵ page" : "  ▷";
@@ -982,10 +1528,10 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
             if (live.live && (live.path == m.path || live.name == m.name))
                 name += "  ●";
         }
-        int nameCol = rowX + 8;
-        int nameBudget = rowW - 10;
+        int nameCol = rowX + 8 + indent;
+        int nameBudget = rowW - 10 - indent;
         if (L.showTagColumn && L.tagColMax > 0) {
-            nameBudget = std::max(10, rowW - 10 - L.tagColMax);
+            nameBudget = std::max(10, rowW - 10 - indent - L.tagColMax);
             components::drawTagChips(surface, nameCol + nameBudget + 1, y, L.tagColMax, m.tags,
                                      4);
         }
@@ -1141,16 +1687,19 @@ inline void MainScene::drawKindRegistry(inkcell::Surface& surface, inkcell::Rect
 }
 
 inline void MainScene::drawTools(inkcell::Surface& surface, inkcell::Rect frame) const {
-    drawKindRegistry(surface, frame, "tool", "Tools",
-                     "j/k select · ↵ open tool page · a all manifests · / search");
+    detail::ScopedProbe probe("tools.page");
+    // Same manifest browser chrome as Manifests (rows, card, swipe) — just
+    // scoped to kind=tool with the kind chips hidden.
+    drawManifests(surface, frame, "Tools", /*showKindChips=*/false,
+                  "tool · j/k select · ↵ open tool page · v tree · a all manifests");
 }
 
 inline void MainScene::drawRelics(inkcell::Surface& surface, inkcell::Rect frame) const {
     auto& dash = model_->dashboard;
     refreshRelicHealthIfStale(dash);
-    detail::ScopedProbe probe("relics.drawKindRegistry");
-    drawKindRegistry(surface, frame, "relic", "Relics",
-                     "j/k select · ↵ open relic page · p probe health · a all manifests");
+    detail::ScopedProbe probe("relics.page");
+    drawManifests(surface, frame, "Relics", /*showKindChips=*/false,
+                  "relic · j/k select · ↵ open relic page · p probe · v tree · a all manifests");
 }
 
 // Dedicated Workflows hub page — list + live canvas stage (not jammed into cards).
@@ -1250,12 +1799,27 @@ inline void MainScene::drawWorkflows(inkcell::Surface& surface, inkcell::Rect fr
 inline void MainScene::drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const {
     // Settings surface is the inkcell SettingsPage widget, as in the calendar
     // daily-driver: sections, search, inline edit, confirm modals and YAML
-    // round-trip all live in the widget. Cortex only supplies the bindings
+    // round-trip all live in the widget. Leviathan only supplies the bindings
     // (see src/ui/model/settings_page_model.hpp).
     auto& page = model_->settingsPage;
     if (!model_->settingsPageReady) {
         model::initSettingsPage(page, *model_);
         model_->settingsPageReady = true;
+    }
+    {
+        const auto& up = uiPrefShadow();
+        auto& st = page.style_mut();
+        st.layout = static_cast<inkcell::widgets::LayoutVariant>(
+            std::max(0, std::min(4, up.settingsLayout)));
+        st.toggle = static_cast<inkcell::widgets::ToggleVariant>(
+            std::max(0, std::min(2, up.settingsToggle)));
+        st.cycle = static_cast<inkcell::widgets::CycleVariant>(
+            std::max(0, std::min(3, up.settingsCycle)));
+        st.highlight = static_cast<inkcell::widgets::RowHighlight>(
+            std::max(0, std::min(2, up.settingsHighlight)));
+        st.show_yaml_keys = up.settingsShowYaml;
+        st.show_defaults = up.settingsShowDefaults;
+        st.show_inspector = up.settingsShowInspector;
     }
     page.draw(surface, frame, theme::activeInkcellTheme(), true);
 }
@@ -1265,4 +1829,4 @@ inline void MainScene::drawWorkflowStage(inkcell::Surface& surface, inkcell::Rec
                        const catalog::ManifestEntry& m, float tsec) const {
     components::drawWorkflowDetail(surface, frame, m, *model_, tsec);
 }
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

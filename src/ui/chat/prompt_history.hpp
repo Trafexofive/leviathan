@@ -14,25 +14,25 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 // Per-workspace history (operator nitpick 2026-12-15): the prompt box
 // recalls what was typed HERE, not prompts from unrelated project dirs.
-// Storage: <config>/cortex-mk3/history/<slug>-<hash>.txt, keyed by the
-// canonical launch CWD. The legacy single ~/.mk3_history stays as a
+// Storage: <config>/leviathan/history/<slug>-<hash>.txt, keyed by the
+// canonical launch CWD. The legacy single ~/.leviathan_history stays as a
 // read-only seed fallback on first run in a workspace (saves go to the
 // per-workspace file, so entries stop cross-pollinating after migration).
 inline std::string promptHistoryDir() {
     if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && xdg[0])
-        return std::string(xdg) + "/cortex-mk3/history";
+        return std::string(xdg) + "/leviathan/history";
     const char* home = std::getenv("HOME");
-    return home ? std::string(home) + "/.config/cortex-mk3/history"
-                : "/tmp/cortex-mk3-history";
+    return home ? std::string(home) + "/.config/leviathan/history"
+                : "/tmp/leviathan-history";
 }
 
 inline std::string legacyPromptHistoryPath() {
     const char* home = std::getenv("HOME");
-    return home ? std::string(home) + "/.mk3_history" : "/tmp/.mk3_history";
+    return home ? std::string(home) + "/.leviathan_history" : "/tmp/.leviathan_history";
 }
 
 inline std::string promptHistorySlug(const std::string& cwd) {
@@ -141,4 +141,4 @@ inline bool savePromptHistory(const std::vector<std::string>& history,
     return !ec;
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

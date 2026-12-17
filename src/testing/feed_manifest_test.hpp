@@ -15,7 +15,7 @@
 #include "../core/dispatch.hpp"
 #include "../feeds/feed_engine.hpp"
 
-namespace cortex::mk3::tests {
+namespace leviathan::tests {
 namespace fs = std::filesystem;
 
 // ── Test harness ──
@@ -57,7 +57,7 @@ struct FeedManifestTest {
     fs::path testDir;
 
     void setup() {
-        testDir = fs::temp_directory_path() / ("cortex-feed-test-" + std::to_string(getpid()));
+        testDir = fs::temp_directory_path() / ("leviathan-feed-test-" + std::to_string(getpid()));
         fs::create_directories(testDir);
     }
 
@@ -560,4 +560,4 @@ struct FeedManifestTest {
     }
 };
 
-}  // namespace cortex::mk3::tests
+}  // namespace leviathan::tests

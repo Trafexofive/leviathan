@@ -5,7 +5,7 @@ System environment verification agent. Checks tools, paths, disk space, network,
 ## Usage
 
 ```bash
-./cortex-mk3 -m config/staging/agents/system-check/agent.yml
+./leviathan -m config/staging/agents/system-check/agent.yml
 ```
 
 Then: `check if this environment is ready for development`

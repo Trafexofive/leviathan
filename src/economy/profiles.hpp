@@ -17,7 +17,7 @@
 
 #include "../core/types.hpp"
 
-namespace cortex::mk3::compaction {
+namespace leviathan::compaction {
 
 struct ProfileDef {
     const char* name;
@@ -63,4 +63,4 @@ inline const ProfileDef* findProfile(const std::string& lowerName) {
     return nullptr;
 }
 
-}  // namespace cortex::mk3::compaction
+}  // namespace leviathan::compaction

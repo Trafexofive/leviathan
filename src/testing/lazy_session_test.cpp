@@ -1,6 +1,6 @@
 // Vet-fix: lazy-arm session-id round-trip test. Operator reported that
-// `./cortex-mk3 --tui experimental` followed by typing a prompt produced
-// zero files in ~/.config/cortex-mk3/sessions/. Root cause was that
+// `./leviathan --tui experimental` followed by typing a prompt produced
+// zero files in ~/.config/leviathan/sessions/. Root cause was that
 // Phase 1 removed CLI-launched auto-mint, and submitComposer had no
 // path to arm an id at first non-empty submit. This test asserts the
 // fix: an empty-activeSessionId ShellModel, after one submit, has a
@@ -20,7 +20,7 @@
 #include "src/session/manager.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
 
-using namespace cortex::mk3;
+using namespace leviathan;
 namespace fs = std::filesystem;
 
 static fs::path g_tmpDir;
@@ -62,11 +62,11 @@ class NoopProvider : public ILlmProvider {
 int main() {
     std::cout << "lazy-arm session-id round-trip...\n";
 
-    char tmpl[] = "/tmp/cortexmk3-asanXXXXXX";
+    char tmpl[] = "/tmp/leviathan-asanXXXXXX";
     char* dir = ::mkdtemp(tmpl);
     assert(dir);
     g_tmpDir = dir;
-    ::setenv("CORTEX_HOME", dir, 1);
+    ::setenv("LEVIATHAN_HOME", dir, 1);
 
     AgentConfig acfg;
     acfg.name = "lazy-agent";

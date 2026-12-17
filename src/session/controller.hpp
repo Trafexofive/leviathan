@@ -17,7 +17,7 @@
 
 #include "manager.hpp"
 
-namespace cortex::mk3::session {
+namespace leviathan::session {
 
 // ── Unified session id mint (session audit F6) ──────────────────────────────
 // One scheme everywhere: CLI, hub create, lazy arm, hub fork.
@@ -234,7 +234,7 @@ class AsyncUiTimelineWriter {
             s.uiTimelineJson = job.uiTimelineJson;
             s.updated = SessionManager::iso8601();
             // Never demote a real agent to empty/placeholder from a stale flush.
-            if (!::cortex::mk3::isPlaceholderAgentName(job.agentName))
+            if (!::leviathan::isPlaceholderAgentName(job.agentName))
                 s.agentName = job.agentName;
             else if (s.agentName.empty())
                 s.agentName = job.agentName;
@@ -281,6 +281,19 @@ inline Session forkSession(SessionManager& sm, const std::string& fromId, const 
 }
 
 // Set operator display title (metadata.name). Empty title clears the name.
+inline bool setSessionDescription(SessionManager& sm, const std::string& id,
+                                  const std::string& description) {
+    if (id.empty() || !sm.exists(id)) return false;
+    Session s = sm.load(id);
+    if (description.empty())
+        s.metadata.erase("description");
+    else
+        s.metadata["description"] = description;
+    s.updated = SessionManager::iso8601();
+    sm.save(s, /*pretty=*/false);
+    return true;
+}
+
 inline bool setSessionTitle(SessionManager& sm, const std::string& id, const std::string& title) {
     if (id.empty() || !sm.exists(id)) return false;
     Session s = sm.load(id);
@@ -316,4 +329,4 @@ inline void commitUiTimelineSync(SessionManager& sm, const std::string& id,
     sm.save(s, /*pretty=*/false);
 }
 
-}  // namespace cortex::mk3::session
+}  // namespace leviathan::session

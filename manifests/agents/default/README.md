@@ -9,7 +9,7 @@ default/
                        full tool surface, archive_first compaction
   USER.md              operator ground-truth context (<user_context>)
   agents/
-    scout/             read-only discovery (free muse-ember, promote)
+    scout/             read-only discovery (free subq-savant, promote)
       agent.yml  system.md  persona.md
     worker/            implementation (deepseek-v4.1-flash, fallback free)
       agent.yml  system.md  persona.md
@@ -22,9 +22,9 @@ default/
 1. `-m <name>` / manifest path — always wins.
 2. Resumed session's agent (`-c` / `--session`).
 3. **Configured default agent**: Settings → SESSION → Default Agent
-   (`session.default_agent` in `settings.yml`), or env `CORTEX_DEFAULT_AGENT`.
+   (`session.default_agent` in `settings.yml`), or env `LEVIATHAN_DEFAULT_AGENT`.
    Falls back to this `default` manifest when unset.
-4. `cortext-builtin-agent` — final fallback only when the configured name
+4. `leviathant-builtin-agent` — final fallback only when the configured name
    cannot be resolved (loud stderr notice).
 
 ## Tools

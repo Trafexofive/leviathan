@@ -31,8 +31,7 @@
 #include "../workflows/workflow_engine.hpp"
 #include "mini_yaml.hpp"
 
-namespace cortex {
-namespace mk3 {
+namespace leviathan {
 
 namespace fs = std::filesystem;
 
@@ -522,6 +521,11 @@ class ManifestLoader {
             std::string ats = ManifestYaml::get(*context, "action_timeout_sec");
             if (!ats.empty())
                 cfg.actionTimeoutSec = std::stoi(ats);
+            std::string mc = ManifestYaml::get(*context, "max_cost_usd");
+            if (mc.empty()) mc = ManifestYaml::get(*context, "max_cost");
+            if (!mc.empty()) {
+                try { cfg.maxCostUsd = std::stod(mc); } catch (...) {}
+            }
         }
 
         // Prompt-building knobs.
@@ -585,6 +589,11 @@ class ManifestLoader {
                 ats = ManifestYaml::get(*runtime, "action_timeout");
             if (!ats.empty())
                 cfg.actionTimeoutSec = std::stoi(ats);
+            std::string mc = ManifestYaml::get(*runtime, "max_cost_usd");
+            if (mc.empty()) mc = ManifestYaml::get(*runtime, "max_cost");
+            if (!mc.empty()) {
+                try { cfg.maxCostUsd = std::stod(mc); } catch (...) {}
+            }
             // runtime.throttling — stream stall / generation cutoffs, manifest
             // configurable (never hardcoded in the provider codec).
             if (auto* thr = ManifestYaml::find(*runtime, "throttling")) {
@@ -978,7 +987,7 @@ class ManifestLoader {
         auto toolNames = ManifestYaml::getList(*importNode, "tools");
         std::vector<ToolSchema> schemas;
         // CLASS-1: builtin tool.yml lookup must not depend on process CWD.
-        // Hint = agent.yml path → catalog walks binary/project/CORTEX_HOME roots.
+        // Hint = agent.yml path → catalog walks binary/project/LEVIATHAN_HOME roots.
         const std::string schemaHint = manifestPath;
 
         for (auto& name : toolNames) {
@@ -1231,9 +1240,9 @@ class ManifestLoader {
 
         // Compact workflow cards by default (name + summary + step spine).
         // Full step XML drowned parent prompts and duplicated tool guidance.
-        // Set CORTEX_WORKFLOW_FULL=1 to restore legacy full toXml dumps.
+        // Set LEVIATHAN_WORKFLOW_FULL=1 to restore legacy full toXml dumps.
         const bool fullXml = []() {
-            const char* e = std::getenv("CORTEX_WORKFLOW_FULL");
+            const char* e = std::getenv("LEVIATHAN_WORKFLOW_FULL");
             return e && e[0] && std::string(e) != "0" && std::string(e) != "false";
         }();
         std::ostringstream ss;
@@ -1482,7 +1491,7 @@ class ManifestLoader {
 
     // Build tool schemas XML for prompt injection.
     // Default path = CARDS (description + compact key line).
-    // Full JSON when includeInputSchemas / CORTEX_TOOL_FULL=1.
+    // Full JSON when includeInputSchemas / LEVIATHAN_TOOL_FULL=1.
     static std::string toolSchemasToXml(const std::vector<ToolSchema>& schemas, int baseIndent = 8,
                                         bool includeInputSchemas = false,
                                         bool includeReturnSchemas = false,
@@ -1491,11 +1500,11 @@ class ManifestLoader {
             return "";
         // Escape hatch: force full input JSON regardless of agent.yml flags.
         const bool forceFull = []() {
-            const char* e = std::getenv("CORTEX_TOOL_FULL");
+            const char* e = std::getenv("LEVIATHAN_TOOL_FULL");
             return e && e[0] && std::string(e) != "0" && std::string(e) != "false";
         }();
         // Large loadouts (default agent ~13 tools + novels) blow iter-1 context.
-        // Cards only + short desc; full JSON/examples require CORTEX_TOOL_FULL=1
+        // Cards only + short desc; full JSON/examples require LEVIATHAN_TOOL_FULL=1
         // or a lean catalog (≤8 tools).
         const bool fatCatalog = schemas.size() > 8;
         const bool fullInput =
@@ -1774,10 +1783,10 @@ class ManifestLoader {
     }
 
     // Resolve builtin tool.yml independent of process CWD.
-    // schemaHint: agent.yml path or any path inside a cortex tree (optional).
+    // schemaHint: agent.yml path or any path inside a leviathan tree (optional).
     static ToolSchema loadBuiltinToolSchema(const std::string& name,
                                             const std::string& schemaHint = "") {
-        // 1) Catalog roots: override → CORTEX_HOME → CWD walk-up → binary parents.
+        // 1) Catalog roots: override → LEVIATHAN_HOME → CWD walk-up → binary parents.
         //    This is the Class-1 fix for launching with cwd=inkcell (or any foreign tree).
         const char* rels[] = {
             "built-in/tools/",  // under manifests/
@@ -1887,5 +1896,4 @@ class ManifestLoader {
     }
 };
 
-}  // namespace mk3
-}  // namespace cortex
+}  // namespace leviathan

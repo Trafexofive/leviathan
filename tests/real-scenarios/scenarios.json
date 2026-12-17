@@ -52,7 +52,7 @@
     "id": "harness-write-verify",
     "tier": "harness",
     "fixture": "fixtures/harness-project",
-    "verify": "test -f /tmp/mk3-harness-test.txt && grep -q 'harness compliance' /tmp/mk3-harness-test.txt",
-    "prompt": "Write the text 'harness compliance test passed' to /tmp/mk3-harness-test.txt using fs_write, then read it back with fs_read to confirm."
+    "verify": "test -f /tmp/leviathan-harness-test.txt && grep -q 'harness compliance' /tmp/leviathan-harness-test.txt",
+    "prompt": "Write the text 'harness compliance test passed' to /tmp/leviathan-harness-test.txt using fs_write, then read it back with fs_read to confirm."
   }
 ]

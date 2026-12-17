@@ -3,9 +3,9 @@ name: term
 version: "1.0"
 summary: "Shared tmux terminals: create/send/capture/list/kill named sessions the operator can attach to"
 description: |
-  Manage named tmux sessions (cortex-term-<name>) so agent and operator
+  Manage named tmux sessions (leviathan-term-<name>) so agent and operator
   share the same live terminal: an interactive TUI or shell running in the
-  session is visible to both (operator: tmux attach -t cortex-term-<name>).
+  session is visible to both (operator: tmux attach -t leviathan-term-<name>).
   Actions: create (optional initial command), send (keys/text + Enter),
   capture (bounded pane text), list, kill. All output bounded; errors loud.
 category: terminal
@@ -23,7 +23,7 @@ input_schema:
       description: "Operation to perform"
     name:
       type: string
-      description: "Session short name (created as cortex-term-<name>)"
+      description: "Session short name (created as leviathan-term-<name>)"
     command:
       type: string
       description: "create: initial command to run in the session"

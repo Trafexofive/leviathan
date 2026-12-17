@@ -42,7 +42,7 @@
 #include "src/ui/model/workflow_runner.hpp"
 #include "src/workflows/workflow_engine.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 class MainScene final : public BaseScene {
    public:
@@ -114,10 +114,10 @@ class MainScene final : public BaseScene {
                              dash.navAnimating() ||
                              (hideMs > 0 ? idle < hideMs : true));
 
-        // App bar: always on when not zen; in zen only while nav is "hot".
-        bool wantBar = model_->headerVisible &&
-                       (!zen || navHot || dash.searchMode || !dash.notice.empty() ||
-                       !model_->launchError.empty());
+        // App bar: always on when not zen; in zen only while nav is "hot"
+        // (sticky context notices must NOT pin the header open — the pill and
+        // header retract together; transient notices use the flash line).
+        bool wantBar = model_->headerVisible && (!zen || navHot || dash.searchMode);
         // Pill: master off → never; zen → only when hot (or never-hide=0 → always).
         bool wantPill = pillMaster;
         if (pillMaster && zen) {
@@ -218,7 +218,7 @@ class MainScene final : public BaseScene {
             model_->lastDrawnManifestIdx = dash.manifestIndex;
         }
 
-        if (const char* dbg = std::getenv("CORTEX_DUMP_CELLS")) {
+        if (const char* dbg = std::getenv("LEVIATHAN_DUMP_CELLS")) {
             int dx0 = 0, dy0 = 0;
             if (std::sscanf(dbg, "%d,%d", &dx0, &dy0) == 2) {
                 const auto& c = surface.cell({dx0, dy0});
@@ -247,7 +247,9 @@ class MainScene final : public BaseScene {
     void drawSessions(inkcell::Surface& surface, inkcell::Rect frame) const;
     void paintManifestDetail(inkcell::Surface& s, inkcell::Rect inner, float alpha,
                              const catalog::ManifestEntry& m) const;
-    void drawManifests(inkcell::Surface& surface, inkcell::Rect frame) const;
+    void drawManifests(inkcell::Surface& surface, inkcell::Rect frame,
+                       const std::string& title = "Manifests", bool showKindChips = true,
+                       const std::string& legendOverride = {}) const;
     void drawTools(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawRelics(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawWorkflows(inkcell::Surface& surface, inkcell::Rect frame) const;
@@ -460,7 +462,7 @@ class MainScene final : public BaseScene {
     }
 };
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes
 
 #include "src/ui/scenes/hub_draw.hpp"
 #include "src/ui/scenes/hub_session_ops.hpp"

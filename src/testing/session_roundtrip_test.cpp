@@ -17,8 +17,8 @@
 #include "src/session/manager.hpp"
 #include "src/testing/scripted_provider.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::testing;
+using namespace leviathan;
+using namespace leviathan::testing;
 namespace fs = std::filesystem;
 
 static int g_fail = 0;
@@ -34,7 +34,7 @@ static int g_fail = 0;
     } while (0)
 
 int main() {
-    char tmpl[] = "/tmp/cortexmk3-rtXXXXXX";
+    char tmpl[] = "/tmp/leviathan-rtXXXXXX";
     char* dir = ::mkdtemp(tmpl);
     assert(dir);
     fs::path tmp = dir;

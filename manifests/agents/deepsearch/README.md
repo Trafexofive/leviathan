@@ -1,6 +1,6 @@
-# DeepSearch — Cortex manifest module
+# DeepSearch — Leviathan manifest module
 
-Five-stage evidence-backed research pipeline running on the Cortex runtime
+Five-stage evidence-backed research pipeline running on the Leviathan runtime
 (opencode-go free lanes). Top-level agent: **deepsearch**.
 
 ## Layout
@@ -9,8 +9,8 @@ Five-stage evidence-backed research pipeline running on the Cortex runtime
     system.md / persona.md    orchestrator operating contract
     agents/scout/             stage 1: decompose + search + rank        (iceman-contributor-free)
     agents/fetcher/           stage 2: fetch + atomic claims/quotes    (iceman-contributor-free)
-    agents/verifier/          stage 3: cross-check verdicts            (muse-ember-1.1-free)
-    agents/synthesizer/       stage 4: final cited answer              (muse-ember-1.1-free)
+    agents/verifier/          stage 3: cross-check verdicts            (subq-savant-1.4-free)
+    agents/synthesizer/       stage 4: final cited answer              (subq-savant-1.4-free)
     agents/critic/            stage 5: adversarial pass (optional)     (iceman-contributor-free)
     tools/web_search/         Brave API primary, DDG fallback (bash tool)
     tools/web_fetch/          bounded URL fetch + text extraction (bash tool)
@@ -40,6 +40,6 @@ for comparative/spatial answers. Attach when useful; never block on it.
 
 ## Run
 
-    cortex-mk3 -m deepsearch "Rust 1.85 vs 1.84 for a library author?"
+    leviathan -m deepsearch "Rust 1.85 vs 1.84 for a library author?"
 
 Internal smoke tests may use ephemeral sessions; operator sessions persist.

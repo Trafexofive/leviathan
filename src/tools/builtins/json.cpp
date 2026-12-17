@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <sstream>
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 static bool parseInput(const Json::Value& p, Json::Value& v, std::string& err) {
     if (!p.isMember("data")) {
@@ -212,4 +212,4 @@ std::string jsonStreaming(const Json::Value& p,
     return jsonErr("Unknown json op: " + op);
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

@@ -1,5 +1,5 @@
 #pragma once
-// Bridge: Cortex command inventory → inkcell CommandRegistry (F8 dogfood).
+// Bridge: Leviathan command inventory → inkcell CommandRegistry (F8 dogfood).
 // One registry source for help overlay, future KeyHints, and App::commands().
 
 #include <algorithm>
@@ -10,7 +10,7 @@
 #include "inkcell/widgets/data/key_hints.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 inline inkcell::Command toInkcellCommand(const components::CmdItem& item) {
     inkcell::Command c;
@@ -75,7 +75,7 @@ inline std::vector<std::string> registryCategoryOrder(const inkcell::CommandRegi
     auto push = [&](const std::string& cat) {
         if (std::find(order.begin(), order.end(), cat) == order.end()) order.push_back(cat);
     };
-    // Preferred Cortex groups first
+    // Preferred Leviathan groups first
     // Contextual help must lead with the view you are in. The calendar card
     // works because it describes the current screen first; a generic NAV dump
     // on top is just a footer legend with extra steps.
@@ -91,4 +91,4 @@ inline std::vector<std::string> registryCategoryOrder(const inkcell::CommandRegi
     return out;
 }
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

@@ -1,0 +1,11 @@
+kind: command
+name: commit-msg
+description: Draft an atomic commit message from the staged/working diff
+argument_hint: [hint]
+args: [hint]
+prompt: |
+  Inspect the git diff and staged changes. Draft an atomic commit message in
+  the repo convention (`area: brief why` + short body). Keep it truthful to the
+  diff; do not invent changes. Hint: ${hint}
+
+  Raw: $ARGUMENTS

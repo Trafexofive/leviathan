@@ -22,8 +22,7 @@
 
 #include "types.hpp"
 
-namespace cortex {
-namespace mk3 {
+namespace leviathan {
 namespace sandbox {
 
 namespace fs = std::filesystem;
@@ -260,8 +259,8 @@ inline int launchDocker(const std::string& manifestPath, const AgentConfig& cfgI
     fs::path manifestDir = fs::path(manifestPath).parent_path();
     resolveBindHosts(cfg, manifestDir.empty() ? fs::current_path() : manifestDir);
 
-    std::string imageName = "cortex-agent-" + cfg.name;
-    std::string dockerfile = "/tmp/cortex-dockerfile-" + cfg.name;
+    std::string imageName = "leviathan-agent-" + cfg.name;
+    std::string dockerfile = "/tmp/leviathan-dockerfile-" + cfg.name;
     std::string image = cfg.sandboxImage.empty()
                             ? (cfg.sandboxRuntime.empty() ? "ubuntu:24.04" : cfg.sandboxRuntime)
                             : cfg.sandboxImage;
@@ -277,19 +276,19 @@ inline int launchDocker(const std::string& manifestPath, const AgentConfig& cfgI
         df << "    fi\n";
         df << "RUN id agent >/dev/null 2>&1 || "
               "useradd -ms /bin/bash agent; "
-              "mkdir -p /workspace /opt/cortex && chown -R agent:agent /workspace /opt/cortex\n";
-        df << "COPY cortex-mk3 /usr/local/bin/cortex-mk3\n";
-        df << "COPY " << fs::path(manifestPath).filename().string() << " /opt/cortex/agent.yml\n";
+              "mkdir -p /workspace /opt/leviathan && chown -R agent:agent /workspace /opt/leviathan\n";
+        df << "COPY leviathan /usr/local/bin/leviathan\n";
+        df << "COPY " << fs::path(manifestPath).filename().string() << " /opt/leviathan/agent.yml\n";
         // Copy whole manifest directory for persona/tools relative imports
-        df << "COPY . /opt/cortex/manifest/\n";
+        df << "COPY . /opt/leviathan/manifest/\n";
         df << "USER agent\n";
         df << "WORKDIR /workspace\n";
-        df << "ENTRYPOINT [\"/usr/local/bin/cortex-mk3\"]\n";
-        df << "CMD [\"-m\", \"/opt/cortex/agent.yml\"]\n";
+        df << "ENTRYPOINT [\"/usr/local/bin/leviathan\"]\n";
+        df << "CMD [\"-m\", \"/opt/leviathan/agent.yml\"]\n";
     }
 
     // Build context: temp dir with binary + manifest tree
-    std::string ctx = "/tmp/cortex-docker-ctx-" + cfg.name + "-" + std::to_string(::getpid());
+    std::string ctx = "/tmp/leviathan-docker-ctx-" + cfg.name + "-" + std::to_string(::getpid());
     {
         std::error_code ec;
         fs::remove_all(ctx, ec);
@@ -305,10 +304,10 @@ inline int launchDocker(const std::string& manifestPath, const AgentConfig& cfgI
             }
         }
         if (self.empty() || !fs::exists(self)) {
-            std::cerr << "Cannot locate cortex-mk3 binary for docker build\n";
+            std::cerr << "Cannot locate leviathan binary for docker build\n";
             return 1;
         }
-        fs::copy_file(self, fs::path(ctx) / "cortex-mk3", fs::copy_options::overwrite_existing, ec);
+        fs::copy_file(self, fs::path(ctx) / "leviathan", fs::copy_options::overwrite_existing, ec);
         // copy manifest file + directory contents
         fs::copy_file(manifestPath, fs::path(ctx) / fs::path(manifestPath).filename(),
                       fs::copy_options::overwrite_existing, ec);
@@ -339,7 +338,7 @@ inline int launchDocker(const std::string& manifestPath, const AgentConfig& cfgI
     run << "docker run -it --rm";
     run << dockerNetworkFlag(cfg.sandboxNetwork);
     run << " -e DEEPSEEK_API_KEY -e OPENROUTER_API_KEY -e GROQ_API_KEY -e OPENAI_API_KEY";
-    run << " -e XAI_API_KEY -e CORTEX_DEV_MODE";
+    run << " -e XAI_API_KEY -e LEVIATHAN_DEV_MODE";
 
     for (const auto& b : cfg.sandboxBinds) {
         if (b.host.empty() || b.guest.empty())
@@ -371,5 +370,4 @@ inline int launchDocker(const std::string& manifestPath, const AgentConfig& cfgI
 }
 
 }  // namespace sandbox
-}  // namespace mk3
-}  // namespace cortex
+}  // namespace leviathan

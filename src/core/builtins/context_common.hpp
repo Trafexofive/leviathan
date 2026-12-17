@@ -6,7 +6,7 @@
 
 #include <json/json.h>
 
-namespace cortex::mk3::agent_builtins {
+namespace leviathan::agent_builtins {
 
 inline std::string canonicaliseContextKey(const std::string& path) {
     std::error_code ec;
@@ -23,4 +23,4 @@ inline Json::Value contextErr(const std::string& msg) {
     return r;
 }
 
-}  // namespace cortex::mk3::agent_builtins
+}  // namespace leviathan::agent_builtins

@@ -21,7 +21,7 @@
 #include <thread>
 #include <unordered_set>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 Json::Value Agent::handleAgentDelegate(AgentContext &ctx,
                                        const protocol::ParsedAction &action,
@@ -319,4 +319,4 @@ std::shared_ptr<Agent> Agent::buildEphemeralChild(const std::string& agentName,
 
 
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

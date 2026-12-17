@@ -7,7 +7,7 @@
 #include "inkcell/key.hpp"
 #include "src/ui/model/settings_table.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     using inkcell::KeyCode;
@@ -50,42 +50,46 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         return true;
     }
 
-    // ── Sessions rename edit mode (N) ────────────────────────────
-    if (!dash.renameSessionId.empty()) {
+    // ── Sessions rename / describe edit modes (r / i on Sessions) ──
+    if (!dash.renameSessionId.empty() || !dash.describeSessionId.empty()) {
+        const bool isDesc = dash.renameSessionId.empty();
+        std::string& target = isDesc ? dash.describeSessionId : dash.renameSessionId;
+        std::string& buf = isDesc ? dash.describeBuffer : dash.renameBuffer;
+        const size_t maxLen = isDesc ? 160 : 80;
         if (event.code == KeyCode::Escape) {
-            dash.renameSessionId.clear();
-            dash.renameBuffer.clear();
+            target.clear();
+            buf.clear();
             return true;
         }
         if (event.code == KeyCode::Enter) {
             session::SessionManager sm;
-            std::string id = dash.renameSessionId;
-            bool ok = sm.rename(id, dash.renameBuffer);
-            dash.renameSessionId.clear();
-            dash.renameBuffer.clear();
+            const std::string id = target;
+            const bool ok = isDesc ? session::setSessionDescription(sm, id, buf)
+                                   : sm.rename(id, buf);
+            target.clear();
+            buf.clear();
             if (ok) {
                 dash.pendingSessionCursorId = id;
                 dash.refreshSessions();
-                dash.flashNotice("session renamed");
+                dash.flashNotice(isDesc ? "description saved" : "session renamed");
             } else {
-                dash.flashNotice("rename failed");
+                dash.flashNotice(isDesc ? "description failed" : "rename failed");
             }
             return true;
         }
         if (event.code == KeyCode::Backspace) {
-            auto& rb = dash.renameBuffer;
-            while (!rb.empty() &&
-                   (static_cast<unsigned char>(rb.back()) & 0xC0) == 0x80)
-                rb.pop_back();
-            if (!rb.empty()) rb.pop_back();
+            while (!buf.empty() &&
+                   (static_cast<unsigned char>(buf.back()) & 0xC0) == 0x80)
+                buf.pop_back();
+            if (!buf.empty()) buf.pop_back();
             return true;
         }
         if (event.code == KeyCode::Character && event.ctrl() && event.ch == 'u') {
-            dash.renameBuffer.clear();  // Ctrl-U: clear line
+            buf.clear();
             return true;
         }
         if (event.code == KeyCode::Character && !event.ctrl() && !event.alt())
-            if (dash.renameBuffer.size() < 80) dash.renameBuffer.push_back(event.ch);
+            if (buf.size() < maxLen) buf.push_back(event.ch);
         return true;
     }
 
@@ -362,6 +366,18 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         }
         model_->cmdPalette.clearLeader();
 
+        // Manifests / Tools / Relics: v toggles the structured ownership tree.
+        if ((dash.section == model::DashboardSection::Manifests ||
+             dash.section == model::DashboardSection::Tools ||
+             dash.section == model::DashboardSection::Relics) && event.ch == 'v' &&
+            !event.ctrl()) {
+            dash.manifestTree = !dash.manifestTree;
+            dash.refreshManifests();
+            dash.flashNotice(dash.manifestTree ? "tree view · on" : "tree view · off");
+            persistUiPrefs(*model_);
+            return true;
+        }
+
         // Workflows: r runs the selected workflow in place (no page hop).
         if (dash.section == model::DashboardSection::Workflows && event.ch == 'r') {
             const auto* sel = dash.selectedManifest();
@@ -541,7 +557,18 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
 
             case 'd':
             case 'D':
-                if (dash.section == model::DashboardSection::Sessions) deleteSelectedSession();
+                if (dash.section == model::DashboardSection::Sessions) {
+                    const auto* sel = dash.selectedSession();
+                    const std::string id = sel ? sel->id : std::string();
+                    if (!id.empty() && dash.pendingDeleteSessionId == id) {
+                        dash.pendingDeleteSessionId.clear();
+                        deleteSelectedSession();
+                    } else if (!id.empty()) {
+                        dash.pendingDeleteSessionId = id;
+                        dash.flashNotice("press d again to delete " + id, 1500);
+                    }
+                    return true;
+                }
                 return true;
             case 'u':
             case 'U':
@@ -587,8 +614,24 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 }
                 return true;
             case 'r':
+                if (dash.section == model::DashboardSection::Sessions) {
+                    if (const auto* sel = dash.selectedSession()) {
+                        dash.renameSessionId = sel->id;
+                        dash.renameBuffer = sel->title;
+                    }
+                    return true;
+                }
                 if (dash.section == model::DashboardSection::Manifests) {
                     resumeLastWorkflow();
+                    return true;
+                }
+                break;
+            case 'i':
+                if (dash.section == model::DashboardSection::Sessions) {
+                    if (const auto* sel = dash.selectedSession()) {
+                        dash.describeSessionId = sel->id;
+                        dash.describeBuffer = sel->description;
+                    }
                     return true;
                 }
                 break;
@@ -654,4 +697,4 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
 }
 
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

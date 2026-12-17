@@ -19,7 +19,7 @@
 
 #include "src/cli/cli_types.hpp"
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 enum class CliFlagId : int {
     // List scope (P3)
@@ -72,6 +72,7 @@ enum class CliFlagId : int {
     ConfigShow = 3040,
     ConfigSet = 3041,
     ConfigInit = 3042,
+    MaxCost = 3043,
 };
 
 enum CliScope : uint8_t {
@@ -106,9 +107,10 @@ inline const std::vector<CliFlag>& cliFlags() {
         {CliFlagId::ListSessions, "sessions", 0, 1020, CliArgKind::None, "", "List sessions", ScopeList},
         {CliFlagId::Provider, "provider", 'P', 'P', CliArgKind::Optional, "[name]", "LLM provider (bare, in list context: list providers)", ScopeGlobal},
         // Global
-        {CliFlagId::Config, "config", 'C', 'C', CliArgKind::Required, "<path>", "Config file (default: ~/.config/cortex-mk3/config)", ScopeGlobal},
+        {CliFlagId::Config, "config", 'C', 'C', CliArgKind::Required, "<path>", "Config file (default: ~/.config/leviathan/config)", ScopeGlobal},
         {CliFlagId::ManifestDir, "manifest-dir", 'G', 'G', CliArgKind::Required, "<dir>", "Extra manifests/ root (global surface is manifests/ only)", ScopeGlobal},
         {CliFlagId::Iterations, "iterations", 'X', 'X', CliArgKind::Required, "<n>", "Max turns before forced response (default: 20)", ScopeGlobal},
+        {CliFlagId::MaxCost, "max-cost", 0, 1040, CliArgKind::Required, "<usd>", "Money cap: stop turn when spend reaches $ (0 = off)", ScopeGlobal},
         {CliFlagId::Model, "model", 'M', 'M', CliArgKind::Required, "<name>", "Model name", ScopeGlobal},
         {CliFlagId::Sandbox, "sandbox", 'S', 'S', CliArgKind::None, "", "Enable sandbox mode (tool restrictions)", ScopeGlobal},
         {CliFlagId::SandboxRo, "sandbox-ro", 'R', 'R', CliArgKind::None, "", "Read-only sandbox (no writes, restricted exec)", ScopeGlobal},
@@ -117,7 +119,7 @@ inline const std::vector<CliFlag>& cliFlags() {
         {CliFlagId::Raw, "raw", 0, 1003, CliArgKind::None, "", "Pipe-clean output (no formatting, no banner)", ScopeGlobal},
         {CliFlagId::NoToolAnsi, "no-tool-ansi", 0, 1004, CliArgKind::None, "", "Strip ANSI/color escapes from tool result rendering", ScopeGlobal},
         {CliFlagId::NoAnsi, "no-ansi", 0, 1005, CliArgKind::None, "", "Strip ANSI from headless --ephemeral output (implies --no-tool-ansi)", ScopeGlobal},
-        {CliFlagId::Tui, "tui", 0, 1002, CliArgKind::Required, "<experimental|inkcell>", "TUI backend (env: MK3_TUI)", ScopeGlobal},
+        {CliFlagId::Tui, "tui", 0, 1002, CliArgKind::Required, "<experimental|inkcell>", "TUI backend (env: LEVIATHAN_TUI)", ScopeGlobal},
         {CliFlagId::DryRun, "dry-run", 'n', 'n', CliArgKind::None, "", "Validate config + prompt without calling LLM", ScopeGlobal},
         {CliFlagId::Help, "help", 'h', 'h', CliArgKind::None, "", "Show this help", ScopeGlobal},
         // Run
@@ -181,6 +183,7 @@ inline void applyFlag(CliConfig& cli, CliFlagId id, const char* optarg) {
         case CliFlagId::Config: cli.configPath = optarg; break;
         case CliFlagId::ManifestDir: cli.manifestDir = optarg; break;
         case CliFlagId::Iterations: cli.iterations = std::stoi(optarg); break;
+        case CliFlagId::MaxCost: cli.maxCostUsd = std::stod(optarg); break;
         case CliFlagId::Model: cli.model = optarg; cli.modelSet = true; break;
         case CliFlagId::Sandbox: cli.sandbox = true; break;
         case CliFlagId::SandboxRo: cli.sandbox = true; cli.sandboxReadOnly = true; break;
@@ -286,4 +289,4 @@ inline std::string scopeHelpText(uint8_t scope) {
     return out;
 }
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

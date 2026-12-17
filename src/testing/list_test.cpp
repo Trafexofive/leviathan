@@ -39,8 +39,8 @@ static bool hasPath(const Json::Value& entries, const std::string& name) {
 
 int main() {
     std::cout << "list_test\n";
-    cortex::mk3::tools::registerDefaults();
-    auto fn = cortex::mk3::tools::ToolRegistry::instance().get("list");
+    leviathan::tools::registerDefaults();
+    auto fn = leviathan::tools::ToolRegistry::instance().get("list");
     CHECK(fn != nullptr, "list registered");
     if (!fn) return 1;
 
@@ -53,9 +53,9 @@ int main() {
     CHECK(hasPath(j["entries"], "docs"), "docs is present");
     CHECK(!hasPath(j["entries"], "build"), "build skipped as noise");
     CHECK(!hasPath(j["entries"], ".git"), ".git skipped");
-    CHECK(!hasPath(j["entries"], "cortex-mk3"), "98MB binary skipped");
-    CHECK(!hasPath(j["entries"], "libagent-mk3.so"), ".so skipped");
-    CHECK(!hasPath(j["entries"], "libagent-mk3.a"), ".a skipped");
+    CHECK(!hasPath(j["entries"], "leviathan"), "98MB binary skipped");
+    CHECK(!hasPath(j["entries"], "libagent-leviathan.so"), ".so skipped");
+    CHECK(!hasPath(j["entries"], "libagent-leviathan.a"), ".a skipped");
     CHECK(j["skipped_noise"].asInt() + j["skipped_large"].asInt() > 0,
           "noise counters increment");
 

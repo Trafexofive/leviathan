@@ -93,7 +93,7 @@ Scraping:   Skyscraper
 - **XAUUSD combat reference card** — LaTeX print-ready, ICT primitives mapped to GFT account rules.
 
 ### Agent Harness / LLM Infra
-- **Cortex-Prime-MK3** — XML protocol harness, model output parsed by a state machine. C++ TUI runtime (terminal, keys, history, input, markdown, protocol, grid, renderer) + Python data layer (hierarchical Tool/Relic/Agent/Workflow/Monument entity system). Systematic compliance benchmarks across OpenRouter, Groq, OpenCode — root-caused compliance regressions from harness compression.
+- **Leviathan-Prime-LEVIATHAN** — XML protocol harness, model output parsed by a state machine. C++ TUI runtime (terminal, keys, history, input, markdown, protocol, grid, renderer) + Python data layer (hierarchical Tool/Relic/Agent/Workflow/Monument entity system). Systematic compliance benchmarks across OpenRouter, Groq, OpenCode — root-caused compliance regressions from harness compression.
 - **Adversarial audit system prompts** — infra/prod/security and code-quality domains, PASS/PARTIAL/FAIL grading, AI slop detection as a first-class dimension, terse one-sentence-per-issue output.
 - **Multi-agent BUDDY/FORGE/SIGNAL/REACH/LENS** — five-agent specialist team, shared endeavor object model (intent, state, decision log, return type) injected per-agent at runtime. Orchestrator-only operator interface.
 - **pi-agent ecosystem** (`@mariozechner/pi-coding-agent` extensions):

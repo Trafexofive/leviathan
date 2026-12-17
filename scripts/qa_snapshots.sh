@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# qa_snapshots.sh — visual QA for cortex-mk3 TUI.
+# qa_snapshots.sh — visual QA for leviathan TUI.
 # Drives the hub through transitions in tmux, captures pane snapshots, and
 # asserts invariants that catch the recurring render-bug classes:
 #   - stray fragment lines (leftover glyphs like ^ *go$ / ^ *er$)
@@ -16,7 +16,7 @@ OUT="$ROOT/.artifacts/qa/$STAMP"
 mkdir -p "$OUT"
 REPORT="$OUT/report.txt"
 : > "$REPORT"
-BIN="${QA_BIN:-$ROOT/cortex-mk3}"
+BIN="${QA_BIN:-$ROOT/leviathan}"
 fails=0
 
 note() { echo "$*" | tee -a "$REPORT"; }
@@ -49,7 +49,7 @@ frag_check() { # scenario file — stray fragment lines: only spaces + go/er/pp 
 start() { # session-name extra-args...
   tmux kill-session -t qa 2>/dev/null
   mkdir -p "$OUT/xdg"
-  tmux new-session -d -s qa -x 200 -y 45 -c "$ROOT" "XDG_CONFIG_HOME=$OUT/xdg CORTEX_BOOT=hub CORTEX_FRAME_LOG=${CORTEX_FRAME_LOG:-} CORTEX_FRAME_LOG_MS=${CORTEX_FRAME_LOG_MS:-4} $BIN --name qa-$1 ${2:-}"
+  tmux new-session -d -s qa -x 200 -y 45 -c "$ROOT" "XDG_CONFIG_HOME=$OUT/xdg LEVIATHAN_BOOT=hub LEVIATHAN_FRAME_LOG=${LEVIATHAN_FRAME_LOG:-} LEVIATHAN_FRAME_LOG_MS=${LEVIATHAN_FRAME_LOG_MS:-4} $BIN --name qa-$1 ${2:-}"
   sleep 7
 }
 stop() {
@@ -58,8 +58,8 @@ stop() {
   # sessions with real turns are kept).
   python3 - "$ROOT" <<'PYEOF'
 import json, pathlib, sys
-for root in (pathlib.Path(sys.argv[1]) / '.cortex' / 'sessions',
-             pathlib.Path.home() / '.cortex' / 'sessions'):
+for root in (pathlib.Path(sys.argv[1]) / '.leviathan' / 'sessions',
+             pathlib.Path.home() / '.leviathan' / 'sessions'):
     if not root.exists():
         continue
     for f in root.glob('*.json'):
@@ -102,7 +102,7 @@ sc_help() {
 
 sc_nested() {
   local sid
-  sid=$(ls -t .cortex/state/*.json 2>/dev/null | grep -v subagent | head -1 | xargs -r basename | sed 's/\.json$//')
+  sid=$(ls -t .leviathan/state/*.json 2>/dev/null | grep -v subagent | head -1 | xargs -r basename | sed 's/\.json$//')
   if [ -z "$sid" ]; then note "skip  nested (no root session found)"; return; fi
   tmux kill-session -t qa 2>/dev/null
   tmux new-session -d -s qa -x 140 -y 40 -c "$ROOT" "$BIN --session $sid"
@@ -130,7 +130,7 @@ sc_sessions() {
   python3 - "$ROOT" >> "$OUT/33-renamed.txt" <<'PYEOF'
 import json, pathlib, sys
 got = ''
-for f in (pathlib.Path(sys.argv[1]) / '.cortex' / 'sessions').glob('*.json'):
+for f in (pathlib.Path(sys.argv[1]) / '.leviathan' / 'sessions').glob('*.json'):
     try:
         n = (json.load(open(f)).get('metadata') or {}).get('name')
     except Exception:
@@ -143,7 +143,7 @@ PYEOF
   check_present sessions 'qa-rename-check' "$OUT/33-renamed.txt" "renamed session persisted to file"
   python3 - "$ROOT" <<'PYEOF'
 import json, pathlib, sys
-root = pathlib.Path(sys.argv[1]) / '.cortex' / 'sessions'
+root = pathlib.Path(sys.argv[1]) / '.leviathan' / 'sessions'
 for f in root.glob('*.json'):
     try:
         d = json.load(open(f))
@@ -173,7 +173,7 @@ PYEOF
 sc_header() {
   start hdr
   keys 1 s; shot 40-hdr-sessions
-  check_present header 'CORTEX MK3.*Sessions' "$OUT/40-hdr-sessions.txt" "appbar shows section name"
+  check_present header 'LEVIATHAN LEVIATHAN.*Sessions' "$OUT/40-hdr-sessions.txt" "appbar shows section name"
   check_present header '[0-9]+ sessions' "$OUT/40-hdr-sessions.txt" "right block counts sessions"
   check_present header 'sub-agents' "$OUT/40-hdr-sessions.txt" "subline states sub-agent nesting"
   keys 1 a; shot 41-hdr-manifests
@@ -183,9 +183,9 @@ sc_header() {
   tmux send-keys -t qa Enter; sleep 1; shot 42-settings-probe
   check_present header 'Header Bar' "$OUT/42-settings-probe.txt" "Header Bar toggle row exists"
   tmux send-keys -t qa Space; sleep 1.5; shot 43-header-off
-  check header 'CORTEX MK3' "$OUT/43-header-off.txt" "header hidden after toggle"
+  check header 'LEVIATHAN LEVIATHAN' "$OUT/43-header-off.txt" "header hidden after toggle"
   tmux send-keys -t qa Space; sleep 1.5; shot 44-header-on
-  check_present header 'CORTEX MK3' "$OUT/44-header-on.txt" "header restored after second toggle"
+  check_present header 'LEVIATHAN LEVIATHAN' "$OUT/44-header-on.txt" "header restored after second toggle"
   stop
 }
 
@@ -228,7 +228,7 @@ sc_chatcompletion() {
 }
 
 sc_chatstream() {
-  start stream "-m default --model muse-ember-1.1-free"
+  start stream "-m default --model subq-savant-1.4-free"
   # Live paint: long-form answer must appear incrementally, not pop at end.
   tmux send-keys -t qa 'Write a numbered list from 1 to 30, each line: item N - one short fact about tailscale. No preamble.'; tmux send-keys -t qa Enter
   local seen="" i
@@ -252,7 +252,7 @@ sc_chatstream() {
 }
 
 sc_manifestpages() {
-  start pages "-m default --model muse-ember-1.1-free"
+  start pages "-m default --model subq-savant-1.4-free"
   sleep 3
   tmux send-keys -t qa C-k; sleep 2.2; shot 70-page-workflow
   check_present manifestpages 'deep-dive' "$OUT/70-page-workflow.txt" "ctrl-k lands on owned workflow page"
@@ -264,7 +264,7 @@ sc_manifestpages() {
 }
 
 sc_chatops() {
-  start chatops "-m default --model muse-ember-1.1-free"
+  start chatops "-m default --model subq-savant-1.4-free"
   sleep 3
   tmux send-keys -t qa 'Reply with OK only.'; tmux send-keys -t qa Enter
   for i in $(seq 1 20); do sleep 3; tmux capture-pane -pt qa > "$OUT/80-chatops-turn.txt" 2>/dev/null; grep -q 'OK' "$OUT/80-chatops-turn.txt" && break; done
@@ -275,7 +275,7 @@ sc_chatops() {
   check_present chat-ops 'OK' "$OUT/83-piped.txt" "V range pipe fills composer"
   stop
   # Fresh session for /explain (composer staging is assertable pre-submit).
-  start chatopsb "-m default --model muse-ember-1.1-free"
+  start chatopsb "-m default --model subq-savant-1.4-free"
   sleep 3
   tmux send-keys -t qa 'Reply with OK only.'; tmux send-keys -t qa Enter
   for i in $(seq 1 20); do sleep 3; tmux capture-pane -pt qa > "$OUT/84-explain-turn.txt" 2>/dev/null; grep -q 'OK' "$OUT/84-explain-turn.txt" && break; done
@@ -289,7 +289,7 @@ sc_chatops() {
 sc_chatpowers() {
   # Resumes the operator DeepSearch session read-mostly: back it up so pop/test
   # turns never persist damage into it.
-  local dsfile="$ROOT/.cortex/sessions/agent-lib-cpp-1796927543443.json"
+  local dsfile="$ROOT/.leviathan/sessions/agent-lib-cpp-1796927543443.json"
   [ -f "$dsfile" ] && cp "$dsfile" "$OUT/deepsearch-session-backup.json"
   tmux kill-session -t qa 2>/dev/null
   mkdir -p "$OUT/xdg"
@@ -314,7 +314,7 @@ sc_chatpowers() {
   check_present chat-powers 'ARTIFACTS' "$OUT/65-artifact-preview.txt" "artifact preview renders"
   check_present chat-powers '.artifacts/|compact/' "$OUT/65-artifact-preview.txt" "preview shows artifact path"
   stop
-  [ -f "$OUT/deepsearch-session-backup.json" ] && cp "$OUT/deepsearch-session-backup.json" "$ROOT/.cortex/sessions/agent-lib-cpp-1796927543443.json"
+  [ -f "$OUT/deepsearch-session-backup.json" ] && cp "$OUT/deepsearch-session-backup.json" "$ROOT/.leviathan/sessions/agent-lib-cpp-1796927543443.json"
 }
 
 ran=0

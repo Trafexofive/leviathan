@@ -9,7 +9,7 @@
 #include <atomic>
 #include <cstdint>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 enum class RunStopKind : uint8_t {
     None = 0,
@@ -139,4 +139,4 @@ struct RunningView {
 
 inline RunningView g_running{};
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

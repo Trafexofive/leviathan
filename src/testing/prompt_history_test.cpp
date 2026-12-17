@@ -13,7 +13,7 @@
 
 #include "src/ui/chat/prompt_history.hpp"
 
-using namespace cortex::mk3::ui::chat;
+using namespace leviathan::ui::chat;
 namespace fs = std::filesystem;
 
 static int passed = 0, failed = 0;
@@ -66,7 +66,7 @@ static void test_multiline_roundtrip() {
 }
 
 int main() {
-    char tmpl[] = "/tmp/mk3-hist-test-XXXXXX";
+    char tmpl[] = "/tmp/leviathan-hist-test-XXXXXX";
     if (!mkdtemp(tmpl)) return 1;
     g_tmp = tmpl;
     // Isolate: history dir follows XDG_CONFIG_HOME.

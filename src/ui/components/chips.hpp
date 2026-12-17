@@ -1,5 +1,5 @@
 #pragma once
-// Filter / tag chips — cortex-local frontend widgets.
+// Filter / tag chips — leviathan-local frontend widgets.
 
 #include <algorithm>
 #include <string>
@@ -7,9 +7,9 @@
 
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::components {
+namespace leviathan::ui::components {
 
 struct Chip {
     std::string id;
@@ -97,4 +97,4 @@ inline void drawCardRow(inkcell::Surface& s, inkcell::Rect r, bool selected, boo
     }
 }
 
-}  // namespace cortex::mk3::ui::components
+}  // namespace leviathan::ui::components

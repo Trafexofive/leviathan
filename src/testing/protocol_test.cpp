@@ -1,6 +1,6 @@
 // =============================================================================
-// agent-lib-MK3 — Protocol Test Runner
-// Streams protocol XML through the MK3 parser, validates expectations.
+// agent-lib-LEVIATHAN — Protocol Test Runner
+// Streams protocol XML through the LEVIATHAN parser, validates expectations.
 // No LLM, no API calls — pure deterministic parser validation.
 // Ported from MK2, stripped of bloat.
 // =============================================================================
@@ -14,7 +14,7 @@
 
 #include "src/protocol/parser.hpp"
 
-using namespace cortex::mk3::protocol;
+using namespace leviathan::protocol;
 
 struct TestResult {
     std::string id, name, error;

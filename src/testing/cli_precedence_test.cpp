@@ -6,7 +6,7 @@
 
 #include "src/cli/engine_resolve.hpp"
 
-using namespace cortex::mk3::cli;
+using namespace leviathan::cli;
 
 static int failures = 0;
 static void check(bool ok, const char* name, const std::string& got = "") {

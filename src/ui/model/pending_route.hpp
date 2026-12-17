@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 enum class PendingRoute {
     None = 0,
@@ -76,4 +76,4 @@ inline PendingRoute pendingRouteFromName(const std::string& s) {
     return PendingRoute::None;
 }
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

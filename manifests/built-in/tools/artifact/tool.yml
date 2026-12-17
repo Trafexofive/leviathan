@@ -3,7 +3,7 @@ name: artifact
 version: "1.0"
 summary: "Project-local versioned artifact store"
 description: |
-  Project-local versioned artifact store under .cortex/artifacts.
+  Project-local versioned artifact store under .leviathan/artifacts.
 
   WHEN: durable plans, reports, handoffs that must survive compaction — not ephemeral peeks.
   WHY: out-of-context persistence without a relic service.
@@ -58,7 +58,7 @@ input_schema:
     root:
       type: string
       description: "Storage root override"
-      default: .cortex/artifacts
+      default: .leviathan/artifacts
 output_schema:
   type: object
   properties:

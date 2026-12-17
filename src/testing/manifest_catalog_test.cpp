@@ -4,7 +4,7 @@
 
 #include "src/manifest/agent_catalog.hpp"
 
-using namespace cortex::mk3::catalog;
+using namespace leviathan::catalog;
 
 static int passed = 0, failed = 0;
 #define CHECK(c, m)                                                            \

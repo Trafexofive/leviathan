@@ -6,7 +6,7 @@
 #include <chrono>
 #include <thread>
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 static int durationMs(const Json::Value& p) {
     if (p.isMember("ms"))
@@ -76,4 +76,4 @@ std::string sleepStreaming(const Json::Value& p,
     return jsonStr(r);
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

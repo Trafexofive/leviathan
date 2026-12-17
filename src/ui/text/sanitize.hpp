@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 inline std::vector<std::string> splitDisplayLines(const std::string& text) {
     std::vector<std::string> out;
@@ -276,4 +276,4 @@ inline std::string safeTruncate(const std::string& text, int maxCells) {
     return text.substr(0, i) + "…";
 }
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

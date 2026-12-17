@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// Cortex MK3 — AgentBridge
+// Leviathan LEVIATHAN — AgentBridge
 //
 // Thread-safe event conduit between the blocking/streaming Agent runtime and the
 // inkcell UI thread. Phase 1 will wire Agent::prompt callbacks into publish().
@@ -23,7 +23,7 @@
 
 #include "ui_event.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 class AgentBridge {
    public:
@@ -231,4 +231,4 @@ class AgentBridge {
     }
 };
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

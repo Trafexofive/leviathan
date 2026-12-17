@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # term — shared tmux terminals (docs/TERMINAL.md step A).
-# Params JSON on stdin. Sessions: cortex-term-<name> (sanitized).
+# Params JSON on stdin. Sessions: leviathan-term-<name> (sanitized).
 set -euo pipefail
 PARAMS=$(cat || true)
 export PARAMS
@@ -24,14 +24,14 @@ def tmux(*args):
 
 action = str(d.get("action", "")).strip()
 name = re.sub(r"[^A-Za-z0-9_.-]", "-", str(d.get("name", "")).strip()).strip("-.")
-sess = f"cortex-term-{name}" if name else ""
+sess = f"leviathan-term-{name}" if name else ""
 
 if action == "list":
     r = tmux("list-sessions", "-F", "#{session_name}\t#{session_windows}\t#{session_created}")
     if r.returncode != 0:
         emit(True, "(no tmux server / no sessions)")
-    lines = [ln for ln in r.stdout.splitlines() if ln.startswith("cortex-term-")]
-    emit(True, "\n".join(lines) if lines else "(no cortex-term sessions)")
+    lines = [ln for ln in r.stdout.splitlines() if ln.startswith("leviathan-term-")]
+    emit(True, "\n".join(lines) if lines else "(no leviathan-term sessions)")
 
 if not name or name.count("-") == 0 and action != "create":
     if not name:

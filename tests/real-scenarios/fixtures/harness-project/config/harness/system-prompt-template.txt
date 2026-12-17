@@ -204,7 +204,7 @@
     CPU: Ryzen 9 5900X — MEM: 32GB total, 11GB used — DISK: 45% used on /
     </response>
   </protocol>
-  <info name="mk3-agent" version="1.0"/>
+  <info name="leviathan-agent" version="1.0"/>
 </harness>
 
 <system>
@@ -340,7 +340,7 @@ When you use ask_tool, read the response and act on it. Do not re-ask the same q
 </workflow>
 
     ]]
-  <cwd>/home/mlamkadm/repos/Cortex-Prime-MK1/services/agent-lib-MK3</cwd>
+  <cwd>/home/mlamkadm/repos/Trafexofive/leviathan/services/agent-lib-LEVIATHAN</cwd>
 </system>
 
 <feeds>
@@ -362,8 +362,8 @@ PID: 122304
   </system_stats>
   <working_directory>
     <![CDATA[
-CWD: /home/mlamkadm/repos/Cortex-Prime-MK1/services/agent-lib-MK3
-Git repo: /home/mlamkadm/repos/Cortex-Prime-MK1 | Branch: feature/staging-overhaul-mk2 | Dirty: yes | Commit: fad6387
+CWD: /home/mlamkadm/repos/Trafexofive/leviathan/services/agent-lib-LEVIATHAN
+Git repo: /home/mlamkadm/repos/Trafexofive/leviathan | Branch: feature/staging-overhaul-mk2 | Dirty: yes | Commit: fad6387
     ]]
   </working_directory>
   <system_clock>
@@ -384,8 +384,8 @@ PID: 122304
   </system_stats>
   <working_directory>
     <![CDATA[
-CWD: /home/mlamkadm/repos/Cortex-Prime-MK1/services/agent-lib-MK3
-Git repo: /home/mlamkadm/repos/Cortex-Prime-MK1 | Branch: feature/staging-overhaul-mk2 | Dirty: yes | Commit: fad6387
+CWD: /home/mlamkadm/repos/Trafexofive/leviathan/services/agent-lib-LEVIATHAN
+Git repo: /home/mlamkadm/repos/Trafexofive/leviathan | Branch: feature/staging-overhaul-mk2 | Dirty: yes | Commit: fad6387
     ]]
   </working_directory>
   <system_clock>
@@ -406,8 +406,8 @@ PID: 122304
   </system_stats>
   <working_directory>
     <![CDATA[
-CWD: /home/mlamkadm/repos/Cortex-Prime-MK1/services/agent-lib-MK3
-Git repo: /home/mlamkadm/repos/Cortex-Prime-MK1 | Branch: feature/staging-overhaul-mk2 | Dirty: yes | Commit: fad6387
+CWD: /home/mlamkadm/repos/Trafexofive/leviathan/services/agent-lib-LEVIATHAN
+Git repo: /home/mlamkadm/repos/Trafexofive/leviathan | Branch: feature/staging-overhaul-mk2 | Dirty: yes | Commit: fad6387
     ]]
   </working_directory>
 </feeds>

@@ -9,7 +9,7 @@
 #include "src/protocol/events.hpp"
 #include "src/ui/model/timeline_model.hpp"
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 struct ProtocolTimelineOptions {
     AgentPath path;
@@ -171,4 +171,4 @@ inline std::vector<TimelineBlock> protocolEventsToTimeline(
     return blocks;
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

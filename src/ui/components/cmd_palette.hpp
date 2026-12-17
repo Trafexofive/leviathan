@@ -19,9 +19,9 @@
 #include "src/ui/gfx/blit.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/gfx/shaders_dedsec.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::components {
+namespace leviathan::ui::components {
 
 struct CmdItem {
     std::string id;     // action key
@@ -70,10 +70,10 @@ struct CmdPalette {
 
     static std::string historyPath() {
         if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && xdg[0])
-            return std::string(xdg) + "/cortex-mk3/palette-history";
+            return std::string(xdg) + "/leviathan/palette-history";
         if (const char* home = std::getenv("HOME"); home && home[0])
-            return std::string(home) + "/.config/cortex-mk3/palette-history";
-        return "/tmp/cortex-mk3-palette-history";
+            return std::string(home) + "/.config/leviathan/palette-history";
+        return "/tmp/leviathan-palette-history";
     }
 
     void loadHistory() {
@@ -318,7 +318,7 @@ inline std::vector<CmdItem> hubCommands() {
         {"act.wf_resume", "Resume last run", "re-run last workflow path", "ACTION", "r"},
         {"nav.wf_facet", "Workflows facet", "filter manifests to workflows", "NAV", "4"},
         {"act.wf_canvas", "Toggle workflow canvas", "expand infinite canvas stage", "ACTION", "f"},
-        {"sys.quit", "Quit", "exit cortex", "SYSTEM", "q"},
+        {"sys.quit", "Quit", "exit leviathan", "SYSTEM", "q"},
     };
 }
 
@@ -338,29 +338,17 @@ inline std::vector<CmdItem> chatCommands() {
         {"chat.bang", "Shell from composer", "!cmd run · !!cmd insert", "PROMPT", ""},
         {"chat.at", "Path complete", "@path + Tab", "PROMPT", "@"},
         {"act.theme", "Toggle theme", "graphite ↔ neon", "ACTION", "T"},
-        {"sys.quit", "Quit", "exit cortex", "SYSTEM", "q"},
+        {"sys.quit", "Quit", "exit leviathan", "SYSTEM", "q"},
     };
-    // Slash builtins as palette entries
-    static const char* slashes[] = {
-        "/help", "/commands", "/manifests", "/sessions", "/prompts",
-        "/dump-prompt", "/cp-all", "/stop", "/quit",
-    };
-    for (const char* s : slashes) {
+    // Live slash inventory (builtins + manifests' prompts/skills) — single
+    // source is completeChatCommandItems so stale aliases can't linger here.
+    for (const auto& cmd : chat::completeChatCommandItems("/", false)) {
         CmdItem it;
-        it.id = std::string("slash:") + s;
-        it.label = s;
-        it.hint = "slash command";
+        it.id = "slash:" + cmd.value;
+        it.label = cmd.value;
+        it.hint = cmd.description;
         it.group = "SLASH";
-        it.keys = s;
-        out.push_back(it);
-    }
-    for (const auto& d : chat::discoverDynamicChatCommands()) {
-        CmdItem it;
-        it.id = "slash:" + d.name;
-        it.label = d.name;
-        it.hint = d.description.empty() ? d.kind : d.description;
-        it.group = "PROMPT";
-        it.keys = d.name;
+        it.keys = cmd.value;
         out.push_back(it);
     }
     return out;
@@ -622,4 +610,4 @@ inline bool handleCmdPaletteKey(CmdPalette& pal, const inkcell::KeyEvent& event,
     return true;  // swallow while open
 }
 
-}  // namespace cortex::mk3::ui::components
+}  // namespace leviathan::ui::components

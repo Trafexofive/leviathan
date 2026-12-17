@@ -17,7 +17,7 @@
 
 #include "src/cli/cli_types.hpp"
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 enum class EngineSource { AgentYml, Session, CliFlag, ConfigOrDefault };
 
@@ -90,4 +90,4 @@ inline EngineChoice resolveEngine(const CliConfig& cli, bool hasManifest,
     return out;
 }
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

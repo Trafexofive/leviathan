@@ -19,9 +19,9 @@
 #include "src/providers/factory.hpp"
 #include "src/sandbox/policy.hpp"
 #include "src/ui/app/headless_turn.hpp"
-#include "src/ui/app/mk3_tui_app.hpp"
+#include "src/ui/app/leviathan_tui_app.hpp"
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 // ═══════════════════════════════════════════════════════════════════════
 // Command: run (agent execution)
@@ -30,14 +30,14 @@ static int cmdRun(CliConfig& cli) {
     // Stale-binary guard: bare CWD `sessions/` or `state/` dirs are a legacy
     // (pre home-based) artifact, not where this build reads/writes. Warn so an
     // operator isn't confused why sessions "disappear" (the binary is using
-    // ~/.cortex / $CORTEX_HOME).
+    // ~/.leviathan / $LEVIATHAN_HOME).
     {
         std::error_code ec;
         for (const char* d : {"sessions", "state"}) {
             if (fs::is_directory(d, ec)) {
-                std::cerr << "\033[33mcortex-mk3:\033[0m stale CWD " << d
+                std::cerr << "\033[33mleviathan:\033[0m stale CWD " << d
                           << "/ dir present (legacy location). Sessions/state "
-                             "now live under ~/.cortex or $CORTEX_HOME. Remove "
+                             "now live under ~/.leviathan or $LEVIATHAN_HOME. Remove "
                           << d << "/ if unused.\n";
             }
         }
@@ -266,8 +266,8 @@ static int cmdRun(CliConfig& cli) {
     // agent_name, cli.manifestPath is set. If it only set sessionAgentName,
     // resolve once more here before falling through to builtin.
     if (cli.manifestPath.empty() && didResume && !cli.sessionAgentName.empty() &&
-        cli.sessionAgentName != "cortext-builtin-agent" &&
-        cli.sessionAgentName != "cortex") {
+        cli.sessionAgentName != "leviathant-builtin-agent" &&
+        cli.sessionAgentName != "leviathan") {
         std::string err;
         std::string resolved =
             catalog::resolveAgent(cli.sessionAgentName, cli.manifestDir, &err);
@@ -278,23 +278,23 @@ static int cmdRun(CliConfig& cli) {
                       << "': " << err << "\n";
     }
 
-    // Bare-launch dashboard boot is opt-in via CORTEX_BOOT=hub (QA harness);
+    // Bare-launch dashboard boot is opt-in via LEVIATHAN_BOOT=hub (QA harness);
     // default named launches boot straight into the agent chat.
     const bool bareLaunchIntent = cli.manifestPath.empty() && cli.prompt.empty() &&
-                                  [] { const char* e = std::getenv("CORTEX_BOOT"); return e && std::string(e) == "hub"; }();
+                                  [] { const char* e = std::getenv("LEVIATHAN_BOOT"); return e && std::string(e) == "hub"; }();
     // Bare launch: resolve the CONFIGURED default agent manifest
     // (settings session.default_agent, env override) before builtin
     // fallback. Builtin remains the final fallback when unresolvable.
     if (cli.manifestPath.empty() && !didResume) {
         std::string want;
-        if (const char* env = std::getenv("CORTEX_DEFAULT_AGENT"); env && env[0])
+        if (const char* env = std::getenv("LEVIATHAN_DEFAULT_AGENT"); env && env[0])
             want = env;
         if (want.empty()) {
             std::string sp;
             if (const char* xdg = std::getenv("XDG_CONFIG_HOME"))
-                sp = std::string(xdg) + "/cortex-mk3/settings.yml";
+                sp = std::string(xdg) + "/leviathan/settings.yml";
             else if (const char* home = std::getenv("HOME"))
-                sp = std::string(home) + "/.config/cortex-mk3/settings.yml";
+                sp = std::string(home) + "/.config/leviathan/settings.yml";
             std::ifstream sf(sp);
             std::string line;
             while (std::getline(sf, line)) {
@@ -309,7 +309,7 @@ static int cmdRun(CliConfig& cli) {
             }
         }
         if (want.empty()) want = "default";
-        if (want != "cortext-builtin-agent") {
+        if (want != "leviathant-builtin-agent") {
             std::string err;
             std::string resolved = catalog::resolveAgent(want, cli.manifestDir, &err);
             if (!resolved.empty())
@@ -356,12 +356,12 @@ static int cmdRun(CliConfig& cli) {
         // Last-ditch resume identity: session named a real agent but path resolve
         // failed — keep the name so the header is honest, still builtin surface.
         acfg.name = !cli.sessionAgentName.empty() ? cli.sessionAgentName
-                                                  : "cortext-builtin-agent";
-        if (didResume && acfg.name != "cortext-builtin-agent") {
+                                                  : "leviathant-builtin-agent";
+        if (didResume && acfg.name != "leviathant-builtin-agent") {
             std::cerr << "[resume] warning: could not resolve manifest for agent '"
                       << acfg.name << "' — running builtin surface with session history\n";
         } else if (!didResume) {
-            acfg.name = "cortext-builtin-agent";
+            acfg.name = "leviathant-builtin-agent";
         }
         // Builtin surface: session engine > config/cli defaults (resolver).
         {
@@ -405,7 +405,7 @@ static int cmdRun(CliConfig& cli) {
     auto provider = providers::createProvider(acfg.provider, acfg.model);
     if (!provider) {
         std::cerr << "Error: unknown provider '" << acfg.provider << "'\n";
-        std::cerr << "Run 'cortex-mk3 list --providers' to see available providers.\n";
+        std::cerr << "Run 'leviathan list --providers' to see available providers.\n";
         return 1;
     }
     if (cli.modelSet && !validateExplicitModel(acfg.provider, acfg.model, provider))
@@ -417,6 +417,10 @@ static int cmdRun(CliConfig& cli) {
     Agent agent(acfg, provider);
     if (cli.iterations > 0)
         agent.setIterationCap(cli.iterations);
+    if (cli.maxCostUsd > 0.0) {
+        acfg.maxCostUsd = cli.maxCostUsd;
+        agent.setMaxCostUsd(cli.maxCostUsd);
+    }
     // Manifest runtime.{no_session,ephemeral} OR with CLI flags (orthogonal).
     if (acfg.defaultNoSession)
         cli.noSession = true;
@@ -472,13 +476,13 @@ static int cmdRun(CliConfig& cli) {
     if (cli.verbose)
         agent.setVerbose(true);
     // Manifest runtime.dev_mode (or DEV_MODE) — auto full iteration dumps.
-    // Also honor env CORTEX_DEV_MODE=1 for lazy live tests without editing YAML.
-    if (acfg.devMode || (std::getenv("CORTEX_DEV_MODE") &&
-                         std::string(std::getenv("CORTEX_DEV_MODE")) != "0" &&
-                         std::string(std::getenv("CORTEX_DEV_MODE")) != "false")) {
+    // Also honor env LEVIATHAN_DEV_MODE=1 for lazy live tests without editing YAML.
+    if (acfg.devMode || (std::getenv("LEVIATHAN_DEV_MODE") &&
+                         std::string(std::getenv("LEVIATHAN_DEV_MODE")) != "0" &&
+                         std::string(std::getenv("LEVIATHAN_DEV_MODE")) != "false")) {
         agent.setDevMode(true);
         if (!cli.raw)
-            std::cerr << "[dev_mode] iteration dumps → ~/.cortex/dev/<session>/ + CWD copies\n";
+            std::cerr << "[dev_mode] iteration dumps → ~/.leviathan/dev/<session>/ + CWD copies\n";
     }
 
     // Sandbox — manifest sandbox: is source of truth; CLI --sandbox/--sandbox-ro
@@ -588,7 +592,7 @@ static int cmdRun(CliConfig& cli) {
     }
 
     // ── Interactive inkcell app (product surface) ──
-    // Default for --tui experimental|inkcell and for bare `cortex-mk3`
+    // Default for --tui experimental|inkcell and for bare `leviathan`
     // (no prompt, no manifest). Dashboard when no -m; agent scene with -m.
     if (cli.tuiMode == "experimental" ||
         (cli.prompt.empty() && cli.manifestPath.empty())) {
@@ -635,4 +639,4 @@ static int cmdRun(CliConfig& cli) {
 // main
 // ═══════════════════════════════════════════════════════════════════════
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

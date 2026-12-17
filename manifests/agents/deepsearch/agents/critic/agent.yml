@@ -17,7 +17,7 @@ cognitive_engine:
       max_tokens: 16384
   fallback:
     provider: opencode-go
-    model: muse-ember-1.1-free
+    model: subq-savant-1.4-free
     parameters:
       temperature: 0.35
       max_tokens: 16384

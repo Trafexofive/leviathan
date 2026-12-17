@@ -15,7 +15,7 @@
 #include "src/ui/model/timeline_codec.hpp"
 #include "src/ui/text/sanitize.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 struct TimelineStore {
     std::deque<TimelineRow> rootRows;
@@ -194,4 +194,4 @@ struct TimelineStore {
     }
 };
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

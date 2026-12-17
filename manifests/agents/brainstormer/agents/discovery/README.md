@@ -50,7 +50,7 @@ independent of the process CWD.
 | `SEARXNG_URL` | self-hosted SearXNG JSON API (enables SearXNG search, image, reverse) | unset → DuckDuckGo / Wikimedia fallbacks |
 | `GITHUB_TOKEN` | raises GitHub search rate limit | unset → 10 req/min |
 | `DISCOVERY_TIMEOUT` | per-request HTTP timeout (s) | `30` |
-| `DISCOVERY_USER_AGENT` | UA string | `cortex-discovery/1.0` |
+| `DISCOVERY_USER_AGENT` | UA string | `leviathan-discovery/1.0` |
 
 ## Notes
 

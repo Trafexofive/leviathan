@@ -8,6 +8,7 @@
 #include "base_scene.hpp"
 #include "src/manifest/agent_catalog.hpp"
 #include "src/ui/components/cmd_palette.hpp"
+#include "src/ui/components/page_chrome.hpp"
 #include "src/ui/components/workflow_canvas.hpp"
 #include "src/ui/components/workflow_rail.hpp"
 #include "src/ui/components/workflow_stage.hpp"
@@ -18,7 +19,7 @@
 #include "src/ui/model/workflow_runner.hpp"
 #include "src/workflows/workflow_engine.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 class WorkflowScene final : public BaseScene {
    public:
@@ -38,12 +39,17 @@ class WorkflowScene final : public BaseScene {
                                   ? "workflow"
                                   : model_->activeWorkflowName;
         buildInputFields();
-        model_->dashboard.notice =
-            "workflow · " + n + " · ↵ run · i inputs · [] node · +/- zoom · r reload · x stop · m hub";
+        if (!model_->pageKindList)
+            model_->dashboard.notice = "workflow · " + n;
     }
 
     void on_tick(inkcell::Tick t) override {
         BaseScene::on_tick(t);
+        if (model_->pageKindList) {
+            wfInputsOpen_ = false;
+            wfEditing_ = false;
+            return;
+        }
         if (wfFieldsPath_ != model_->activeWorkflowManifestPath)
             buildInputFields();
     }
@@ -77,6 +83,46 @@ class WorkflowScene final : public BaseScene {
             (event.ch == 'j' || event.ch == 'J' || event.ch == 'k' || event.ch == 'K')) {
             if (model_->cycleManifestPage((event.ch == 'j' || event.ch == 'J') ? -1 : 1))
                 return true;
+        }
+        if (model_->pageKindList) {
+            const auto& items = model_->kindPageItems("workflow");
+            const int n = static_cast<int>(items.size());
+            if (event.code == KeyCode::Escape || event.code == KeyCode::Backspace ||
+                (event.code == KeyCode::Character && (event.ch == 'm' || event.ch == 'M'))) {
+                model_->pageKindList = false;
+                model_->requestRoute(PendingRoute::Main);
+                return true;
+            }
+            if (event.code == KeyCode::ArrowDown ||
+                (event.code == KeyCode::Character && (event.ch == 'j' || event.ch == 'J') && !event.ctrl())) {
+                if (n > 0) model_->pageKindIndex = std::min(model_->pageKindIndex + 1, n - 1);
+                return true;
+            }
+            if (event.code == KeyCode::ArrowUp ||
+                (event.code == KeyCode::Character && (event.ch == 'k' || event.ch == 'K') && !event.ctrl())) {
+                if (n > 0) model_->pageKindIndex = std::max(model_->pageKindIndex - 1, 0);
+                return true;
+            }
+            if (event.code == KeyCode::Enter) {
+                if (n > 0) model_->openKindItem("workflow", model_->pageKindIndex);
+                return true;
+            }
+            if (event.code == KeyCode::Character && event.ch == '?') {
+                model_->helpVisible = !model_->helpVisible;
+                if (model_->helpVisible) {
+                    model_->helpOpenedAtMs = model::DashboardState::nowMs();
+                    model_->openModalFocus("help");
+                } else {
+                    model_->closeModalFocus("help");
+                }
+                return true;
+            }
+            return true;
+        }
+        if (model_->detailFromKindList && event.code == KeyCode::Backspace) {
+            model_->detailFromKindList = false;
+            model_->pageKindList = true;
+            return true;
         }
         // ── Inputs panel: editing capture first, then panel nav ──
         if (wfEditing_) {
@@ -133,6 +179,11 @@ class WorkflowScene final : public BaseScene {
                 model_->pendingStopWorkflow = true;
                 model_->workflowRun.requestCancel();
                 dash.flashNotice("stopping workflow…");
+                return true;
+            }
+            if (model_->detailFromKindList) {
+                model_->detailFromKindList = false;
+                model_->pageKindList = true;
                 return true;
             }
             model_->requestRoute(PendingRoute::Main);
@@ -214,8 +265,16 @@ class WorkflowScene final : public BaseScene {
         auto p = layout::page(surface);
         p.y += model_->routeEntryLift();
         surface.clear(theme::base_bg());
-        // No top header — the workflow page is canvas-first; the stage band
-        // (name/status/meta) is the only chrome.
+        // One page per manifest kind: the Workflows kind page lists the
+        // active agent's owned workflows before opening one.
+        if (model_->pageKindList) {
+            components::drawKindListPage(surface, p, *model_, "workflow", "WORKFLOWS");
+            if (model_->cmdPalette.open || model_->cmdPalette.closing)
+                components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
+            if (model_->helpVisible)
+                chat::drawHelpOverlay(surface, p);
+            return;
+        }
 
         catalog::ManifestEntry m;
         m.kind = "workflow";
@@ -233,7 +292,22 @@ class WorkflowScene final : public BaseScene {
             if (m.name.empty()) m.name = "workflow";
         }
 
-        int y = p.y + 1;
+        {
+            components::PageChrome pc;
+            pc.kind = "WORKFLOW";
+            pc.name = m.name.empty() ? "workflow" : m.name;
+            pc.sub = model_->dashboard.notice.empty() ? "canvas · ↵ run · i inputs · +/- zoom"
+                                                      : model_->dashboard.notice;
+            if (model_->workflowRun.isLive()) {
+                pc.status = "● running";
+                pc.statusSt = theme::green();
+            } else {
+                pc.status = "○ idle";
+                pc.statusSt = theme::dim();
+            }
+            components::drawPageChrome(surface, p, *model_, pc);
+        }
+        int y = p.y + 3;
         inkcell::Rect stage{p.x, y, p.w, std::max(6, p.bottom() - y)};
         components::drawWorkflowDetail(surface, stage, m, *model_, gfx::nowSeconds());
         // Inputs panel overlay (bottom strip) when open.
@@ -334,4 +408,4 @@ class WorkflowScene final : public BaseScene {
 
 };
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

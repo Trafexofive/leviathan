@@ -20,7 +20,7 @@
 
 #include "../feeds/feed_engine.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 std::string Agent::buildSystemPrompt(const AgentContext &ctx) const {
     std::ostringstream ss;
@@ -610,9 +610,9 @@ bool Agent::applyCtxEconomyInPlace(int iteration, bool force,
                                                  lastCompactWallMs_))
             return;
         auto cr = compaction::compactHistory(history_, cfg);
-        if (std::getenv("CORTEX_DEBUG_COMPACT"))
+        if (std::getenv("LEVIATHAN_DEBUG_COMPACT"))
             std::fprintf(stderr, "[compact-dbg] code=%s hist=%zu did=%d dropped=%d pending=%d\n", code, history_.size(), (int)cr.didCompact, cr.dropped, (int)cr.summaryPending);
-        if (const char* dbgFile = std::getenv("CORTEX_DEBUG_COMPACT_FILE")) {
+        if (const char* dbgFile = std::getenv("LEVIATHAN_DEBUG_COMPACT_FILE")) {
             std::ofstream df(dbgFile, std::ios::app);
             df << code << " hist=" << history_.size() << " did=" << (int)cr.didCompact
                << " dropped=" << cr.dropped << " elided=" << cr.elidedLines
@@ -670,7 +670,7 @@ bool Agent::applyCtxEconomyInPlace(int iteration, bool force,
             const std::string fileName =
                 "t" + std::to_string(userTurns) + ext;
             const std::string dir =
-                (session::cortexDataRoot() / "compact" / sessionId).string();
+                (session::leviathanDataRoot() / "compact" / sessionId).string();
             const std::string idxLine = recordJson(fileName);
             const bool bodyOk = !cr.archiveBody.empty();
             if (!bodyOk ||
@@ -770,7 +770,7 @@ bool Agent::applyCtxEconomyInPlace(int iteration, bool force,
         // D1.1: archive-off runs still leave a structured record.
         if (!archiveWritten && !sessionId.empty()) {
             std::error_code recEc;
-            const auto recDir = session::cortexDataRoot() / "compact" / sessionId;
+            const auto recDir = session::leviathanDataRoot() / "compact" / sessionId;
             std::filesystem::create_directories(recDir, recEc);
             if (!recEc) {
                 std::ofstream rec(recDir / "records.jsonl", std::ios::binary | std::ios::app);
@@ -796,4 +796,4 @@ void Agent::compactHistoryInPlaceIfConfigured() {
     applyCtxEconomyInPlace(0, /*force=*/true, lastSessionId_);
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

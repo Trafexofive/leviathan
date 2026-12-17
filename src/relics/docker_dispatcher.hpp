@@ -19,8 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex {
-namespace mk3 {
+namespace leviathan {
 namespace relics {
 
 namespace fs = std::filesystem;
@@ -296,5 +295,4 @@ class DockerRelicDispatcher {
 };
 
 }  // namespace relics
-}  // namespace mk3
-}  // namespace cortex
+}  // namespace leviathan

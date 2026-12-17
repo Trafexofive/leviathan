@@ -3,7 +3,7 @@
 // Protocol event types — pure domain PODs (foundation F1).
 //
 // Lived in agent.hpp historically; peeled so UI/bridge/adapters can depend on
-// protocol without the Agent runtime. Namespace remains cortex::mk3 for
+// protocol without the Agent runtime. Namespace remains leviathan for
 // source compatibility (no mass rename).
 //
 // Distinct from protocol::ParsedAction / TokenEvent (streaming parser).
@@ -12,7 +12,7 @@
 #include <map>
 #include <string>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 struct ProtocolAction {
     std::string type{}, name{}, id{}, body{};
@@ -29,6 +29,7 @@ struct ProtocolResult {
     int exitCode = 0;
     double elapsedMs = 0;
     size_t outputBytes = 0;
+    bool partial = false;  // live streaming tool output (not a final result)
 };
 
 enum class ProtocolEventKind { THOUGHT, ACTION, RESULT, RESPONSE, STATUS, RETRY };
@@ -52,4 +53,4 @@ inline const char* protocolEventKindName(ProtocolEventKind k) {
     return "unknown";
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

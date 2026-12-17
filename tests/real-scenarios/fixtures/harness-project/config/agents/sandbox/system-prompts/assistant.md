@@ -27,7 +27,7 @@ Q: "read Makefile"
 A: <action type="tool" name="fs_read" id="rd1" mode="sync">{"path":"Makefile"}</action>
 
 After receiving file contents:
-A: <response final="true">The Makefile contains build rules for cortex-mk3.</response>
+A: <response final="true">The Makefile contains build rules for leviathan.</response>
 
 ## Tools
 list(path), fs_read(path), fs_write(path,content), grep(pattern,path), exec(command), json(action,data), context_pin(path), context_peek(path,cycles), context_unpin(path)

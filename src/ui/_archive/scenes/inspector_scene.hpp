@@ -3,7 +3,7 @@
 #include "inkcell/widgets/containers/scroll_view.hpp"
 #include "base_scene.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 class InspectorScene final : public BaseScene {
    public:
@@ -35,4 +35,4 @@ class InspectorScene final : public BaseScene {
     }
 };
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

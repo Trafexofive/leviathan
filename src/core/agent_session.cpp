@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// agent-lib-MK3 — Session lifecycle: save, load, dump, clear, undo
+// agent-lib-LEVIATHAN — Session lifecycle: save, load, dump, clear, undo
 // ─────────────────────────────────────────────────────────────────────────────
 #include <cctype>
 #include <cstdlib>
@@ -15,7 +15,7 @@
 
 namespace fs = std::filesystem;
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 static std::string safeCheckpointPart(const std::string& value) {
     std::string out;
@@ -30,7 +30,7 @@ static std::string safeCheckpointPart(const std::string& value) {
 
 static fs::path stateCheckpointPath(const std::string& sessionId) {
     // Stable root (same policy as SessionManager) — never CWD.
-    // CWD-local .cortex/state was unreadable after chdir / other-repo launches.
+    // CWD-local .leviathan/state was unreadable after chdir / other-repo launches.
     fs::path dir = session::defaultStateDir();
     std::error_code ec;
     fs::create_directories(dir, ec);
@@ -40,7 +40,7 @@ static fs::path stateCheckpointPath(const std::string& sessionId) {
 // Read fallback for pre-fix CWD-local checkpoints.
 static fs::path legacyStateCheckpointPath(const std::string& sessionId) {
     std::error_code ec;
-    return fs::current_path(ec) / ".cortex" / "state" /
+    return fs::current_path(ec) / ".leviathan" / "state" /
            (safeCheckpointPart(sessionId) + ".json");
 }
 
@@ -68,25 +68,25 @@ static std::set<std::string> stringSetFromJson(const Json::Value& root) {
 }
 
 std::string Agent::devDumpDirectory() const {
-    // Always under .cortex/dev — never bare $CORTEX_HOME/dev (that polluted
+    // Always under .leviathan/dev — never bare $LEVIATHAN_HOME/dev (that polluted
     // the repo root as agent-lib-cpp/dev/ and confused operators).
-    // Priority: $CORTEX_HOME/.cortex/dev → ~/.cortex/dev → CWD/.cortex/dev.
+    // Priority: $LEVIATHAN_HOME/.leviathan/dev → ~/.leviathan/dev → CWD/.leviathan/dev.
     // CWD was first historically ("lazy open") but that dropped 33MB+ dumps
     // into working trees; home-first keeps repos clean. Bare-CWD copies stay
-    // opt-in via CORTEX_DEV_CWD_COPIES=1 (see dumpSessionArtifacts).
+    // opt-in via LEVIATHAN_DEV_CWD_COPIES=1 (see dumpSessionArtifacts).
     std::error_code ec;
     fs::path base;
-    if (const char* ch = std::getenv("CORTEX_HOME")) {
-        if (ch[0] != '\0') base = fs::path(ch) / ".cortex" / "dev";
+    if (const char* ch = std::getenv("LEVIATHAN_HOME")) {
+        if (ch[0] != '\0') base = fs::path(ch) / ".leviathan" / "dev";
     }
     if (base.empty()) {
         const char* userHome = std::getenv("HOME");
         if (userHome && userHome[0])
-            base = fs::path(userHome) / ".cortex" / "dev";
+            base = fs::path(userHome) / ".leviathan" / "dev";
     }
     if (base.empty()) {
         fs::path cwd = fs::current_path(ec);
-        if (!ec) base = cwd / ".cortex" / "dev";
+        if (!ec) base = cwd / ".leviathan" / "dev";
     }
     std::string id = lastSessionId_;
     if (id.empty())
@@ -100,10 +100,10 @@ std::string Agent::devDumpDirectory() const {
 
 void Agent::dumpSessionArtifacts(bool force) const {
     // Trace dumps when any of: force (/export-dump), verbose, raw, __DEBUG_MODE__,
-    // runtime.dev_mode, env CORTEX_DEV_MODE (belt — hub-launched agents may miss setDevMode).
+    // runtime.dev_mode, env LEVIATHAN_DEV_MODE (belt — hub-launched agents may miss setDevMode).
     bool debugEnabled = env_.count("__DEBUG_MODE__") && env_.at("__DEBUG_MODE__") == "true";
     bool envDev = false;
-    if (const char* e = std::getenv("CORTEX_DEV_MODE")) {
+    if (const char* e = std::getenv("LEVIATHAN_DEV_MODE")) {
         std::string v = e;
         envDev = !(v.empty() || v == "0" || v == "false" || v == "FALSE");
     }
@@ -116,7 +116,7 @@ void Agent::dumpSessionArtifacts(bool force) const {
     fs::path cwd = fs::current_path(ec);
     if (ec) cwd = ".";
 
-    // Primary sink: per-session dev dir under CWD/.cortex/dev (or CORTEX_HOME).
+    // Primary sink: per-session dev dir under CWD/.leviathan/dev (or LEVIATHAN_HOME).
     fs::path dumpDir = devDumpDirectory();
     fs::create_directories(dumpDir, ec);
     if (ec) dumpDir = cwd;
@@ -125,7 +125,7 @@ void Agent::dumpSessionArtifacts(bool force) const {
     auto writeIterations = [&](const fs::path& path) {
         std::ofstream f(path);
         if (!f) return;
-        f << "# Cortex iterations dump\n";
+        f << "# Leviathan iterations dump\n";
         f << "# agent=" << config_.name << " provider=" << config_.provider
           << " model=" << config_.model << "\n";
         f << "# session=" << (lastSessionId_.empty() ? "(none)" : lastSessionId_) << "\n";
@@ -227,11 +227,11 @@ void Agent::dumpSessionArtifacts(bool force) const {
 
     // Pointer file only — never std::cerr here. TUI owns the alternate screen;
     // any stderr byte mid-frame corrupts cells (looks like "eaten spaces" /
-    // overlapping blocks). Operators find dumps via .cortex/dev/ or WHERE.
+    // overlapping blocks). Operators find dumps via .leviathan/dev/ or WHERE.
     {
         std::ofstream where(dumpDir / "WHERE.txt");
         if (where) {
-            where << "cortex dev dump\n"
+            where << "leviathan dev dump\n"
                   << "dir=" << dumpDir.string() << "\n"
                   << "agent=" << config_.name << "\n"
                   << "session=" << (lastSessionId_.empty() ? "(none)" : lastSessionId_)
@@ -240,8 +240,8 @@ void Agent::dumpSessionArtifacts(bool force) const {
     }
 
     // Optional CWD convenience copies — OFF by default; enable with
-    // CORTEX_DEV_CWD_COPIES=1. Default polluted inkcell/ with iterations.md.
-    if (const char* copies = std::getenv("CORTEX_DEV_CWD_COPIES")) {
+    // LEVIATHAN_DEV_CWD_COPIES=1. Default polluted inkcell/ with iterations.md.
+    if (const char* copies = std::getenv("LEVIATHAN_DEV_CWD_COPIES")) {
         std::string v = copies;
         if (!(v.empty() || v == "0" || v == "false")) {
             writeIterations(cwd / "iterations.md");
@@ -449,7 +449,7 @@ void Agent::saveSession(const std::string& id) {
 
 Json::Value Agent::stateCheckpointJson() const {
     Json::Value root;
-    root["format"] = "cortex-agent-state";
+    root["format"] = "leviathan-agent-state";
     root["version"] = 1;
     root["agent_name"] = config_.name;
     root["provider"] = config_.provider;
@@ -584,7 +584,7 @@ void Agent::loadStateCheckpointJson(const Json::Value& root) {
 void Agent::loadStateCheckpoint(const std::string& sessionId) {
     fs::path path = stateCheckpointPath(sessionId);
     if (!fs::exists(path)) {
-        // Pre-fix: checkpoints lived under CWD/.cortex/state/
+        // Pre-fix: checkpoints lived under CWD/.leviathan/state/
         fs::path legacy = legacyStateCheckpointPath(sessionId);
         if (fs::exists(legacy))
             path = legacy;
@@ -662,4 +662,4 @@ void Agent::undoLastInteraction() { popLastExchange(); }
 // Tool Management
 // ═══════════════════════════════════════════════════════════════════════
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

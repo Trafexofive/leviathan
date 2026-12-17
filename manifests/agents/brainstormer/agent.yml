@@ -14,8 +14,8 @@ cognitive_engine:
       temperature: 0.36
       max_tokens: 32768
   fallback:
-    provider: opencode
-    model: deepseek-v4-flash-free
+    provider: opencode-go
+    model: subq-savant-1.4-free
     parameters:
       temperature: 0.7
       max_tokens: 32768

@@ -7,7 +7,7 @@
 #include "inkcell/surface.hpp"
 #include "src/ui/gfx/cell_buffer.hpp"
 
-namespace cortex::mk3::ui::gfx {
+namespace leviathan::ui::gfx {
 
 enum class BlitMode {
     Opaque,       // write all alpha>0 cells as-is
@@ -77,4 +77,4 @@ inline void blitTiled(inkcell::Surface& dest, const CellBuffer& tile, inkcell::R
             blit(dest, tile, x, y, mode, area);
 }
 
-}  // namespace cortex::mk3::ui::gfx
+}  // namespace leviathan::ui::gfx

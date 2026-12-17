@@ -32,8 +32,8 @@ static Json::Value parse(const std::string& raw) {
 
 int main() {
     std::cout << "tree_test\n";
-    cortex::mk3::tools::registerDefaults();
-    auto fn = cortex::mk3::tools::ToolRegistry::instance().get("tree");
+    leviathan::tools::registerDefaults();
+    auto fn = leviathan::tools::ToolRegistry::instance().get("tree");
     CHECK(fn != nullptr, "tree registered in ToolRegistry");
     if (!fn) {
         std::cout << passed << " passed, " << failed << " failed\n";
@@ -71,7 +71,7 @@ int main() {
     CHECK(jsJ["tree"].isObject(), "json tree is an object");
     CHECK(jsJ["tree"]["type"].asString() == "dir", "json root is a dir");
 
-    std::string unk = cortex::mk3::tools::dispatch("tree_not_a_tool", src);
+    std::string unk = leviathan::tools::dispatch("tree_not_a_tool", src);
     CHECK(unk.find("unknown tool") != std::string::npos, "unknown name still errors");
 
     std::cout << passed << " passed, " << failed << " failed\n";

@@ -1,12 +1,12 @@
 #pragma once
-// Pure UI/domain model for Cortex MK3 timeline blocks.
+// Pure UI/domain model for Leviathan LEVIATHAN timeline blocks.
 // No rendering, no terminal, no inkcell dependency.
 
 #include <map>
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 enum class BlockKind {
     UserPrompt,
@@ -114,4 +114,4 @@ inline const char* blockStatusName(BlockStatus status) {
     return "idle";
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

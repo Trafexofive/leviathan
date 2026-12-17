@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — HTTP REST Server
+// agent-lib-LEVIATHAN — HTTP REST Server
 // Wraps Agent instances behind a REST API (OpenAI-compatible /chat/completions)
 // =============================================================================
 
@@ -14,7 +14,7 @@
 
 #include "../core/agent.hpp"
 
-namespace cortex::mk3::server {
+namespace leviathan::server {
 
 struct ServerConfig {
     std::string host = "0.0.0.0";
@@ -24,10 +24,10 @@ struct ServerConfig {
     bool cors = true;
 };
 
-class CortexServer {
+class LeviathanServer {
    public:
-    explicit CortexServer(ServerConfig cfg);
-    ~CortexServer();
+    explicit LeviathanServer(ServerConfig cfg);
+    ~LeviathanServer();
 
     // Start the server (blocking)
     void start();
@@ -62,4 +62,4 @@ class CortexServer {
     int agentCounter_ = 0;
 };
 
-}  // namespace cortex::mk3::server
+}  // namespace leviathan::server

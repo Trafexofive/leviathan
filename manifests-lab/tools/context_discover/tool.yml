@@ -1,0 +1,161 @@
+# tools/context_discover/tool.yml
+kind: Tool
+name: context_discover
+version: "1.0"
+summary: "SubQ Snap / heuristic pin-set discovery: which files to PIN for a task."
+description: >
+  Given a task description and a repository tree, ranks candidate files and
+  selects the set the 4M-context model should PIN into its working context.
+  Returns a directory-grouped pin tree with per-file reason/priority/size,
+  token estimates, and recommended pin order, optionally constrained to a token
+  budget. Supports deterministic offline heuristics (default) and live SubQ
+  Snap decisions (subq-snap-1.3, POST /v1/systemone) with heuristic fallback.
+  Readonly: scans files, writes nothing. Secrets are read from SUBQ_API_KEY or
+  ~/.config/zsh/secrets.zsh and never emitted.
+category: discovery
+tags: [discovery, readonly, context, pinning, subq, contextmax]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./subq_discover.py
+  timeout: 90
+  input_type: json
+
+input_schema:
+  type: object
+  required: [task]
+  properties:
+    task:
+      type: string
+      description: "Task description to plan context pins for."
+    task_file:
+      type: string
+      description: "Path to a file containing the task description (alternative to task)."
+    path:
+      type: string
+      default: "."
+      description: "Repository root to scan."
+    format:
+      type: string
+      enum: [tree, json, list]
+      default: tree
+      description: "Rendering placed in `tree`; structured fields are always returned."
+    budget_tokens:
+      type: integer
+      description: "Optional max total estimated tokens to pin (ordered greedy selection)."
+    threshold:
+      type: number
+      default: 0.5
+      description: "Selection probability threshold (0..1)."
+    max_candidates:
+      type: integer
+      default: 80
+      description: "Max candidate files sent to Snap / evaluated (cap 256)."
+    max_file_bytes:
+      type: integer
+      default: 524288
+      description: "Skip files larger than this many bytes."
+    excerpt_chars:
+      type: integer
+      default: 400
+      description: "Per-file excerpt characters included in Snap state."
+    live:
+      type: boolean
+      default: false
+      description: "Call SubQ Snap Decisions API. Requires SUBQ_API_KEY."
+    offline:
+      type: boolean
+      default: true
+      description: "Force deterministic offline heuristics (overrides live)."
+    model:
+      type: string
+      default: "subq-snap-1.3"
+      description: "Snap decision model ID."
+    strict_live:
+      type: boolean
+      default: false
+      description: "Fail instead of heuristic fallback when Snap errors."
+    timeout:
+      type: number
+      default: 60
+      description: "Snap HTTP timeout seconds."
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    task: { type: string }
+    root: { type: string }
+    mode: { type: string, enum: [offline, live, offline-fallback] }
+    model: { type: string }
+    budget_tokens: { type: integer }
+    fallback_reason: { type: string }
+    files:
+      type: array
+      items:
+        type: object
+        properties:
+          path: { type: string }
+          dir: { type: string }
+          bytes: { type: integer }
+          tokens_estimate: { type: integer }
+          language: { type: string }
+          probability: { type: number }
+          priority: { type: string, enum: [HIGH, MEDIUM, LOW] }
+          selected_by: { type: string, enum: [snap, heuristic] }
+          reason: { type: string }
+    pin_set:
+      type: array
+      items: { type: string }
+    ordered:
+      type: array
+      items:
+        type: object
+        properties:
+          rank: { type: integer }
+          path: { type: string }
+          priority: { type: string }
+          probability: { type: number }
+          tokens_estimate: { type: integer }
+          cumulative_tokens: { type: integer }
+    root_dirs:
+      type: array
+      items: { type: string }
+    budget_dropped:
+      type: array
+      items: { type: object }
+    totals:
+      type: object
+      properties:
+        candidates_evaluated: { type: integer }
+        files_scanned: { type: integer }
+        selected_files: { type: integer }
+        bytes: { type: integer }
+        tokens_estimate: { type: integer }
+        budget_tokens: { type: integer }
+        fits_budget: { type: boolean }
+        snap_answers_used: { type: integer }
+    tree:
+      type: string
+      description: "Rendered pin tree/list per format (JSON output also carries structured fields)."
+    pin_tree:
+      type: string
+      description: "ASCII pin tree."
+    error: { type: string }
+
+examples:
+  - description: "Offline pin tree for a task on the repo"
+    params:
+      task: "fix slash completion arg parsing"
+      path: "."
+      format: tree
+      offline: true
+  - description: "Live Snap selection constrained to a 200k token pin budget"
+    params:
+      task: "add a new inference provider row"
+      path: "."
+      live: true
+      budget_tokens: 200000
+      format: json

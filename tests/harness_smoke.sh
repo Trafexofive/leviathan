@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Live harness smoke tests. These call a real provider through cortex-mk3.
+# Live harness smoke tests. These call a real provider through leviathan.
 # Not part of `make all-tests`; run manually when validating runtime semantics.
 
-BIN=${BIN:-./cortex-mk3}
+BIN=${BIN:-./leviathan}
 MANIFEST_ASSISTANT=${MANIFEST_ASSISTANT:-manifests/agents/assistant/agent.yml}
 TMP_DIR=$(mktemp -d)
 cleanup() { rm -rf "$TMP_DIR"; }
@@ -126,6 +126,6 @@ assert_contains "$last_trace/raw.md" 'tool not available: fs_read (not imported 
 # 4. Assistant imports fs_read; the same forced action should succeed.
 run_case "assistant-fs-read" "$MANIFEST_ASSISTANT" 2 \
   'Harness test: emit exactly this action and nothing else: <action type="tool" name="fs_read" id="r1" mode="sync">{"path":"README.md","limit":1}</action>'
-assert_contains "$last_trace/raw.md" '# Cortex-Prime MK3' "imported fs_read should return README content"
+assert_contains "$last_trace/raw.md" '# Leviathan-Prime LEVIATHAN' "imported fs_read should return README content"
 
 echo "[harness-smoke] PASS" >&2

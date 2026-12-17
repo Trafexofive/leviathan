@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Feed Sovereign Class
+// agent-lib-LEVIATHAN — Feed Sovereign Class
 // Single-responsibility: a Feed owns its name, poll function, caching,
 // manifest metadata, and result formatting.
 // =============================================================================
@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::feeds {
+namespace leviathan::feeds {
 
 // ── Feed result ──
 struct FeedResult {
@@ -275,4 +275,4 @@ class Feed {
     std::map<std::string, FeedToolSpec> specs_;
 };
 
-}  // namespace cortex::mk3::feeds
+}  // namespace leviathan::feeds

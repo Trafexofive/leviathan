@@ -15,16 +15,16 @@
 #include <fstream>
 #include <optional>
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 static int cmdVersion() {
-    std::cout << "cortex-mk3 v" << VERSION << "\n"
+    std::cout << "leviathan v" << VERSION << "\n"
               << "  Build: " << __DATE__ << " " << __TIME__ << "\n"
-#ifdef CORTEX_BUILD_STAMP
-              << "  Commit: " << CORTEX_BUILD_STAMP << "\n"
+#ifdef LEVIATHAN_BUILD_STAMP
+              << "  Commit: " << LEVIATHAN_BUILD_STAMP << "\n"
 #endif
               << "  Standard: C++17\n"
-              << "  Protocol: MK3 Agent Protocol v3\n";
+              << "  Protocol: LEVIATHAN Agent Protocol v3\n";
     return 0;
 }
 
@@ -181,8 +181,8 @@ static int cmdList(const CliConfig& cli) {
             for (const auto& [root, source] : catalog::manifestsSearchRoots(cli.manifestDir))
                 std::cout << "  [" << source << "] " << root << "\n";
             std::cout << "\nInstall:\n"
-                         "  $CORTEX_HOME/manifests/agents/<name>/agent.yml\n"
-                         "  ~/.config/cortex/manifests/agents/<name>/agent.yml\n"
+                         "  $LEVIATHAN_HOME/manifests/agents/<name>/agent.yml\n"
+                         "  ~/.config/leviathan/manifests/agents/<name>/agent.yml\n"
                          "  <repo>/manifests/agents/<name>/agent.yml\n";
             return 0;
         }
@@ -212,7 +212,7 @@ static int cmdSessions(const CliConfig& cli) {
 
     auto printTable = [](const std::vector<session::SessionManager::SessionInfo>& sessions) {
         if (sessions.empty()) {
-            std::cout << "(no sessions found — run cortex-mk3 to create one)\n";
+            std::cout << "(no sessions found — run leviathan to create one)\n";
             return;
         }
         // Compute column widths.
@@ -234,10 +234,10 @@ static int cmdSessions(const CliConfig& cli) {
                       << s.turnCount << "\n";
         }
         std::cout << "\n"
-                  << "Resume latest:  cortex-mk3 --continue\n"
-                  << "Pick one:       cortex-mk3 --resume\n"
-                  << "By id:          cortex-mk3 --session <id>\n"
-                  << "Fork:           cortex-mk3 --fork <id>\n";
+                  << "Resume latest:  leviathan --continue\n"
+                  << "Pick one:       leviathan --resume\n"
+                  << "By id:          leviathan --session <id>\n"
+                  << "Fork:           leviathan --fork <id>\n";
     };
 
     if (cli.sessionsSubcommand == "list" || cli.sessionsSubcommand.empty()) {
@@ -247,7 +247,7 @@ static int cmdSessions(const CliConfig& cli) {
 
     if (cli.sessionsSubcommand == "show") {
         if (cli.sessionsTarget.empty()) {
-            std::cerr << "Usage: cortex-mk3 sessions show <id>\n";
+            std::cerr << "Usage: leviathan sessions show <id>\n";
             return 1;
         }
         if (!sm.exists(cli.sessionsTarget)) {
@@ -304,7 +304,7 @@ static int cmdSessions(const CliConfig& cli) {
     if (cli.sessionsSubcommand == "compactions") {
         // D3.2: per-compaction records + rebuild diff summary (text view).
         if (cli.sessionsTarget.empty()) {
-            std::cerr << "Usage: cortex-mk3 sessions compactions <id> [--full]\n";
+            std::cerr << "Usage: leviathan sessions compactions <id> [--full]\n";
             return 1;
         }
         if (!sm.exists(cli.sessionsTarget)) {
@@ -312,7 +312,7 @@ static int cmdSessions(const CliConfig& cli) {
             return 1;
         }
         namespace fs = std::filesystem;
-        const fs::path dir = fs::path(".cortex") / "compact" / cli.sessionsTarget;
+        const fs::path dir = fs::path(".leviathan") / "compact" / cli.sessionsTarget;
         std::vector<std::string> recordLines;
         for (const char* fname : {"records.jsonl", "index.jsonl"}) {
             std::ifstream in(dir / fname);
@@ -359,7 +359,7 @@ static int cmdSessions(const CliConfig& cli) {
         }
         std::optional<std::string> body;
         if (!addr.empty())
-            body = compaction::readCtxAddress(addr, ".cortex/compact");
+            body = compaction::readCtxAddress(addr, ".leviathan/compact");
         if (body) {
             auto rebuilt = compaction::rebuildHistory(*body, retained);
             std::cout << "rebuild: " << rebuilt.size() << " lines (" << retained.size()
@@ -376,7 +376,7 @@ static int cmdSessions(const CliConfig& cli) {
 
     if (cli.sessionsSubcommand == "rm") {
         if (cli.sessionsTarget.empty()) {
-            std::cerr << "Usage: cortex-mk3 sessions rm <id>\n";
+            std::cerr << "Usage: leviathan sessions rm <id>\n";
             return 1;
         }
         if (!sm.exists(cli.sessionsTarget)) {
@@ -390,7 +390,7 @@ static int cmdSessions(const CliConfig& cli) {
             fs::path(session::defaultStateDir()) / (cli.sessionsTarget + ".json");
         fs::remove(statePath, ec);
         fs::path legacyState =
-            fs::current_path() / ".cortex" / "state" / (cli.sessionsTarget + ".json");
+            fs::current_path() / ".leviathan" / "state" / (cli.sessionsTarget + ".json");
         fs::remove(legacyState, ec);
         std::cout << "Removed session " << cli.sessionsTarget << "\n";
         return 0;
@@ -398,7 +398,7 @@ static int cmdSessions(const CliConfig& cli) {
 
     if (cli.sessionsSubcommand == "export") {
         if (cli.sessionsTarget.empty()) {
-            std::cerr << "Usage: cortex-mk3 sessions export <id> <file>\n";
+            std::cerr << "Usage: leviathan sessions export <id> <file>\n";
             return 1;
         }
         std::string outPath = cli.sessionsTargetArg.empty()
@@ -413,7 +413,7 @@ static int cmdSessions(const CliConfig& cli) {
     }
 
     std::cerr << "Unknown sessions subcommand: " << cli.sessionsSubcommand << "\n"
-              << "Try: cortex-mk3 sessions [list|show <id>|rm <id>|export <id> <file>]\n";
+              << "Try: leviathan sessions [list|show <id>|rm <id>|export <id> <file>]\n";
     return 1;
 }
 
@@ -438,7 +438,7 @@ static int cmdConfig(CliConfig& cli) {
     if (cli.configShow) {
         if (cfg.empty()) {
             std::cout << "No config found at " << path << "\n";
-            std::cout << "Run 'cortex-mk3 config --init' to create one.\n";
+            std::cout << "Run 'leviathan config --init' to create one.\n";
         } else {
             std::cout << "Configuration (" << path << "):\n";
             for (auto& [k, v] : cfg) {
@@ -465,7 +465,7 @@ static int cmdConfig(CliConfig& cli) {
     // Default: show config
     if (cfg.empty()) {
         std::cout << "No config found at " << path << "\n";
-        std::cout << "Run 'cortex-mk3 config --init' to create one.\n";
+        std::cout << "Run 'leviathan config --init' to create one.\n";
     } else {
         std::cout << "Configuration (" << path << "):\n";
         for (auto& [k, v] : cfg) {
@@ -509,8 +509,8 @@ static int cmdCompletions(const CliConfig& cli) {
     const std::string configW = flagWords(ScopeGlobal | ScopeConfig);
 
     if (shell == "bash") {
-        std::cout << "# cortex-mk3 bash completion (generated from cli_flags.hpp)\n"
-                  << "_cortex_mk3() {\n"
+        std::cout << "# leviathan bash completion (generated from cli_flags.hpp)\n"
+                  << "_leviathan() {\n"
                   << "    local cur prev words cword\n"
                   << "    _init_completion || return\n"
                   << "    case ${words[1]} in\n"
@@ -523,10 +523,10 @@ static int cmdCompletions(const CliConfig& cli) {
                   << "        *) COMPREPLY=($(compgen -W \"run serve list config completions version help " << globalW << "\" -- \"$cur\")) ;;\n"
                   << "    esac\n"
                   << "}\n"
-                  << "complete -F _cortex_mk3 cortex-mk3\n";
+                  << "complete -F _leviathan leviathan\n";
     } else if (shell == "zsh") {
-        std::cout << "#compdef cortex-mk3 (generated from cli_flags.hpp)\n"
-                  << "_cortex_mk3() {\n"
+        std::cout << "#compdef leviathan (generated from cli_flags.hpp)\n"
+                  << "_leviathan() {\n"
                   << "    local -a commands\n"
                   << "    commands=(\n"
                   << "        'run:Run agent'\n"
@@ -561,17 +561,17 @@ static int cmdCompletions(const CliConfig& cli) {
                   << "            ;;\n"
                   << "    esac\n"
                   << "}\n"
-                  << "compdef _cortex_mk3 cortex-mk3\n";
+                  << "compdef _leviathan leviathan\n";
     } else if (shell == "fish") {
-        std::cout << "# cortex-mk3 fish completion (generated from cli_flags.hpp)\n"
-                  << "complete -c cortex-mk3 -f\n"
-                  << "complete -c cortex-mk3 -a \"run serve list config completions version help\"\n";
+        std::cout << "# leviathan fish completion (generated from cli_flags.hpp)\n"
+                  << "complete -c leviathan -f\n"
+                  << "complete -c leviathan -a \"run serve list config completions version help\"\n";
         auto fishFlags = [&](const char* cond, uint8_t mask) {
             for (const auto& f : cliFlags()) {
                 if (!(f.scope & mask)) continue;
                 std::string desc = f.description;
                 for (auto& ch : desc) if (ch == '"' || ch == '\\') ch = ' ';
-                std::cout << "complete -c cortex-mk3 -l " << f.longName;
+                std::cout << "complete -c leviathan -l " << f.longName;
                 if (f.shortOpt) std::cout << " -s " << f.shortOpt;
                 if (f.arg != CliArgKind::None) std::cout << " -r";
                 std::cout << " -d \"" << desc << "\"";
@@ -584,8 +584,8 @@ static int cmdCompletions(const CliConfig& cli) {
         fishFlags("serve", ScopeServe);
         fishFlags("list", ScopeList);
         fishFlags("config", ScopeConfig);
-        std::cout << "complete -c cortex-mk3 -n \"__fish_seen_subcommand_from completions\" -a \"bash zsh fish\"\n"
-                  << "complete -c cortex-mk3 -n \"__fish_seen_subcommand_from help\" -a \"run serve list config\"\n";
+        std::cout << "complete -c leviathan -n \"__fish_seen_subcommand_from completions\" -a \"bash zsh fish\"\n"
+                  << "complete -c leviathan -n \"__fish_seen_subcommand_from help\" -a \"run serve list config\"\n";
     } else {
         std::cerr << "Unknown shell: " << shell << ". Use bash, zsh, or fish.\n";
         return 1;
@@ -594,4 +594,4 @@ static int cmdCompletions(const CliConfig& cli) {
 }
 
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

@@ -9,7 +9,7 @@
 #include "src/ui/model/timeline_codec.hpp"
 #include "src/utils/process.hpp"
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 struct CopyResult {
     bool copied = false;
@@ -52,13 +52,13 @@ inline std::vector<std::string> dumpPrompts(const std::vector<std::string>& prom
     std::vector<std::string> messages;
     if (prompts.empty()) return {"no prompts captured — run a prompt first"};
     for (size_t i = 0; i < prompts.size(); ++i) {
-        std::string path = "/tmp/mk3-prompt-iter" + std::to_string(i + 1) + ".xml";
+        std::string path = "/tmp/leviathan-prompt-iter" + std::to_string(i + 1) + ".xml";
         std::ofstream out(path, std::ios::trunc);
         if (!out) {
             messages.push_back("failed to write " + path);
             continue;
         }
-        out << "<!-- Cortex MK3 Prompt — Iteration " << (i + 1) << " -->\n" << prompts[i];
+        out << "<!-- Leviathan LEVIATHAN Prompt — Iteration " << (i + 1) << " -->\n" << prompts[i];
         messages.push_back("wrote " + path + " (" + std::to_string(prompts[i].size()) + " bytes)");
     }
     return messages;
@@ -109,7 +109,7 @@ inline int launchArtFullscreen(const std::string& args = {}, bool manageScreen =
 // Legacy: dump display lines as painted (noisy — prefer exportTimelineMarkdown).
 inline CopyResult exportRenderedChat(const std::vector<std::string>& renderedLines,
                                      const std::string& header,
-                                     const std::string& path = "/tmp/mk3-chat-export.txt") {
+                                     const std::string& path = "/tmp/leviathan-chat-export.txt") {
     std::ofstream out(path, std::ios::trunc);
     if (!out) return {false, path};
     if (!header.empty()) out << header;
@@ -130,7 +130,7 @@ inline CopyResult exportRenderedChat(const std::vector<std::string>& renderedLin
 // no truncation notes / unknown-command spam / double meta.
 template <typename RowRange>
 inline CopyResult exportTimelineMarkdown(const RowRange& rows, const std::string& header,
-                                         const std::string& path = "/tmp/mk3-chat-export.md") {
+                                         const std::string& path = "/tmp/leviathan-chat-export.md") {
     std::ofstream out(path, std::ios::trunc);
     if (!out) return {false, path};
     if (!header.empty()) out << header;
@@ -191,4 +191,4 @@ inline CopyResult exportTimelineMarkdown(const RowRange& rows, const std::string
     return {static_cast<bool>(out), path};
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

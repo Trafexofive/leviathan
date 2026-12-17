@@ -21,7 +21,7 @@
 #include <thread>
 #include <unordered_set>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 Json::Value Agent::handleActionExecute(
     AgentContext &ctx, dispatch::ActionDispatcher &d,
@@ -78,7 +78,9 @@ Json::Value Agent::handleActionExecute(
     // sandbox) Other action types (agent/relic/feed) go through the
     // dispatcher
     if (expandedAction.type == protocol::ActionType::TOOL) {
-        result = this->dispatchTool(expandedAction);
+        result = this->dispatchTool(expandedAction, ctx.streaming, [&ctx]() {
+            if (ctx.onToken) ctx.onToken("", false);
+        });
     } else {
         result = d.dispatch(expandedAction);
     }
@@ -189,8 +191,21 @@ Json::Value Agent::handleActionExecute(
             result.get("_elapsed_ms", 0.0).asDouble(),
             (size_t)summary.size()};
         protocolResults_.push_back(protocolResult);
-        protocol_.push(
-            {ProtocolEventKind::RESULT, "", {}, protocolResult});
+        // If live output created a partial RESULT slot for this action, replace
+        // it in place (stable protocol index / row) instead of duplicating.
+        bool replacedPartial = false;
+        protocol_.mutate([&](std::vector<ProtocolEvent>& evs) {
+            for (auto it = evs.rbegin(); it != evs.rend(); ++it) {
+                if (it->kind == ProtocolEventKind::RESULT && it->result.partial &&
+                    it->result.id == protocolResult.id) {
+                    it->result = protocolResult;
+                    replacedPartial = true;
+                    return;
+                }
+            }
+        });
+        if (!replacedPartial)
+            protocol_.push({ProtocolEventKind::RESULT, "", {}, protocolResult});
         // Notify callback so TUI can stream tool results
         // immediately
         if (ctx.onToken && ctx.streaming)
@@ -201,4 +216,4 @@ Json::Value Agent::handleActionExecute(
 }
 
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

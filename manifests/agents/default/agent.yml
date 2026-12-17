@@ -8,18 +8,18 @@ tags: [agent, launchable, prod]
 
 cognitive_engine:
   primary:
-    provider: opencode-go
-    model: muse-ember-1.1-free
+    provider: subq
+    model: subq-savant-1.4
     parameters:
-      temperature: 0.80
+      temperature: 1.0
       max_tokens: 65536
     thinking: true # enables provider test-time compute / reasoning tokens
     thinking_level: minimal
   fallback:
-    provider: opencode-go
-    model: muse-ember-1.1-free
+    provider: subq
+    model: subq-savant-1.4
     parameters:
-      temperature: 0.75
+      temperature: 1.0
       max_tokens: 32768
 
 context:

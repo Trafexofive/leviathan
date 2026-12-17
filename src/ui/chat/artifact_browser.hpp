@@ -1,6 +1,6 @@
 #pragma once
 // Artifacts browser overlay (frontend backlog): browse project artifacts
-// (.artifacts/*) and compaction archives (.cortex/compact/*) without
+// (.artifacts/*) and compaction archives (.leviathan/compact/*) without
 // leaving the chat. j/k select · Enter preview · y yank path · Esc back.
 
 #include <algorithm>
@@ -13,10 +13,10 @@
 #include <vector>
 
 #include "inkcell/surface.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 #include "src/ui/chat/chat_view.hpp"
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 struct ArtifactEntry {
     std::string name;
@@ -69,7 +69,7 @@ inline void scanArtifacts(ArtifactBrowserState& b) {
             addFile(ent.path(), "artifact", ent.path().filename().string());
         }
     }
-    for (const auto& sess : fs::directory_iterator(".cortex/compact", ec)) {
+    for (const auto& sess : fs::directory_iterator(".leviathan/compact", ec)) {
         if (!sess.is_directory(ec)) continue;
         for (const auto& f : fs::directory_iterator(sess.path(), ec)) {
             const std::string fn = f.path().filename().string();
@@ -152,7 +152,7 @@ inline void drawArtifactBrowser(inkcell::Surface& s, inkcell::Rect frame,
             s.text({ix + budget + 2, y}, inkcell::text::truncate(meta, iw), theme::dim());
         }
         if (b.items.empty() && y < frame.bottom())
-            s.text({ix, y}, "no artifacts found (.artifacts/, .cortex/compact/)", theme::italic_dim());
+            s.text({ix, y}, "no artifacts found (.artifacts/, .leviathan/compact/)", theme::italic_dim());
         return;
     }
     // Preview: wrapped file lines with scroll.
@@ -184,4 +184,4 @@ inline void drawArtifactBrowser(inkcell::Surface& s, inkcell::Rect frame,
     }
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

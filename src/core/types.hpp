@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Core Types
+// agent-lib-LEVIATHAN — Core Types
 // Lean, single-source-of-truth types shared across all modules.
 // =============================================================================
 
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 // ---------------------------------------------------------------------------
 // Chat messages
@@ -135,7 +135,7 @@ struct PromptBuildingConfig {
     // Defaults = tool CARDS (name + PE description + compact keys).
     // Full JSON schemas are the expensive path — opt in via agent.yml
     // prompt_building.runtime_capabilities.input_schemas: true
-    // or env CORTEX_TOOL_FULL=1 at schema build time.
+    // or env LEVIATHAN_TOOL_FULL=1 at schema build time.
     struct RuntimeCapabilities {
         bool inputSchemas = false;
         bool returnSchemas = false;
@@ -281,7 +281,7 @@ struct AgentConfig {
     bool defaultNoSession = false;
     bool defaultEphemeral = false;
     // dev_mode → auto-dump full LLM-facing iterations + raw stream + history
-    // per session under ~/.cortex/dev/<session>/ (and CWD copies for lazy open).
+    // per session under ~/.leviathan/dev/<session>/ (and CWD copies for lazy open).
     bool devMode = false;
 
     // Runtime mode / completion policy — how the harness treats bare or
@@ -300,6 +300,9 @@ struct AgentConfig {
     int maxTokens = 0;
     int iterationCap =
         50;  // agent turns before forced response (override via manifest max_iterations)
+    // Money cap in USD (runtime.max_cost_usd / --max-cost / config max_cost).
+    // 0 = unlimited. Checked after each generation's usage lands.
+    double maxCostUsd = 0.0;
     int actionTimeoutSec = 30;  // max seconds to wait for dispatched actions
 
     // Stream throttling / stall control (runtime.throttling). 0 = do not cut
@@ -427,7 +430,7 @@ struct SessionRecord {
 };
 
 inline bool isPlaceholderAgentName(const std::string& n) {
-    return n.empty() || n == "cortext-builtin-agent" || n == "cortex";
+    return n.empty() || n == "leviathant-builtin-agent" || n == "leviathan";
 }
 
 struct Session {
@@ -451,4 +454,4 @@ struct Session {
     std::string uiTimelineJson;
 };
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

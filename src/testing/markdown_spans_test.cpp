@@ -8,7 +8,7 @@
 
 #include "src/ui/chat/markdown_spans.hpp"
 
-using namespace cortex::mk3::ui::chat;
+using namespace leviathan::ui::chat;
 
 static int passed = 0, failed = 0;
 #define TEST(name) do { std::cout << "  " << name << "... "; } while (0)

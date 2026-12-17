@@ -1,7 +1,7 @@
 ---
 name: manifest-schemas
 description: >
-  Cortex-Prime MK3 / agent-lib-cpp manifest schema encyclopedia. Activate when
+  Leviathan-Prime LEVIATHAN / agent-lib-cpp manifest schema encyclopedia. Activate when
   you need exact YAML keys, kind shapes, import resolution rules, module tree
   layout, builtin catalogs, or field→runtime maps for Agent, Tool, Feed, Relic,
   or Workflow manifests. Triggers: "manifest schema", "agent.yml keys",
@@ -9,7 +9,7 @@ description: >
   tree layout", "feed.yml fields", "relic endpoints schema", "workflow steps
   schema", "manifest-schemas". Companion to manifest-expert (judgment/PE/package
   design). Prefer manifest-expert for architecture and shipping; load this skill
-  for exhaustive key-level reference. Formerly mk3-manifest.
+  for exhaustive key-level reference. Formerly leviathan-manifest.
 ---
 
 # Manifest Schemas
@@ -437,7 +437,7 @@ Wire via `context.harness: <rel path>`.
 ## Load path (runtime wiring)
 
 ```
-cortex-mk3 -m path/to/agent.yml
+leviathan -m path/to/agent.yml
   ManifestLoader::loadAgentConfig
   provider + Agent(cfg)
   loadTools / loadSubAgents / loadWorkflows / feeds
@@ -452,8 +452,8 @@ cortex-mk3 -m path/to/agent.yml
 Dry-run:
 
 ```bash
-make cortex-mk3          # if binary stale
-./cortex-mk3 --dry-run -m path/to/agent.yml
+make leviathan          # if binary stale
+./leviathan --dry-run -m path/to/agent.yml
 ```
 
 ---
@@ -504,4 +504,4 @@ Full law: `docs/protocol/CANON.md` — not duplicated here.
 | **`harness-tuner`** | Structural compliance iteration on harness text |
 | **`manifest-schemas`** (this) | Exact keys and shapes |
 
-**Rename note:** formerly `mk3-manifest`. Update triggers/docs to `manifest-schemas`.
+**Rename note:** formerly `leviathan-manifest`. Update triggers/docs to `manifest-schemas`.

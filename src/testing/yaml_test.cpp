@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — mini_yaml unit tests
+// agent-lib-LEVIATHAN — mini_yaml unit tests
 // Captures the parser bugs the audit named Y01-Y05.
 // =============================================================================
 
@@ -8,7 +8,7 @@
 
 #include "src/manifest/mini_yaml.hpp"
 
-using cortex::mk3::ManifestYaml;
+using leviathan::ManifestYaml;
 
 static int passed = 0, failed = 0;
 
@@ -204,7 +204,7 @@ void test_list_items_still_work() {
 
 int main() {
     std::cout << "\n╔══════════════════════════════════════════╗\n";
-    std::cout << "║   MK3 mini_yaml Unit Tests               ║\n";
+    std::cout << "║   LEVIATHAN mini_yaml Unit Tests               ║\n";
     std::cout << "╚══════════════════════════════════════════╝\n\n";
 
     test_block_style_still_works();

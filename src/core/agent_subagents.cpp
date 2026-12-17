@@ -1,7 +1,7 @@
 // src/core/agent_subagents.cpp — sub-agent registry on Agent
 #include "agent.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 void Agent::addSubAgent(std::shared_ptr<Agent> agent) {
     subAgents_[agent->name()] = std::move(agent);
@@ -20,4 +20,4 @@ Agent* Agent::getSubAgent(const std::string& name) const {
     return (it != subAgents_.end()) ? it->second.get() : nullptr;
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

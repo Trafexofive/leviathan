@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Parser Unit Tests
+// agent-lib-LEVIATHAN — Parser Unit Tests
 // Tests the XML streaming parser with hand-crafted token sequences.
 // =============================================================================
 
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-using namespace cortex::mk3::protocol;
+using namespace leviathan::protocol;
 
 // ── Test harness ──────────────────────────────────────────────────────
 struct TestHarness {
@@ -816,7 +816,7 @@ void test_provisional_action_on_open_tag() {
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
-    std::cout << "║   MK3 Parser Unit Tests                  ║\n";
+    std::cout << "║   LEVIATHAN Parser Unit Tests                  ║\n";
     std::cout << "╚══════════════════════════════════════════╝\n\n";
 
     test_simple_text();

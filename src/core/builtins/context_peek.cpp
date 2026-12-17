@@ -6,7 +6,7 @@
 #include <fstream>
 #include <filesystem>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 Json::Value Agent::contextPeek(const std::string& path, int cycles, bool force) {
     if (path.empty())
@@ -17,7 +17,7 @@ Json::Value Agent::contextPeek(const std::string& path, int cycles, bool force) 
         cycles = 1;
     // C2: ctx:// archive addresses resolve to compaction archive bodies.
     if (path.rfind("ctx://", 0) == 0) {
-        auto body = compaction::readCtxAddress(path, (session::cortexDataRoot() / "compact").string());
+        auto body = compaction::readCtxAddress(path, (session::leviathanDataRoot() / "compact").string());
         if (!body)
             return agent_builtins::contextErr("archive address not found: " + path);
         if (!force && body->size() > kContextSizeLimit) {
@@ -91,4 +91,4 @@ Json::Value Agent::contextPeek(const std::string& path, int cycles, bool force) 
     return r;
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

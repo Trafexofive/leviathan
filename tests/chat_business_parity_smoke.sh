@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-bin="${1:-./cortex-mk3}"
+bin="${1:-./leviathan}"
 
 make test-ui-model >/dev/null
 make test-ui-view >/dev/null

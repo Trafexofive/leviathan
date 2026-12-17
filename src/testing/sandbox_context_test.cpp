@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Sandbox + context_* integration tests
+// agent-lib-LEVIATHAN — Sandbox + context_* integration tests
 //
 // Targets:
 //   SB02 — isWithinWorkspace must canonicalise paths so `workspace/../outside`
@@ -23,7 +23,7 @@
 #include "src/providers/factory.hpp"
 #include "src/sandbox/policy.hpp"
 
-using namespace cortex::mk3;
+using namespace leviathan;
 namespace fs = std::filesystem;
 
 static int passed = 0, failed = 0;
@@ -159,10 +159,10 @@ void test_fs_read_inside_workspace_allowed() {
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
-    std::cout << "║   MK3 Sandbox + context_* Tests          ║\n";
+    std::cout << "║   LEVIATHAN Sandbox + context_* Tests          ║\n";
     std::cout << "╚══════════════════════════════════════════╝\n\n";
 
-    g_tmpDir = fs::temp_directory_path() / ("cortex-sandbox-test-" + std::to_string(::getpid()));
+    g_tmpDir = fs::temp_directory_path() / ("leviathan-sandbox-test-" + std::to_string(::getpid()));
     g_workspace = g_tmpDir / "workspace";
     g_outside = g_tmpDir / "outside";
     fs::create_directories(g_workspace);

@@ -1,6 +1,6 @@
 # brainstormer (PROD)
 
-Ideation coordinator for Cortex-Prime MK3 stdlib.
+Ideation coordinator for Leviathan-Prime LEVIATHAN stdlib.
 
 ## Layout
 
@@ -18,8 +18,8 @@ brainstormer/
 ## Launch
 
 ```bash
-./cortex-mk3 -m brainstormer --tui experimental
-./cortex-mk3 -m manifests/agents/brainstormer -p "10 ways to ship X without bloating Y"
+./leviathan -m brainstormer --tui experimental
+./leviathan -m manifests/agents/brainstormer -p "10 ways to ship X without bloating Y"
 ```
 
 ## Tools

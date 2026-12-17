@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Tools Dispatch
+// agent-lib-LEVIATHAN — Tools Dispatch
 // Public API for tool execution.
 // =============================================================================
 
@@ -10,7 +10,7 @@
 
 #include "registry.hpp"
 
-namespace cortex::mk3::tools {
+namespace leviathan::tools {
 
 // Register all built-in tools (idempotent)
 void registerDefaults();
@@ -18,4 +18,4 @@ void registerDefaults();
 // Dispatch a tool call by name — resolves aliases automatically
 std::string dispatch(const std::string& toolName, const Json::Value& params);
 
-}  // namespace cortex::mk3::tools
+}  // namespace leviathan::tools

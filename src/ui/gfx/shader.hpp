@@ -8,7 +8,7 @@
 
 #include "src/ui/gfx/cell_buffer.hpp"
 
-namespace cortex::mk3::ui::gfx {
+namespace leviathan::ui::gfx {
 
 struct ShaderEnv {
     int w = 0;
@@ -40,4 +40,4 @@ inline CellBuffer bake(const Shader& shader, const ShaderEnv& env) {
     return buf;
 }
 
-}  // namespace cortex::mk3::ui::gfx
+}  // namespace leviathan::ui::gfx

@@ -8,7 +8,7 @@
 
 #include "../ask_protocol.hpp"
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 static std::string readLineOrDefault(const Json::Value& card) {
     std::string answer;
@@ -129,4 +129,4 @@ std::string askToolStreaming(const Json::Value& raw,
     return jsonStr(tools::askResult(true, false, false, results));
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

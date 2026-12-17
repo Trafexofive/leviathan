@@ -6,7 +6,7 @@
 #include "builtins/common.hpp"
 #include "registry.hpp"
 
-namespace cortex::mk3::tools {
+namespace leviathan::tools {
 
 static const std::map<std::string, std::string> ALIASES = {
     {"execute", "exec"},    {"cmd", "exec"},          {"run", "exec"},
@@ -56,4 +56,4 @@ void registerDefaults() {
     reg.registerStreamingFn("ask_tool", builtins::askToolStreaming);
 }
 
-}  // namespace cortex::mk3::tools
+}  // namespace leviathan::tools

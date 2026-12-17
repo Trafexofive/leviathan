@@ -12,7 +12,7 @@
 #include "protocol_log.hpp"
 #include "types.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 struct TurnEmitter {
     std::vector<std::string>& history;
@@ -75,4 +75,4 @@ struct TurnEmitter {
     }
 };
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

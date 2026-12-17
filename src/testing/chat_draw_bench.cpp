@@ -15,9 +15,9 @@
 #include "src/ui/chat/chat_footer.hpp"
 #include "src/ui/chat/chat_view.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::ui;
-using namespace cortex::mk3::ui::chat;
+using namespace leviathan;
+using namespace leviathan::ui;
+using namespace leviathan::ui::chat;
 using clk = std::chrono::steady_clock;
 
 static double msSince(clk::time_point t0) {

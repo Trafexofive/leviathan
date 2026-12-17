@@ -22,8 +22,7 @@
 #include "../core/types.hpp"
 #include "profiles.hpp"
 
-namespace cortex {
-namespace mk3 {
+namespace leviathan {
 namespace compaction {
 
 inline CompactionTagPolicy tagOrDefault(const CompactionConfig& cfg, const std::string& name) {
@@ -1014,5 +1013,4 @@ inline size_t resolveHistoryWindowStart(size_t historySize, int historyCap, int 
 }
 
 }  // namespace compaction
-}  // namespace mk3
-}  // namespace cortex
+}  // namespace leviathan

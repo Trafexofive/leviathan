@@ -7,7 +7,7 @@
 
 #include "src/ui/model/inkcell_app_model.hpp"
 
-using namespace cortex::mk3::ui;
+using namespace leviathan::ui;
 
 static int g_fail = 0;
 #define CHECK(c, m) do { if (!(c)) { std::cerr << "FAIL " << m << "\n"; ++g_fail; } \

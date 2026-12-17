@@ -3,14 +3,14 @@ name: inkcell
 description: >
   MASTERCLASS skill for the inkcell C++17 terminal UI framework — architecture,
   API surface, runtime loop, input/keymap/actions, Surface/Renderer, widgets,
-  Shell/Region, canvas, shaders/sprites, snapshots, boilerplates, and the Cortex
-  MK3 boundary. Activate for ANY inkcell work: build, debug, feature, review,
+  Shell/Region, canvas, shaders/sprites, snapshots, boilerplates, and the Leviathan
+  LEVIATHAN boundary. Activate for ANY inkcell work: build, debug, feature, review,
   app scaffold, visual regression, performance, key decoding, or when paths
   touch ~/repos/active/inkcell, include/inkcell, libinkcell, Surface/Scene/Engine,
-  KeyDecoder, Renderer, or Cortex experimental TUI that depends on inkcell.
+  KeyDecoder, Renderer, or Leviathan experimental TUI that depends on inkcell.
   Also trigger: "inkcell", "TUI framework", "cell buffer", "snapshot preview",
   "Ctrl-J vs Enter", "differential renderer", "inkcell widget".
-  Does NOT activate for: pure Cortex agent protocol/harness without UI, ncurses,
+  Does NOT activate for: pure Leviathan agent protocol/harness without UI, ncurses,
   FTXUI/notcurses/TermOx, general C++ unrelated to inkcell, CMake-first TUI stacks.
 ---
 
@@ -31,7 +31,7 @@ not random examples.
 | Install | `PREFIX` default `$HOME/.local` |
 | License | MIT |
 | Origin | Extracted from `sbtui`; treat `sbtui` as historical alias |
-| Cortex consumer | `~/repos/active/agent-lib-cpp` via `INKCELL_ROOT ?= ../inkcell` |
+| Leviathan consumer | `~/repos/active/agent-lib-cpp` via `INKCELL_ROOT ?= ../inkcell` |
 | Canon docs | `LLM_DOCS.md` (agent), `README.md`, `docs/ARCHITECTURE.md`, `docs/COOKBOOK.md` |
 
 ---
@@ -58,9 +58,9 @@ terminal bytes
 3. **No product domain in `include/inkcell`.** No agents, sessions, SaaS entities, protocols.
 4. **Header-heavy library.** Almost everything is headers; `src/` is `key.cpp` + `terminal_posix.cpp`.
 5. **Snapshot-first examples.** Defaults must not hang CI; `--live` is opt-in.
-6. **Cortex chrome stays in Cortex.** Reusable TUI chrome for MK3 lives in
+6. **Leviathan chrome stays in Leviathan.** Reusable TUI chrome for LEVIATHAN lives in
    `agent-lib-cpp/src/ui/{assets,components,layout,theme,gfx}` — do **not** upstream
-   Cortex-specific hub/palette/field-raster into inkcell unless generalized twice.
+   Leviathan-specific hub/palette/field-raster into inkcell unless generalized twice.
 
 ---
 
@@ -103,7 +103,7 @@ inkcell/
 | Key decode bugs | `src/key.cpp` + `tests/test_input.cpp` |
 | Diff renderer / SGR | `renderer.hpp`, `ansi.hpp`, `style.hpp` |
 | Snapshots | `scripts/export-previews.sh`, `make diff` / `approve` |
-| Cortex integration | `agent-lib-cpp` only — link `libinkcell.a` |
+| Leviathan integration | `agent-lib-cpp` only — link `libinkcell.a` |
 
 ---
 
@@ -153,7 +153,7 @@ KeyDecoder::decode / feed / flush   // streaming CSI/UTF-8/paste
 | `\r` (CR) | **`KeyCode::Enter`** |
 | `\n` (LF) | **Character `j` + `ModCtrl`** (Ctrl-J) |
 
-Committed inkcell `5a0c246`. Cortex hub binds Ctrl-J/K for section cycle. If Ctrl-J “does nothing”, check decoder first — not the scene.
+Committed inkcell `5a0c246`. Leviathan hub binds Ctrl-J/K for section cycle. If Ctrl-J “does nothing”, check decoder first — not the scene.
 
 ### KeyMap — `keymap.hpp`
 Bind key chords → action ids. `ScopedKeyMap` for modal layers (palette, dialog).
@@ -179,7 +179,7 @@ Metadata only (title, category, description, default_key, tags). Not the executo
 - **Sprite**: row strings + transparent char → blit to Surface.
 - **TweenFloat / animation**: frame-driven interpolation helpers.
 - **CellShader**: `apply_shader(Surface, Rect, fn, frame, time)` — per-cell transform.
-  This is inkcell’s shader. Cortex MK3 also has a separate **field-raster** half-block
+  This is inkcell’s shader. Leviathan LEVIATHAN also has a separate **field-raster** half-block
   system under `agent-lib-cpp/src/ui/gfx/` — do not confuse the two.
 
 ### Canvas package
@@ -208,13 +208,13 @@ make install | uninstall | reinstall
 make clean
 ```
 
-### Cortex rebuild after inkcell header changes
+### Leviathan rebuild after inkcell header changes
 ```bash
 cd ~/repos/active/inkcell && make lib
 cd ~/repos/active/agent-lib-cpp
 # Makefile header deps are weak — force:
-rm -f cortex-mk3 build/main.o build/testing/*.o
-make cortex-mk3 test-chat-scene
+rm -f leviathan build/main.o build/testing/*.o
+make leviathan test-chat-scene
 ```
 
 ---
@@ -284,7 +284,7 @@ Copy starters: `boilerplates/app-framework/`, `boilerplates/vendor-app/`.
 - Live-only demos in default smoke set
 - Casual public action ID renames
 - CMake/ncurses “just because”
-- Upstream Cortex hub chrome into inkcell on first use
+- Upstream Leviathan hub chrome into inkcell on first use
 - `git add -A` / force-push unless ordered
 
 ### Promotion rule
@@ -305,23 +305,23 @@ Shared abstraction needs **two real call sites** + tests before entering core.
 1. Reproduce with `tests/test_input.cpp` unit first
 2. Fix `src/key.cpp` decoder state machine
 3. `make test-input`
-4. Re-check Cortex hub bindings if chord-related
+4. Re-check Leviathan hub bindings if chord-related
 
 ### C. Visual / renderer change
 1. Touch `style.hpp` / `ansi.hpp` / `renderer.hpp` carefully (ABI/layout)
 2. `make test-render test-examples`
 3. `make snapshots && make diff` → inspect → `approve` if intentional
-4. Force-rebuild Cortex
+4. Force-rebuild Leviathan
 
 ### D. Performance
 - Differential SGR already mid-row (`renderer`)
 - Engine keeps persistent front/back surfaces (no per-frame realloc)
 - Profile before cleverness; prefer less put/fill churn
 
-### E. Cortex feature that needs a primitive
-1. Implement Cortex-local first (`agent-lib-cpp/src/ui/...`)
+### E. Leviathan feature that needs a primitive
+1. Implement Leviathan-local first (`agent-lib-cpp/src/ui/...`)
 2. If truly generic (second consumer), extract to inkcell with tests + example
-3. Bump inkcell, rebuild Cortex against new lib
+3. Bump inkcell, rebuild Leviathan against new lib
 
 ### F. Scaffold product app
 1. Copy boilerplate
@@ -331,21 +331,21 @@ Shared abstraction needs **two real call sites** + tests before entering core.
 
 ---
 
-## 8. Cortex MK3 boundary (load-bearing)
+## 8. Leviathan LEVIATHAN boundary (load-bearing)
 
 | Layer | Owns |
 |-------|------|
 | **inkcell** | cells, input, scenes, widgets, render, terminal |
-| **Cortex `src/ui`** | hub, chat transcript, manifests registry UX, field-raster, cmd palette chrome, prefs |
-| **Cortex `src/core`** | agents, protocol, tools, workflows engine, sessions |
+| **Leviathan `src/ui`** | hub, chat transcript, manifests registry UX, field-raster, cmd palette chrome, prefs |
+| **Leviathan `src/core`** | agents, protocol, tools, workflows engine, sessions |
 
-Recent Cortex UI (do not “fix” by moving into inkcell):
+Recent Leviathan UI (do not “fix” by moving into inkcell):
 - Manifests hub + textured pill + Settings AAA
 - Cell field-raster shaders (`src/ui/gfx/`) — separate from `inkcell::shader`
 - Animated cmd palette, card swipe
-- Prefs: `~/.config/cortex-mk3/ui.json`
+- Prefs: `~/.config/leviathan/ui.json`
 
-Inkcell commits Cortex depends on recently:
+Inkcell commits Leviathan depends on recently:
 - `5a0c246` Enter(CR) ≠ Ctrl-J(LF)
 - `feb1fa6` italic SGR on Style + differential renderer
 - perf: differential SGR, persistent surfaces
@@ -363,7 +363,7 @@ Inkcell commits Cortex depends on recently:
 | Belongs in core? | only if domain-free and second use exists |
 | Visual change? | snapshots/diff/approve |
 | Ctrl-J broken? | `src/key.cpp` first |
-| Cortex-only chrome? | stay in `agent-lib-cpp/src/ui` |
+| Leviathan-only chrome? | stay in `agent-lib-cpp/src/ui` |
 
 ---
 
@@ -386,13 +386,13 @@ Inkcell commits Cortex depends on recently:
 
 ## 11. Anti-patterns (instant reject)
 
-- Emitting `\033[` from a widget or Cortex scene “just this once”
+- Emitting `\033[` from a widget or Leviathan scene “just this once”
 - Mapping `\n` back to Enter
 - Putting `Agent` / protocol types under `include/inkcell`
 - Claiming tests passed via grepped pipelines
 - Approving snapshot diffs without reading them
-- Flattening Cortex textured pill “for simplicity”
-- Duplicating inkcell widgets inside Cortex when composition works
+- Flattening Leviathan textured pill “for simplicity”
+- Duplicating inkcell widgets inside Leviathan when composition works
 - Adding CMake as the primary build
 
 ---

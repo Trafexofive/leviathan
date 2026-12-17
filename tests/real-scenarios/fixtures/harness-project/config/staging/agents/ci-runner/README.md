@@ -4,7 +4,7 @@ Runs test suites and reports pass/fail with evidence.
 
 ## Usage
 ```bash
-./cortex-mk3 -m config/staging/agents/ci-runner/agent.yml
+./leviathan -m config/staging/agents/ci-runner/agent.yml
 ```
 Then: `run make test and report results`
 

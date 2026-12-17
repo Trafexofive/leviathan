@@ -21,9 +21,9 @@
 #include "src/ui/model/workflow_runner.hpp"
 #include "src/workflows/workflow.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::ui;
-using namespace cortex::mk3::ui::model;
+using namespace leviathan;
+using namespace leviathan::ui;
+using namespace leviathan::ui::model;
 
 // Minimal provider stub for nesting tests — returns a fixed response so a
 // child Agent's prompt() populates its protocolEvents with real content.
@@ -366,7 +366,7 @@ void test_dashboard_model() {
 }
 
 void test_dashboard_session_controller() {
-    std::string base = "/tmp/mk3-dashboard-sessions-" + std::to_string(::getpid());
+    std::string base = "/tmp/leviathan-dashboard-sessions-" + std::to_string(::getpid());
     session::SessionManager sessions(base);
     Session existing = sessions.create("resume-me", "coder", "gpt-5.5", "openai-codex");
     existing.records.push_back({SessionRecord::USER, "hello", "", ""});
@@ -403,7 +403,7 @@ void test_dashboard_session_controller() {
 }
 
 void test_chat_persistence() {
-    std::string path = "/tmp/mk3-chat-history-test-" + std::to_string(::getpid());
+    std::string path = "/tmp/leviathan-chat-history-test-" + std::to_string(::getpid());
     std::vector<std::string> saved = {"first", "second", "second", "third"};
     check(chat::savePromptHistory(saved, path, 3), "prompt history saves atomically");
     auto loaded = chat::loadPromptHistory(path);
@@ -447,8 +447,8 @@ void test_slash_tab_completion_lcp_and_stop_command() {
 
     auto stop = chat::executeChatCommand("/stop");
     check(stop.handled && stop.stopLoop, "/stop sets stopLoop");
-    auto cancel = chat::executeChatCommand("/cancel");
-    check(cancel.handled && cancel.stopLoop, "/cancel aliases stopLoop");
+    auto goneAlias = chat::executeChatCommand("/cont");
+    check(goneAlias.title == "unknown command", "alias slop removed (/cont unknown)");
 }
 
 // ── Composer command batching ──────────────────────────────────────────
@@ -619,10 +619,11 @@ void test_chat_commands() {
     check(!badTheme.toggleTheme && !badTheme.lines.empty(), "chat theme rejects unknown palette");
     chat::ChatCommandContext dev;
     dev.devMode = true;
-    check(chat::executeChatCommand("/prompts", dev).showPrompts, "chat prompts command classified");
-    check(chat::executeChatCommand("/dump-prompt", dev).dumpPrompts, "chat dump-prompt command classified");
+    check(chat::executeChatCommand("/debug prompts", dev).showPrompts, "/debug prompts classified");
+    check(chat::executeChatCommand("/debug dump-prompt", dev).dumpPrompts, "/debug dump-prompt classified");
     check(chat::executeChatCommand("/cp-all").copyAll, "chat copy-all command classified");
-    check(chat::executeChatCommand("/cp-raw", dev).copyRaw, "chat copy-raw command classified");
+    check(chat::executeChatCommand("/debug copy-raw", dev).copyRaw, "/debug copy-raw classified");
+    check(!chat::executeChatCommand("/debug prompts").showPrompts, "/debug denied without dev mode");
     check(chat::executeChatCommand("/quit").quit, "chat quit command classified");
     auto dynamic = chat::discoverDynamicChatCommands();
     check(!dynamic.empty(), "dynamic prompt/skill catalog is discovered");
@@ -696,12 +697,12 @@ void test_chat_protocol_reducer_updates_in_place() {
     check(model.rootRows.back().body == "I pinged reader.", "response row contains latest text");
     model.rebuildViews();
     bool hasAgentLabel = false;
-    bool hasCortexLabel = false;
+    bool hasLeviathanLabel = false;
     for (const auto& line : model.transcriptView.lines) {
         if (line.find("AGENT  reader") != std::string::npos) hasAgentLabel = true;
-        if (line.find("CORTEX") != std::string::npos) hasCortexLabel = true;
+        if (line.find("LEVIATHAN") != std::string::npos) hasLeviathanLabel = true;
     }
-    check(hasAgentLabel && hasCortexLabel, "transcript uses semantic agent and assistant labels");
+    check(hasAgentLabel && hasLeviathanLabel, "transcript uses semantic agent and assistant labels");
 
     UiEvent done;
     done.kind = UiEventKind::TurnDone;

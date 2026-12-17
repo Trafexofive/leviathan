@@ -1,5 +1,5 @@
 #pragma once
-// Generic drawing/layout helpers. No MK3 domain state.
+// Generic drawing/layout helpers. No LEVIATHAN domain state.
 
 #include <algorithm>
 #include <string>
@@ -7,9 +7,9 @@
 #include "inkcell/draw.hpp"
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::layout {
+namespace leviathan::ui::layout {
 
 inline void fill(inkcell::Surface& s, inkcell::Rect r, inkcell::Style st) {
     if (!r.empty()) s.fill(r, " ", st);
@@ -48,4 +48,4 @@ inline void selected_row(inkcell::Surface& surface, inkcell::Rect r, const std::
                  focused ? theme::selected_style() : theme::dim());
 }
 
-}  // namespace cortex::mk3::ui::layout
+}  // namespace leviathan::ui::layout

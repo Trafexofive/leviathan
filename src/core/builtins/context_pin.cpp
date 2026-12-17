@@ -4,7 +4,7 @@
 
 #include <fstream>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 Json::Value Agent::contextPin(const std::string& path, bool force) {
     if (path.empty())
@@ -41,4 +41,4 @@ Json::Value Agent::contextPin(const std::string& path, bool force) {
     return r;
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

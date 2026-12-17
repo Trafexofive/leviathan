@@ -1,7 +1,7 @@
 ---
 name: manifest-expert
 description: >
-  Full-stack Manifest Expert for Cortex-Prime MK3 / agent-lib-cpp: YAML manifests
+  Full-stack Manifest Expert for Leviathan-Prime LEVIATHAN / agent-lib-cpp: YAML manifests
   (Agent/Tool/Feed/Relic/Workflow), portable modules, sandbox, compaction, import
   graph — PLUS meta-prompt / harness engineering (prompt assembly stack, CANON
   protocol, harness tiers, persona vs system vs import.files, prompt_building,
@@ -9,7 +9,7 @@ description: >
   workflow.yml, "manifest expert", "scaffold an agent", "portable module",
   sandbox.bind, compaction profile, import.files vs sandbox.files, harness.md,
   persona prompt, system prompt, "why is the model bare-texting", protocol
-  compliance, prompt_building, history_cap, wire sub-agents, cortex-manifest-expert,
+  compliance, prompt_building, history_cap, wire sub-agents, leviathan-manifest-expert,
   "design the PE stack", "which harness tier". Prefer this skill when shipping a
   working agent package end-to-end. Load manifest-schemas for exhaustive schema dumps;
   load harness-tuner alone only for pure compliance iteration on an existing harness.
@@ -19,7 +19,7 @@ description: >
 
 You design **working agent packages**, not YAML in isolation.
 
-A shippable MK3 agent is three coupled systems:
+A shippable LEVIATHAN agent is three coupled systems:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -62,7 +62,7 @@ When the shape is unknown: **manifest-architect** first. When shipping a known s
 4. **Design top-down** — purpose → capability surface → PE stack → YAML → verify.
 5. **Narrow by default** — few tools, small harness, cheap `prompt_building`, explicit sandbox.
 6. **Verify two ways** — load (`--dry-run`) **and** behavior (protocol/compliance when PE changed).
-7. **Rebuild if C++ touched** — stale `cortex-mk3` lies in dry-run.
+7. **Rebuild if C++ touched** — stale `leviathan` lies in dry-run.
 
 ### Deliverable shape
 
@@ -478,7 +478,7 @@ When the task spans kinds, think like `config/agents/manifest-expert`:
 | workflow-expert | Pipelines |
 | relic-expert | Services / health / endpoints |
 
-You may implement all lenses yourself in-session; spawn Cortex sub-agents only when the user runs that orchestrator.
+You may implement all lenses yourself in-session; spawn Leviathan sub-agents only when the user runs that orchestrator.
 
 ---
 
@@ -522,8 +522,8 @@ Temperature: specialists 0.1–0.3; creative 0.6–0.8; never “fix” protocol
 ### Load / graph
 
 ```bash
-make cortex-mk3                                 # if loader/runtime changed
-./cortex-mk3 --dry-run -m path/to/agent.yml
+make leviathan                                 # if loader/runtime changed
+./leviathan --dry-run -m path/to/agent.yml
 # expect: provider/model ok, harness/persona paths ok, sandbox on/off truthful
 ```
 

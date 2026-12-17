@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — HTTP REST Server Implementation
+// agent-lib-LEVIATHAN — HTTP REST Server Implementation
 // =============================================================================
 
 #include "server.hpp"
@@ -12,13 +12,13 @@
 #include "../providers/factory.hpp"
 #include "../providers/generic_openai.hpp"
 
-namespace cortex::mk3::server {
+namespace leviathan::server {
 
-CortexServer::CortexServer(ServerConfig cfg) : cfg_(std::move(cfg)) {
+LeviathanServer::LeviathanServer(ServerConfig cfg) : cfg_(std::move(cfg)) {
     setupRoutes();
 }
 
-CortexServer::~CortexServer() {
+LeviathanServer::~LeviathanServer() {
     stop();
 }
 
@@ -26,7 +26,7 @@ CortexServer::~CortexServer() {
 // Route Setup
 // ═══════════════════════════════════════════════════════════════════════
 
-void CortexServer::setupRoutes() {
+void LeviathanServer::setupRoutes() {
     // CORS
     if (cfg_.cors) {
         svr_.Options(".*", [](const httplib::Request&, httplib::Response& res) {
@@ -51,7 +51,7 @@ void CortexServer::setupRoutes() {
 
     // ── Health ──
     svr_.Get("/health", [](const httplib::Request&, httplib::Response& res) {
-        res.set_content("{\"status\":\"ok\",\"version\":\"mk3-1.0\"}", "application/json");
+        res.set_content("{\"status\":\"ok\",\"version\":\"leviathan-1.0\"}", "application/json");
     });
 
     // ── Create agent ──
@@ -273,7 +273,7 @@ void CortexServer::setupRoutes() {
                     return;
                 full += token;
                 Json::Value chunk;
-                chunk["id"] = "chatcmpl-mk3";
+                chunk["id"] = "chatcmpl-leviathan";
                 chunk["object"] = "chat.completion.chunk";
                 Json::Value choice;
                 choice["index"] = 0;
@@ -288,7 +288,7 @@ void CortexServer::setupRoutes() {
         } else {
             std::string result = inst->agent->prompt(prompt);
             Json::Value resp;
-            resp["id"] = "chatcmpl-mk3";
+            resp["id"] = "chatcmpl-leviathan";
             resp["object"] = "chat.completion";
             resp["model"] = inst->agent->config().model;
             Json::Value choice;
@@ -344,7 +344,7 @@ void CortexServer::setupRoutes() {
 // Agent Management
 // ═══════════════════════════════════════════════════════════════════════
 
-std::string CortexServer::createAgent(const std::string& name, AgentConfig agentCfg) {
+std::string LeviathanServer::createAgent(const std::string& name, AgentConfig agentCfg) {
     std::lock_guard<std::mutex> lock(agentsMtx_);
     std::string id = name + "-" + std::to_string(++agentCounter_);
 
@@ -365,12 +365,12 @@ std::string CortexServer::createAgent(const std::string& name, AgentConfig agent
     return id;
 }
 
-bool CortexServer::removeAgent(const std::string& id) {
+bool LeviathanServer::removeAgent(const std::string& id) {
     std::lock_guard<std::mutex> lock(agentsMtx_);
     return agents_.erase(id) > 0;
 }
 
-std::vector<std::string> CortexServer::listAgents() const {
+std::vector<std::string> LeviathanServer::listAgents() const {
     std::lock_guard<std::mutex> lock(agentsMtx_);
     std::vector<std::string> ids;
     for (auto& [id, _] : agents_)
@@ -378,7 +378,7 @@ std::vector<std::string> CortexServer::listAgents() const {
     return ids;
 }
 
-Agent* CortexServer::getAgent(const std::string& id) {
+Agent* LeviathanServer::getAgent(const std::string& id) {
     std::lock_guard<std::mutex> lock(agentsMtx_);
     auto it = agents_.find(id);
     return (it != agents_.end()) ? it->second->agent.get() : nullptr;
@@ -388,15 +388,15 @@ Agent* CortexServer::getAgent(const std::string& id) {
 // Start / Stop
 // ═══════════════════════════════════════════════════════════════════════
 
-void CortexServer::start() {
+void LeviathanServer::start() {
     running_ = true;
-    std::cout << "[MK3] Server listening on " << cfg_.host << ":" << cfg_.port << "\n";
+    std::cout << "[LEVIATHAN] Server listening on " << cfg_.host << ":" << cfg_.port << "\n";
     svr_.listen(cfg_.host.c_str(), cfg_.port);
 }
 
-void CortexServer::stop() {
+void LeviathanServer::stop() {
     running_ = false;
     svr_.stop();
 }
 
-}  // namespace cortex::mk3::server
+}  // namespace leviathan::server

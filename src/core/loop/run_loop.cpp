@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -22,7 +23,7 @@
 #include <thread>
 #include <unordered_set>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 std::string Agent::runLoop(AgentContext &ctx) {
     // TlsRunGuard in prompt() already armed this agent's RunControl.
@@ -148,6 +149,21 @@ std::string Agent::runLoop(AgentContext &ctx) {
             break;
         }
 
+        // Money cap: refuse further generations once spend reached the cap.
+        if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd) {
+            budgetExceeded_ = true;
+            char capBuf[160];
+            std::snprintf(capBuf, sizeof(capBuf),
+                          "spent %s >= cap %s — money cap reached; turn stopped.",
+                          formatUsd(sessionCostUsd_).c_str(),
+                          formatUsd(config_.maxCostUsd).c_str());
+            emit.harness("BUDGET_CAP", capBuf, "limit");
+            fullResponse = std::string("[BUDGET CAP] ") + capBuf;
+            responseOutput_ = fullResponse;
+            emit.finish("budget_cap", fullResponse);
+            break;
+        }
+
         if (!state.finalizationTurn && ctx.iteration > workCap) {
             // Exhausted work budget without a final response → dedicated
             // finalization turn (does not consume another "work" slot).
@@ -249,9 +265,9 @@ std::string Agent::runLoop(AgentContext &ctx) {
         }
 
         // Terminal logs only when operator asked (-V) AND TUI has not silenced us.
-        // Full prompt always lands in .cortex/dev/*/iterations.md under dev_mode.
+        // Full prompt always lands in .leviathan/dev/*/iterations.md under dev_mode.
         if (!silenceTerminal_ && (ctx.debug || ctx.verbose)) {
-            std::cerr << "[MK3:DEBUG] iter " << ctx.iteration << " — "
+            std::cerr << "[LEVIATHAN:DEBUG] iter " << ctx.iteration << " — "
                       << msgs.size() << " msgs";
         }
 
@@ -336,6 +352,20 @@ std::string Agent::runLoop(AgentContext &ctx) {
         sa.runEpochStart = runEpochStart;
         streamUntilSettled(ctx, sa);
         ILlmProvider::StreamStats streamStats = sa.stats;
+        recordUsage(streamStats);
+        if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd) {
+            budgetExceeded_ = true;
+            char capBuf[160];
+            std::snprintf(capBuf, sizeof(capBuf),
+                          "spent %s >= cap %s — money cap reached; turn stopped.",
+                          formatUsd(sessionCostUsd_).c_str(),
+                          formatUsd(config_.maxCostUsd).c_str());
+            emit.harness("BUDGET_CAP", capBuf, "limit");
+            fullResponse = std::string("[BUDGET CAP] ") + capBuf;
+            responseOutput_ = fullResponse;
+            emit.finish("budget_cap", fullResponse);
+            break;
+        }
         // Cancelled mid-stream / provider hard-fail: leave the outer iteration
         // loop cleanly. Without this we fall into empty-response / salvage
         // recovery and paint a fake "empty response" error after Ctrl-X.
@@ -728,4 +758,4 @@ std::string Agent::runLoop(AgentContext &ctx) {
 
 
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

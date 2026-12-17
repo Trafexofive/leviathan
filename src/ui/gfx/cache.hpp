@@ -9,7 +9,7 @@
 #include "src/ui/gfx/cell_buffer.hpp"
 #include "src/ui/gfx/shader.hpp"
 
-namespace cortex::mk3::ui::gfx {
+namespace leviathan::ui::gfx {
 
 class ShaderCache {
    public:
@@ -85,4 +85,4 @@ inline ShaderCache& globalShaderCache() {
     return cache;
 }
 
-}  // namespace cortex::mk3::ui::gfx
+}  // namespace leviathan::ui::gfx

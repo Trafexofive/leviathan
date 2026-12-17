@@ -1,5 +1,5 @@
 #pragma once
-// Cortex-local chrome primitives built on inkcell Surface only.
+// Leviathan-local chrome primitives built on inkcell Surface only.
 // Keep reusable widgets here — never upstream into inkcell.
 
 #include <algorithm>
@@ -8,9 +8,9 @@
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
 #include "src/ui/assets/glyphs.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::components {
+namespace leviathan::ui::components {
 
 inline void fillRect(inkcell::Surface& s, inkcell::Rect r, inkcell::Style st) {
     if (!r.empty()) s.fill(r, " ", st);
@@ -108,4 +108,4 @@ inline void fieldLine(inkcell::Surface& s, int x, int y, int w, const std::strin
     s.text({x + 13, y}, inkcell::text::truncate(value, std::max(1, w - 13)), theme::text());
 }
 
-}  // namespace cortex::mk3::ui::components
+}  // namespace leviathan::ui::components

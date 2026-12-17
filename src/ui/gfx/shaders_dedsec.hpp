@@ -8,9 +8,9 @@
 
 #include "src/ui/gfx/cache.hpp"
 #include "src/ui/gfx/shader.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::gfx {
+namespace leviathan::ui::gfx {
 
 inline uint32_t hash2(int x, int y, uint32_t seed = 0) {
     uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u +
@@ -295,4 +295,4 @@ inline int themeVariantIndex() {
     return theme::activeVariant == theme::Variant::Neon ? 1 : 0;
 }
 
-}  // namespace cortex::mk3::ui::gfx
+}  // namespace leviathan::ui::gfx

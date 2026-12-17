@@ -88,3 +88,10 @@ libjsoncpp.so*
 infra/env/.env
 infra/env/.env.local
 tests/prompt-tests/runs/
+
+# build outputs
+/leviathan
+/leviathan-server
+/libagent-leviathan.so
+/libagent-leviathan.a
+/build/

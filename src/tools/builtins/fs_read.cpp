@@ -12,7 +12,7 @@
 
 namespace fs = std::filesystem;
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 static bool globAllowed(const fs::path& path, const std::string& glob) {
     if (glob.empty() || glob == "*")
@@ -214,4 +214,4 @@ std::string fsReadStreaming(const Json::Value& p,
     return jsonErr("unsupported path type: " + path.string());
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

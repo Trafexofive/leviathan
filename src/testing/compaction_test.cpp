@@ -12,7 +12,7 @@
 #include "src/manifest/manifest_loader.hpp"
 #include <fstream>
 
-using namespace cortex::mk3;
+using namespace leviathan;
 
 static int failures = 0;
 
@@ -257,7 +257,7 @@ int main() {
         // Loader: bogus tag dropped + error recorded (temp manifest).
         namespace fs = std::filesystem;
         std::error_code ec;
-        const fs::path dir = fs::temp_directory_path(ec) / "cortex_a14_test";
+        const fs::path dir = fs::temp_directory_path(ec) / "leviathan_a14_test";
         fs::create_directories(dir, ec);
         const fs::path yml = dir / "agent.yml";
         {
@@ -458,7 +458,7 @@ int main() {
     {
         namespace fs = std::filesystem;
         std::error_code ec;
-        const fs::path base = fs::temp_directory_path(ec) / "cortex_c2_test";
+        const fs::path base = fs::temp_directory_path(ec) / "leviathan_c2_test";
         fs::remove_all(base, ec);
         const std::string body = "# compact archive\n\n## dropped [system]\n\nSystem: result secret-body-123\n";
         check(compaction::writeArchiveAtomic((base / "sess99").string(), "t7.md", body,
@@ -527,7 +527,7 @@ int main() {
         // Loader: unknown top-level key reported with file:line.
         namespace fs = std::filesystem;
         std::error_code ec;
-        const fs::path dir = fs::temp_directory_path(ec) / "cortex_b31_test";
+        const fs::path dir = fs::temp_directory_path(ec) / "leviathan_b31_test";
         fs::create_directories(dir, ec);
         const fs::path yml = dir / "agent.yml";
         {
@@ -605,7 +605,7 @@ int main() {
     {
         namespace fs = std::filesystem;
         std::error_code ec;
-        const fs::path dir = fs::temp_directory_path(ec) / "cortex_a8_test";
+        const fs::path dir = fs::temp_directory_path(ec) / "leviathan_a8_test";
         fs::remove_all(dir, ec);
         const bool ok = compaction::writeArchiveAtomic(
             dir.string(), "t7.md", "# dropped body\n User: keepme\n",

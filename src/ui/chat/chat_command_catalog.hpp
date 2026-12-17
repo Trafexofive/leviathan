@@ -2,13 +2,18 @@
 // Dynamic prompt/skill command discovery for chat. No dependency on src/tui.
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::ui::chat {
+#include "src/manifest/mini_yaml.hpp"
+
+namespace leviathan::ui::chat {
 
 struct DynamicChatCommand {
     std::string name;
@@ -16,7 +21,15 @@ struct DynamicChatCommand {
     std::string argumentHint;
     std::string body;
     std::string path;
-    std::string kind;
+    std::string kind;                       // skill | prompt | command
+    std::vector<std::string> args;          // declared arg names (command manifests)
+};
+
+// One row in the stacked slash-completion dropdown.
+struct ChatCompletionItem {
+    std::string value;        // text inserted into the composer
+    std::string description;  // shown to the right
+    std::string kind;         // cmd | skill | prompt | arg | history
 };
 
 inline std::string trimCommandText(std::string value) {
@@ -65,6 +78,63 @@ inline DynamicChatCommand parseDynamicCommandFile(const std::filesystem::path& p
     return out;
 }
 
+// ── Command manifests (manifests/commands/**/command.yml) ──────────────
+// Declarative prompt/macro commands. Schema:
+//   kind: command
+//   name: deploy            (defaults to parent directory / file stem)
+//   description: one line
+//   argument_hint: <env> [tag]   (argument-hint accepted too)
+//   args: [env, tag]             (arguments accepted too)
+//   prompt: |                    (body accepted too)
+//     Deploy ${env} with tag ${tag}. Raw: $ARGUMENTS
+// Placeholders: $ARGUMENTS/${ARGUMENTS}/{{args}}, ${1}..${N}, ${argname}.
+inline std::vector<std::string> extractCommandArgNames(const ManifestYaml::Node& root) {
+    std::vector<std::string> out;
+    const ManifestYaml::Node* node = ManifestYaml::find(root, "args");
+    if (!node) node = ManifestYaml::find(root, "arguments");
+    if (!node) return out;
+    for (const auto& c : node->children) {
+        std::string name;
+        if (!c.key.empty() && c.key != "name" && c.key != "-") name = c.key;
+        else name = c.value;
+        name = trimCommandText(name);
+        // Strip a trailing "description" suffix in `- name: foo` already
+        // handled by the key/value split above; ignore empties.
+        if (!name.empty()) out.push_back(name);
+    }
+    return out;
+}
+
+inline DynamicChatCommand parseCommandManifestFile(const std::filesystem::path& path,
+                                                   const std::string& fallbackName) {
+    DynamicChatCommand out;
+    out.path = path.string();
+    out.kind = "command";
+    std::ifstream in(path);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (text.empty()) return out;
+    auto root = ManifestYaml::parse(text);
+    std::string kind = ManifestYaml::get(root, "kind");
+    for (char& c : kind) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (!kind.empty() && kind != "command") return out;
+    std::string name = ManifestYaml::get(root, "name");
+    if (name.empty()) name = fallbackName;
+    if (!name.empty() && name[0] == '/') name = name.substr(1);
+    if (name.empty()) return out;
+    out.name = "/" + name;
+    out.description = ManifestYaml::get(root, "description");
+    if (out.description.empty()) out.description = ManifestYaml::get(root, "summary");
+    out.argumentHint = ManifestYaml::get(root, "argument_hint");
+    if (out.argumentHint.empty()) out.argumentHint = ManifestYaml::get(root, "argument-hint");
+    out.args = extractCommandArgNames(root);
+    out.body = ManifestYaml::get(root, "prompt");
+    if (out.body.empty()) out.body = ManifestYaml::get(root, "body");
+    if (out.body.empty()) out.body = ManifestYaml::get(root, "template");
+    if (out.body.empty()) return out;  // no executable body → ignore
+    out.body = trimCommandText(out.body);
+    return out;
+}
+
 inline std::vector<DynamicChatCommand> discoverDynamicChatCommands(
     const std::filesystem::path& manifestRoot = "manifests") {
     std::vector<DynamicChatCommand> out;
@@ -88,7 +158,68 @@ inline std::vector<DynamicChatCommand> discoverDynamicChatCommands(
             out.push_back(std::move(cmd));
         }
     }
+    auto commands = manifestRoot / "commands";
+    if (std::filesystem::exists(commands)) {
+        std::error_code ec;
+        for (std::filesystem::recursive_directory_iterator it(
+                 commands, std::filesystem::directory_options::skip_permission_denied, ec),
+             end;
+             !ec && it != end; it.increment(ec)) {
+            if (it->is_directory(ec)) {
+                const std::string d = it->path().filename().string();
+                if (!d.empty() && (d[0] == '.' || d == "archive" || d == "versions" ||
+                                   d == "node_modules"))
+                    it.disable_recursion_pending();
+                continue;
+            }
+            if (!it->is_regular_file(ec)) continue;
+            const auto ext = it->path().extension().string();
+            if (ext != ".yml" && ext != ".yaml") continue;
+            const auto fname = it->path().filename().string();
+            if (fname == "README.yml" || fname == "README.yaml") continue;
+            std::string fallback =
+                (fname == "command.yml" || fname == "command.yaml")
+                    ? it->path().parent_path().filename().string()
+                    : it->path().stem().string();
+            auto cmd = parseCommandManifestFile(it->path(), fallback);
+            if (cmd.name.empty() || cmd.body.empty()) continue;
+            out.push_back(std::move(cmd));
+        }
+    }
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    return out;
+}
+
+// Split a command argument string into positional tokens. Quotes group words
+// (single/double) and backslash escapes the next char inside quotes or out.
+inline std::vector<std::string> splitCommandArguments(const std::string& raw) {
+    std::vector<std::string> out;
+    std::string cur;
+    bool inSingle = false, inDouble = false;
+    for (size_t i = 0; i < raw.size(); ++i) {
+        char c = raw[i];
+        if (c == '\\' && i + 1 < raw.size()) {
+            cur += raw[++i];
+            continue;
+        }
+        if (!inDouble && c == '\'') {
+            inSingle = !inSingle;
+            continue;
+        }
+        if (!inSingle && c == '"') {
+            inDouble = !inDouble;
+            continue;
+        }
+        if (!inSingle && !inDouble && std::isspace(static_cast<unsigned char>(c))) {
+            if (!cur.empty()) {
+                out.push_back(cur);
+                cur.clear();
+            }
+            continue;
+        }
+        cur += c;
+    }
+    if (!cur.empty()) out.push_back(cur);
     return out;
 }
 
@@ -113,13 +244,28 @@ inline std::string expandDynamicChatCommand(const DynamicChatCommand& command,
                                             const std::string& arguments) {
     std::string body = command.body;
     bool replaced = false;
-    for (const std::string marker : {"$ARGUMENTS", "${ARGUMENTS}", "{{args}}"}) {
+    auto replaceAll = [&](const std::string& marker, const std::string& value) {
+        if (marker.empty()) return;
         size_t pos = 0;
         while ((pos = body.find(marker, pos)) != std::string::npos) {
-            body.replace(pos, marker.size(), arguments);
-            pos += arguments.size();
+            body.replace(pos, marker.size(), value);
+            pos += value.size();
             replaced = true;
         }
+    };
+    for (const std::string marker : {"$ARGUMENTS", "${ARGUMENTS}", "{{args}}"})
+        replaceAll(marker, arguments);
+    const auto tokens = splitCommandArguments(arguments);
+    // Positional: ${1}..${N}.
+    for (size_t i = 0; i < tokens.size() && i < 32; ++i) {
+        const std::string n = std::to_string(i + 1);
+        replaceAll("${" + n + "}", tokens[i]);
+    }
+    // Named: ${argname} in declared args order.
+    for (size_t i = 0; i < command.args.size(); ++i) {
+        const std::string& name = command.args[i];
+        if (name.empty()) continue;
+        replaceAll("${" + name + "}", i < tokens.size() ? tokens[i] : std::string());
     }
     if (!arguments.empty() && !replaced) body += "\n\nUser arguments: " + arguments;
     return body;
@@ -266,32 +412,167 @@ inline std::string composeBatchPrompt(const ComposerBatch& batch) {
     return out.str();
 }
 
-// userFacing: omit debug cmds unless Settings · DEV MODE (or CORTEX_DEV_MODE).
-inline std::vector<std::string> completeChatCommand(const std::string& prefix,
-                                                    bool devMode = false) {
-    static const std::vector<std::string> builtins = {
-        "/help", "/commands", "/clear", "/thoughts", "/truncate", "/raw", "/theme",
-        "/manifests", "/sessions", "/cp-all", "/artifacts", "/art", "/model",
-        "/continue", "/cont", "/replay", "/rerun", "/restart", "/explain",
-        "/stop", "/cancel", "/quit", "/exit",
+inline const std::map<std::string, std::string>& builtinChatCommandDescriptions() {
+    static const std::map<std::string, std::string> m = {
+        // Core / transcript
+        {"/help", "show command list"},
+        {"/clear", "clear visible transcript"},
+        {"/thoughts", "toggle thought rows"},
+        {"/truncate", "toggle long-body truncation"},
+        {"/raw", "toggle raw stream rows"},
+        {"/theme", "switch theme: graphite | neon"},
+        {"/manifests", "inspect active harness surface"},
+        {"/sessions", "list recent sessions"},
+        {"/cp-all", "copy transcript"},
+        {"/artifacts", "fullscreen artifact manager"},
+        {"/model", "show or switch model (provider/model)"},
+        {"/models", "list providers/models (optional provider arg)"},
+        {"/provider", "switch provider keeping current/default model"},
+        {"/continue", "continue last session"},
+        {"/replay", "replay first prompt"},
+        {"/explain", "explain selected / last block"},
+        {"/stop", "stop live turn"},
+        {"/quit", "quit"},
+        {"/debug", "dev tools: export-chat|export-dump|prompts|dump-prompt|copy-raw"},
+        // Session / context
+        {"/rename", "rename active session (metadata.name)"},
+        {"/describe", "set active session description"},
+        {"/fork", "fork active session with optional title"},
+        {"/session", "show | list | export active session"},
+        {"/tree", "render session/fork/subagent tree"},
+        {"/context", "show context window, trim/compact state, tokens"},
+        {"/compact", "set compaction profile + trigger compact (light|balanced|aggressive)"},
+        {"/trim", "trim window/filter: on | off | filter | tokens <n>"},
+        {"/pin", "pin a path or selected/inline text into context"},
+        {"/unpin", "unpin a context path (file or ctx://)"},
+        {"/peek", "peek a path or ctx:// address into context"},
+        {"/refs", "scan transcript/context for ctx:// and pinned refs"},
+        {"/cost", "show session cost / tokens / budget"},
+        {"/budget", "show or set session money cap (usd, 0=off)"},
+        {"/cwd", "show or change working directory"},
+        {"/export", "export chat markdown or dev dump (chat|dump)"},
+        {"/attach", "stage a file into composer as a fenced block"},
+        {"/ask", "ask with pending/selected block context (submits)"},
+        {"/summarize", "summarize selection/last response (stages in composer)"},
+        // Model / agents
+        {"/thinking", "show or set thinking level (minimal|low|medium|high|off)"},
+        {"/max-tokens", "show or set max output tokens"},
+        {"/temperature", "show or set sampling temperature (0..2)"},
+        {"/tools", "list tools or run <name> [json-params]"},
+        {"/agents", "list sub-agents or launch <name>"},
+        {"/workflows", "list workflows or run <name>"},
+        {"/relics", "list relics or probe <name>"},
+        {"/feeds", "list feeds or sample <name>"},
+        // UI / util
+        {"/settings", "open Settings (optional section: LOOK|CHAT|...)"},
+        {"/keys", "open help / keybind sheet"},
+        {"/field", "field backdrop: on|off|next|prev|shader|intensity|speed|interval|alpha"},
+        {"/zen", "toggle zen mode"},
+        {"/copy", "copy last | all | selection"},
+        {"/search", "search transcript lines"},
+        {"/reload", "reload manifests (or ui prefs)"},
+        {"/voice", "voice listen/speak (not implemented yet)"},
+        {"/server", "server status (not implemented yet)"},
     };
-    static const std::vector<std::string> devBuiltins = {
-        "/export-chat", "/export-dump", "/prompts", "/dump-prompt", "/dp", "/cp-raw",
+    return m;
+}
+
+// userFacing: omit debug cmds unless Settings · DEV MODE (or LEVIATHAN_DEV_MODE).
+inline std::vector<ChatCompletionItem> completeChatCommandItems(const std::string& prefix,
+                                                                bool devMode = false) {
+    (void)devMode;
+    static const std::vector<std::string> builtins = {
+        "/help", "/clear", "/thoughts", "/truncate", "/raw", "/theme",
+        "/manifests", "/sessions", "/cp-all", "/artifacts", "/model", "/models",
+        "/continue", "/replay", "/explain", "/stop", "/quit", "/debug",
+        "/rename", "/describe", "/fork", "/session", "/tree", "/context",
+        "/compact", "/trim", "/pin", "/unpin", "/peek", "/refs", "/cost",
+        "/budget", "/cwd", "/export", "/attach", "/ask", "/summarize",
+        "/provider", "/thinking", "/max-tokens", "/temperature", "/tools",
+        "/agents", "/workflows", "/relics", "/feeds",
+        "/settings", "/keys", "/field", "/zen", "/copy", "/search",
+        "/reload", "/voice", "/server",
     };
     std::string p = prefix;
     if (p.empty()) p = "/";
-    std::vector<std::string> out;
-    for (const auto& name : builtins)
-        if (name.rfind(p, 0) == 0) out.push_back(name);
-    if (devMode) {
-        for (const auto& name : devBuiltins)
-            if (name.rfind(p, 0) == 0) out.push_back(name);
+    const auto& desc = builtinChatCommandDescriptions();
+    std::vector<ChatCompletionItem> out;
+    for (const auto& name : builtins) {
+        if (name.rfind(p, 0) != 0) continue;
+        auto it = desc.find(name);
+        out.push_back({name, it == desc.end() ? std::string() : it->second, "cmd"});
     }
-    for (const auto& command : discoverDynamicChatCommands())
-        if (command.name.rfind(p, 0) == 0) out.push_back(command.name);
-    std::sort(out.begin(), out.end());
-    out.erase(std::unique(out.begin(), out.end()), out.end());
+    for (const auto& command : discoverDynamicChatCommands()) {
+        if (command.name.rfind(p, 0) != 0) continue;
+        std::string d = command.description;
+        if (!command.argumentHint.empty())
+            d += (d.empty() ? "args: " : " · args: ") + command.argumentHint;
+        out.push_back({command.name, d, command.kind.empty() ? "prompt" : command.kind});
+    }
+    std::sort(out.begin(), out.end(), [](const ChatCompletionItem& a,
+                                         const ChatCompletionItem& b) {
+        return a.value < b.value;
+    });
+    out.erase(std::unique(out.begin(), out.end(),
+                          [](const ChatCompletionItem& a, const ChatCompletionItem& b) {
+                              return a.value == b.value;
+                          }),
+              out.end());
     return out;
+}
+
+// Command-token completion values (compat wrapper for tests/callers).
+inline std::vector<std::string> completeChatCommand(const std::string& prefix,
+                                                    bool devMode = false) {
+    std::vector<std::string> out;
+    for (const auto& it : completeChatCommandItems(prefix, devMode))
+        out.push_back(it.value);
+    return out;
+}
+
+// Argument completion (structured): prior invocations of the same /command
+// from prompt history (most-recent first, deduped) plus rich suggestions
+// (value = arg token, description/kind carried through).
+inline std::vector<ChatCompletionItem> completeChatArgItems(
+    const std::string& commandToken, const std::string& argPrefix,
+    const std::vector<std::string>& history,
+    const std::vector<ChatCompletionItem>& suggestions) {
+    std::vector<ChatCompletionItem> out;
+    if (commandToken.empty() || commandToken[0] != '/') return out;
+    std::set<std::string> seen;
+    auto push = [&](const ChatCompletionItem& it) {
+        if (it.value.empty() || !seen.insert(it.value).second) return;
+        if (out.size() < 16) out.push_back(it);
+    };
+    for (auto it = history.rbegin(); it != history.rend(); ++it) {
+        const std::string& line = *it;
+        if (line.size() <= commandToken.size()) continue;
+        if (line.compare(0, commandToken.size(), commandToken) != 0) continue;
+        if (line[commandToken.size()] != ' ' && line[commandToken.size()] != '\t') continue;
+        std::string args = trimCommandText(line.substr(commandToken.size() + 1));
+        if (args.empty()) continue;
+        if (!argPrefix.empty() && args.rfind(argPrefix, 0) != 0) continue;
+        push({line, "history · " + args, "history"});
+    }
+    for (const auto& s : suggestions) {
+        if (s.value.empty()) continue;
+        if (!argPrefix.empty() && s.value.rfind(argPrefix, 0) != 0) continue;
+        std::string desc = s.description.empty() ? s.value : s.description;
+        std::string kind = s.kind.empty() ? "arg" : s.kind;
+        push({commandToken + " " + s.value, desc, kind});
+    }
+    return out;
+}
+
+// String-suggestion compatibility overload.
+inline std::vector<ChatCompletionItem> completeChatArgItems(
+    const std::string& commandToken, const std::string& argPrefix,
+    const std::vector<std::string>& history,
+    const std::vector<std::string>& extraSuggestions = {}) {
+    std::vector<ChatCompletionItem> rich;
+    rich.reserve(extraSuggestions.size());
+    for (const auto& s : extraSuggestions) rich.push_back({s, s, "arg"});
+    return completeChatArgItems(commandToken, argPrefix, history, rich);
 }
 
 // Longest common prefix of matches — bash/readline first-tab behavior.
@@ -307,4 +588,4 @@ inline std::string commonPrefixOf(const std::vector<std::string>& items) {
     return prefix;
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

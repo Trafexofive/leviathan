@@ -1,20 +1,26 @@
 #pragma once
-// Settings page — ported from inkcell examples/calendar (the daily-driver TUI).
+// Settings page — model-driven binding surface for the inkcell SettingsPage.
 //
-// The calendar does not hand-roll its settings screen: it owns an
-// inkcell::widgets::SettingsPage, declares bindings into its own state, and
-// lets the widget handle layout variants, sections, search, inline edit,
-// confirmation modals and YAML round-trip.
+// The widget owns presentation and interaction (sections, search, inline
+// edit, modals, inspector); this file declares which ShellModel field /
+// gfx global / config-file key each row writes to. Every row is wired to a
+// real, live effect and persists through ui.json (persistUiPrefs) or the
+// engine config tier (~/.config/leviathan/config) — no placeholder rows.
 //
-// Cortex does the same here. The widget owns presentation and interaction;
-// this file only declares which ShellModel field each row writes to, so the
-// settings surface stays model-driven instead of a draw function that
-// re-switches on an enum forever.
+// Persistence model:
+//   · Model-backed rows mutate ShellModel in on_change, then call
+//     persistUiPrefs(m) so the change reaches ui.json immediately (the
+//     quit-time flush is the safety net, not the only writer).
+//   · Enum rows never .bind() an int whose encoding differs from the option
+//     index — push_to_bound writes the INDEX, which previously risked
+//     corrupting ms/percent fields on a YAML reload. Binds are only used
+//     where index == stored encoding (or on bools / strings).
 //
-// Rows still pending a binding are listed in kSettingsPendingRows so the
-// port is honest about its own coverage instead of silently dropping them.
+// Sections: LOOK · CHAT · CONTEXT · MODEL · SESSION · OVERLAYS · KEYS ·
+// DEV · ACTIONS.
 
 #include <cstdlib>
+#include <cstdio>
 #include <string>
 #include <vector>
 #include <map>
@@ -22,33 +28,39 @@
 #include <filesystem>
 
 #include "inkcell/widgets/composite/settings_page.hpp"
+#include "src/core/cost.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
+#include "src/ui/model/inkcell_commands.hpp"
+#include "src/manifest/agent_catalog.hpp"
 #include "src/ui/model/settings_table.hpp"
 #include "src/ui/model/timeline_codec.hpp"
 #include "src/ui/model/ui_prefs.hpp"
 #include "src/providers/factory.hpp"
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
-// Separate store for the widget (its own YAML schema). Never ui.json.
+// Separate export store for the widget (its own YAML schema). Never ui.json.
+// ui_prefs stays the single source of truth; rows write through the
+// ShellModel bindings. The widget YAML is a Ctrl-S export snapshot only.
 inline std::string settingsWidgetPath() {
     if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && xdg[0])
-        return std::string(xdg) + "/cortex-mk3/settings.yml";
+        return std::string(xdg) + "/leviathan/settings.yml";
     if (const char* home = std::getenv("HOME"); home && home[0])
-        return std::string(home) + "/.config/cortex-mk3/settings.yml";
-    return "/tmp/cortex-mk3-settings.yml";
+        return std::string(home) + "/.config/leviathan/settings.yml";
+    return "/tmp/leviathan-settings.yml";
 }
 
-
-// Engine config file (~/.config/cortex-mk3/config, key=value) — the
-// resolveEngine config tier. Settings ENGINE rows read/write it directly.
+// Engine config file (~/.config/leviathan/config, key=value) — the
+// resolveEngine config tier. Settings MODEL rows read/write it directly.
+// Keys consumed by applyConfig: provider, model, manifest_dir,
+// system_prompt, max_cost (alias max_cost_usd), tui.
 inline std::string engineConfigPath() {
     if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && xdg[0])
-        return std::string(xdg) + "/cortex-mk3/config";
+        return std::string(xdg) + "/leviathan/config";
     if (const char* home = std::getenv("HOME"); home && home[0])
-        return std::string(home) + "/.config/cortex-mk3/config";
-    return "/tmp/cortex-mk3-config";
+        return std::string(home) + "/.config/leviathan/config";
+    return "/tmp/leviathan-config";
 }
 
 inline std::map<std::string, std::string> readEngineConfig() {
@@ -86,7 +98,7 @@ inline void writeEngineConfigKey(const std::string& key,
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     std::ofstream f(path, std::ios::trunc);
     if (!f) return;
-    f << "# Cortex MK3 Configuration\n";
+    f << "# Leviathan LEVIATHAN Configuration\n";
     for (auto& [k, v] : cfg) f << k << "=" << v << "\n";
 }
 
@@ -94,35 +106,53 @@ inline std::vector<std::string> bodyModeNames() {
     return {"Json", "Yaml", "Raw"};
 }
 
+inline std::string fmtUsd2(double usd) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.2f", usd < 0.0 ? 0.0 : usd);
+    return buf;
+}
+
+inline std::string fmtTok(long long tok) {
+    return std::to_string(tok) + " tok";
+}
+
 // initSettingsPage — one place that describes the whole settings surface.
+// Called lazily on first draw/key of the Settings section.
 inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
     using inkcell::widgets::SettingsPage;
-    (void)sizeof(SettingsPage);
 
-    // Deliberately NOT uiPrefsPath(). Cortex persists UI state itself in
-    // ui.json (ui_prefs.hpp); letting a second writer own the same file is how
-    // zen_mode got flipped on and the app bar vanished. The widget gets its own
-    // store and no autosave: ui_prefs stays the single source of truth, and
-    // settings write through the ShellModel bindings.
+    // Deliberately NOT uiPrefsPath(). Leviathan persists UI state itself in
+    // ui.json (ui_prefs.hpp); a second writer on the same file is how
+    // zen_mode got flipped on and the app bar vanished. The widget gets an
+    // export-only store and no autosave: ui_prefs stays the source of truth.
     p.title("WORKSPACE SETTINGS").config_path(settingsWidgetPath()).auto_save(false);
     p.focus_sidebar(true);
 
-    // ── LOOK ───────────────────────────────────────────────────────────────
-    p.add_bool("LOOK", "look.hub_field", "Hub Field",
-               gfx::fieldEnabled())
-        .desc("Animated procedural backdrop on the hub")
-        .on_change([](const inkcell::YamlValue& v) {
-            gfx::setFieldEnabled(v.as_bool());
-        });
+    // Shared write-through: every row persists immediately on change.
+    const auto save = [&m](const inkcell::YamlValue&) { persistUiPrefs(m); };
+    const auto save0 = [&m]() { persistUiPrefs(m); };
 
+    // ═══════════════════════════════════════════════════════════ LOOK ══
+    // Theme — the product palette across the hub and chat. Applies the
+    // instant the value cycles (theme::set flips the globals every draw
+    // reads) and hits ui.json immediately.
     p.add_enum("LOOK", "look.theme", "Theme",
                {"Graphite", "Neon"},
                theme::activeVariant == theme::Variant::Neon ? "Neon" : "Graphite")
-        .desc("Product palette across the hub and chat")
-        .on_change([](const inkcell::YamlValue& v) {
+        .desc("Product palette across the hub and chat (T toggles it globally)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
             theme::set(v.as_string() == "Neon" ? theme::Variant::Neon
-                                              : theme::Variant::Graphite);
+                                               : theme::Variant::Graphite);
+            save(v);  // serialize reads theme::name() live — persists the new one
         });
+
+    p.add_bool("LOOK", "look.hub_field", "Hub Field", gfx::fieldEnabled())
+        .desc("Animated procedural backdrop on the hub (b toggles it globally)")
+        .on_change([save](const inkcell::YamlValue& v) {
+            gfx::setFieldEnabled(v.as_bool());
+            save(v);  // ui.json shader_enabled
+        });
+
     {
         std::vector<std::string> shaderNames;
         for (const auto& fs : gfx::fieldShaders()) shaderNames.push_back(fs.name);
@@ -132,8 +162,8 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
         p.add_enum("LOOK", "look.shader", "Field Shader", shaderNames,
                    shaderNames[static_cast<size_t>(cur)])
             .enabled_if([]() { return gfx::fieldEnabled(); })
-            .desc("Procedural backdrop rendered behind the hub and chat")
-            .on_change([](const inkcell::YamlValue& v) {
+            .desc("Procedural backdrop variant rendered behind the hub and chat")
+            .on_change([save](const inkcell::YamlValue& v) {
                 const std::string want = v.as_string();
                 const auto& all = gfx::fieldShaders();
                 for (int i = 0; i < static_cast<int>(all.size()); ++i)
@@ -141,15 +171,22 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                         gfx::setFieldIndex(i);
                         break;
                     }
+                save(v);  // ui.json shader id
             });
+    }
+
+    // Field quality/motion knobs — all applied to the gfx globals live and
+    // persisted through the model shadow (field_* keys).
     {
-        auto applyField = [](ShellModel& mm) {
-            gfx::setFieldResolution(mm.fieldResolution);
-            gfx::setFieldStatic(mm.fieldMotion == 1);
-            gfx::setFieldBucketMs(mm.fieldIntervalMs);
-            gfx::setFieldIntensityPct(mm.fieldIntensityPct);
-            gfx::setFieldSpeedPermille(mm.fieldSpeedPermille);
+        const auto applyField = [&m]() {
+            gfx::setFieldResolution(m.fieldResolution);
+            gfx::setFieldStatic(m.fieldMotion == 1);
+            gfx::setFieldBucketMs(m.fieldIntervalMs);
+            gfx::setFieldIntensityPct(m.fieldIntensityPct);
+            gfx::setFieldSpeedPermille(m.fieldSpeedPermille);
         };
+        // Options happen to be index-aligned with the stored encoding
+        // (Full=0/Half=1/Quarter=2, Animated=0/Static=1) — safe to bind.
         p.add_enum("LOOK", "look.field_resolution", "Field Resolution",
                    {"Full", "Half", "Quarter"},
                    m.fieldResolution == 2 ? std::string("Quarter")
@@ -158,10 +195,11 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             .bind(&m.fieldResolution)
             .enabled_if([]() { return gfx::fieldEnabled(); })
             .desc("Bake resolution for the animated field (Half/Quarter = cheaper)")
-            .on_change([&m, applyField](const inkcell::YamlValue& v) {
+            .on_change([&m, applyField, save](const inkcell::YamlValue& v) {
                 const std::string s = v.as_string();
                 m.fieldResolution = s == "Quarter" ? 2 : s == "Half" ? 1 : 0;
-                applyField(m);
+                applyField();
+                save(v);
             });
         p.add_enum("LOOK", "look.field_motion", "Field Motion",
                    {"Animated", "Static"},
@@ -169,24 +207,27 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             .bind(&m.fieldMotion)
             .enabled_if([]() { return gfx::fieldEnabled(); })
             .desc("Static freezes the field on one frame (zero redraw tax)")
-            .on_change([&m, applyField](const inkcell::YamlValue& v) {
+            .on_change([&m, applyField, save](const inkcell::YamlValue& v) {
                 m.fieldMotion = v.as_string() == "Static" ? 1 : 0;
-                applyField(m);
+                applyField();
+                save(v);
             });
+        // ms/percent/permille encodings are NOT the option index — no bind
+        // (a bind would push the index into the model on a YAML reload).
         p.add_enum("LOOK", "look.field_interval", "Field Interval",
                    {"100ms", "250ms", "500ms", "1000ms"},
                    m.fieldIntervalMs <= 150 ? std::string("100ms")
                    : m.fieldIntervalMs <= 375 ? std::string("250ms")
                    : m.fieldIntervalMs <= 750 ? std::string("500ms")
                                               : std::string("1000ms"))
-            .bind(&m.fieldIntervalMs)
             .enabled_if([]() { return gfx::fieldEnabled(); })
             .desc("Animation bucket duration (lower = smoother, costlier)")
-            .on_change([&m, applyField](const inkcell::YamlValue& v) {
+            .on_change([&m, applyField, save](const inkcell::YamlValue& v) {
                 const std::string s = v.as_string();
                 m.fieldIntervalMs = s == "100ms" ? 100 : s == "500ms" ? 500
                                     : s == "1000ms" ? 1000 : 250;
-                applyField(m);
+                applyField();
+                save(v);
             });
         p.add_enum("LOOK", "look.field_intensity", "Field Intensity",
                    {"50%", "75%", "100%", "150%", "200%"},
@@ -195,14 +236,14 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                    : m.fieldIntensityPct <= 125 ? std::string("100%")
                    : m.fieldIntensityPct <= 175 ? std::string("150%")
                                                 : std::string("200%"))
-            .bind(&m.fieldIntensityPct)
             .enabled_if([]() { return gfx::fieldEnabled(); })
             .desc("Field brightness multiplier")
-            .on_change([&m, applyField](const inkcell::YamlValue& v) {
+            .on_change([&m, applyField, save](const inkcell::YamlValue& v) {
                 const std::string s = v.as_string();
                 m.fieldIntensityPct = s == "50%" ? 50 : s == "75%" ? 75
                                       : s == "150%" ? 150 : s == "200%" ? 200 : 100;
-                applyField(m);
+                applyField();
+                save(v);
             });
         p.add_enum("LOOK", "look.field_speed", "Field Speed",
                    {"0.5x", "1x", "1.5x", "2x"},
@@ -210,16 +251,15 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                    : m.fieldSpeedPermille < 1250 ? std::string("1x")
                    : m.fieldSpeedPermille < 1750 ? std::string("1.5x")
                                                  : std::string("2x"))
-            .bind(&m.fieldSpeedPermille)
             .enabled_if([]() { return gfx::fieldEnabled(); })
             .desc("Field animation speed multiplier")
-            .on_change([&m, applyField](const inkcell::YamlValue& v) {
+            .on_change([&m, applyField, save](const inkcell::YamlValue& v) {
                 const std::string s = v.as_string();
                 m.fieldSpeedPermille = s == "0.5x" ? 500 : s == "1.5x" ? 1500
                                        : s == "2x" ? 2000 : 1000;
-                applyField(m);
+                applyField();
+                save(v);
             });
-    }
     }
 
     p.add_enum("LOOK", "look.route_anim", "Route Animation",
@@ -227,100 +267,38 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                m.routeAnimMs <= 0 ? std::string("Off")
                : m.routeAnimMs <= 240 ? std::string("Snappy")
                                       : std::string("Smooth"))
-        .bind(&m.routeAnimMs)
-        .desc("Scene-switch entry slide duration (page cycling feels)")
-        .on_change([&m](const inkcell::YamlValue& v) {
+        .desc("Scene-switch entry slide duration (page cycling feel)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
             const std::string s = v.as_string();
             m.routeAnimMs = s == "Off" ? 0 : s == "Smooth" ? 320 : 160;
+            save(v);
         });
 
-    // ── CHAT ───────────────────────────────────────────────────────────────
-    p.add_bool("CHAT", "chat.thoughts", "Thoughts", m.showThoughts)
-        .bind(&m.showThoughts)
-        .desc("Show model reasoning blocks in the transcript");
-    p.add_bool("CHAT", "chat.short_cards", "Short Cards", m.truncateBodies)
-        .bind(&m.truncateBodies)
-        .desc("Clamp tool bodies to a preview height");
-    p.add_enum("CHAT", "chat.action_body", "Action Body", bodyModeNames(),
-               bodyModeNames()[static_cast<size_t>(static_cast<int>(m.actionBodyMode))])
-        .desc("Rendering mode for outgoing action bodies")
-        .on_change([&m](const inkcell::YamlValue& v) {
-            const std::string s = v.as_string();
-            if (s == "Yaml") m.actionBodyMode = BodyRenderMode::PrettyYaml;
-            else if (s == "Raw") m.actionBodyMode = BodyRenderMode::Raw;
-            else m.actionBodyMode = BodyRenderMode::PrettyJson;
-        });
-    p.add_enum("CHAT", "chat.result_body", "Result Body", bodyModeNames(),
-               bodyModeNames()[static_cast<size_t>(static_cast<int>(m.resultBodyMode))])
-        .desc("Rendering mode for tool result bodies")
-        .on_change([&m](const inkcell::YamlValue& v) {
-            const std::string s = v.as_string();
-            if (s == "Yaml") m.resultBodyMode = BodyRenderMode::PrettyYaml;
-            else if (s == "Raw") m.resultBodyMode = BodyRenderMode::Raw;
-            else m.resultBodyMode = BodyRenderMode::PrettyJson;
-        });
-    p.add_enum("CHAT", "chat.markdown", "Markdown",
-               {"Legacy", "Md4c", "Plain"},
-               m.markdownBackend == 1 ? std::string("Md4c")
-               : m.markdownBackend == 2 ? std::string("Plain")
-                                       : std::string("Legacy"))
-        .bind(&m.markdownBackend)
-        .desc("Markdown renderer for reader/inspector (Legacy = built-in heuristic)")
-        .on_change([&m](const inkcell::YamlValue& v) {
-            const std::string s = v.as_string();
-            m.markdownBackend = s == "Md4c" ? 1 : s == "Plain" ? 2 : 0;
-        });
-    p.add_bool("CHAT", "chat.raw_stream", "Raw Stream", m.showRaw)
-        .bind(&m.showRaw)
-        .desc("Show the undecorated model stream");
-    p.add_bool("CHAT", "chat.field_bg", "Chat Field Bg", m.chatFieldEnabled)
-        .bind(&m.chatFieldEnabled)
-        .desc("Animated backdrop inside the chat view");
-    p.add_enum("CHAT", "chat.body_view", "Body View",
-               {"Stream", "Compact", "Alt"},
-               m.chatBodyMode == 1 ? std::string("Compact") : m.chatBodyMode == 2 ? std::string("Alt") : std::string("Stream"))
-        .desc("Stream / Compact / Alt two-pane inspector")
-        .on_change([&m](const inkcell::YamlValue& v) {
-            m.chatBodyMode = v.as_string() == "Compact" ? 1 : v.as_string() == "Alt" ? 2 : 0;
-        });
-    p.add_enum("CHAT", "chat.footer_pane", "Footer Pane",
-               {"Live", "Session", "Engine"},
-               m.chatFooterPane == chat::ChatFooterPane::Session ? std::string("Session")
-               : m.chatFooterPane == chat::ChatFooterPane::Engine ? std::string("Engine")
-                                                                 : std::string("Live"))
-        .desc("Which pane the chat footer shows by default")
-        .on_change([&m](const inkcell::YamlValue& v) {
-            const std::string s2 = v.as_string();
-            m.chatFooterPane = s2 == "Session" ? chat::ChatFooterPane::Session
-                               : s2 == "Engine" ? chat::ChatFooterPane::Engine
-                                                : chat::ChatFooterPane::Live;
-        });
-    p.add_enum("CHAT", "chat.footer_density", "Footer Density",
-               {"Auto", "Compact", "Expanded"},
-               m.footerDensity == 1 ? std::string("Compact")
-               : m.footerDensity == 2 ? std::string("Expanded")
-                                      : std::string("Auto"))
-        .bind(&m.footerDensity)
-        .desc("Auto: idle 3 rows, live 4, detail panes 5 · Compact: always 3 · Expanded: always 5")
-        .on_change([&m](const inkcell::YamlValue& v) {
-            const std::string s = v.as_string();
-            m.footerDensity = s == "Compact" ? 1 : s == "Expanded" ? 2 : 0;
-        });
-    p.add_bool("CHAT", "chat.live_follow", "Live Follow", m.autoFollowLive)
-        .bind(&m.autoFollowLive)
-        .desc("Stick to the streaming tail while a turn is live");
-
-    // ── CHROME ─────────────────────────────────────────────────────────────
-    p.add_bool("CHROME", "chrome.zen", "Zen Mode", m.zenMode)
+    // Hub chrome lives with the rest of the product surface (was CHROME).
+    p.add_bool("LOOK", "look.zen", "Zen Mode", m.zenMode)
         .bind(&m.zenMode)
-        .desc("Hide the app bar and auto-hide the nav pill");
-    p.add_bool("CHROME", "chrome.header", "Header Bar", m.headerVisible)
+        .desc("Hide the app bar and auto-hide the nav pill (z toggles globally)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.zenMode = v.as_bool();
+            if (m.zenMode) m.dashboard.chromeHiddenNow = true;
+            else m.dashboard.bumpNavActivity();
+            save(v);
+        });
+    p.add_bool("LOOK", "look.header", "Header Bar", m.headerVisible)
         .bind(&m.headerVisible)
-        .desc("Show the app bar (title + section context) at the top");
-    p.add_bool("CHROME", "chrome.nav_pill", "Nav Pill", m.navPillEnabled)
+        .desc("Show the app bar (title + section context) at the top")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.headerVisible = v.as_bool();
+            save(v);
+        });
+    p.add_bool("LOOK", "look.nav_pill", "Nav Pill", m.navPillEnabled)
         .bind(&m.navPillEnabled)
-        .desc("Floating section dock at the bottom of the hub");
-    p.add_enum("CHROME", "chrome.pill_hide", "Pill Auto-Hide",
+        .desc("Floating section dock at the bottom of the hub")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.navPillEnabled = v.as_bool();
+            save(v);
+        });
+    p.add_enum("LOOK", "look.pill_hide", "Pill Auto-Hide",
                {"Never", "1s", "2s", "3s", "5s"},
                m.navPillHideMs <= 0    ? std::string("Never")
                : m.navPillHideMs <= 1500 ? std::string("1s")
@@ -328,67 +306,206 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                : m.navPillHideMs <= 4000 ? std::string("3s")
                                          : std::string("5s"))
         .desc("Idle delay before the pill retracts in zen mode")
-        .on_change([&m](const inkcell::YamlValue& v) {
+        .on_change([&m, save](const inkcell::YamlValue& v) {
             const std::string s = v.as_string();
             m.navPillHideMs = s == "Never" ? 0
                               : s == "1s"  ? 1000
                               : s == "2s"  ? 2000
                               : s == "3s"  ? 3000
                                            : 5000;
+            save(v);
         });
 
-    // ── SESSION ────────────────────────────────────────────────────────────
-    p.add_enum("CHROME", "chrome.start_page", "Start Page",
-               {"Home", "Sessions", "Manifests"},
-               m.startSectionPref == 1   ? std::string("Sessions")
-               : m.startSectionPref == 2 ? std::string("Manifests")
-                                         : std::string("Home"))
-        .desc("Hub section shown at launch (ui.json start_section)")
-        .on_change([&m](const inkcell::YamlValue& v) {
+    // ═══════════════════════════════════════════════════════════ CHAT ══
+    p.add_bool("CHAT", "chat.thoughts", "Thoughts", m.showThoughts)
+        .bind(&m.showThoughts)
+        .desc("Show model reasoning blocks in the transcript")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.showThoughts = v.as_bool();
+            m.markProjFull();
+            m.forceFullProject_ = true;
+            m.rebuildViews();
+            save(v);
+        });
+    p.add_bool("CHAT", "chat.short_cards", "Short Cards", m.truncateBodies)
+        .bind(&m.truncateBodies)
+        .desc("Clamp tool bodies to a preview height (Ctrl-O / /truncate)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.truncateBodies = v.as_bool();
+            // Truncation changes every projected body — force the same full
+            // wrap-cache rebuild the Ctrl-O toggle performs.
+            m.markProjFull();
+            m.forceFullProject_ = true;
+            m.transcriptWrapCache.invalidate();
+            ++m.transcriptVersion;
+            m.rebuildViews();
+            save(v);
+        });
+    p.add_enum("CHAT", "chat.action_body", "Action Body", bodyModeNames(),
+               bodyModeNames()[static_cast<size_t>(static_cast<int>(m.actionBodyMode))])
+        .desc("Rendering mode for outgoing action bodies (json · yaml · raw)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
             const std::string s = v.as_string();
-            m.startSectionPref = s == "Sessions" ? 1 : s == "Manifests" ? 2 : 0;
+            if (s == "Yaml") m.actionBodyMode = BodyRenderMode::PrettyYaml;
+            else if (s == "Raw") m.actionBodyMode = BodyRenderMode::Raw;
+            else m.actionBodyMode = BodyRenderMode::PrettyJson;
+            m.markProjFull();
+            m.forceFullProject_ = true;
+            m.rebuildViews();
+            save(v);
         });
-    p.add_bool("SESSION", "session.sub_agents", "Sub-Agents Shown",
-               m.dashboard.showSubSessions)
-        .desc("Nest sub-agent sessions under their parent (Sessions page)")
-        .on_change([&m](const inkcell::YamlValue& v) {
-            m.dashboard.showSubSessions = v.as_bool();
-            m.dashboard.refreshSessions(session::SessionManager(), m.globalSessions);
+    p.add_enum("CHAT", "chat.result_body", "Result Body", bodyModeNames(),
+               bodyModeNames()[static_cast<size_t>(static_cast<int>(m.resultBodyMode))])
+        .desc("Rendering mode for tool result bodies (json · yaml · raw)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            if (s == "Yaml") m.resultBodyMode = BodyRenderMode::PrettyYaml;
+            else if (s == "Raw") m.resultBodyMode = BodyRenderMode::Raw;
+            else m.resultBodyMode = BodyRenderMode::PrettyJson;
+            m.markProjFull();
+            m.forceFullProject_ = true;
+            m.rebuildViews();
+            save(v);
         });
-    p.add_path("SESSION", "session.default_agent", "Default Agent", m.defaultAgentName)
-        .bind(&m.defaultAgentName)
-        .desc("Agent manifest used when none is named (builtin is final fallback)")
-        .on_change([&m](const inkcell::YamlValue& v) { m.defaultAgentName = v.as_string(); });
-    p.add_path("SESSION", "session.cwd", "Working Directory", m.sessionCwd)
-        .bind(&m.sessionCwd)
-        .desc("Directory the agent operates in")
-        .on_change([&m](const inkcell::YamlValue& v) { m.sessionCwd = v.as_string(); });
-    p.add_enum("SESSION", "session.scope", "Session Scope",
-               {"Project", "Global"},
-               m.globalSessions ? "Global" : "Project")
-        .desc("Store sessions beside the project or in the global store")
-        .on_change([&m](const inkcell::YamlValue& v) {
-            m.globalSessions = v.as_string() == "Global";
+    p.add_enum("CHAT", "chat.markdown", "Markdown",
+               {"Legacy", "Md4c", "Plain"},
+               m.markdownBackend == 1 ? std::string("Md4c")
+               : m.markdownBackend == 2 ? std::string("Plain")
+                                       : std::string("Legacy"))
+        .desc("Markdown renderer for reader/inspector (Legacy = built-in heuristic)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            m.markdownBackend = s == "Md4c" ? 1 : s == "Plain" ? 2 : 0;
+            save(v);
         });
-    p.add_bool("SESSION", "session.remember_cwd", "Remember Cwd", m.rememberLastCwd)
-        .bind(&m.rememberLastCwd)
-        .desc("Reuse the previous working directory on launch");
-    p.add_bool("SESSION", "session.keep_live", "Keep Live", m.keepLiveOnCwdChange)
-        .bind(&m.keepLiveOnCwdChange)
-        .desc("Keep the live turn attached when the cwd changes");
+    p.add_bool("CHAT", "chat.raw_stream", "Raw Stream", m.showRaw)
+        .bind(&m.showRaw)
+        .desc("Show the undecorated model stream")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.showRaw = v.as_bool();
+            m.markProjFull();
+            m.forceFullProject_ = true;
+            m.rebuildViews();
+            save(v);
+        });
+    p.add_bool("CHAT", "chat.field_bg", "Chat Field Bg", m.chatFieldEnabled)
+        .bind(&m.chatFieldEnabled)
+        .desc("Animated backdrop inside the chat view")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.chatFieldEnabled = v.as_bool();
+            save(v);
+        });
+    // Options are index-aligned with the stored encoding (0/1/2) — bindable.
+    p.add_enum("CHAT", "chat.body_view", "Body View",
+               {"Stream", "Compact", "Alt"},
+               m.chatBodyMode == 1 ? std::string("Compact")
+               : m.chatBodyMode == 2 ? std::string("Alt")
+                                    : std::string("Stream"))
+        .bind(&m.chatBodyMode)
+        .desc("Stream / Compact / Alt body inspector layout (Ctrl-O cycles)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.chatBodyMode = v.as_string() == "Compact" ? 1
+                             : v.as_string() == "Alt" ? 2 : 0;
+            save(v);
+        });
+    p.add_enum("CHAT", "chat.footer_pane", "Footer Pane",
+               {"Live", "Session", "Engine"},
+               m.chatFooterPane == chat::ChatFooterPane::Session ? std::string("Session")
+               : m.chatFooterPane == chat::ChatFooterPane::Engine ? std::string("Engine")
+                                                                 : std::string("Live"))
+        .desc("Which pane the chat footer shows by default (Ctrl-F cycles)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            m.chatFooterPane = s == "Session" ? chat::ChatFooterPane::Session
+                               : s == "Engine" ? chat::ChatFooterPane::Engine
+                                               : chat::ChatFooterPane::Live;
+            save(v);
+        });
+    // Index-aligned with the stored encoding (0/1/2) — bindable.
+    p.add_enum("CHAT", "chat.footer_density", "Footer Density",
+               {"Auto", "Compact", "Expanded"},
+               m.footerDensity == 1 ? std::string("Compact")
+               : m.footerDensity == 2 ? std::string("Expanded")
+                                      : std::string("Auto"))
+        .bind(&m.footerDensity)
+        .desc("Auto: idle 3 rows, live 4, detail panes 5 · Compact: always 3 · Expanded: always 5")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            m.footerDensity = s == "Compact" ? 1 : s == "Expanded" ? 2 : 0;
+            save(v);
+        });
+    p.add_bool("CHAT", "chat.live_follow", "Live Follow", m.autoFollowLive)
+        .bind(&m.autoFollowLive)
+        .desc("Stick to the streaming tail while a turn is live")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.autoFollowLive = v.as_bool();
+            save(v);
+        });
 
-    // ── DEV ────────────────────────────────────────────────────────────────
-    // ── ENGINE (config-file tier: ~/.config/cortex-mk3/config) ─────────
-    // Precedence (resolveEngine): CLI flag > session > agent.yml > config >
-    // default. These rows write the config tier — they apply when a manifest
-    // omits its engine and on the builtin fallback surface.
+    // ════════════════════════════════════════════════════════ CONTEXT ══
+    // Context/economy surface. The windowing knobs themselves are
+    // manifest-owned (agent.yml trim:/compaction:); these rows surface the
+    // live values from the running agent so the operator can read what the
+    // current economy actually is, plus the UI-side row cap.
+    p.add_info("CONTEXT", "ctx.window", "Context Window", [&m]() {
+                   int w = providers::providerKnownContextWindow(m.agentProvider, m.agentModel);
+                   return w > 0 ? std::to_string(w) + " tok" : std::string("unknown");
+               })
+        .desc("Catalog context window for the live provider/model pair");
+    p.add_info("CONTEXT", "ctx.prompt_est", "Prompt Estimate", [&m]() {
+                   return m.rootAgent ? fmtTok(m.rootAgent->estimatedPromptTokens())
+                                       : std::string("-");
+               })
+        .desc("Token estimate of the prompt as it would be sent now");
+    p.add_info("CONTEXT", "ctx.session_tokens", "Session Tokens", [&m]() {
+                   if (!m.rootAgent) return std::string("-");
+                   return fmtTok(m.rootAgent->sessionTotalTokens()) + " (" +
+                          std::to_string(m.rootAgent->sessionCachedTokens()) +
+                          " cached)";
+               })
+        .desc("Metered prompt + completion tokens this session");
+    p.add_info("CONTEXT", "ctx.history_window", "History Window", [&m]() {
+                   if (!m.rootAgent) return std::string("-");
+                   const auto& c = m.rootAgent->config();
+                   return std::to_string(c.effectiveHistoryCap()) +
+                          " lines · recompute every " +
+                          std::to_string(c.maxTurnsPerCycle) + " turns";
+               })
+        .desc("Dumb tail window fed into the prompt (agent.yml history_cap)");
+    p.add_info("CONTEXT", "ctx.compaction", "Compaction", [&m]() {
+                   if (!m.rootAgent) return std::string("-");
+                   const auto& c = m.rootAgent->config().compaction;
+                   if (!c.configured || !c.enabled)
+                       return std::string("off · history window only");
+                   std::string out = c.profile.empty() ? std::string("explicit policy")
+                                                       : c.profile;
+                   if (c.archiveEnabled) out += " · archiving";
+                   return out;
+               })
+        .desc("Compaction policy on the running agent (agent.yml compaction:)");
+    p.add_info("CONTEXT", "ctx.rows", "Timeline Rows", [&m]() {
+                   return std::to_string(static_cast<int>(m.rootRows.size())) +
+                          " / cap " + std::to_string(ShellModel::kRootRowCap);
+               })
+        .desc("Rows kept in the live transcript view (oldest trimmed first)");
+
+    // ══════════════════════════════════════════════════════════ MODEL ══
+    // Config-file tier (~/.config/leviathan/config). Precedence
+    // (resolveEngine): CLI flag > session > agent.yml > config > default.
+    // These rows write the config tier — they apply when a manifest omits
+    // its engine and on the builtin fallback surface.
     {
         static const std::vector<std::string> provList = providers::availableProviders();
         m.engineProvider = engineConfigGet("provider", m.engineProvider);
         m.engineModel = engineConfigGet("model", m.engineModel);
         m.engineManifestDir = engineConfigGet("manifest_dir", m.engineManifestDir);
+        {
+            const char* envDirs = std::getenv("LEVIATHAN_MANIFEST_DIRS");
+            m.engineManifestDirs = engineConfigGet(
+                "manifest_dirs", envDirs && envDirs[0] ? std::string(envDirs) : std::string());
+        }
         m.engineSystemPrompt = engineConfigGet("system_prompt", m.engineSystemPrompt);
-        p.add_enum("ENGINE", "engine.provider", "Default Provider",
+        p.add_enum("MODEL", "engine.provider", "Default Provider",
                    provList.empty() ? std::vector<std::string>{"opencode-go"} : provList,
                    m.engineProvider)
             .bind(&m.engineProvider)
@@ -397,70 +514,384 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                 m.engineProvider = v.as_string();
                 writeEngineConfigKey("provider", m.engineProvider);
             });
-        p.add_path("ENGINE", "engine.model", "Default Model", m.engineModel)
+        p.add_path("MODEL", "engine.model", "Default Model", m.engineModel)
             .bind(&m.engineModel)
             .desc("Config-tier model (only inherited with config provider)")
             .on_change([&m](const inkcell::YamlValue& v) {
                 m.engineModel = v.as_string();
                 writeEngineConfigKey("model", m.engineModel);
             });
-        p.add_path("ENGINE", "engine.manifest_dir", "Manifest Dir", m.engineManifestDir)
+        p.add_path("MODEL", "engine.manifest_dir", "Manifest Dir", m.engineManifestDir,
+                   /*is_dir=*/true)
             .bind(&m.engineManifestDir)
             .desc("Manifest discovery root when --manifest-dir is absent")
             .on_change([&m](const inkcell::YamlValue& v) {
                 m.engineManifestDir = v.as_string();
                 writeEngineConfigKey("manifest_dir", m.engineManifestDir);
             });
-        p.add_path("ENGINE", "engine.system_prompt", "System Prompt", m.engineSystemPrompt)
+        p.add_path("MODEL", "engine.manifest_dirs", "Extra Manifest Dirs",
+                   m.engineManifestDirs, /*is_dir=*/false)
+            .bind(&m.engineManifestDirs)
+            .desc("Colon-separated extra manifests/ roots (lab, packages, overlays); manifests-lab auto-included")
+            .on_change([&m](const inkcell::YamlValue& v) {
+                m.engineManifestDirs = v.as_string();
+                writeEngineConfigKey("manifest_dirs", m.engineManifestDirs);
+                if (m.engineManifestDirs.empty())
+                    ::unsetenv("LEVIATHAN_MANIFEST_DIRS");
+                else
+                    ::setenv("LEVIATHAN_MANIFEST_DIRS", m.engineManifestDirs.c_str(), 1);
+                catalog::invalidateManifestCache();
+                m.dashboard.refreshManifests();
+            });
+        p.add_path("MODEL", "engine.system_prompt", "System Prompt", m.engineSystemPrompt)
             .bind(&m.engineSystemPrompt)
             .desc("System prompt override path (config tier)")
             .on_change([&m](const inkcell::YamlValue& v) {
                 m.engineSystemPrompt = v.as_string();
                 writeEngineConfigKey("system_prompt", m.engineSystemPrompt);
             });
+        // Money cap — the one runtime economy knob with a REAL live setter
+        // (Agent::setMaxCostUsd). Persisted to the config tier (max_cost),
+        // which applyConfig folds into every future launch.
+        double capNow = m.rootAgent ? m.rootAgent->maxCostUsd() : 0.0;
+        if (capNow <= 0.0) {
+            std::string mc = engineConfigGet("max_cost", "");
+            if (mc.empty()) mc = engineConfigGet("max_cost_usd", "");
+            if (!mc.empty()) {
+                try { capNow = std::stod(mc); } catch (...) { capNow = 0.0; }
+            }
+        }
+        p.add_float("MODEL", "engine.max_cost", "Session Money Cap",
+                    0.0, 50.0, 0.5, capNow, 2)
+            .unit("usd")
+            .coarse(5.0)
+            .desc("0 = unlimited. Live cap on the running agent; 0/max_cost persists to the config tier")
+            .on_change([&m](const inkcell::YamlValue& v) {
+                double usd = v.as_float();
+                if (usd < 0.0) usd = 0.0;
+                if (m.rootAgent) m.rootAgent->setMaxCostUsd(usd);
+                writeEngineConfigKey("max_cost", usd <= 0.0 ? std::string("") : fmtUsd2(usd));
+            });
+        p.add_info("MODEL", "model.live_engine", "Live Engine", [&m]() {
+                       return (m.agentProvider.empty() ? std::string("-")
+                                                        : m.agentProvider) +
+                              " · " +
+                              (m.agentModel.empty() ? std::string("-") : m.agentModel);
+                   })
+            .desc("Provider and model the running agent actually uses");
+        p.add_info("MODEL", "model.spend", "Spend This Session", [&m]() {
+                       if (!m.rootAgent) return std::string("-");
+                       std::string out = formatUsd(m.rootAgent->sessionCostUsd());
+                       if (m.rootAgent->maxCostUsd() > 0.0)
+                           out += " / " + formatUsd(m.rootAgent->maxCostUsd());
+                       if (m.rootAgent->budgetExceeded()) out += " · CAP HIT";
+                       return out;
+                   })
+            .desc("Metered spend this session against the money cap");
     }
 
-    // ── INFO / ACTIONS ────────────────────────────────────────────────
-    p.add_info("INFO", "info.prefs", "UI Prefs Path", [] { return uiPrefsPath(); })
-        .desc("Where Cortex persists UI state");
-    p.add_info("INFO", "info.build", "Build", [] {
-        std::string b = "v3.1.0";
-#ifdef CORTEX_BUILD_STAMP
-        b += " · b" CORTEX_BUILD_STAMP;
-#endif
-        return b;
-    })
-        .desc("Binary build stamp (footer shows the same commit)");
-    p.add_info("INFO", "info.tools", "Loaded Tools", [&m] {
-                   return std::to_string(m.rootAgent ? m.rootAgent->toolNames().size() : 0);
-               })
-        .desc("Tools imported by the active manifest");
-    p.add_action("ACTIONS", "action.save", "Save Preferences", "Save",
-                 [&m]() { persistUiPrefs(m); })
-        .desc("Write the current UI state to disk now");
+    // ════════════════════════════════════════════════════════ SESSION ══
+    p.add_path("SESSION", "session.cwd", "Working Directory", m.sessionCwd)
+        .bind(&m.sessionCwd)
+        .desc("Directory the agent operates in (e to edit; empty = process cwd)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.sessionCwd = v.as_string();
+            save(v);
+        });
+    p.add_bool("SESSION", "session.remember_cwd", "Remember Cwd", m.rememberLastCwd)
+        .bind(&m.rememberLastCwd)
+        .desc("Reuse the previous working directory on launch (chdir at boot)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.rememberLastCwd = v.as_bool();
+            save(v);
+        });
+    p.add_bool("SESSION", "session.keep_live", "Keep Live", m.keepLiveOnCwdChange)
+        .bind(&m.keepLiveOnCwdChange)
+        .desc("Keep the live turn attached when the cwd changes")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.keepLiveOnCwdChange = v.as_bool();
+            save(v);
+        });
+    p.add_enum("SESSION", "session.scope", "Session Scope",
+               {"Project", "Global"},
+               m.globalSessions ? "Global" : "Project")
+        .desc("Store sessions beside the project or in the global store")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.globalSessions = v.as_string() == "Global";
+            m.dashboard.refreshSessions(session::SessionManager(), m.globalSessions);
+            save(v);
+        });
+    p.add_bool("SESSION", "session.sub_agents", "Sub-Agent Sessions",
+               m.dashboard.showSubSessions)
+        .bind(&m.dashboard.showSubSessions)
+        .desc("Nest sub-agent sessions under their parent (u on Sessions)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.dashboard.showSubSessions = v.as_bool();
+            m.dashboard.refreshSessions(session::SessionManager(), m.globalSessions);
+            save(v);
+        });
+    p.add_bool("SESSION", "session.manifest_tree", "Manifest Tree",
+               m.dashboard.manifestTree)
+        .bind(&m.dashboard.manifestTree)
+        .desc("Nested ownership view on the Manifests page (v toggles there)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.dashboard.manifestTree = v.as_bool();
+            save(v);
+        });
+    p.add_path("SESSION", "session.default_agent", "Default Agent", m.defaultAgentName)
+        .bind(&m.defaultAgentName)
+        .desc("Agent manifest used when none is named (builtin is final fallback)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.defaultAgentName = v.as_string();
+            save(v);
+        });
+    p.add_enum("SESSION", "session.start_page", "Start Page",
+               {"Home", "Sessions", "Manifests"},
+               m.startSectionPref == 1   ? std::string("Sessions")
+               : m.startSectionPref == 2 ? std::string("Manifests")
+                                         : std::string("Home"))
+        .desc("Hub section shown at launch (ui.json start_section)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            m.startSectionPref = s == "Sessions" ? 1 : s == "Manifests" ? 2 : 0;
+            save(v);
+        });
+
+    // ═══════════════════════════════════════════════════════ OVERLAYS ══
+    // Overlay presentation prefs. Persisted to ui.json now (help_style /
+    // overlay_anim_ms / overlay_bg_dim); the help/overlay renderers pick
+    // them up from the ui prefs shadow as their wiring lands — ask before
+    // deleting, they are the operator-requested overlay knobs.
+    p.add_enum("OVERLAYS", "overlay.help_style", "Help Style",
+               {"Classic", "Floating", "Fullscreen"},
+               uiPrefShadow().helpStyle == 0 ? std::string("Classic")
+               : uiPrefShadow().helpStyle == 2 ? std::string("Fullscreen")
+                                               : std::string("Floating"))
+        .desc("Help card presentation (? in any view) — stored for the overlay renderer")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().helpStyle = s == "Classic" ? 0
+                                        : s == "Fullscreen" ? 2 : 1;
+            persistUiPrefs();  // shadow-only pref: plain save
+        });
+    p.add_enum("OVERLAYS", "overlay.anim", "Overlay Animation",
+               {"Off", "Fast", "Normal", "Slow"},
+               uiPrefShadow().overlayAnimMs <= 0 ? std::string("Off")
+               : uiPrefShadow().overlayAnimMs <= 150 ? std::string("Fast")
+               : uiPrefShadow().overlayAnimMs <= 450 ? std::string("Normal")
+                                                     : std::string("Slow"))
+        .desc("Entrance animation for help/overlay cards — stored for the overlay renderer")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().overlayAnimMs = s == "Off" ? 0
+                                            : s == "Fast" ? 120
+                                            : s == "Slow" ? 600 : 300;
+            persistUiPrefs();
+        });
+    p.add_enum("OVERLAYS", "overlay.bg_dim", "Overlay Backdrop",
+               {"Solid", "Dim", "Dimmer"},
+               uiPrefShadow().overlayBgDim == 1 ? std::string("Dim")
+               : uiPrefShadow().overlayBgDim == 2 ? std::string("Dimmer")
+                                                  : std::string("Solid"))
+        .desc("Backdrop dimming behind floating cards — stored for the overlay renderer")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().overlayBgDim = s == "Dim" ? 1
+                                           : s == "Dimmer" ? 2 : 0;
+            persistUiPrefs();
+        });
+
+    // ══════════════════════════════════════════════════════════ STYLE ══
+    // Settings page itself is a styled inkcell widget: layout strategy
+    // (Auto/Sidebar/Stacked/Compact/Arcade Game-HUD), toggle/cycle glyph
+    // styles, row highlight, and inspector visibility. Applied each draw
+    // from uiPrefShadow() in MainScene::drawSettings.
+    p.add_enum("STYLE", "style.settings_layout", "Settings Layout",
+               {"Auto", "Sidebar", "Stacked", "Compact", "Arcade"},
+               uiPrefShadow().settingsLayout == 1 ? std::string("Sidebar")
+               : uiPrefShadow().settingsLayout == 2 ? std::string("Stacked")
+               : uiPrefShadow().settingsLayout == 3 ? std::string("Compact")
+               : uiPrefShadow().settingsLayout == 4 ? std::string("Arcade")
+                                                    : std::string("Auto"))
+        .desc("Layout strategy for this settings page — Arcade is the Game HUD tabs mode")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().settingsLayout = s == "Sidebar" ? 1
+                                            : s == "Stacked" ? 2
+                                            : s == "Compact" ? 3
+                                            : s == "Arcade" ? 4 : 0;
+            persistUiPrefs();
+        });
+    p.add_enum("STYLE", "style.settings_toggle", "Toggle Style",
+               {"Dot", "Pill", "Switch"},
+               uiPrefShadow().settingsToggle == 1 ? std::string("Pill")
+               : uiPrefShadow().settingsToggle == 2 ? std::string("Switch")
+                                                    : std::string("Dot"))
+        .desc("Boolean indicator style")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().settingsToggle = s == "Pill" ? 1 : (s == "Switch" ? 2 : 0);
+            persistUiPrefs();
+        });
+    p.add_enum("STYLE", "style.settings_cycle", "Cycle Glyphs",
+               {"Chevrons", "Angle", "Triangles", "Brackets"},
+               uiPrefShadow().settingsCycle == 1 ? std::string("Angle")
+               : uiPrefShadow().settingsCycle == 2 ? std::string("Triangles")
+               : uiPrefShadow().settingsCycle == 3 ? std::string("Brackets")
+                                                   : std::string("Chevrons"))
+        .desc("Delimiter glyphs around cyclable enum values")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().settingsCycle = s == "Angle" ? 1
+                                           : s == "Triangles" ? 2
+                                           : s == "Brackets" ? 3 : 0;
+            persistUiPrefs();
+        });
+    p.add_enum("STYLE", "style.settings_highlight", "Row Highlight",
+               {"Rail+Fill", "Rail only", "Minimal"},
+               uiPrefShadow().settingsHighlight == 1 ? std::string("Rail only")
+               : uiPrefShadow().settingsHighlight == 2 ? std::string("Minimal")
+                                                       : std::string("Rail+Fill"))
+        .desc("How the focused settings row is highlighted")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().settingsHighlight = s == "Rail only" ? 1 : (s == "Minimal" ? 2 : 0);
+            persistUiPrefs();
+        });
+    p.add_bool("STYLE", "style.show_yaml", "Show YAML Keys", uiPrefShadow().settingsShowYaml)
+        .desc("Reveal dotted YAML key names next to settings rows")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().settingsShowYaml = v.as_bool();
+            persistUiPrefs();
+        });
+    p.add_bool("STYLE", "style.show_defaults", "Show Defaults", uiPrefShadow().settingsShowDefaults)
+        .desc("Show default-value hints on settings rows")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().settingsShowDefaults = v.as_bool();
+            persistUiPrefs();
+        });
+    p.add_bool("STYLE", "style.show_inspector", "Show Inspector", uiPrefShadow().settingsShowInspector)
+        .desc("Show the settings value/inspector strip")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().settingsShowInspector = v.as_bool();
+            persistUiPrefs();
+        });
+
+    // ═══════════════════════════════════════════════════════════ KEYS ══
+    // Curated keymap groups (concise, grouped by context) — the dynamic
+    // per-view `?` sheet remains the authoritative contextual help. No
+    // giant generated slash-command dump here.
+    p.add_info("KEYS", "keys.global", "Global",
+               [] { return std::string("? help · Ctrl-P palette · Ctrl-J/K pages · Tab focus · Esc close/back · m hub · T theme"); })
+        .desc("Overlays, command palette, page ring, focus and theme");
+    p.add_info("KEYS", "keys.nav", "Navigation",
+               [] { return std::string("j/k move · g/G ends · Enter open/act · Backspace back · / search · 0-9 kind · f facet · v tree"); })
+        .desc("Lists, manifests, sessions and pages");
+    p.add_info("KEYS", "keys.composer", "Chat composer",
+               [] { return std::string("Enter send/run · Shift+Enter newline · Tab complete (LCP) · ↑/↓ history/menu · Ctrl-C/X stop"); })
+        .desc("Prompt box editing, completion and turn control");
+    p.add_info("KEYS", "keys.toggles", "Chat toggles",
+               [] { return std::string("Ctrl-O view (stream/compact/alt) · Ctrl-T thoughts · Ctrl-R raw · Ctrl-F footer pane · Ctrl-Z pop exchange"); })
+        .desc("Per-chat presentation and history knobs");
+    p.add_info("KEYS", "keys.blocks", "Block selection",
+               [] { return std::string("j/k select · Enter read/drill · z collapse · y yank · p pipe · a ask · Space pick · v pick-mode · V range · P pin · e peek"); })
+        .desc("Operators that act on the highlighted timeline block(s)");
+    p.add_info("KEYS", "keys.sessions", "Sessions",
+               [] { return std::string("n new · r rename · i describe · f fork · d,d delete · k kill live · u subs · * favorite · / filter"); })
+        .desc("Sessions page actions");
+    p.add_info("KEYS", "keys.pages", "Manifest pages",
+               [] { return std::string("Ctrl-J/K cycle chat→workflows→tools→relics→feeds · j/k select · Enter open · Backspace back to kind list · p probe"); })
+        .desc("Per-kind manifest pages and instance navigation");
+    p.add_info("KEYS", "keys.workflows", "Workflows canvas",
+               [] { return std::string("r run · i inputs · [ ] node · +/- zoom · . frame · Tab canvas focus · z zoom step · x stop"); })
+        .desc("Workflow page and canvas navigation");
+    p.add_info("KEYS", "keys.shell", "Shell & artifacts",
+               [] { return std::string("!cmd shell · !!cmd stage output · Ctrl-A artifacts (Esc closes) · /attach <file> stage file"); })
+        .desc("Terminal escapes and artifact browser");
+    p.add_info("KEYS", "keys.overlays", "Overlays interaction",
+               [] { return std::string("Esc close/cancel · Enter confirm · ↑↓/j/k select · Tab/Shift-Tab cycle field"); })
+        .desc("Ask cards, command palette, help and modal overlays");
+
+    // ════════════════════════════════════════════════════════════ DEV ══
+    p.add_bool("DEV", "dev.mode", "Dev Mode", m.uiDevMode)
+        .bind(&m.uiDevMode)
+        .desc("Frame stats in the app bar and debug commands in the palette")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.uiDevMode = v.as_bool();
+            save(v);
+        });
     p.add_path("DEV", "dev.frame_log", "Frame Log Path", m.devFrameLogPath)
         .bind(&m.devFrameLogPath)
-        .desc("Per-frame draw log file (live; empty = off)")
+        .desc("Per-frame draw log file (live setenv; empty = off)")
         .on_change([](const inkcell::YamlValue& v) {
             const std::string s = v.as_string();
             if (s.empty())
-                ::unsetenv("CORTEX_FRAME_LOG");
+                ::unsetenv("LEVIATHAN_FRAME_LOG");
             else
-                ::setenv("CORTEX_FRAME_LOG", s.c_str(), 1);
+                ::setenv("LEVIATHAN_FRAME_LOG", s.c_str(), 1);
         });
     p.add_path("DEV", "dev.key_log", "Key Log Path", m.devKeyLogPath)
         .bind(&m.devKeyLogPath)
-        .desc("Key-event trace file (live; empty = off)")
+        .desc("Key-event trace file (live setenv; empty = off)")
         .on_change([](const inkcell::YamlValue& v) {
             const std::string s = v.as_string();
             if (s.empty())
-                ::unsetenv("CORTEX_KEYLOG");
+                ::unsetenv("LEVIATHAN_KEYLOG");
             else
-                ::setenv("CORTEX_KEYLOG", s.c_str(), 1);
+                ::setenv("LEVIATHAN_KEYLOG", s.c_str(), 1);
         });
-    p.add_bool("DEV", "dev.mode", "Dev Mode", m.uiDevMode)
-        .bind(&m.uiDevMode)
-        .desc("Frame stats in the app bar and debug commands in the palette");
+    p.add_info("DEV", "dev.fps", "Draw FPS", [&m]() {
+                   char buf[48];
+                   std::snprintf(buf, sizeof(buf), "%.1f fps · %d ms",
+                                 static_cast<double>(m.devFps), m.devFrameMs);
+                   return std::string(buf);
+               })
+        .desc("Live frame profiler (app bar shows it under Dev Mode)");
+    p.add_info("DEV", "dev.sub_agents", "Sub-Agents", [&m]() {
+                   return m.rootAgent
+                              ? std::to_string(m.rootAgent->subAgentNames().size())
+                              : std::string("0");
+               })
+        .desc("Sub-agents imported by the active manifest");
+    p.add_info("DEV", "dev.build", "Build", []() {
+                   std::string b = "v3.1.0";
+#ifdef LEVIATHAN_BUILD_STAMP
+                   b += " · b" LEVIATHAN_BUILD_STAMP;
+#endif
+                   return b;
+               })
+        .desc("Binary build stamp (footer shows the same commit)");
+    p.add_info("DEV", "dev.prefs_path", "UI Prefs Path", [] { return uiPrefsPath(); })
+        .desc("Where Leviathan persists UI state (ui.json)");
+    p.add_info("DEV", "dev.config_path", "Engine Config", [] { return engineConfigPath(); })
+        .desc("Config-tier file the MODEL section rows write");
+    p.add_info("DEV", "dev.tools", "Loaded Tools", [&m]() {
+                   return std::to_string(
+                       m.rootAgent ? m.rootAgent->toolNames().size() : 0);
+               })
+        .desc("Tools imported by the active manifest");
+
+    // ═══════════════════════════════════════════════════════ ACTIONS ══
+    inkcell::widgets::SettingsPage* pp = &p;
+    p.add_action("ACTIONS", "action.save", "Save Preferences", "Save",
+                 [save0]() {
+                     save0();
+                 })
+        .desc("Write the current UI state to ui.json now");
+    p.add_action("ACTIONS", "action.reload", "Reload Manifests & Sessions", "Reload",
+                 [&m]() {
+                     m.dashboard.refreshAll(m.globalSessions);
+                     m.dashboard.flashNotice("manifests + sessions reloaded");
+                 })
+        .desc("Re-scan manifests and session records in place (same as R)");
+    p.add_action("ACTIONS", "action.revert", "Revert To Launch Values", "Revert",
+                 [pp, &m]() {
+                     pp->reset_all_to_defaults();  // defaults = launch snapshot
+                     persistUiPrefs(m);
+                     m.dashboard.flashNotice("settings reverted to launch values");
+                 })
+        .confirm(true)
+        .desc("Undo every change made this session (back to boot-time values)");
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

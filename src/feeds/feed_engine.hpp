@@ -20,7 +20,7 @@
 #include "../utils/process.hpp"
 #include "feed.hpp"
 
-namespace cortex::mk3::feeds {
+namespace leviathan::feeds {
 
 // ── Parsed manifest-side feed tool descriptor ────────────────────────────────
 // Stored from feed.yml's `tools:` block. Distinct from FeedToolSpec, which is
@@ -629,7 +629,7 @@ class FeedEngine {
     }
 
     static std::string findCallTool() {
-        // Look for call-tool binary in same directory as cortex-mk3
+        // Look for call-tool binary in same directory as leviathan
         std::filesystem::path binDir = std::filesystem::canonical("/proc/self/exe").parent_path();
         std::filesystem::path callTool = binDir / "call-tool";
         if (std::filesystem::exists(callTool))
@@ -649,4 +649,4 @@ FeedResult pollWorkingDirectory();
 // ── Register all built-in feeds as sovereign Feed objects ──
 void registerFeeds();
 
-}  // namespace cortex::mk3::feeds
+}  // namespace leviathan::feeds

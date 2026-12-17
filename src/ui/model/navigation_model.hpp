@@ -7,7 +7,7 @@
 #include "src/ui/model/app_context.hpp"
 #include "src/ui/model/timeline_model.hpp"
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 struct NavigationStackEntry {
     AppView view = AppView::AgentHistory;
@@ -78,4 +78,4 @@ inline std::string currentBreadcrumb(const NavigationState& state, const std::st
     return cur->agentPath.label(rootName);
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

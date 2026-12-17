@@ -1,7 +1,7 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — CurlClient — RAII wrapper around libcurl HTTP requests
-// Ported from MK2 (src/utils/CurlClient.hpp) — adapted for mk3 namespace.
+// agent-lib-LEVIATHAN — CurlClient — RAII wrapper around libcurl HTTP requests
+// Ported from MK2 (src/utils/CurlClient.hpp) — adapted for leviathan namespace.
 // =============================================================================
 #include <curl/curl.h>
 
@@ -10,7 +10,7 @@
 #include <memory>
 #include <string>
 
-namespace cortex::mk3::utils {
+namespace leviathan::utils {
 
 // ─────────────────────────────────────────────────────────────────────────
 // CurlResponse — standardised result from any HTTP call
@@ -45,7 +45,7 @@ class CurlClient {
             : timeoutSeconds(30),
               followRedirects(true),
               verifySsl(true),
-              userAgent("Cortex-MK3/0.1.0"),
+              userAgent("Leviathan-LEVIATHAN/0.1.0"),
               acceptEncoding() {
         }
     };
@@ -326,4 +326,4 @@ inline CurlResponse CurlClient::postJson(const std::string& url, const std::stri
     return request("POST", url, jsonBody, merged, cfg);
 }
 
-}  // namespace cortex::mk3::utils
+}  // namespace leviathan::utils

@@ -2,7 +2,7 @@
 #include "../agent.hpp"
 #include "context_common.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 Json::Value Agent::contextUnpin(const std::string& path) {
     if (path.empty())
@@ -21,4 +21,4 @@ Json::Value Agent::contextUnpin(const std::string& path) {
     return r;
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

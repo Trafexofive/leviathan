@@ -15,10 +15,11 @@
 #include "src/manifest/mini_yaml.hpp"
 #include "src/ui/chat/chat_view.hpp"
 #include "src/ui/components/cmd_palette.hpp"
+#include "src/ui/components/page_chrome.hpp"
 #include "src/ui/model/ui_prefs.hpp"
 #include "src/relics/reliquary.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 class RelicScene final : public BaseScene {
    public:
@@ -32,8 +33,8 @@ class RelicScene final : public BaseScene {
         model_->helpVisible = false;
         reload();
         model_->status = "ready";
-        model_->dashboard.notice =
-            "relic · " + (name_.empty() ? "?" : name_) + " · m hub · Esc back";
+        if (!model_->pageKindList)
+            model_->dashboard.notice = "relic · " + (name_.empty() ? "?" : name_);
     }
 
     void on_tick(inkcell::Tick t) override {
@@ -64,9 +65,55 @@ class RelicScene final : public BaseScene {
             if (model_->cycleManifestPage((event.ch == 'j' || event.ch == 'J') ? -1 : 1))
                 return true;
         }
+        if (model_->pageKindList) {
+            const auto& items = model_->kindPageItems("relic");
+            const int n = static_cast<int>(items.size());
+            if (event.code == KeyCode::Escape || event.code == KeyCode::Backspace ||
+                (event.code == KeyCode::Character && (event.ch == 'm' || event.ch == 'M'))) {
+                model_->pageKindList = false;
+                model_->requestRoute(PendingRoute::Main);
+                return true;
+            }
+            if (event.code == KeyCode::ArrowDown ||
+                (event.code == KeyCode::Character && (event.ch == 'j' || event.ch == 'J') && !event.ctrl())) {
+                if (n > 0) model_->pageKindIndex = std::min(model_->pageKindIndex + 1, n - 1);
+                return true;
+            }
+            if (event.code == KeyCode::ArrowUp ||
+                (event.code == KeyCode::Character && (event.ch == 'k' || event.ch == 'K') && !event.ctrl())) {
+                if (n > 0) model_->pageKindIndex = std::max(model_->pageKindIndex - 1, 0);
+                return true;
+            }
+            if (event.code == KeyCode::Enter) {
+                if (n > 0) model_->openKindItem("relic", model_->pageKindIndex);
+                return true;
+            }
+            if (event.code == KeyCode::Character && event.ch == '?') {
+                model_->helpVisible = !model_->helpVisible;
+                if (model_->helpVisible) {
+                    model_->helpOpenedAtMs = model::DashboardState::nowMs();
+                    model_->openModalFocus("help");
+                } else {
+                    model_->closeModalFocus("help");
+                }
+                return true;
+            }
+            return true;
+        }
+        if (model_->detailFromKindList && event.code == KeyCode::Backspace &&
+            !model_->composer.focused) {
+            model_->detailFromKindList = false;
+            model_->pageKindList = true;
+            return true;
+        }
         if (event.code == KeyCode::Escape || event.code == KeyCode::Backspace ||
             (event.code == KeyCode::Character &&
              (event.ch == 'm' || event.ch == 'M'))) {
+            if (model_->detailFromKindList) {
+                model_->detailFromKindList = false;
+                model_->pageKindList = true;
+                return true;
+            }
             model_->requestRoute(PendingRoute::Main);
             return true;
         }
@@ -104,16 +151,40 @@ class RelicScene final : public BaseScene {
         auto p = layout::page(surface);
         p.y += model_->routeEntryLift();
         surface.clear(theme::base_bg());
-        views::topbar(surface, cfg_, *model_, name());
-
-        int y = p.y + 4;
-        std::string title = name_.empty() ? "relic" : name_;
-        if (!version_.empty()) title += "  v" + version_;
-        surface.text({p.x, y++}, inkcell::text::truncate(title, p.w), theme::bright());
-
-        std::string meta = "RELIC";
-        if (!category_.empty()) meta += " · " + category_;
-        surface.text({p.x, y++}, inkcell::text::truncate(meta, p.w), theme::kindAccent("relic", true));
+        if (model_->pageKindList) {
+            components::drawKindListPage(surface, p, *model_, "relic", "RELICS");
+            if (model_->cmdPalette.open || model_->cmdPalette.closing)
+                components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
+            if (model_->helpVisible)
+                chat::drawHelpOverlay(surface, p);
+            return;
+        }
+        {
+            components::PageChrome pc;
+            pc.kind = "RELIC";
+            pc.name = (name_.empty() ? "relic" : name_) +
+                      (version_.empty() ? "" : "  v" + version_);
+            pc.sub = category_.empty() ? (path_.empty() ? "manifest · relic" : "manifest · " + path_)
+                                       : "relic · " + category_ +
+                                             (path_.empty() ? "" : "  ·  " + path_);
+            if (liveHealth_ == "healthy") {
+                pc.status = "● healthy";
+                pc.statusSt = theme::green();
+            } else if (liveHealth_ == "down") {
+                pc.status = "○ down";
+                pc.statusSt = theme::red();
+            } else if (liveHealth_ == "unregistered") {
+                pc.status = "? manifest only";
+                pc.statusSt = theme::amber();
+            } else {
+                pc.status = endpoints_.empty()
+                                ? "○ no endpoints"
+                                : "● " + std::to_string(endpoints_.size()) + " endpoints";
+                pc.statusSt = theme::amber();
+            }
+            components::drawPageChrome(surface, p, *model_, pc);
+        }
+        int y = p.y + 3;
 
         if (!summary_.empty()) {
             for (const auto& line : chat::wrapWordsLossless(summary_, p.w)) {
@@ -176,7 +247,21 @@ class RelicScene final : public BaseScene {
                 surface.text({p.x, y++},
                              inkcell::text::truncate("path  " + path_, p.w), theme::dim());
             if (y < p.y + p.h - 1)
-                surface.text({p.x, y}, "j/k select · p probe · p probe · P probe all · ↵ refresh · m hub", theme::italic_dim());
+                {
+                int probed = 0, failed = 0;
+                for (const auto& e : endpoints_) {
+                    if (!e.probed) continue;
+                    ++probed;
+                    if (!e.ok) ++failed;
+                }
+                std::string hint = "j/k endpoint · p probe · P probe all · r reload · m hub";
+                if (probed > 0)
+                    hint = "probed " + std::to_string(probed) + "/" +
+                           std::to_string(endpoints_.size()) +
+                           (failed ? " · " + std::to_string(failed) + " failed" : " · ok") +
+                           " · " + hint;
+                surface.text({p.x, y}, inkcell::text::truncate(hint, p.w), theme::italic_dim());
+            }
         }
 
         if (model_->cmdPalette.open || model_->cmdPalette.closing)
@@ -297,4 +382,4 @@ class RelicScene final : public BaseScene {
     }
 };
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

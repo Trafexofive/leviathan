@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Manifest import-path classifier tests
+// agent-lib-LEVIATHAN — Manifest import-path classifier tests
 // Covers ML01: `builtin/exec` and similar bare prefixed names must NOT route
 // into the path branch.
 // =============================================================================
@@ -9,7 +9,7 @@
 
 #include "src/manifest/manifest_loader.hpp"
 
-using cortex::mk3::ManifestLoader;
+using leviathan::ManifestLoader;
 
 static int passed = 0, failed = 0;
 
@@ -83,7 +83,7 @@ void test_stripPrefix() {
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
-    std::cout << "║   MK3 Manifest Classifier Tests          ║\n";
+    std::cout << "║   LEVIATHAN Manifest Classifier Tests          ║\n";
     std::cout << "╚══════════════════════════════════════════╝\n\n";
 
     test_isPath_bare_name();

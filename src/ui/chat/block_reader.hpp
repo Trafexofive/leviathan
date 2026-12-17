@@ -17,10 +17,10 @@
 
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 #include "src/ui/chat/markdown_spans.hpp"
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 enum class ReaderVisual : uint8_t { None = 0, Char = 1, Line = 2 };
 
@@ -681,4 +681,4 @@ inline void drawBlockReader(inkcell::Surface& surface, inkcell::Rect page,
     }
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

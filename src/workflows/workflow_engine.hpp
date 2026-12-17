@@ -18,7 +18,7 @@
 
 #include "workflow.hpp"
 
-namespace cortex::mk3::workflows {
+namespace leviathan::workflows {
 
 namespace fs = std::filesystem;
 
@@ -1264,4 +1264,4 @@ class WorkflowEngine {
     std::map<std::string, std::string> nameIndex_;   // workflow name → path
 };
 
-}  // namespace cortex::mk3::workflows
+}  // namespace leviathan::workflows

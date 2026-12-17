@@ -1,7 +1,7 @@
 kind: Agent
 name: real-scenario-runner
 version: "1.0"
-summary: Real scenario runner for MK3 code-task evaluation
+summary: Real scenario runner for LEVIATHAN code-task evaluation
 
 cognitive_engine:
   primary:

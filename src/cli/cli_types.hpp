@@ -4,7 +4,7 @@
 
 #include <string>
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 struct CliConfig {
     // Subcommand
@@ -33,6 +33,7 @@ struct CliConfig {
     bool manifestPickerRequested = false;  // bare -m / --manifest → manager
     bool listAgents = false;               // list --agents
     int iterations = 0;
+    double maxCostUsd = 0.0;  // --max-cost <usd> (0 = unlimited)
     std::string sessionId;
     bool continueSession = false;
     bool resumePicker = false;
@@ -52,7 +53,7 @@ struct CliConfig {
     bool toolAnsi = true;
     bool noAnsi = false;  // --no-ansi: strip escapes from headless output (implies --no-tool-ansi)
     bool replMode = false;
-    std::string tuiMode;  // experimental (alias: inkcell); default: experimental (MK3_TUI / config)
+    std::string tuiMode;  // experimental (alias: inkcell); default: experimental (LEVIATHAN_TUI / config)
     std::string sessionName;    // --name <name>: human-readable session label
     std::string forkFrom;       // --fork <id>: copy an existing session and continue
     int showHistory = -1;       // --show-history N: render last N records on startup.
@@ -104,4 +105,4 @@ struct CliConfig {
     std::string helpCommand;
 };
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

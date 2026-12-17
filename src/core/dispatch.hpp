@@ -15,8 +15,7 @@
 #include "../tools/registry.hpp"
 #include "../workflows/workflow_engine.hpp"
 
-namespace cortex {
-namespace mk3 {
+namespace leviathan {
 namespace dispatch {
 
 // ── Tool dispatcher ──
@@ -293,5 +292,4 @@ inline std::string dedupKey(const protocol::ParsedAction& action) {
 }
 
 }  // namespace dispatch
-}  // namespace mk3
-}  // namespace cortex
+}  // namespace leviathan

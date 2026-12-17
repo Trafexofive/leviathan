@@ -41,7 +41,7 @@ namespace inkcell { class Engine; }
 #include "src/ui/text/sanitize.hpp"         // sanitizeForDisplay (F2)
 #include "src/ui/bridge/agent_bridge.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 struct InkcellAppConfig {
     std::string agentName;
@@ -75,7 +75,7 @@ struct InkcellAppConfig {
 };
 
 inline bool snapshotMode() {
-    const char* s = std::getenv("MK3_TUI_SNAPSHOT");
+    const char* s = std::getenv("LEVIATHAN_TUI_SNAPSHOT");
     return (s && s[0]) || !isatty(STDOUT_FILENO);
 }
 
@@ -119,6 +119,7 @@ struct ShellModel : TimelineStore {
     int startSectionPref = -1;
     std::string defaultAgentName = "default";
     std::string engineProvider, engineModel, engineManifestDir, engineSystemPrompt;
+    std::string engineManifestDirs;  // colon-separated extra manifest roots
     std::string devFrameLogPath, devKeyLogPath;  // DEV env toggles (live setenv)
     // settings session.default_agent
     // DashboardSection boot page; -1 = Home (settings CHROME.start_page)
@@ -225,7 +226,7 @@ struct ShellModel : TimelineStore {
     std::string activeSessionId;
     // Agent display identity for the chat transcript labels. The assistant's own
     // turns (Response/Final) are labeled with agentName + agentModel/agentProvider
-    // instead of the generic "CORTEX" sentinel, and subagent Action turns show
+    // instead of the generic "LEVIATHAN" sentinel, and subagent Action turns show
     // the subagent name + metadata. Set once by initializeChatModel from the
     // InkcellAppConfig (manifest-resolved).
     std::string agentName;
@@ -258,11 +259,15 @@ struct ShellModel : TimelineStore {
 
     // Readline-style slash completion (LCP then cycle).
     std::vector<std::string> tabMatches;
+    std::vector<std::string> tabDescriptions;  // parallel: row description
+    std::vector<std::string> tabKinds;         // parallel: cmd|skill|prompt|history|arg
     int tabMatchIndex = -1;
     std::string tabStem;  // prefix used to build tabMatches
 
     void clearTabCompletion() {
         tabMatches.clear();
+        tabDescriptions.clear();
+        tabKinds.clear();
         tabMatchIndex = -1;
         tabStem.clear();
     }
@@ -329,7 +334,14 @@ struct ShellModel : TimelineStore {
         std::string name;
     };
     std::vector<ManifestPageRef> manifestPages;
+    std::map<std::string, std::vector<ManifestPageRef>> manifestKindItems;
     std::string manifestPagesForPath;
+    bool pageKindList = false;        // kind page shows its owned-instance list
+    int pageKindIndex = 0;            // selected instance in the kind list
+    bool detailFromKindList = false;  // instance opened from kind list (back returns)
+    bool pageKindCycleRoute = false;  // pending route came from ctrl-j/k ring
+    const std::vector<ManifestPageRef>& kindPageItems(const std::string& kind);
+    void openKindItem(const std::string& kind, int idx);
     std::string activeFeedManifestPath;
     int64_t routeAnimStartMs = 0;
     int routeAnimDir = 1;
@@ -641,7 +653,9 @@ struct ShellModel : TimelineStore {
         composer.focused = false;
         focus.focus("timeline");
         if (selectedBlock < 0) selectedBlock = 0;
-        selectionNavPending = false;  // don't snap viewport on mere focus flip
+        // Returning from insert mode snaps the viewport back to the preserved
+        // highlighted block (shell output may have scrolled to the bottom).
+        selectionNavPending = true;
         markProjFull();
         rebuildViews();
         transcriptView.stick_bottom = savedStick;
@@ -723,7 +737,7 @@ struct ShellModel : TimelineStore {
     bool submitComposer();
 };
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui
 
 // Out-of-line projection methods (ShellModel must be complete).
 #include "src/ui/model/timeline_projection.hpp"

@@ -8,9 +8,9 @@
 #include <cstdint>
 #include <string>
 
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 enum class ChatBlockKind {
     None,
@@ -153,15 +153,15 @@ inline std::string stripSelectionMarker(const std::string& line) {
 }
 
 // Classify a semantic chat block header. `agentName` is the real assistant
-// display name (replaces the CORTEX sentinel) — Assistant kind matches it
-// first, then falls back to "CORTEX" for standalone tests that never wire it.
+// display name (replaces the LEVIATHAN sentinel) — Assistant kind matches it
+// first, then falls back to "LEVIATHAN" for standalone tests that never wire it.
 inline ChatBlockKind classifyChatBlock(const std::string& header,
                                        const std::string& agentName = {}) {
     std::string value = stripSelectionMarker(header);
     if (value.rfind("YOU", 0) == 0) return ChatBlockKind::User;
     if (value.rfind("PARENT", 0) == 0) return ChatBlockKind::User;
     if (!agentName.empty() && value.rfind(agentName, 0) == 0) return ChatBlockKind::Assistant;
-    if (value.rfind("CORTEX", 0) == 0) return ChatBlockKind::Assistant;
+    if (value.rfind("LEVIATHAN", 0) == 0) return ChatBlockKind::Assistant;
     if (value.rfind("AGENT", 0) == 0) return ChatBlockKind::Agent;
     if (value.rfind("┌ ", 0) == 0 || value.rfind("│", 0) == 0 || value.rfind("└ ", 0) == 0)
         return ChatBlockKind::Agent;
@@ -354,4 +354,4 @@ inline inkcell::Style blockLineStyle(ChatBlockKind kind, bool header, const std:
     return st;
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

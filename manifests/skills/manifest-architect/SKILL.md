@@ -1,7 +1,7 @@
 ---
 name: manifest-architect
 description: >
-  Manifest architect / planner / brainstormer for Cortex-Prime MK3 packages.
+  Manifest architect / planner / brainstormer for Leviathan-Prime LEVIATHAN packages.
   Activate when ideating, planning, splitting, or fleet-designing agents before
   (or instead of) production ship: "manifest architect", "brainstorm an agent",
   "plan the module", "20 ideas for an agent", "split this god agent", "design a

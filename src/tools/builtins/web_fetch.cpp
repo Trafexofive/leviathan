@@ -9,7 +9,7 @@
 #include <memory>
 #include <sstream>
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 struct FetchBuffer {
     std::string data;
@@ -65,7 +65,7 @@ std::string webFetchStreaming(const Json::Value& p,
     int connectTimeout = std::clamp(p.get("connect_timeout", 10).asInt(), 1, timeout);
     size_t maxBytes = static_cast<size_t>(std::clamp(p.get("max_bytes", 1024 * 1024).asInt(), 1, 10 * 1024 * 1024));
     bool follow = p.get("follow_redirects", true).asBool();
-    std::string userAgent = p.get("user_agent", "cortex-mk3/1.0").asString();
+    std::string userAgent = p.get("user_agent", "leviathan/1.0").asString();
 
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
     if (!curl)
@@ -143,4 +143,4 @@ std::string webFetchStreaming(const Json::Value& p,
     return jsonStr(r);
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

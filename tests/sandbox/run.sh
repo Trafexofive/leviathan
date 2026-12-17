@@ -6,7 +6,7 @@ set -euo pipefail
 AGENT="${1:-assistant}"
 shift || true
 
-IMAGE="cortex-mk3-sandbox"
+IMAGE="leviathan-sandbox"
 PROMPT=""
 PROMPT_FILE=""
 
@@ -27,8 +27,8 @@ if [[ -n "${BUILD_FIRST:-}" ]] || ! docker image inspect "$IMAGE" &>/dev/null; t
     docker build -t "$IMAGE" -f "$ROOT/tests/sandbox/Dockerfile" "$ROOT"
 fi
 
-MODEL="${CORTEX_MODEL:-deepseek-chat}"
-PROVIDER="${CORTEX_PROVIDER:-deepseek}"
+MODEL="${LEVIATHAN_MODEL:-deepseek-chat}"
+PROVIDER="${LEVIATHAN_PROVIDER:-deepseek}"
 
 run_prompt() {
     local prompt="$1"
@@ -39,7 +39,7 @@ run_prompt() {
         "$IMAGE" \
         --provider "$PROVIDER" \
         --model "$MODEL" \
-        --harness-prompt "/opt/cortex/manifests/agents/$AGENT/system-prompts/assistant.md" \
+        --harness-prompt "/opt/leviathan/manifests/agents/$AGENT/system-prompts/assistant.md" \
         --prompt "$prompt" \
         --raw
     echo

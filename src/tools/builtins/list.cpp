@@ -11,7 +11,7 @@
 
 namespace fs = std::filesystem;
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 static bool typeAllowed(const fs::directory_entry& e, const std::string& type) {
     std::error_code ec;
@@ -190,4 +190,4 @@ std::string listStreaming(const Json::Value& p,
     return jsonStr(r);
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

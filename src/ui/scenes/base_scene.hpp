@@ -9,7 +9,7 @@
 #include "src/ui/model/inkcell_app_model.hpp"
 #include "src/ui/views/shell_views.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 class BaseScene : public inkcell::Scene {
    public:
@@ -69,4 +69,4 @@ class BaseScene : public inkcell::Scene {
     }
 };
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

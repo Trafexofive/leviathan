@@ -6,9 +6,9 @@
 #include "src/ui/chat/chat_view.hpp"
 #include "src/ui/views/timeline_view.hpp"
 
-using namespace cortex::mk3::ui;
-using namespace cortex::mk3::ui::model;
-using namespace cortex::mk3::ui::views;
+using namespace leviathan::ui;
+using namespace leviathan::ui::model;
+using namespace leviathan::ui::views;
 
 namespace {
 int failures = 0;
@@ -86,7 +86,7 @@ void test_drillable_tag() {
 void test_chat_block_primitives() {
     check(chat::classifyChatBlock("  YOU") == chat::ChatBlockKind::User,
           "chat block classifies user primitive");
-    check(chat::classifyChatBlock("  CORTEX") == chat::ChatBlockKind::Assistant,
+    check(chat::classifyChatBlock("  LEVIATHAN") == chat::ChatBlockKind::Assistant,
           "chat block classifies assistant primitive");
     check(chat::classifyChatBlock("  AGENT  reader  #r1") == chat::ChatBlockKind::Agent,
           "chat block classifies agent primitive");
@@ -98,8 +98,8 @@ void test_chat_block_primitives() {
           "chat block classifies write builtin");
 
     // Agent-name aware classification: the assistant label is now the real agent
-    // name (e.g. "coder") + model/provider meta, not the generic "CORTEX" sentinel.
-    // The classifier matches the agent name first, with "CORTEX" kept as a
+    // name (e.g. "coder") + model/provider meta, not the generic "LEVIATHAN" sentinel.
+    // The classifier matches the agent name first, with "LEVIATHAN" kept as a
     // fallback for standalone tests that never wire agentName.
     const std::string agent = "coder";
     check(chat::classifyChatBlock("  coder  openai-codex/gpt-5.5", agent) ==
@@ -108,8 +108,8 @@ void test_chat_block_primitives() {
     check(chat::classifyChatBlock("  AGENT  reader  #ping  ↳", agent) ==
               chat::ChatBlockKind::Agent,
           "chat block classifies subagent action (name + id + drillable)");
-    check(chat::classifyChatBlock("  CORTEX", agent) == chat::ChatBlockKind::Assistant,
-          "chat block falls back to CORTEX sentinel when no agent name wired");
+    check(chat::classifyChatBlock("  LEVIATHAN", agent) == chat::ChatBlockKind::Assistant,
+          "chat block falls back to LEVIATHAN sentinel when no agent name wired");
     check(chat::classifyChatBlock("  coder", "") != chat::ChatBlockKind::Assistant,
           "chat block does not mis-classify a bare agent name as Assistant when no agent name is wired");
 
@@ -168,7 +168,7 @@ void test_chat_transcript_wraps_long_lines() {
 
 void test_chat_wrap_cache() {
     inkcell::Surface surface({60, 14});
-    std::vector<std::string> source = {"  CORTEX", "    cached response"};
+    std::vector<std::string> source = {"  LEVIATHAN", "    cached response"};
     chat::TranscriptWrapCache cache;
     chat::ChatSurfaceModel model;
     model.transcriptSource = &source;
@@ -193,7 +193,7 @@ void test_chat_wrap_cache_incremental_tail() {
     // carries across the boundary so appended code lines render inside the fence.
     inkcell::Surface surface({60, 20});
     std::vector<std::string> source = {
-        "  CORTEX",
+        "  LEVIATHAN",
         "    first response line",
         "    ```cpp",
         "    int x = 1;",
@@ -259,10 +259,10 @@ void test_chat_selection_stays_visible_after_wrap() {
     model.historyFocused = true;
     model.followBottom = false;
     for (int i = 0; i < 18; ++i) model.transcript.push_back("    history line " + std::to_string(i));
-    model.transcript.push_back("› CORTEX");
+    model.transcript.push_back("› LEVIATHAN");
     model.transcript.push_back("    selected response");
     chat::drawTranscript(s, {2, 2, 56, 10}, model);
-    check(containsRow(s, "› CORTEX"), "selected transcript block remains visible");
+    check(containsRow(s, "› LEVIATHAN"), "selected transcript block remains visible");
 }
 
 void test_chat_nested_sub_block_rendering() {
@@ -402,14 +402,14 @@ void test_chat_subagent_scope_chrome() {
     // indicator so the operator knows WHERE they are in the agent tree.
     inkcell::Surface s({120, 24});
     chat::ChatSurfaceModel model;
-    model.title = "CORTEX MK3";
+    model.title = "LEVIATHAN LEVIATHAN";
     model.path = "root / reader";
     model.provider = "openai-codex";
     model.model = "gpt-5.5";
     model.scopeName = "reader";
     chat::drawHeader(s, {0, 0, 120, 1}, model);
     std::string header = rowText(s, 0);
-    check(header.find("CORTEX MK3") != std::string::npos,
+    check(header.find("LEVIATHAN LEVIATHAN") != std::string::npos,
           "header renders the title");
     check(header.find("root") != std::string::npos && header.find("reader") != std::string::npos,
           "header renders the full breadcrumb path");
@@ -428,7 +428,7 @@ void test_chat_subagent_scope_chrome() {
           "status line shows the drilled-in scope indicator when scoped");
     // At root: no scope indicator.
     chat::ChatSurfaceModel rootModel;
-    rootModel.title = "CORTEX MK3";
+    rootModel.title = "LEVIATHAN LEVIATHAN";
     rootModel.path = "root";
     rootModel.provider = "openai-codex";
     rootModel.model = "gpt-5.5";

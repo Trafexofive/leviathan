@@ -13,7 +13,7 @@
 #include "src/session/manager.hpp"
 #include "src/ui/model/dashboard_model.hpp"
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 struct DashboardSessionResult {
     bool ok = false;
@@ -67,4 +67,4 @@ inline DashboardSessionResult createDashboardSession(
     }
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

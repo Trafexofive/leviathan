@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — ANSI Terminal Escape Helpers
+// agent-lib-LEVIATHAN — ANSI Terminal Escape Helpers
 // =============================================================================
 // Lightweight, zero-allocation ANSI escape code constants for terminal styling.
 // All strings are compile-time constexpr. Use via `ansi::red << "text" << ansi::reset`.
@@ -10,7 +10,7 @@
 //   - Cursor control: hide/show, move up/down, clear line/screen
 //   - Combine: `ansi::bold << ansi::green << "bold green" << ansi::reset`
 //
-// Style guide for Cortex MK3:
+// Style guide for Leviathan LEVIATHAN:
 //   - Headers/Banners  → bold + cyan
 //   - Success/OK        → green
 //   - Errors             → red
@@ -32,8 +32,7 @@
 
 #include <ostream>
 
-namespace cortex {
-namespace mk3 {
+namespace leviathan {
 namespace ansi {
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -233,5 +232,4 @@ inline int nextSpinnerFrame(int current) {
 }
 
 }  // namespace ansi
-}  // namespace mk3
-}  // namespace cortex
+}  // namespace leviathan

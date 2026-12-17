@@ -10,11 +10,13 @@
 
 #include "base_scene.hpp"
 #include "src/manifest/mini_yaml.hpp"
+#include "src/feeds/feed_engine.hpp"
 #include "src/ui/chat/chat_view.hpp"
 #include "src/ui/components/cmd_palette.hpp"
+#include "src/ui/components/page_chrome.hpp"
 #include "src/ui/model/ui_prefs.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 class FeedScene final : public BaseScene {
    public:
@@ -28,8 +30,13 @@ class FeedScene final : public BaseScene {
         model_->helpVisible = false;
         reload();
         model_->status = "ready";
-        model_->dashboard.notice =
-            "feed · " + (name_.empty() ? "?" : name_) + " · ctrl-j/k pages · m hub";
+        if (!model_->pageKindList)
+            model_->dashboard.notice = "feed · " + (name_.empty() ? "?" : name_);
+    }
+
+    void on_tick(inkcell::Tick t) override {
+        BaseScene::on_tick(t);
+        if (!model_->pageKindList && path_ != model_->activeFeedManifestPath) reload();
     }
 
     bool on_key(const inkcell::KeyEvent& event) override {
@@ -51,12 +58,58 @@ class FeedScene final : public BaseScene {
         }
         if (event.ctrl() && event.code == KeyCode::Character &&
             (event.ch == 'j' || event.ch == 'J' || event.ch == 'k' || event.ch == 'K')) {
-            if (model_->cycleManifestPage((event.ch == 'j' || event.ch == 'J') ? 1 : -1))
+            if (model_->cycleManifestPage((event.ch == 'j' || event.ch == 'J') ? -1 : 1))
                 return true;
+        }
+        if (model_->pageKindList) {
+            const auto& items = model_->kindPageItems("feed");
+            const int n = static_cast<int>(items.size());
+            if (event.code == KeyCode::Escape || event.code == KeyCode::Backspace ||
+                (event.code == KeyCode::Character && (event.ch == 'm' || event.ch == 'M'))) {
+                model_->pageKindList = false;
+                model_->requestRoute(PendingRoute::Main);
+                return true;
+            }
+            if (event.code == KeyCode::ArrowDown ||
+                (event.code == KeyCode::Character && (event.ch == 'j' || event.ch == 'J') && !event.ctrl())) {
+                if (n > 0) model_->pageKindIndex = std::min(model_->pageKindIndex + 1, n - 1);
+                return true;
+            }
+            if (event.code == KeyCode::ArrowUp ||
+                (event.code == KeyCode::Character && (event.ch == 'k' || event.ch == 'K') && !event.ctrl())) {
+                if (n > 0) model_->pageKindIndex = std::max(model_->pageKindIndex - 1, 0);
+                return true;
+            }
+            if (event.code == KeyCode::Enter) {
+                if (n > 0) model_->openKindItem("feed", model_->pageKindIndex);
+                return true;
+            }
+            if (event.code == KeyCode::Character && event.ch == '?') {
+                model_->helpVisible = !model_->helpVisible;
+                if (model_->helpVisible) {
+                    model_->helpOpenedAtMs = model::DashboardState::nowMs();
+                    model_->openModalFocus("help");
+                } else {
+                    model_->closeModalFocus("help");
+                }
+                return true;
+            }
+            return true;
+        }
+        if (model_->detailFromKindList && event.code == KeyCode::Backspace &&
+            !model_->composer.focused) {
+            model_->detailFromKindList = false;
+            model_->pageKindList = true;
+            return true;
         }
         if (event.code == KeyCode::Escape || event.code == KeyCode::Backspace ||
             (event.code == KeyCode::Character &&
              (event.ch == 'm' || event.ch == 'M'))) {
+            if (model_->detailFromKindList) {
+                model_->detailFromKindList = false;
+                model_->pageKindList = true;
+                return true;
+            }
             model_->requestRoute(PendingRoute::Main);
             return true;
         }
@@ -80,24 +133,60 @@ class FeedScene final : public BaseScene {
         auto p = layout::page(surface);
         p.y += model_->routeEntryLift();
         surface.clear(theme::base_bg());
-        views::topbar(surface, cfg_, *model_, name());
-
-        int y = p.y + 4;
-        std::string title = name_.empty() ? "feed" : name_;
-        if (!version_.empty()) title += "  v" + version_;
-        surface.text({p.x, y++}, inkcell::text::truncate(title, p.w), theme::bright());
-
-        std::string meta = "FEED";
-        if (!category_.empty()) meta += " · " + category_;
-        surface.text({p.x, y++}, inkcell::text::truncate(meta, p.w), theme::kindAccent("feed", true));
+        if (model_->pageKindList) {
+            components::drawKindListPage(surface, p, *model_, "feed", "FEEDS");
+            if (model_->cmdPalette.open || model_->cmdPalette.closing)
+                components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
+            if (model_->helpVisible)
+                chat::drawHelpOverlay(surface, p);
+            return;
+        }
+        {
+            components::PageChrome pc;
+            pc.kind = "FEED";
+            pc.name = (name_.empty() ? "feed" : name_) +
+                      (version_.empty() ? "" : "  v" + version_);
+            pc.sub = category_.empty() ? (path_.empty() ? "manifest · feed" : "manifest · " + path_)
+                                       : "feed · " + category_ +
+                                             (path_.empty() ? "" : "  ·  " + path_);
+            if (sampleKnown_) {
+                pc.status = sampleOk_ ? "● polled" : "○ poll error";
+                pc.statusSt = sampleOk_ ? theme::green() : theme::red();
+            } else {
+                pc.status = "○ no sample yet";
+                pc.statusSt = theme::dim();
+            }
+            components::drawPageChrome(surface, p, *model_, pc);
+        }
+        int y = p.y + 3;
 
         if (!summary_.empty()) {
             for (const auto& line : chat::wrapWordsLossless(summary_, p.w)) {
-                if (y >= p.y + p.h - 6) break;
+                if (y >= p.y + p.h - 9) break;
                 surface.text({p.x, y++}, line, theme::text());
             }
         }
-        if (y < p.y + p.h - 6) ++y;
+        if (y < p.y + p.h - 9) ++y;
+
+        // Last cached sample (no forced poll from a paint).
+        if (y < p.y + p.h - 8) {
+            surface.text({p.x, y++}, "LAST SAMPLE", theme::violet_soft());
+            if (!sampleKnown_) {
+                surface.text({p.x + 2, y++}, "(no cached sample — ↵ refresh)",
+                             theme::italic_dim());
+            } else {
+                int lines = 0;
+                for (const auto& line :
+                     chat::wrapWordsLossless(sampleSummary_, std::max(8, p.w - 2))) {
+                    if (y >= p.y + p.h - 7 || lines >= 4) break;
+                    surface.text({p.x + 2, y++},
+                                 inkcell::text::truncate(line, std::max(4, p.w - 2)),
+                                 sampleOk_ ? theme::text() : theme::red());
+                    ++lines;
+                }
+            }
+            if (y < p.y + p.h - 7) ++y;
+        }
 
         surface.text({p.x, y++}, "FIELDS", theme::violet_soft());
         if (rows_.empty()) {
@@ -113,8 +202,7 @@ class FeedScene final : public BaseScene {
             if (!path_.empty() && y < p.y + p.h - 2)
                 surface.text({p.x, y++},
                              inkcell::text::truncate("path  " + path_, p.w), theme::dim());
-            if (y < p.y + p.h - 1)
-                surface.text({p.x, y}, "↵ refresh · ctrl-j/k pages · m hub", theme::italic_dim());
+            (void)y;
         }
 
         if (model_->cmdPalette.open || model_->cmdPalette.closing)
@@ -131,6 +219,9 @@ class FeedScene final : public BaseScene {
         summary_.clear();
         category_.clear();
         rows_.clear();
+        sampleKnown_ = false;
+        sampleOk_ = true;
+        sampleSummary_.clear();
         if (path_.empty()) return;
         std::ifstream in(path_);
         if (!in) return;
@@ -154,6 +245,14 @@ class FeedScene final : public BaseScene {
         }
         if (name_.empty())
             name_ = std::filesystem::path(path_).parent_path().filename().string();
+        // Read-only peek at the cached poll result (never forces a poll).
+        for (const auto& r : feeds::FeedEngine::instance().getAllCached()) {
+            if (r.name != name_) continue;
+            sampleKnown_ = true;
+            sampleOk_ = r.ok;
+            sampleSummary_ = r.summary.empty() ? r.json : r.summary;
+            break;
+        }
     }
 
     std::string path_;
@@ -162,6 +261,9 @@ class FeedScene final : public BaseScene {
     std::string summary_;
     std::string category_;
     std::vector<std::pair<std::string, std::string>> rows_;
+    bool sampleKnown_ = false;
+    bool sampleOk_ = true;
+    std::string sampleSummary_;
 };
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

@@ -21,7 +21,7 @@
 #include <thread>
 #include <unordered_set>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
     ProtocolStreamState &st = *a.st;
@@ -80,7 +80,7 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                 }
                 if (!silenceTerminal_ && ctx.debug) {
                     std::cerr
-                        << "[MK3:RETRY] empty-response attempt=" << attempt
+                        << "[LEVIATHAN:RETRY] empty-response attempt=" << attempt
                         << " delay_ms=" << delay << " finish_reason=\""
                         << a.stats.finishReason << "\" any_content="
                         << (a.stats.anyContent ? "true" : "false") << "\n";
@@ -317,4 +317,4 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
 }
 
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

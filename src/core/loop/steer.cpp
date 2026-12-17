@@ -21,7 +21,7 @@
 #include <thread>
 #include <unordered_set>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 void Agent::steerIncompleteGeneration(AgentContext &ctx,
                                       const std::string &iterationRaw,
@@ -91,4 +91,4 @@ void Agent::steerIncompleteGeneration(AgentContext &ctx,
 }
 
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

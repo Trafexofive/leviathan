@@ -1,14 +1,14 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Session Manager
+// agent-lib-LEVIATHAN — Session Manager
 // JSON session files under a STABLE data root (not CWD):
-//   $CORTEX_SESSIONS_DIR
-//   else $CORTEX_HOME/.cortex/sessions
-//   else $XDG_DATA_HOME/cortex/sessions
-//   else ~/.cortex/sessions
-// CORTEX_HOME is a *parent* root (like $HOME): data lands under
-// $CORTEX_HOME/.cortex — never bare $CORTEX_HOME/sessions, which polluted
-// working trees when CORTEX_HOME pointed at a repo.
+//   $LEVIATHAN_SESSIONS_DIR
+//   else $LEVIATHAN_HOME/.leviathan/sessions
+//   else $XDG_DATA_HOME/leviathan/sessions
+//   else ~/.leviathan/sessions
+// LEVIATHAN_HOME is a *parent* root (like $HOME): data lands under
+// $LEVIATHAN_HOME/.leviathan — never bare $LEVIATHAN_HOME/sessions, which polluted
+// working trees when LEVIATHAN_HOME pointed at a repo.
 // Process-local write lock serializes load-merge-save across Agent / UI / atexit.
 // =============================================================================
 
@@ -22,7 +22,7 @@
 
 #include "../core/types.hpp"
 
-namespace cortex::mk3::session {
+namespace leviathan::session {
 
 // Recursive: Agent::saveSession may load() then save() under the same call stack.
 inline std::recursive_mutex& ioMutex() {
@@ -30,35 +30,35 @@ inline std::recursive_mutex& ioMutex() {
     return m;
 }
 
-// Stable cortex data root — never CWD (CWD changes break sessions across repos).
-inline std::filesystem::path cortexDataRoot() {
-    // CORTEX_HOME is the parent of .cortex (same shape as ~/.cortex). Bare
-    // $CORTEX_HOME/sessions + /state leaked into repos when CORTEX_HOME was
-    // set to a project dir — always append the .cortex subdir.
-    if (const char* ch = std::getenv("CORTEX_HOME"); ch && ch[0])
-        return std::filesystem::path(ch) / ".cortex";
+// Stable leviathan data root — never CWD (CWD changes break sessions across repos).
+inline std::filesystem::path leviathanDataRoot() {
+    // LEVIATHAN_HOME is the parent of .leviathan (same shape as ~/.leviathan). Bare
+    // $LEVIATHAN_HOME/sessions + /state leaked into repos when LEVIATHAN_HOME was
+    // set to a project dir — always append the .leviathan subdir.
+    if (const char* ch = std::getenv("LEVIATHAN_HOME"); ch && ch[0])
+        return std::filesystem::path(ch) / ".leviathan";
     if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && xdg[0])
-        return std::filesystem::path(xdg) / "cortex";
+        return std::filesystem::path(xdg) / "leviathan";
     const char* home = std::getenv("HOME");
-    return std::filesystem::path(home && home[0] ? home : ".") / ".cortex";
+    return std::filesystem::path(home && home[0] ? home : ".") / ".leviathan";
 }
 
 inline std::string defaultSessionsDir() {
-    if (const char* e = std::getenv("CORTEX_SESSIONS_DIR"); e && e[0])
+    if (const char* e = std::getenv("LEVIATHAN_SESSIONS_DIR"); e && e[0])
         return std::string(e);
-    return (cortexDataRoot() / "sessions").string();
+    return (leviathanDataRoot() / "sessions").string();
 }
 
 inline std::string defaultStateDir() {
-    if (const char* e = std::getenv("CORTEX_STATE_DIR"); e && e[0])
+    if (const char* e = std::getenv("LEVIATHAN_STATE_DIR"); e && e[0])
         return std::string(e);
-    return (cortexDataRoot() / "state").string();
+    return (leviathanDataRoot() / "state").string();
 }
 
 // Legacy project-local store (pre-fix). Read fallback only.
 inline std::string cwdLegacySessionsDir() {
     std::error_code ec;
-    auto p = std::filesystem::current_path(ec) / ".cortex" / "sessions";
+    auto p = std::filesystem::current_path(ec) / ".leviathan" / "sessions";
     if (ec)
         return {};
     return p.string();
@@ -80,6 +80,7 @@ class SessionManager {
         std::string id;
         std::string agentName;  // runtime agent identity
         std::string title;      // operator display name (metadata.name) or first-prompt snippet
+        std::string description; // operator description (metadata.description), optional
         std::string model;
         std::string updated;
         size_t turnCount = 0;
@@ -113,4 +114,4 @@ class SessionManager {
     std::string sessionPath(const std::string& id) const;
 };
 
-}  // namespace cortex::mk3::session
+}  // namespace leviathan::session

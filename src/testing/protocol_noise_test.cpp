@@ -5,7 +5,7 @@
 
 #include "src/protocol/noise.hpp"
 
-using namespace cortex::mk3::protocol;
+using namespace leviathan::protocol;
 
 static int g_fail = 0;
 

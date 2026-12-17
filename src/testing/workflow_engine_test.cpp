@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Workflow engine execution tests
+// agent-lib-LEVIATHAN — Workflow engine execution tests
 //
 // Verifies workflow manifests are not just prompt metadata: YAML-loaded
 // workflows execute through WorkflowRuntime callbacks, resolve ${input.*} and
@@ -19,7 +19,7 @@
 
 #include "src/workflows/workflow_engine.hpp"
 
-using namespace cortex::mk3::workflows;
+using namespace leviathan::workflows;
 namespace fs = std::filesystem;
 
 static int passed = 0, failed = 0;
@@ -53,7 +53,7 @@ static void writeFile(const fs::path& p, const std::string& s) {
 }
 
 static fs::path fixturePath(const std::string& name) {
-    fs::path root = fs::temp_directory_path() / "mk3-workflow-engine-tests";
+    fs::path root = fs::temp_directory_path() / "leviathan-workflow-engine-tests";
     fs::create_directories(root);
     return root / name;
 }
@@ -405,7 +405,7 @@ void test_progress_callback_and_smoke_test_yml() {
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
-    std::cout << "║   MK3 Workflow Engine Tests             ║\n";
+    std::cout << "║   LEVIATHAN Workflow Engine Tests             ║\n";
     std::cout << "╚══════════════════════════════════════════╝\n\n";
 
     test_yaml_workflow_executes_tool_steps_with_variable_resolution();

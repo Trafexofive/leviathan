@@ -15,7 +15,7 @@
 
 namespace fs = std::filesystem;
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 static bool globAllowed(const fs::path& path, const std::string& glob) {
     if (glob.empty() || glob == "*")
@@ -224,4 +224,4 @@ std::string grepStreaming(const Json::Value& p,
     return jsonStr(r);
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

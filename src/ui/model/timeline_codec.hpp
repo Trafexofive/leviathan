@@ -15,7 +15,7 @@
 #include "src/protocol/noise.hpp"
 #include "src/ui/text/sanitize.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 enum class PageState { Loading, Populated, Empty, Error };
 
@@ -521,12 +521,18 @@ inline TimelineRow rowFromProtocol(const ProtocolEvent& pe) {
         row.body = pe.action.body;
     } else if (pe.kind == ProtocolEventKind::RESULT) {
         row.kind = TimelineKind::Result;
-        row.ok = pe.result.ok;
+        row.ok = true;
         row.actionId = pe.result.id;
         row.actionName = pe.result.toolName;
         row.drillable = false;
-        row.title = "#" + pe.result.id + " " + pe.result.toolName;
-        row.body = formatResultBodyForChat(pe.result);
+        if (pe.result.partial) {
+            row.title = "#" + pe.result.id + " " + pe.result.toolName + " · live";
+            row.body = pe.result.summary;
+        } else {
+            row.ok = pe.result.ok;
+            row.title = "#" + pe.result.id + " " + pe.result.toolName;
+            row.body = formatResultBodyForChat(pe.result);
+        }
     } else if (pe.kind == ProtocolEventKind::RESPONSE) {
         row.kind = TimelineKind::Response;
         row.title = "response";
@@ -540,4 +546,4 @@ inline TimelineRow rowFromProtocol(const ProtocolEvent& pe) {
     return row;
 }
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

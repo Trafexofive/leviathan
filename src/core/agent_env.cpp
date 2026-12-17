@@ -1,7 +1,7 @@
 // src/core/agent_env.cpp — Agent environment map
 #include "agent.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 void Agent::setEnv(const std::string& key, const std::string& val) {
     env_[key] = val;
@@ -12,4 +12,4 @@ std::string Agent::getEnv(const std::string& key, const std::string& def) const 
     return (it != env_.end()) ? it->second : def;
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

@@ -15,7 +15,7 @@
 #include <json/json.h>
 #include <mutex>
 
-namespace cortex::mk3::tools::builtins::net {
+namespace leviathan::tools::builtins::net {
 
 namespace {
 
@@ -137,7 +137,7 @@ std::mutex& policyMutex() {
 Policy& Policy::global() {
     static Policy p = [] {
         Policy def;
-        if (const char* path = std::getenv("CORTEX_NET_POLICY_FILE"))
+        if (const char* path = std::getenv("LEVIATHAN_NET_POLICY_FILE"))
             Policy::loadFromFile(path);
         return def;
     }();
@@ -211,4 +211,4 @@ ValidationResult validate(const std::string& url, const Policy& policy) {
     return out;
 }
 
-}  // namespace cortex::mk3::tools::builtins::net
+}  // namespace leviathan::tools::builtins::net

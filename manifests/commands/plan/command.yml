@@ -1,0 +1,11 @@
+kind: command
+name: plan
+description: Turn a goal into a concrete, testable plan
+argument_hint: <goal>
+args: [goal]
+prompt: |
+  Break the following goal into a concrete, ordered plan with verifiable steps,
+  risks, and what to check after each step. Do not implement yet; return the plan.
+
+  Goal: ${goal}
+  Details: $ARGUMENTS

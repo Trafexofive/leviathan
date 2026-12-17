@@ -9,7 +9,7 @@
 // Anything the scene repeats or tunes belongs here with a name that says what
 // it is. Values are unchanged from the literals they replace.
 
-namespace cortex::mk3::ui::scenes::metrics {
+namespace leviathan::ui::scenes::metrics {
 
 // ── Notice lifetimes (ms) ──────────────────────────────────────────────────
 // How long a transient notice stays on screen. Distinct bands because the
@@ -38,4 +38,4 @@ constexpr size_t kBodyClampKeep = 46;
 constexpr size_t kStringClampMax = 96;
 constexpr size_t kStringClampKeep = 94;
 
-}  // namespace cortex::mk3::ui::scenes::metrics
+}  // namespace leviathan::ui::scenes::metrics

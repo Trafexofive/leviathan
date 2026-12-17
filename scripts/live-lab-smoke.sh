@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# live-lab graph check. LLM only when CORTEX_LIVE=1.
+# live-lab graph check. LLM only when LEVIATHAN_LIVE=1.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 MANIFEST="$ROOT/manifests/agents/live-lab/agent.yml"
-BIN="${CORTEX_BIN:-$HOME/.local/bin/cortex-mk3}"
+BIN="${LEVIATHAN_BIN:-$HOME/.local/bin/leviathan}"
 if [[ ! -x "$BIN" ]]; then
-  BIN="$ROOT/cortex-mk3"
+  BIN="$ROOT/leviathan"
 fi
 if [[ ! -x "$BIN" ]]; then
-  echo "no cortex-mk3 binary (install or set CORTEX_BIN)" >&2
+  echo "no leviathan binary (install or set LEVIATHAN_BIN)" >&2
   exit 1
 fi
 
@@ -21,8 +21,8 @@ echo "== list --agents (must include live-lab) =="
 echo "== dry-run load =="
 "$BIN" --dry-run -m "$MANIFEST" 2>&1 | tail -20
 
-if [[ "${CORTEX_LIVE:-0}" != "1" ]]; then
-  echo "== skip LLM (set CORTEX_LIVE=1 to ping) =="
+if [[ "${LEVIATHAN_LIVE:-0}" != "1" ]]; then
+  echo "== skip LLM (set LEVIATHAN_LIVE=1 to ping) =="
   exit 0
 fi
 

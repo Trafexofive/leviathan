@@ -7,7 +7,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
-BIN="${QA_BIN:-$ROOT/cortex-mk3}"
+BIN="${QA_BIN:-$ROOT/leviathan}"
 GOLD="$ROOT/scripts/qa_cli_golden"
 fails=0
 mkdir -p "$GOLD"

@@ -90,4 +90,4 @@ examples:
       shell: false
       argv: ["python3", "-c", "import os,sys; print(os.getenv('NAME')); print(sys.stdin.read())"]
       stdin: "hello"
-      env: {NAME: "mk3"}
+      env: {NAME: "leviathan"}

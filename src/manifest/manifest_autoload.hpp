@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Manifest Autoload
+// agent-lib-LEVIATHAN — Manifest Autoload
 // Scans a manifest root (default: ./manifests) and imports globally-scoped
 // tools, feeds, relics, workflows, and agents without coupling the logic to CLI.
 // =============================================================================
@@ -19,7 +19,7 @@
 #include "../core/agent.hpp"
 #include "manifest_loader.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 struct ManifestAutoloadReport {
     std::vector<std::string> tools;
@@ -163,4 +163,4 @@ class ManifestAutoload {
     }
 };
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

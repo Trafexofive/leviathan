@@ -13,7 +13,7 @@
 #include "src/providers/factory.hpp"
 #include "src/tools/dispatch.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 // Smoke-test defaults for the registered builtin tools. We don't try to be
 // clever — just enough params that each builtin can execute and return a
@@ -26,7 +26,7 @@ inline Json::Value defaultParamsForTool(const std::string& name) {
     else if (name == "grep") { p["pattern"] = "README"; p["path"] = "."; }
     else if (name == "fs_read") p["path"] = "README.md";
     else if (name == "fs_write") {
-        p["path"] = "/tmp/mk3-hub-tool-smoke.txt";
+        p["path"] = "/tmp/leviathan-hub-tool-smoke.txt";
         p["content"] = "hub smoke test";
     }
     else if (name == "json") p["data"] = std::string("{\"k\":\"v\"}");
@@ -126,7 +126,7 @@ inline void MainScene::activate() {
         }
         if (m->kind == "agent" && m->launchable) {
             // Real launch — REPL tick hot-swaps Agent then opens chat.
-            dash.yankBuffer = "cortex-mk3 -m " + m->path + " --tui experimental";
+            dash.yankBuffer = "leviathan -m " + m->path + " --tui experimental";
             model_->pendingLaunchManifest = m->path;
             dash.flashNotice("launching " + m->name + "…");
             model_->launchError.clear();
@@ -469,6 +469,16 @@ inline void MainScene::createSession() {
         model_->dashboard.notice = "agent runtime unavailable";
         return;
     }
+    // Harness 101: never mutate the shared live agent / transcript while a
+    // turn is running. clearHistory() here used to wipe the worker's messages
+    // mid-stream, switch activeSessionId under it and corrupt session names
+    // and files. Refuse until the live turn stops (x / Ctrl-C), like resume.
+    if (model_->running) {
+        model_->dashboard.flashNotice(
+            "live turn on " + suffix(model_->activeSessionId) +
+            " — stop (x / Ctrl-C) before creating a new session");
+        return;
+    }
     // Apply session CWD before the session is born — every tool it spawns
     // (exec, fs_*, etc.) inherits the new process CWD.
     std::string cwd = applySessionCwd();
@@ -626,7 +636,7 @@ inline void MainScene::retitleSelectedSession() {
 
 inline void MainScene::exportSelectedSession() {
     // Vet-fix smarter export: portable .json via SessionManager::exportToFile
-    // rather than dumping raw. Path is well-known: /tmp/mk3-session-<id>.json.
+    // rather than dumping raw. Path is well-known: /tmp/leviathan-session-<id>.json.
     // Falls back to a notice if anything stalls so the operator can recover.
     const auto* sel = model_->dashboard.selectedSession();
     if (!sel) {
@@ -635,7 +645,7 @@ inline void MainScene::exportSelectedSession() {
     }
     try {
         session::SessionManager sessions;
-        std::string path = "/tmp/mk3-session-" + sel->id + ".json";
+        std::string path = "/tmp/leviathan-session-" + sel->id + ".json";
         if (sessions.exportToFile(sel->id, path)) {
             model_->dashboard.notice = "exported → " + path;
         } else {
@@ -653,11 +663,17 @@ inline void MainScene::deleteSelectedSession() {
         return;
     }
     std::string id = sel->id;
-    // Vet-fix: refuse to delete the active session — that would
-    // silently strand the live agent. Operator must end/clear first.
+    // Live/open session: stop it, drop its file and in-memory transcript.
     if (model_->activeSessionId == id) {
-        model_->dashboard.notice =
-            "active session — /clear or resume another first (esc to clear)";
+        killLiveSession();
+        return;
+    }
+    // Lazy-armed session (not on disk yet): just discard the arm.
+    if (model_->dashboard.armedSessionId == id) {
+        model_->dashboard.armedSessionId.clear();
+        session::SessionManager sessions;
+        model_->dashboard.refreshSessions(sessions);
+        model_->dashboard.notice = "discarded armed session " + suffix(id);
         return;
     }
     try {
@@ -675,4 +691,4 @@ inline void MainScene::deleteSelectedSession() {
 }
 
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

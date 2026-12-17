@@ -1,7 +1,7 @@
 #pragma once
 #include <chrono>
 // =============================================================================
-// agent-lib-MK3 — Global agent / manifest catalog
+// agent-lib-LEVIATHAN — Global agent / manifest catalog
 // Global surface is manifests/ only (agents live under manifests/agents/).
 // =============================================================================
 
@@ -21,8 +21,7 @@
 #include "mini_yaml.hpp"
 #include "../core/types.hpp"
 
-namespace cortex {
-namespace mk3 {
+namespace leviathan {
 namespace catalog {
 
 namespace fs = std::filesystem;
@@ -165,22 +164,36 @@ inline std::vector<std::pair<std::string, std::string>> manifestsSearchRoots(
     if (!manifestDirOverride.empty())
         addManifests(manifestDirOverride, "override", /*requireContent=*/false);
 
-    // 1. CORTEX_HOME
-    if (const char* ch = std::getenv("CORTEX_HOME")) {
+    // 1. LEVIATHAN_HOME (+ sibling manifests-lab for non-PROD modules)
+    if (const char* ch = std::getenv("LEVIATHAN_HOME")) {
         addManifests(std::string(ch) + "/manifests", "env");
+        addManifests(std::string(ch) + "/manifests-lab", "lab");
         addManifests(ch, "env");
+    }
+    // 1b. Extra manifest roots (colon-separated, overlay/lab/packages).
+    if (const char* extra = std::getenv("LEVIATHAN_MANIFEST_DIRS"); extra && extra[0]) {
+        std::string all(extra);
+        size_t at = 0;
+        while (at <= all.size()) {
+            size_t sep = all.find_first_of(":;", at);
+            std::string item = all.substr(at, sep == std::string::npos ? std::string::npos
+                                                                        : sep - at);
+            if (!item.empty()) addManifests(item, "extra");
+            if (sep == std::string::npos) break;
+            at = sep + 1;
+        }
     }
 
     // 2. XDG config / data
     if (const char* xdg = std::getenv("XDG_CONFIG_HOME"))
-        addManifests(std::string(xdg) + "/cortex/manifests", "config");
+        addManifests(std::string(xdg) + "/leviathan/manifests", "config");
     else
-        addManifests("~/.config/cortex/manifests", "config");
+        addManifests("~/.config/leviathan/manifests", "config");
 
     if (const char* xdgData = std::getenv("XDG_DATA_HOME"))
-        addManifests(std::string(xdgData) + "/cortex/manifests", "share");
+        addManifests(std::string(xdgData) + "/leviathan/manifests", "share");
     else
-        addManifests("~/.local/share/cortex/manifests", "share");
+        addManifests("~/.local/share/leviathan/manifests", "share");
 
     // 3. CWD + walk-up (skip empty placeholder manifests dirs)
     addManifests("./manifests", "cwd");
@@ -189,6 +202,7 @@ inline std::vector<std::pair<std::string, std::string>> manifestsSearchRoots(
         fs::path cur = fs::current_path(ec);
         for (int i = 0; i < 10 && !ec; ++i) {
             addManifests((cur / "manifests").string(), "project");
+            addManifests((cur / "manifests-lab").string(), "lab");
             if (!cur.has_parent_path() || cur == cur.root_path())
                 break;
             cur = cur.parent_path();
@@ -204,12 +218,14 @@ inline std::vector<std::pair<std::string, std::string>> manifestsSearchRoots(
             fs::path exe = fs::path(buf).parent_path();
             addManifests((exe / "manifests").string(), "binary");
             addManifests(exe.string(), "binary");  // walk-up from binary dir
-            addManifests((exe / ".." / "share" / "cortex" / "manifests").string(), "binary");
-            addManifests((exe / ".." / "share" / "cortex").string(), "binary");
+            addManifests((exe / ".." / "share" / "leviathan" / "manifests").string(), "binary");
+            addManifests((exe / ".." / "share" / "leviathan" / "manifests-lab").string(), "lab");
+            addManifests((exe / ".." / "share" / "leviathan").string(), "binary");
             // walk a few parents from the binary (repo layouts)
             fs::path cur = exe;
             for (int i = 0; i < 6; ++i) {
                 addManifests((cur / "manifests").string(), "binary");
+                addManifests((cur / "manifests-lab").string(), "lab");
                 if (!cur.has_parent_path() || cur == cur.root_path())
                     break;
                 cur = cur.parent_path();
@@ -700,7 +716,7 @@ inline std::string resolveAgent(const std::string& nameOrPath,
 
     if (err)
         *err = "agent not found under manifests/agents: " + nameOrPath +
-               " (try `cortex-mk3 -m` or `cortex-mk3 list --agents`)";
+               " (try `leviathan -m` or `leviathan list --agents`)";
     return {};
 }
 
@@ -749,6 +765,10 @@ struct ManifestEntry {
     bool launchable = false;   // currently: agents only
     bool nested = false;       // specialist under another agent
     bool builtin = false;      // under built-in/
+    // Ownership tree (computed in dashboard applyManifestFilters from path nesting).
+    std::string ownerName;
+    std::string ownerPath;
+    int depth = 0;             // 0 = root/standalone; >0 nested under owner
 };
 // Workflow ownership: a workflow under <owner>/workflows/ belongs to
 // <owner> (any manifest kind can own workflows — agents, tools, feeds,
@@ -1122,6 +1142,21 @@ inline void scanManifestsTree(const fs::path& root, const std::string& source,
             pushUnique(byKey, readYamlManifestMeta(p, "workflow", source, root));
             continue;
         }
+        if (fname == "command.yml" || fname == "command.yaml") {
+            auto e = readYamlManifestMeta(p, "command", source, root);
+            if (e.category.empty()) e.category = "command";
+            pushUnique(byKey, std::move(e));
+            continue;
+        }
+        // Loose manifest commands under commands/*.yml
+        if ((ext == ".yml" || ext == ".yaml") &&
+            p.parent_path().filename() == "commands" &&
+            fname.find("README") == std::string::npos) {
+            auto e = readYamlManifestMeta(p, "command", source, root);
+            if (e.category.empty()) e.category = "command";
+            pushUnique(byKey, std::move(e));
+            continue;
+        }
         // Loose workflow yml under workflows/
         if ((ext == ".yml" || ext == ".yaml") &&
             p.parent_path().filename() == "workflows") {
@@ -1234,6 +1269,7 @@ inline std::vector<ManifestEntry> discoverManifests(const std::string& manifestD
         if (k == "harness") return 5;
         if (k == "skill") return 6;
         if (k == "prompt") return 7;
+        if (k == "command") return 8;
         return 9;
     };
     std::sort(out.begin(), out.end(), [&](const ManifestEntry& a, const ManifestEntry& b) {
@@ -1325,5 +1361,4 @@ inline std::string resolveHarnessPath(const std::string& nameOrPath,
 }
 
 }  // namespace catalog
-}  // namespace mk3
-}  // namespace cortex
+}  // namespace leviathan

@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Sandbox Policy
+// agent-lib-LEVIATHAN — Sandbox Policy
 // Runtime tool filtering driven by agent.yml `sandbox:` (and CLI --sandbox).
 // Gates exec / fs / network tools, enforces multi-root allowed paths, per-bind
 // read-only, and guest→host path rewrite for process-mode binds.
@@ -15,7 +15,7 @@
 
 #include "../core/types.hpp"
 
-namespace cortex::mk3::sandbox {
+namespace leviathan::sandbox {
 
 namespace fs = std::filesystem;
 
@@ -561,4 +561,4 @@ inline SandboxPolicy mergeCliSandbox(SandboxPolicy base, bool cliSandbox, bool c
     return base;
 }
 
-}  // namespace cortex::mk3::sandbox
+}  // namespace leviathan::sandbox

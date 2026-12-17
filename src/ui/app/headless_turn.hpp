@@ -19,7 +19,7 @@
 #include "src/ui/bridge/ui_event.hpp"
 #include "src/ui/model/protocol_event_diff.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 namespace {
 
@@ -133,4 +133,4 @@ inline int runHeadlessOneShot(Agent &agent, const std::string &prompt, bool raw,
     return 0;
 }
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

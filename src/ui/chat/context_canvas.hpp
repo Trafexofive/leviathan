@@ -8,10 +8,10 @@
 #include <vector>
 
 #include "inkcell/surface.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 #include "src/ui/model/timeline_codec.hpp"
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 struct ContextCanvasState {
     bool open = false;
@@ -89,4 +89,4 @@ inline void drawContextCanvas(inkcell::Surface& s, inkcell::Rect frame,
         s.text({ix, y}, "no blocks to canvas", theme::italic_dim());
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

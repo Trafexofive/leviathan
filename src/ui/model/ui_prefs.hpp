@@ -1,8 +1,9 @@
 #pragma once
 // Persist hub/chat UI prefs.
-// Path: $XDG_CONFIG_HOME/cortex-mk3/ui.json  or  ~/.config/cortex-mk3/ui.json
+// Path: $XDG_CONFIG_HOME/leviathan/ui.json  or  ~/.config/leviathan/ui.json
 
 #include <cstdlib>
+#include <initializer_list>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -14,9 +15,9 @@
 #include "src/ui/chat/chat_footer.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/model/timeline_codec.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 // Chat-side prefs live on ShellModel — keep a shadow copy so load works
 // before the model exists, then apply.
@@ -48,7 +49,7 @@ struct UiPrefState {
     // Field quality/motion (Settings · LOOK). Applied to gfx globals on load.
     int fieldResolution = 0;      // 0 full · 1 half · 2 quarter
     int fieldMotion = 0;          // 0 animated · 1 static
-    int fieldIntervalMs = 250;
+    int fieldIntervalMs = 100;
     int fieldIntensityPct = 100;
     int fieldSpeedPermille = 1000;
     int routeAnimMs = 160;  // scene-switch entry animation (0 = off)
@@ -80,7 +81,7 @@ struct UiPrefState {
     bool globalSessions = false;
     // Operator dev mode (Settings toggle). Gates debug slash commands
     // (/export-dump, /dump-prompt, /prompts) and does not require agent.yml
-    // runtime.dev_mode or CORTEX_DEV_MODE env.
+    // runtime.dev_mode or LEVIATHAN_DEV_MODE env.
     bool uiDevMode = false;
     // Per-workflow canvas camera memory (bounded, most-recent-first). Lets the
     // Workflow page reopen at the zoom/pan you left it at — no more resetting
@@ -92,6 +93,26 @@ struct UiPrefState {
     std::string sessionFilter;
     std::vector<std::string> favoriteSessionIds;  // starred sessions (pinned first)
     bool showSubSessions = true;
+    bool manifestTree = true;
+    std::string manifestFilter;       // Manifests page kind filter (persisted)
+    std::string manifestTagFilter;    // Manifests page tag/category filter
+    std::string manifestSelectedPath; // Manifests selection restored by path
+    // ── Overlay prefs (Settings · OVERLAYS) ─────────────────────────────
+    // Stored now, consumed by the overlay renderers as their wiring lands
+    // (help card style / entrance anim / backdrop dim). Kept in the shadow
+    // so they round-trip ui.json regardless of the model surface.
+    int helpStyle = 1;        // 0 classic · 1 floating · 2 fullscreen
+    int overlayAnimMs = 300;  // 0 = off (no entrance animation)
+    int overlayBgDim = 0;     // 0 solid · 1 dim · 2 dimmer (backdrop behind cards)
+    // Settings page presentation styles (Settings · STYLE) — applied every
+    // draw via SettingsPage::style_mut().
+    int settingsLayout = 0;   // 0 Auto · 1 Sidebar · 2 Stacked · 3 Compact · 4 Arcade
+    int settingsToggle = 0;   // 0 Dot · 1 Pill · 2 Switch
+    int settingsCycle = 0;    // 0 Chevrons · 1 Angle · 2 Triangles · 3 Brackets
+    int settingsHighlight = 0; // 0 Rail+Fill · 1 RailOnly · 2 Minimal
+    bool settingsShowYaml = true;
+    bool settingsShowDefaults = true;
+    bool settingsShowInspector = true;
 };
 
 // Expand ~ to $HOME on the given path. Empty / already-absolute / no-~
@@ -167,10 +188,10 @@ inline const WfCamPref* wfCamFind(const std::string& path) {
 
 inline std::string uiPrefsPath() {
     if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && xdg[0])
-        return std::string(xdg) + "/cortex-mk3/ui.json";
+        return std::string(xdg) + "/leviathan/ui.json";
     const char* home = std::getenv("HOME");
-    if (home && home[0]) return std::string(home) + "/.config/cortex-mk3/ui.json";
-    return "/tmp/cortex-mk3-ui.json";
+    if (home && home[0]) return std::string(home) + "/.config/leviathan/ui.json";
+    return "/tmp/leviathan-ui.json";
 }
 
 inline void ensureParentDir(const std::string& path) {
@@ -292,9 +313,33 @@ inline void loadUiPrefs() {
     shad.chatFieldEnabled = jsonGetBool(body, "chat_field_enabled", false);
     shad.fieldResolution = std::max(0, std::min(2, jsonGetInt(body, "field_resolution", 0)));
     shad.fieldMotion = std::max(0, std::min(1, jsonGetInt(body, "field_motion", 0)));
-    shad.fieldIntervalMs = std::max(16, std::min(5000, jsonGetInt(body, "field_interval_ms", 250)));
-    shad.fieldIntensityPct = std::max(0, std::min(255, jsonGetInt(body, "field_intensity_pct", 100)));
-    shad.fieldSpeedPermille = std::max(100, std::min(4000, jsonGetInt(body, "field_speed_permille", 1000)));
+    // LOOK field knobs are enum-backed in Settings. Old/out-of-enum values
+    // (0% intensity, 16ms interval, 100 permille speed) displayed as the
+    // nearest label while applying the raw number — an enabled field that
+    // painted black-on-black and felt broken. Snap into the real enum domain
+    // on load so state and display agree; legacy minima restore to defaults.
+    auto snapEnum = [](int raw, std::initializer_list<int> vals) {
+        int best = *vals.begin();
+        int bestD = std::abs(raw - best);
+        for (int v : vals) {
+            int d = std::abs(raw - v);
+            if (d < bestD) { best = v; bestD = d; }
+        }
+        return best;
+    };
+    {
+        int iv = jsonGetInt(body, "field_interval_ms", 100);
+        if (iv < 100) iv = 100;  // legacy sub-100ms values were invalid
+        shad.fieldIntervalMs = snapEnum(iv, {100, 250, 500, 1000});
+        int inten = jsonGetInt(body, "field_intensity_pct", 100);
+        if (inten <= 0) inten = 100;       // legacy 0 = invisible-by-accident
+        else if (inten > 200) inten = 200;
+        shad.fieldIntensityPct = snapEnum(inten, {50, 75, 100, 150, 200});
+        int sp = jsonGetInt(body, "field_speed_permille", 1000);
+        if (sp < 500) sp = 1000;           // legacy sub-0.5x values were invalid
+        else if (sp > 2000) sp = 2000;
+        shad.fieldSpeedPermille = snapEnum(sp, {500, 1000, 1500, 2000});
+    }
     shad.routeAnimMs = std::max(0, std::min(1000, jsonGetInt(body, "route_anim_ms", 160)));
     shad.autoFollowLive = jsonGetBool(body, "auto_follow_live", true);
     shad.zenMode = jsonGetBool(body, "zen_mode", false);
@@ -313,6 +358,20 @@ inline void loadUiPrefs() {
     shad.cursorSessionId = jsonGetString(body, "cursor_session_id");
     shad.sessionFilter = jsonGetString(body, "session_filter");
     shad.showSubSessions = jsonGetBool(body, "show_sub_sessions", true);
+    shad.manifestTree = jsonGetBool(body, "manifest_tree", true);
+    shad.manifestFilter = jsonGetString(body, "manifest_filter");
+    shad.manifestTagFilter = jsonGetString(body, "manifest_tag_filter");
+    shad.manifestSelectedPath = jsonGetString(body, "manifest_selected_path");
+    shad.helpStyle = std::max(0, std::min(2, jsonGetInt(body, "help_style", 1)));
+    shad.overlayAnimMs = std::max(0, std::min(2000, jsonGetInt(body, "overlay_anim_ms", 300)));
+    shad.overlayBgDim = std::max(0, std::min(2, jsonGetInt(body, "overlay_bg_dim", 0)));
+    shad.settingsLayout = std::max(0, std::min(4, jsonGetInt(body, "settings_layout", 0)));
+    shad.settingsToggle = std::max(0, std::min(2, jsonGetInt(body, "settings_toggle_style", 0)));
+    shad.settingsCycle = std::max(0, std::min(3, jsonGetInt(body, "settings_cycle_style", 0)));
+    shad.settingsHighlight = std::max(0, std::min(2, jsonGetInt(body, "settings_highlight", 0)));
+    shad.settingsShowYaml = jsonGetBool(body, "settings_show_yaml", true);
+    shad.settingsShowDefaults = jsonGetBool(body, "settings_show_defaults", true);
+    shad.settingsShowInspector = jsonGetBool(body, "settings_show_inspector", true);
     {
         shad.favoriteSessionIds.clear();
         std::string raw = jsonGetString(body, "favorite_sessions");
@@ -415,6 +474,15 @@ inline void applyUiPrefsToModel(Model& model) {
     model.dashboard.pendingSessionCursorId = s.cursorSessionId;
     if (!s.sessionFilter.empty()) model.dashboard.searchQuery = s.sessionFilter;
     model.dashboard.showSubSessions = s.showSubSessions;
+    model.dashboard.manifestTree = s.manifestTree;
+    model.dashboard.manifestsFilterMemo = s.manifestFilter;
+    model.dashboard.manifestsTagMemo = s.manifestTagFilter;
+    model.dashboard.manifestsPathMemo = s.manifestSelectedPath;
+    model.dashboard.manifestsMemoInit = true;
+    model.dashboard.manifestFilter = s.manifestFilter;
+    model.dashboard.tagFilter = s.manifestTagFilter;
+    if (!s.manifestSelectedPath.empty())
+        model.dashboard.pendingManifestPath = s.manifestSelectedPath;
     model.dashboard.favoriteSessionIds.insert(s.favoriteSessionIds.begin(), s.favoriteSessionIds.end());
 }
 
@@ -458,6 +526,17 @@ inline void captureUiPrefsFromModel(const Model& model) {
         s.sessionFilter = dash.searchQuery;
         s.favoriteSessionIds.assign(dash.favoriteSessionIds.begin(), dash.favoriteSessionIds.end());
         s.showSubSessions = dash.showSubSessions;
+        s.manifestTree = dash.manifestTree;
+        if (dash.isManifestsSection()) {
+            s.manifestFilter = dash.manifestFilter;
+            s.manifestTagFilter = dash.tagFilter;
+            if (const auto* sm = dash.selectedManifest())
+                s.manifestSelectedPath = sm->path;
+        } else if (dash.manifestsMemoInit) {
+            s.manifestFilter = dash.manifestsFilterMemo;
+            s.manifestTagFilter = dash.manifestsTagMemo;
+            s.manifestSelectedPath = dash.manifestsPathMemo;
+        }
     }
 }
 
@@ -513,6 +592,20 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["cursor_session_id"] = s.cursorSessionId;
     root["session_filter"] = s.sessionFilter;
     root["show_sub_sessions"] = s.showSubSessions;
+    root["manifest_tree"] = s.manifestTree;
+    root["manifest_filter"] = s.manifestFilter;
+    root["manifest_tag_filter"] = s.manifestTagFilter;
+    root["manifest_selected_path"] = s.manifestSelectedPath;
+    root["help_style"] = s.helpStyle;
+    root["overlay_anim_ms"] = s.overlayAnimMs;
+    root["overlay_bg_dim"] = s.overlayBgDim;
+    root["settings_layout"] = s.settingsLayout;
+    root["settings_toggle_style"] = s.settingsToggle;
+    root["settings_cycle_style"] = s.settingsCycle;
+    root["settings_highlight"] = s.settingsHighlight;
+    root["settings_show_yaml"] = s.settingsShowYaml;
+    root["settings_show_defaults"] = s.settingsShowDefaults;
+    root["settings_show_inspector"] = s.settingsShowInspector;
     {
         std::string joined;
         for (size_t i = 0; i < s.favoriteSessionIds.size(); ++i) {
@@ -577,4 +670,4 @@ inline void persistUiPrefs(const Model& model) {
     saveUiPrefs();
 }
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

@@ -11,13 +11,13 @@
 #include "src/ui/model/inkcell_app_model.hpp"
 #include "src/ui/model/ui_prefs.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 inline void initializeChatModel(const std::shared_ptr<ShellModel> &model,
                                 const InkcellAppConfig &cfg) {
-    // Disk prefs first; MK3_TUI_THEME env still wins when set.
+    // Disk prefs first; LEVIATHAN_TUI_THEME env still wins when set.
     loadUiPrefs();
-    if (const char *requestedTheme = std::getenv("MK3_TUI_THEME")) {
+    if (const char *requestedTheme = std::getenv("LEVIATHAN_TUI_THEME")) {
         std::string value = requestedTheme;
         if (value == "neon")
             theme::set(theme::Variant::Neon);
@@ -42,8 +42,8 @@ inline void initializeChatModel(const std::shared_ptr<ShellModel> &model,
     session::activeSession().set(cfg.sessionId, cfg.noSession);
     // Wire the agent display identity so the chat transcript labels the
     // assistant's own turns with the real agent name + model/provider (not the
-    // generic "CORTEX" sentinel) and subagent turns with the subagent name.
-    model->agentName = cfg.agentName.empty() ? "cortex" : cfg.agentName;
+    // generic "LEVIATHAN" sentinel) and subagent turns with the subagent name.
+    model->agentName = cfg.agentName.empty() ? "leviathan" : cfg.agentName;
     model->agentModel = cfg.model;
     model->agentProvider = cfg.provider;
     model->activeManifestPath = cfg.manifestPath;
@@ -90,4 +90,4 @@ inline void initializeChatModel(const std::shared_ptr<ShellModel> &model,
         }
     }
 }
-} // namespace cortex::mk3::ui
+} // namespace leviathan::ui

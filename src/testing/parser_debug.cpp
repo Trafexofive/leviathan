@@ -2,7 +2,7 @@
 #include <iostream>
 
 #include "src/protocol/parser.hpp"
-using namespace cortex::mk3::protocol;
+using namespace leviathan::protocol;
 
 int main() {
     std::string responseText;

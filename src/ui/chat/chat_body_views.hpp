@@ -11,9 +11,9 @@
 #include "inkcell/text.hpp"
 #include "src/ui/chat/chat_blocks.hpp"
 #include "src/ui/model/timeline_codec.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 enum class ChatBodyMode : uint8_t {
     Stream = 0,
@@ -281,4 +281,4 @@ inline void drawTranscriptCompact(inkcell::Surface& surface, inkcell::Rect body,
     }
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

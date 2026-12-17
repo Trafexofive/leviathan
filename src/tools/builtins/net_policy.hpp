@@ -6,7 +6,7 @@
 // rebinding can't bypass validation between resolve-request and connect.
 //
 // Operator-controlled URLs (e.g. the operator's own SearxNG instance or
-// CORTEX_SEARXNG_URL env) explicitly do NOT use validate() — the network
+// LEVIATHAN_SEARXNG_URL env) explicitly do NOT use validate() — the network
 // policy applies to URLs the agent or its tool outputs chose.
 
 #pragma once
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::tools::builtins::net {
+namespace leviathan::tools::builtins::net {
 
 struct Policy {
     // Empty = allow all except denied routes.
@@ -55,4 +55,4 @@ ValidationResult validate(const std::string& url, const Policy& policy);
 // Bool wrapper.
 bool isBlockedHost(const std::string& host, const Policy& policy);
 
-}  // namespace cortex::mk3::tools::builtins::net
+}  // namespace leviathan::tools::builtins::net

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Mock harness test — validates harness prompt + protocol WITHOUT any LLM calls.
-Runs inside the podman sandbox against the built cortex-mk3 binary.
+Runs inside the podman sandbox against the built leviathan binary.
 Tests: protocol smoke, multi-turn, sub-agent, error recovery, feed, relic, stress.
 
 Usage:
@@ -171,7 +171,7 @@ VALIDATORS = {
 # ── Main ───────────────────────────────────────────────────────────
 
 def run_scenario(binary, harness_prompt, provider, model, scenario_key, verbose=False):
-    """Run a single test scenario against cortex-mk3."""
+    """Run a single test scenario against leviathan."""
     scenario = SCENARIOS[scenario_key]
     print(f"\n{'='*60}")
     print(f"  {scenario_key}: {scenario['desc']}")
@@ -235,7 +235,7 @@ def run_scenario(binary, harness_prompt, provider, model, scenario_key, verbose=
 
 def main():
     parser = argparse.ArgumentParser(description='Mock harness test runner')
-    parser.add_argument('--binary', default='./cortex-mk3', help='Path to cortex-mk3 binary')
+    parser.add_argument('--binary', default='./leviathan', help='Path to leviathan binary')
     parser.add_argument('--harness-prompt', default='config/harness/default.md',
                        help='Path to harness prompt')
     parser.add_argument('--provider', default='zen', help='LLM provider')
@@ -251,14 +251,14 @@ def main():
 
     if not os.path.exists(binary):
         print(f"ERROR: Binary not found: {binary}")
-        print("Build with: make cortex-mk3")
+        print("Build with: make leviathan")
         sys.exit(1)
 
     if not os.path.exists(harness_prompt):
         print(f"ERROR: Harness prompt not found: {harness_prompt}")
         sys.exit(1)
 
-    print(f"═══ Cortex MK3 Harness Test ═══")
+    print(f"═══ Leviathan LEVIATHAN Harness Test ═══")
     print(f"  binary:   {binary}")
     print(f"  harness:  {harness_prompt}")
     print(f"  provider: {args.provider}")

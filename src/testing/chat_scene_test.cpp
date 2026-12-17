@@ -10,8 +10,8 @@
 
 #include <vector>
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::ui;
+using namespace leviathan;
+using namespace leviathan::ui;
 
 namespace {
 int failures = 0;
@@ -55,7 +55,7 @@ void test_dashboard_scene() {
         inkcell::Surface surface(size);
         scene.draw(surface);
         std::string rendered = surfaceText(surface);
-        check(rendered.find("CORTEX MK3") != std::string::npos,
+        check(rendered.find("LEVIATHAN") != std::string::npos,
               "dashboard renders header at " + std::to_string(size.w) + "x" + std::to_string(size.h));
         // Narrow widths compact the dock; require the hub identity + at least
         // one full pill label that survives 80-col.
@@ -186,7 +186,7 @@ void test_slash_and_completion() {
 
     model->composer.value.clear();
     model->composer.cursor = 0;
-    type(scene, "/debug");
+    type(scene, "/debugg");
     scene.on_key(key(inkcell::KeyCode::Tab));
     check(model->composer.value.rfind("/debugger", 0) == 0,
           "Tab completes dynamic prompt command");

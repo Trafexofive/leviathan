@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Session round-trip tests
+// agent-lib-LEVIATHAN — Session round-trip tests
 //
 // Targets:
 //   AC14 — saveSession must use config_.provider, not the hardcoded "deepseek"
@@ -20,7 +20,7 @@
 #include "src/providers/factory.hpp"
 #include "src/session/manager.hpp"
 
-using namespace cortex::mk3;
+using namespace leviathan;
 namespace fs = std::filesystem;
 
 static int passed = 0, failed = 0;
@@ -97,7 +97,7 @@ static std::unique_ptr<Agent> makeAgent(const std::string& provider, const std::
     cfg.name = "session-test-agent";
     cfg.provider = provider;
     cfg.model = model;
-    // Point the agent at our tmp sessions dir so we don't pollute ~/.cortex.
+    // Point the agent at our tmp sessions dir so we don't pollute ~/.leviathan.
     setenv("HOME", g_tmpDir.string().c_str(), 1);
     // Vet-fix: AC14's heap-corruption path used to construct a real
     // GenericOpenAIClient, which initializes libcurl and other glibc
@@ -195,7 +195,7 @@ void test_AC17_cwd_trace_dumps() {
     fs::path cwd = g_tmpDir / "ac17-cwd";
     fs::create_directories(cwd);
     fs::current_path(cwd);
-    ::setenv("CORTEX_DEV_CWD_COPIES", "1", 1);
+    ::setenv("LEVIATHAN_DEV_CWD_COPIES", "1", 1);
 
     auto agent = makeNoopAgent();
     agent->setRaw(true);
@@ -205,7 +205,7 @@ void test_AC17_cwd_trace_dumps() {
     CHECK(fs::exists(cwd / "raw.md"), "raw.md should be written to CWD");
     CHECK(fs::exists(cwd / "iterations.md"), "iterations.md should be written to CWD");
 
-    ::unsetenv("CORTEX_DEV_CWD_COPIES");
+    ::unsetenv("LEVIATHAN_DEV_CWD_COPIES");
     fs::current_path(oldCwd);
     PASS();
 }
@@ -213,10 +213,10 @@ void test_AC17_cwd_trace_dumps() {
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
-    std::cout << "║   MK3 Session Round-Trip Tests           ║\n";
+    std::cout << "║   LEVIATHAN Session Round-Trip Tests           ║\n";
     std::cout << "╚══════════════════════════════════════════╝\n\n";
 
-    g_tmpDir = fs::temp_directory_path() / ("cortex-session-test-" + std::to_string(::getpid()));
+    g_tmpDir = fs::temp_directory_path() / ("leviathan-session-test-" + std::to_string(::getpid()));
     fs::create_directories(g_tmpDir);
 
     test_AC14_provider_not_hardcoded();

@@ -4,7 +4,7 @@
 #include <sstream>
 #include <string>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 inline std::string xmlAttr(const std::string &s) {
     std::string out;
@@ -44,4 +44,4 @@ inline std::string indentText(const std::string &text, int spaces) {
 }
 
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

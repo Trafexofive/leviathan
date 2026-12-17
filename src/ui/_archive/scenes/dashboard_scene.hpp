@@ -2,7 +2,7 @@
 
 #include "base_scene.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 class DashboardScene final : public BaseScene {
    public:
@@ -40,4 +40,4 @@ class DashboardScene final : public BaseScene {
     }
 };
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

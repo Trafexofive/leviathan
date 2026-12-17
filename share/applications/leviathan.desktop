@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LEVIATHAN LEVIATHAN
+GenericName=Agent Runtime
+Comment=Protocol agent harness + inkcell TUI
+Exec=leviathan
+Terminal=true
+Categories=Development;ConsoleOnly;
+Keywords=ai;agent;llm;tui;leviathan;
+Icon=utilities-terminal

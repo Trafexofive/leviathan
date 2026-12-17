@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # =============================================================================
-# live_smoke.sh — mid-low live test of the cortex-mk3 harness against a
+# live_smoke.sh — mid-low live test of the leviathan harness against a
 # real model on the opencode-go router (deepseek-v4-flash by default).
 #
 # Purpose: catch what offline tests cannot — real provider HTTP, real
 # streaming, real protocol shape from a real LLM. The harness renders the
 # full chat surface to stdout (snapshot mode auto-engages when stdout is
 # not a TTY), so we get to assert on the ACTUAL rendered output of the
-# new chat features (CORTEX→agent-name label, empty state, composer
+# new chat features (LEVIATHAN→agent-name label, empty state, composer
 # placeholder, subagent chrome, contiguous transcript) under a real
 # model turn.
 #
@@ -19,14 +19,14 @@
 # script safe to wire into `make all-tests` without breaking keyless
 # environments; run it explicitly when you want a live check.
 #
-# Usage:  tests/tui/live_smoke.sh ./cortex-mk3
-#         tests/tui/live_smoke.sh ./cortex-mk3 deepseek-v4-flash
-#         tests/tui/live_smoke.sh ./cortex-mk3 minimax-m3 90
+# Usage:  tests/tui/live_smoke.sh ./leviathan
+#         tests/tui/live_smoke.sh ./leviathan deepseek-v4-flash
+#         tests/tui/live_smoke.sh ./leviathan minimax-m3 90
 # =============================================================================
 
 set -euo pipefail
 
-bin="${1:-./cortex-mk3}"
+bin="${1:-./leviathan}"
 model="${2:-deepseek-v4-flash}"
 timeout_s="${3:-90}"
 
@@ -76,7 +76,7 @@ tmp_out="$(mktemp)"
 trap 'rm -f "$tmp_out"' EXIT
 
 echo "live_smoke: running $bin against opencode-go/$model (timeout ${timeout_s}s)"
-# --no-session keeps the run ephemeral (no ~/.cortex write).
+# --no-session keeps the run ephemeral (no ~/.leviathan write).
 # stdout is piped → snapshotMode() engages → full chat surface rendered
 # to stdout instead of opening the interactive TUI.
 if ! timeout "${timeout_s}" "$bin" \
@@ -96,7 +96,7 @@ fi
 # Strip ANSI for stable assertions.
 plain="$(strip_ansi "$tmp_out")"
 
-# 1. The product banner rendered at startup ("Cortex MK3 3.1.0 — Agent
+# 1. The product banner rendered at startup ("Leviathan LEVIATHAN 3.1.0 — Agent
 #    Runtime"). Case-insensitive match — the banner uses title case,
 #    the chat-surface header uses UPPER, both prove the harness booted.
 assert_contains_lc() {
@@ -112,7 +112,7 @@ assert_contains_lc() {
     fi
     echo "live_smoke: PASS — $label"
 }
-assert_contains_lc "$plain" "cortex mk3" "product banner rendered (Cortex MK3)"
+assert_contains_lc "$plain" "leviathan leviathan" "product banner rendered (Leviathan LEVIATHAN)"
 
 # 2. The model returned the expected response. THIS is the live proof:
 #    the harness, against a real LLM on opencode-go, through the full

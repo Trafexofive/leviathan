@@ -1,5 +1,5 @@
 #pragma once
-// CLI option parsing, config merge, and help for cortex-mk3.
+// CLI option parsing, config merge, and help for leviathan.
 
 #include <getopt.h>
 
@@ -19,7 +19,7 @@
 #include "src/providers/factory.hpp"
 #include "src/cli/cli_flags.hpp"
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 namespace fs = std::filesystem;
 
@@ -28,14 +28,15 @@ static const char* VERSION = "3.1.0";
 // CLI state
 // ═══════════════════════════════════════════════════════════════════════
 void printHelpGeneral() {
-    std::cout << R"(Usage: cortex-mk3 [global-flags] <command> [command-flags]
+    std::cout << R"(Usage: leviathan [global-flags] <command> [command-flags]
 
 Global flags:
-  --config <path>      Config file (default: ~/.config/cortex-mk3/config)
+  --config <path>      Config file (default: ~/.config/leviathan/config)
   --manifest-dir <dir> Extra manifests/ root (global surface is manifests/ only)
   -m, --manifest [name|path]  Agent under manifests/agents; bare -m opens the manifest browser
   --agent [name|path]  Alias for --manifest
   --iterations <n>     Max turns before forced response (default: 20)
+  --max-cost <usd>     Money cap: stop when spend reaches $ (0 = off)
 )";
     // Provider list is generated (CLI overhaul P2) — was a hardcoded
     // string that drifted from list --providers. qa_cli.sh asserts parity.
@@ -68,7 +69,7 @@ Global flags:
   --ephemeral          Exit when the agent turn finishes
   --headless           Alias of --ephemeral (stdout stream, no interactive hub)
   --tui <experimental|inkcell>
-                       TUI backend (env: MK3_TUI). Default: experimental.
+                       TUI backend (env: LEVIATHAN_TUI). Default: experimental.
                        inkcell = alias of experimental (native inkcell App).
   --dry-run            Validate config + prompt without calling LLM
   --help               Show this help
@@ -83,18 +84,18 @@ Commands:
   help [command]       Show help for a command
 
 Examples:
-  cortex-mk3 run -p "List files"
-  cortex-mk3 --provider groq run -p "Search for TODOs"
-  cortex-mk3 --sandbox run -p "Run make" --harness config/harness/default.md
-  cortex-mk3 serve --port 9090 --api-key my-secret
-  cortex-mk3 list --providers
-  cortex-mk3 list --models deepseek
-  cortex-mk3 completions bash > /etc/bash_completion.d/cortex-mk3
+  leviathan run -p "List files"
+  leviathan --provider groq run -p "Search for TODOs"
+  leviathan --sandbox run -p "Run make" --harness config/harness/default.md
+  leviathan serve --port 9090 --api-key my-secret
+  leviathan list --providers
+  leviathan list --models deepseek
+  leviathan completions bash > /etc/bash_completion.d/leviathan
 )";
 }
 
 void printHelpRun() {
-    std::cout << R"(Usage: cortex-mk3 run [flags]
+    std::cout << R"(Usage: leviathan run [flags]
 
 Flags:
   -p, --prompt <text>    Seed/run this prompt (orthogonal to session/lifecycle flags).
@@ -120,7 +121,7 @@ Flags:
 }
 
 void printHelpServe() {
-    std::cout << R"(Usage: cortex-mk3 serve [flags]
+    std::cout << R"(Usage: leviathan serve [flags]
 
 Flags:
   --host <addr>     Bind address (default: 0.0.0.0)
@@ -132,12 +133,12 @@ Flags:
 }
 
 void printHelpList() {
-    std::cout << "Usage: cortex-mk3 list [flags]\n\nFlags:\n";
+    std::cout << "Usage: leviathan list [flags]\n\nFlags:\n";
     std::cout << scopeHelpText(ScopeList);
 }
 
 void printHelpConfig() {
-    std::cout << R"(Usage: cortex-mk3 config [flags]
+    std::cout << R"(Usage: leviathan config [flags]
 
 Flags:
   --show             Show current configuration
@@ -153,7 +154,7 @@ static std::string defaultConfigPath() {
     const char* home = getenv("HOME");
     if (!home)
         return "";
-    return std::string(home) + "/.config/cortex-mk3/config";
+    return std::string(home) + "/.config/leviathan/config";
 }
 
 static std::map<std::string, std::string> loadConfigFile(const std::string& path) {
@@ -184,7 +185,7 @@ static std::map<std::string, std::string> loadConfigFile(const std::string& path
 static void saveConfigFile(const std::string& path, const std::map<std::string, std::string>& cfg) {
     fs::create_directories(fs::path(path).parent_path());
     std::ofstream f(path);
-    f << "# Cortex MK3 Configuration\n";
+    f << "# Leviathan LEVIATHAN Configuration\n";
     for (auto& [k, v] : cfg) {
         f << k << "=" << v << "\n";
     }
@@ -208,8 +209,21 @@ static void applyConfig(CliConfig& cli, const std::map<std::string, std::string>
         cli.systemPromptPath = get("system_prompt", cli.systemPromptPath);
     if (cli.manifestDir.empty())
         cli.manifestDir = get("manifest_dir", cli.manifestDir);
+    {
+        std::string extraDirs = get("manifest_dirs", "");
+        const char* existing = std::getenv("LEVIATHAN_MANIFEST_DIRS");
+        if (!extraDirs.empty() && (!existing || !existing[0]))
+            setenv("LEVIATHAN_MANIFEST_DIRS", extraDirs.c_str(), 1);
+    }
+    if (cli.maxCostUsd <= 0.0) {
+        std::string mc = get("max_cost", "");
+        if (mc.empty()) mc = get("max_cost_usd", "");
+        if (!mc.empty()) {
+            try { cli.maxCostUsd = std::stod(mc); } catch (...) {}
+        }
+    }
     if (cli.tuiMode.empty()) {
-        const char* envTui = std::getenv("MK3_TUI");
+        const char* envTui = std::getenv("LEVIATHAN_TUI");
         cli.tuiMode = (envTui && envTui[0]) ? std::string(envTui) : get("tui", "experimental");
     }
     // Honest alias: --tui inkcell is the native inkcell App (not ReplSession).
@@ -517,7 +531,7 @@ static CliConfig parseArgs(int argc, char* argv[]) {
                 break;
 
             default:
-                std::cerr << "Try 'cortex-mk3 --help'\n";
+                std::cerr << "Try 'leviathan --help'\n";
                 exit(1);
         }
     }
@@ -706,4 +720,4 @@ static CliConfig parseArgs(int argc, char* argv[]) {
     return cli;
 }
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

@@ -3,8 +3,8 @@
 # Uses zen (free, no API key) for "mock-like" testing.
 set -euo pipefail
 
-BINARY="${BINARY:-/usr/local/bin/cortex-mk3}"
-HARNESS="${HARNESS:-/opt/cortex/harness/default.md}"
+BINARY="${BINARY:-/usr/local/bin/leviathan}"
+HARNESS="${HARNESS:-/opt/leviathan/harness/default.md}"
 PROVIDER="${PROVIDER:-zen}"
 MODEL="${MODEL:-big-pickle}"
 
@@ -71,7 +71,7 @@ run_test() {
 }
 
 echo "╔══════════════════════════════════════════╗"
-echo "║  Cortex MK3 — Harness Scenario Runner   ║"
+echo "║  Leviathan LEVIATHAN — Harness Scenario Runner   ║"
 echo "╠══════════════════════════════════════════╣"
 echo "║  binary:   $BINARY"
 echo "║  harness:  $HARNESS"

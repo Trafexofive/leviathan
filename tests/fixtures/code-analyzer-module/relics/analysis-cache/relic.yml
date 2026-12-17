@@ -2,7 +2,7 @@ kind: Relic
 version: "1.0"
 name: analysis-cache
 summary: "Persistent cache for incremental code analysis results"
-author: "CORTEX_STD_LIB"
+author: "LEVIATHAN_STD_LIB"
 state: "experimental"
 mode: builtin
 

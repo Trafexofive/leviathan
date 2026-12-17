@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Session Manager Implementation
+// agent-lib-LEVIATHAN — Session Manager Implementation
 // =============================================================================
 
 #include "manager.hpp"
@@ -13,7 +13,7 @@
 
 #include "../utils/json_io.hpp"
 
-namespace cortex::mk3::session {
+namespace leviathan::session {
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 static std::string nowISO() {
@@ -194,7 +194,7 @@ void SessionManager::save(const Session& s, bool pretty) const {
     }
     std::string path = sessionPath(s.id);
     std::ofstream f(path + ".tmp");
-    f << cortex::mk3::json::stringify(root, pretty);
+    f << leviathan::json::stringify(root, pretty);
     f.close();
     std::filesystem::rename(path + ".tmp", path);
 }
@@ -308,6 +308,11 @@ std::vector<SessionManager::SessionInfo> SessionManager::list(bool includeCwdLeg
                     root["metadata"]["name"].isString()) {
                     info.title = root["metadata"]["name"].asString();
                 }
+                if (root.isMember("metadata") && root["metadata"].isObject() &&
+                    root["metadata"].isMember("description") &&
+                    root["metadata"]["description"].isString()) {
+                    info.description = root["metadata"]["description"].asString();
+                }
                 if (info.title.empty() && root.isMember("records") &&
                     root["records"].isArray()) {
                     for (const auto& rv : root["records"]) {
@@ -365,7 +370,7 @@ bool SessionManager::exportToFile(const std::string& id, const std::string& path
     if (s.records.empty() && s.id.empty())
         return false;
     Json::Value root;
-    root["format"] = "cortex-session-portable";
+    root["format"] = "leviathan-session-portable";
     root["version"] = "1.0";
     root["id"] = s.id;
     root["agent"] = s.agentName;
@@ -385,7 +390,7 @@ bool SessionManager::exportToFile(const std::string& id, const std::string& path
     root["messages"] = msgs;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path());
     std::ofstream f(path);
-    f << cortex::mk3::json::stringify(root, /*pretty=*/true);
+    f << leviathan::json::stringify(root, /*pretty=*/true);
     return true;
 }
 
@@ -468,4 +473,4 @@ std::vector<std::string> SessionManager::exportLegacyHistory(
     return h;
 }
 
-}  // namespace cortex::mk3::session
+}  // namespace leviathan::session

@@ -27,7 +27,7 @@
 #include "src/ui/model/inkcell_app_model.hpp"
 #include "src/ui/model/workflow_runner.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 inline int runInkcellShell(const InkcellAppConfig &cfg, Agent &agent) {
     AgentBridge bridge;
@@ -115,9 +115,9 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
     model->setRootAgent(slot->ptr());
     initializeChatModel(model, cfg);
     // Re-assert dev dumps for the live agent (CLI already may have set this).
-    if (std::getenv("CORTEX_DEV_MODE") &&
-        std::string(std::getenv("CORTEX_DEV_MODE")) != "0" &&
-        std::string(std::getenv("CORTEX_DEV_MODE")) != "false") {
+    if (std::getenv("LEVIATHAN_DEV_MODE") &&
+        std::string(std::getenv("LEVIATHAN_DEV_MODE")) != "0" &&
+        std::string(std::getenv("LEVIATHAN_DEV_MODE")) != "false") {
         agent.setDevMode(true);
     }
     agent.setAskToolHandler([&bridge](const Json::Value &params) {
@@ -423,4 +423,4 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
     flushGuard.finish(model);
     return rc;
 }
-} // namespace cortex::mk3::ui
+} // namespace leviathan::ui

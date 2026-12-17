@@ -10,7 +10,7 @@
 #include "src/ui/model/inkcell_app_model.hpp"
 #include "src/utils/process.hpp"
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 inline std::string trimTrailingWs(std::string s) {
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\n' ||
@@ -21,7 +21,7 @@ inline std::string trimTrailingWs(std::string s) {
 
 inline std::string trimSubmit(std::string s) { return trimTrailingWs(std::move(s)); }
 
-inline bool runBangCommand(::cortex::mk3::ui::ShellModel& model, const std::string& raw) {
+inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string& raw) {
     std::string text = trimSubmit(raw);
     if (text.empty() || text[0] != '!') return false;
     bool insert = text.size() >= 2 && text[1] == '!';
@@ -67,7 +67,7 @@ inline bool runBangCommand(::cortex::mk3::ui::ShellModel& model, const std::stri
     return true;
 }
 
-inline bool completeAtPath(::cortex::mk3::ui::ShellModel& model, bool reverse) {
+inline bool completeAtPath(::leviathan::ui::ShellModel& model, bool reverse) {
     const std::string& v = model.composer.value;
     int cur = std::max(0, std::min(model.composer.cursor, static_cast<int>(v.size())));
     int at = -1;
@@ -130,4 +130,4 @@ inline bool completeAtPath(::cortex::mk3::ui::ShellModel& model, bool reverse) {
     return true;
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

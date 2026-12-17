@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Reliquary: unified relic registry
+// agent-lib-LEVIATHAN — Reliquary: unified relic registry
 //
 // A Reliquary is a single dispatch surface for all relic backends:
 //   - In-process relics (C++ Relic subclasses, e.g. session journal)
@@ -23,7 +23,7 @@
 #include "docker_relic.hpp"
 #include "relic.hpp"
 
-namespace cortex::mk3::relics {
+namespace leviathan::relics {
 
 // ── Reliquary — singleton registry of all Relic instances ──
 class Reliquary {
@@ -121,4 +121,4 @@ class Reliquary {
     std::vector<RelicPtr> relics_;
 };
 
-}  // namespace cortex::mk3::relics
+}  // namespace leviathan::relics

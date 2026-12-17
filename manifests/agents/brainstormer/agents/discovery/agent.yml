@@ -8,8 +8,8 @@ tags: [sub-agent, nested, discovery, research, recon, web]
 
 cognitive_engine:
   primary:
-    provider: opencode
-    model: deepseek-v4-flash-free
+    provider: opencode-go
+    model: subq-savant-1.4-free
     parameters:
       temperature: 0.55
       max_tokens: 24576

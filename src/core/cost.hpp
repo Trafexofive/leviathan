@@ -1,0 +1,67 @@
+#pragma once
+// Hybrid spend/cost model for chat footer + money cap.
+//
+// Pricing is per 1M tokens. Providers on a flat subscription / free tier
+// (opencode-go, local ollama/llamacpp, *-free/:free models) have zero marginal
+// cost -> cost stays $0 but token counters still track usage (quota hybrid).
+namespace leviathan {
+
+struct ModelPricing {
+    double inputPerM = 0.0;
+    double outputPerM = 0.0;
+    double cachedPerM = 0.0;
+    bool known = false;  // true when metered per-token pricing is known
+};
+
+inline ModelPricing pricingFor(const std::string& provider, const std::string& model) {
+    auto contains = [&](const char* s) {
+        return model.find(s) != std::string::npos;
+    };
+    // Flat subscription / free / local routes: marginal cost 0, tokens tracked.
+    if (provider == "opencode-go" || provider == "ollama" || provider == "llamacpp")
+        return {};
+    if (contains(":free") || contains("-free")) return {};
+    // Metered models (values mirror pi models.json, $/1M tokens).
+    if (contains("deepseek-v4-pro")) return {1.74, 3.48, 0.145, true};
+    if (contains("deepseek-v4-flash")) return {0.14, 0.28, 0.028, true};
+    return {};
+}
+
+inline double estimateCostUsd(const std::string& provider, const std::string& model,
+                              long long promptTokens, long long completionTokens,
+                              long long cachedTokens) {
+    ModelPricing p = pricingFor(provider, model);
+    if (!p.known) return 0.0;
+    long long cached = std::max(0LL, std::min(cachedTokens, promptTokens));
+    long long fresh = std::max(0LL, promptTokens - cached);
+    return (static_cast<double>(fresh) * p.inputPerM +
+            static_cast<double>(cached) * p.cachedPerM +
+            static_cast<double>(completionTokens) * p.outputPerM) /
+           1000000.0;
+}
+
+inline std::string formatUsd(double usd) {
+    char buf[40];
+    if (usd < 0.0) usd = 0.0;
+    if (usd >= 100.0)
+        std::snprintf(buf, sizeof(buf), "$%.2f", usd);
+    else if (usd >= 1.0)
+        std::snprintf(buf, sizeof(buf), "$%.3f", usd);
+    else
+        std::snprintf(buf, sizeof(buf), "$%.4f", usd);
+    return buf;
+}
+
+inline std::string formatTokensShort(long long n) {
+    if (n < 0) n = 0;
+    char buf[32];
+    if (n < 1000)
+        std::snprintf(buf, sizeof(buf), "%lld", n);
+    else if (n < 1000000)
+        std::snprintf(buf, sizeof(buf), "%.1fk", static_cast<double>(n) / 1000.0);
+    else
+        std::snprintf(buf, sizeof(buf), "%.2fM", static_cast<double>(n) / 1000000.0);
+    return buf;
+}
+
+}  // namespace leviathan

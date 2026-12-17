@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Built-in feed pollers
+// agent-lib-LEVIATHAN — Built-in feed pollers
 // =============================================================================
 
 #include "feed_engine.hpp"
@@ -17,7 +17,7 @@
 #include <sstream>
 #include <string>
 
-namespace cortex::mk3::feeds {
+namespace leviathan::feeds {
 
 FeedResult pollSystemClock() {
     auto now = std::chrono::system_clock::now();
@@ -189,4 +189,4 @@ void registerFeeds() {
                             });
 }
 
-}  // namespace cortex::mk3::feeds
+}  // namespace leviathan::feeds

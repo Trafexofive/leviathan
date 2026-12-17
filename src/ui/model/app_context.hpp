@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 enum class AppView {
     Welcome,
@@ -148,4 +148,4 @@ inline std::string globalStatusLine(const UiContext& ctx) {
     return out;
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

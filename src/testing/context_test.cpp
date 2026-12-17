@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Context manager tests (context_pin / peek / unpin)
+// agent-lib-LEVIATHAN — Context manager tests (context_pin / peek / unpin)
 //
 // Verifies the round trip:
 //   - pin a file → it appears in Agent::contextSnapshot().pinned
@@ -23,7 +23,7 @@
 #include "src/core/agent.hpp"
 #include "src/providers/factory.hpp"
 
-using namespace cortex::mk3;
+using namespace leviathan;
 namespace fs = std::filesystem;
 
 static int passed = 0, failed = 0;
@@ -206,7 +206,7 @@ void test_state_checkpoint_roundtrips_context() {
     CHECK(snap["peeking"].size() == 1, "peeking restored");
     CHECK(snap["peeking"][0]["cycles_remaining"].asInt() == 3, "peek cycles restored");
 
-    fs::remove(fs::path(std::getenv("HOME") ?: "/tmp") / ".cortex" / "state" / (session + ".json"));
+    fs::remove(fs::path(std::getenv("HOME") ?: "/tmp") / ".leviathan" / "state" / (session + ".json"));
     PASS();
 }
 
@@ -232,7 +232,7 @@ void test_state_checkpoint_roundtrips_subagent_context() {
     auto snap = restoredChild->contextSnapshot();
     CHECK(snap["pinned"].size() == 1, "sub-agent pinned context restored");
 
-    fs::remove(fs::path(std::getenv("HOME") ?: "/tmp") / ".cortex" / "state" / (session + ".json"));
+    fs::remove(fs::path(std::getenv("HOME") ?: "/tmp") / ".leviathan" / "state" / (session + ".json"));
     PASS();
 }
 
@@ -287,10 +287,10 @@ void test_missing_file() {
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
-    std::cout << "║   MK3 Context Manager Tests              ║\n";
+    std::cout << "║   LEVIATHAN Context Manager Tests              ║\n";
     std::cout << "╚══════════════════════════════════════════╝\n\n";
 
-    g_tmpDir = fs::temp_directory_path() / ("cortex-ctx-test-" + std::to_string(::getpid()));
+    g_tmpDir = fs::temp_directory_path() / ("leviathan-ctx-test-" + std::to_string(::getpid()));
     fs::create_directories(g_tmpDir);
 
     ::setenv("HOME", g_tmpDir.string().c_str(), 1);

@@ -10,7 +10,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CASES="$ROOT/evals/cases.json"
-BIN="$ROOT/cortex-mk3"
+BIN="$ROOT/leviathan"
 ONLY="${1:-}"
 
 command -v jq >/dev/null || { echo "eval: jq is required" >&2; exit 2; }

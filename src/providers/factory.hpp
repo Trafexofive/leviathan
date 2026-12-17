@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Provider Factory
+// agent-lib-LEVIATHAN — Provider Factory
 // Decoupled provider creation — no module should import provider headers directly.
 // =============================================================================
 
@@ -10,7 +10,7 @@
 #include "../core/provider.hpp"
 #include "generic_openai.hpp"
 
-namespace cortex::mk3::providers {
+namespace leviathan::providers {
 
 inline std::shared_ptr<ILlmProvider> createProvider(const std::string& name,
                                                     const std::string& overrideModel = "") {
@@ -32,6 +32,8 @@ inline std::shared_ptr<ILlmProvider> createProvider(const std::string& name,
         cfg = togetherConfig();
     else if (name == "opencode-go")
         cfg = opencodeGoConfig();
+    else if (name == "subq")
+        cfg = subqConfig();
     else if (name == "opencode")
         cfg = zenConfig();  // opencode = zen (free tier)
     else if (name == "fireworks")
@@ -64,8 +66,8 @@ inline std::shared_ptr<ILlmProvider> createProvider(const std::string& name,
 inline std::vector<std::string> availableProviders() {
     return {"deepseek",     "openrouter",     "xai",       "x-ai",     "xai-auth",    "grok",
             "openai-codex", "codex-provider", "groq",      "zen",      "opencode-go", "opencode",
-            "together",     "fireworks",      "sambanova", "cerebras", "hyperbolic",  "llm7",
-            "nvidia",       "ollama",      "ollama-cloud", "llamacpp"};
+            "subq",         "together",       "fireworks", "sambanova", "cerebras",   "hyperbolic",
+            "llm7",         "nvidia",         "ollama",    "ollama-cloud", "llamacpp"};
 }
 
 inline std::string defaultProviderModel(const std::string& name) {
@@ -85,6 +87,8 @@ inline std::string defaultProviderModel(const std::string& name) {
         return "meta-llama/Llama-3.3-70B-Instruct-Turbo";
     if (name == "opencode-go")
         return "deepseek-v4.1-flash";
+    if (name == "subq")
+        return "subq-savant-1.4";
     if (name == "fireworks")
         return "accounts/fireworks/models/llama-v3p1-70b-instruct";
     if (name == "sambanova")
@@ -106,4 +110,4 @@ inline std::string defaultProviderModel(const std::string& name) {
     return "";
 }
 
-}  // namespace cortex::mk3::providers
+}  // namespace leviathan::providers

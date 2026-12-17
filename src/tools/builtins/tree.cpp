@@ -15,7 +15,7 @@
 
 namespace fs = std::filesystem;
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 static bool globMatch(const std::string& name, const std::string& rel,
                       const std::vector<std::string>& patterns) {
@@ -257,4 +257,4 @@ std::string treeStreaming(const Json::Value& p,
     return jsonStr(r);
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

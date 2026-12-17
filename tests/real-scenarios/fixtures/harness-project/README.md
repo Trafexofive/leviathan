@@ -1,4 +1,4 @@
-# Cortex-Prime MK3 — Agent Runtime
+# Leviathan-Prime LEVIATHAN — Agent Runtime
 
 Production-grade AI agent runtime with native DeepSeek inference, sandboxed Docker execution,
 streaming XML protocol, and a standard library of tools, feeds, and relics.
@@ -6,11 +6,11 @@ streaming XML protocol, and a standard library of tools, feeds, and relics.
 ## Quickstart
 
 ```bash
-make cortex-mk3
-./cortex-mk3 --model deepseek-chat                    # interactive
-./cortex-mk3 --prompt "list files"                    # one-shot
-./cortex-mk3 --raw --prompt "list files"              # raw XML output
-./cortex-mk3 --verbose --prompt "what time is it"     # full debug
+make leviathan
+./leviathan --model deepseek-chat                    # interactive
+./leviathan --prompt "list files"                    # one-shot
+./leviathan --raw --prompt "list files"              # raw XML output
+./leviathan --verbose --prompt "what time is it"     # full debug
 ./tests/sandbox/run.sh assistant                       # Docker sandbox test
 ```
 
@@ -90,7 +90,7 @@ No built-in relics are promoted to stdlib. Runtime checkpointing belongs in the 
 ## CLI
 
 ```
-Usage: cortex-mk3 [options]
+Usage: leviathan [options]
 
   -p, --prompt <text>     One-shot prompt
   -m, --manifest <path>   Agent manifest YAML
@@ -117,7 +117,7 @@ make tune-prompt SUITE=assistant   # prompt tuning harness
 ./tests/sandbox/run.sh assistant   # Docker sandbox test
 ```
 
-## MK3 vs MK2
+## LEVIATHAN vs MK2
 
 - Compiled C++ (was Python) — sub-ms parser, zero Python overhead
 - Streaming parser — tokens processed as they arrive

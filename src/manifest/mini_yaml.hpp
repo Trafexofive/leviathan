@@ -8,8 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex {
-namespace mk3 {
+namespace leviathan {
 
 class ManifestYaml {
    public:
@@ -363,5 +362,4 @@ class ManifestYaml {
     }
 };
 
-}  // namespace mk3
-}  // namespace cortex
+}  // namespace leviathan

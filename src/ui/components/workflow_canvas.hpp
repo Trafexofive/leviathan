@@ -16,10 +16,10 @@
 #include "inkcell/text.hpp"
 #include "src/ui/components/workflow_rail.hpp"
 #include "src/ui/model/workflow_run_model.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 #include "src/workflows/workflow.hpp"
 
-namespace cortex::mk3::ui::components {
+namespace leviathan::ui::components {
 
 constexpr float kCanvasMinZoom = 0.4f;
 constexpr float kCanvasMaxZoom = 2.5f;
@@ -624,4 +624,4 @@ inline int hitTestNode(const CanvasGraph& g, const CanvasCamera& cam, int screen
     return -1;
 }
 
-}  // namespace cortex::mk3::ui::components
+}  // namespace leviathan::ui::components

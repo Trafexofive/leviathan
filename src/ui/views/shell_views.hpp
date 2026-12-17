@@ -7,14 +7,14 @@
 #include "src/ui/layout/sbtui_layout.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
 
-namespace cortex::mk3::ui::views {
+namespace leviathan::ui::views {
 
 inline void topbar(inkcell::Surface& surface, const InkcellAppConfig& cfg, const ShellModel& model,
                    const std::string& page_name) {
     using namespace inkcell;
     Rect p = layout::page(surface);
-    surface.text({p.x, p.y}, "CORTEX MK3", theme::cyan());
-    surface.text({p.x, p.y + 1}, "sovereign protocol-native agent control plane", theme::dim());
+    surface.text({p.x, p.y}, "LEVIATHAN", theme::cyan());
+    surface.text({p.x, p.y + 1}, "uncompacted agent harness", theme::dim());
 
     std::string mode = "mode: " + page_name;
     surface.text({std::max(p.x, p.right() - static_cast<int>(mode.size())), p.y}, mode, theme::bright());
@@ -86,4 +86,4 @@ inline void metric(inkcell::Surface& surface, inkcell::Rect r, const std::string
     surface.text({r.x + 1, r.y + 2}, inkcell::text::truncate(value, r.w - 2), st);
 }
 
-}  // namespace cortex::mk3::ui::views
+}  // namespace leviathan::ui::views

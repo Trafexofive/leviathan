@@ -21,7 +21,7 @@
 #include <thread>
 #include <unordered_set>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 workflows::WorkflowResult Agent::handleWorkflowDelegate(
     AgentContext &ctx, const std::string &workflowName, const Json::Value &params) {
@@ -289,4 +289,4 @@ workflows::WorkflowResult Agent::handleWorkflowDelegate(
                                                          params);
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

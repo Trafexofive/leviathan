@@ -12,6 +12,8 @@
 #include "src/providers/factory.hpp"
 #include "src/session/controller.hpp"
 #include "src/session/manager.hpp"
+#include "src/manifest/agent_catalog.hpp"
+#include "src/core/cost.hpp"
 #include "src/ui/chat/block_reader.hpp"
 #include "src/ui/chat/chat_commands.hpp"
 #include "src/ui/chat/chat_io.hpp"
@@ -20,8 +22,9 @@
 #include "src/ui/chat/composer_extras.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/model/ui_prefs.hpp"
+#include "src/ui/gfx/field_raster.hpp"
 
-namespace cortex::mk3::ui::scenes {
+namespace leviathan::ui::scenes {
 
 class AgentScene final : public BaseScene {
    public:
@@ -127,6 +130,10 @@ class AgentScene final : public BaseScene {
         // drill-back. Esc only dismisses overlays / toggles focus rungs.
         // Navigation: `m` → main, Backspace/h → goBack (when not typing).
         if (event.code == KeyCode::Escape) {
+            if (!model_->tabMatches.empty()) {
+                model_->clearTabCompletion();
+                return true;
+            }
             if (model_->blockVisualMode != ShellModel::BlockVisualMode::None) {
                 model_->blockVisualMode = ShellModel::BlockVisualMode::None;
                 return true;  // keep selection; Esc again follows the ladder
@@ -281,7 +288,7 @@ class AgentScene final : public BaseScene {
             if (event.code == KeyCode::Character && event.ch == 'y' && !event.ctrl()) {
                 if (ab.cursor >= 0 && ab.cursor < (int)ab.items.size()) {
                     auto copied = chat::copyText(
-                        ab.items[static_cast<size_t>(ab.cursor)].path, "/tmp/mk3-yank.txt");
+                        ab.items[static_cast<size_t>(ab.cursor)].path, "/tmp/leviathan-yank.txt");
                     chat::Notification n;
                     n.id = "artifacts";
                     n.source = "artifacts";
@@ -479,7 +486,7 @@ class AgentScene final : public BaseScene {
                 // Double-y (yy) yanks whole body when not in visual — use Y for whole.
                 if (event.ch == 'Y' && br.visual == chat::ReaderVisual::None)
                     yank = br.body;
-                auto copied = chat::copyText(yank, "/tmp/mk3-yank.txt");
+                auto copied = chat::copyText(yank, "/tmp/leviathan-yank.txt");
                 chat::Notification n;
                 n.id = "yank";
                 n.source = "reader";
@@ -668,6 +675,12 @@ class AgentScene final : public BaseScene {
         //   Ctrl-J/K  → fine transcript scroll ±1 (history + composer)
         //   ↑/↓       → fine transcript scroll ±1 (history focus)
         if (event.code == KeyCode::Character && event.ctrl()) {
+            // Completion dropdown open: ctrl-j/k traverse rows (down/up).
+            if (model_->composer.focused && !model_->tabMatches.empty() &&
+                (event.ch == 'j' || event.ch == 'J' || event.ch == 'k' || event.ch == 'K')) {
+                cycleCompletion((event.ch == 'j' || event.ch == 'J') ? 1 : -1);
+                return true;
+            }
             if (event.ch == 't' || event.ch == 'T') {
                 model_->showThoughts = !model_->showThoughts;
                 model_->markProjFull();
@@ -775,6 +788,7 @@ class AgentScene final : public BaseScene {
             }
             if (event.code == KeyCode::Character && event.ch == '?') {
                 model_->helpVisible = true;
+                model_->helpOpenedAtMs = model::DashboardState::nowMs();
                 model_->openModalFocus("help");
                 return true;
             }
@@ -854,7 +868,7 @@ class AgentScene final : public BaseScene {
                     n.severity = "info";
                     n.title = "nothing to yank";
                 } else {
-                    auto copied = chat::copyText(body, "/tmp/mk3-yank.txt");
+                    auto copied = chat::copyText(body, "/tmp/leviathan-yank.txt");
                     n.severity = copied.copied ? "info" : "warn";
                     n.title = copied.copied
                                   ? ("yanked " + std::to_string(body.size()) + "B")
@@ -971,6 +985,7 @@ class AgentScene final : public BaseScene {
             if (event.code == KeyCode::Character && !event.ctrl() && !event.alt()) {
                 model_->focusComposer();
                 model_->composer.handle_key(event);
+                refreshLiveCompletion();
                 return true;
             }
             return false;
@@ -1089,20 +1104,20 @@ class AgentScene final : public BaseScene {
             }
             return ok;
         }
+        // Ctrl-U in the composer clears the whole draft (readline kill-line
+        // semantics differ per line in TextArea; operator expects clear).
+        if (model_->composer.focused && event.code == KeyCode::Character &&
+            event.ctrl() && (event.ch == 'u' || event.ch == 'U')) {
+            model_->composer.value.clear();
+            model_->composer.cursor = 0;
+            model_->composer.scroll_row = 0;
+            model_->clearTabCompletion();
+            return true;
+        }
         if (model_->composer.handle_key(event)) {
-            // Live slash menu: typing '/' opens filtered candidates (pi-style);
-            // leaving the command token closes it.
-            const std::string& v = model_->composer.value;
-            if (!v.empty() && v[0] == '/' &&
-                (v.find(' ') == std::string::npos ||
-                 model_->composer.cursor <= static_cast<int>(v.find(' ')))) {
-                std::string prefix = v.substr(0, v.find(' '));
-                model_->tabMatches = chat::completeChatCommand(prefix, slashDevMode());
-                model_->tabStem = prefix;
-                model_->tabMatchIndex = model_->tabMatches.empty() ? -1 : 0;
-            } else if (!model_->tabMatches.empty()) {
-                model_->clearTabCompletion();
-            }
+            // Live slash + arg menu: typing '/' opens filtered command rows;
+            // after the command token it completes args (history + hints).
+            refreshLiveCompletion();
             return true;
         }
         return false;
@@ -1214,7 +1229,7 @@ class AgentScene final : public BaseScene {
         // Keep composer scroll so the cursor line stays visible in the box.
         {
             const int promptH = chat::promptBoxHeight(vm, p.w);
-            model_->composer.ensure_cursor_visible(promptH);
+            model_->composer.ensure_cursor_visible(std::max(1, promptH - 2));  // two rule rows
             vm.inputScrollRow = model_->composer.scroll_row;
         }
         // Classification/palette keys off the assistant label text. In a nested
@@ -1229,6 +1244,8 @@ class AgentScene final : public BaseScene {
         vm.scopeName = model_->atRoot() ? std::string() : model_->agentPath.back();
         // Transient readline completion listing — chrome only, never history.
         vm.completionMenu = model_->tabMatches;
+        vm.completionDescriptions = model_->tabDescriptions;
+        vm.completionKinds = model_->tabKinds;
         vm.completionSelected = model_->tabMatchIndex;
         // No keybind hint spam on the status bar — help overlay owns that.
         vm.hint.clear();
@@ -1304,8 +1321,6 @@ class AgentScene final : public BaseScene {
             foot.compactProfile = c.compaction.profile;
             foot.tailCap = c.effectiveHistoryCap();
             foot.tailEvery = c.effectiveTailEveryTurns();
-            foot.trimArmTokens = c.trim.triggerContextTokens;
-            foot.compactArmTokens = c.compaction.triggerContextTokens;
             {
                 int win = 0;
                 if (c.trim.modelContextTokens > 0) win = c.trim.modelContextTokens;
@@ -1313,14 +1328,24 @@ class AgentScene final : public BaseScene {
                     win = c.compaction.modelContextTokens;
                 if (win > 0) foot.ctxMaxTokens = win;
             }
+            auto armTokens = [&](int tokens, double pct) -> int {
+                if (tokens > 0) return tokens;
+                if (pct > 0.0 && foot.ctxMaxTokens > 0)
+                    return static_cast<int>(pct * static_cast<double>(foot.ctxMaxTokens));
+                return 0;
+            };
+            foot.trimArmTokens = armTokens(c.trim.triggerContextTokens, c.trim.triggerContextPct);
+            foot.compactArmTokens =
+                armTokens(c.compaction.triggerContextTokens, c.compaction.triggerContextPct);
             // Arm the nearest live trigger (trim first — it fires first).
-            if (c.trim.filterEnabled && c.trim.triggerContextTokens > 0)
-                foot.ctxCompactAt = c.trim.triggerContextTokens;
-            else if (c.compaction.triggerContextTokens > 0)
-                foot.ctxCompactAt = c.compaction.triggerContextTokens;
-            else if (c.trim.triggerContextTokens > 0)
-                foot.ctxCompactAt = c.trim.triggerContextTokens;
+            if (c.trim.filterEnabled && foot.trimArmTokens > 0)
+                foot.ctxCompactAt = foot.trimArmTokens;
+            else if (foot.compactArmTokens > 0)
+                foot.ctxCompactAt = foot.compactArmTokens;
             foot.iterMax = c.iterationCap;
+            foot.costUsd = live->sessionCostUsd();
+            foot.maxCostUsd = live->maxCostUsd();
+            foot.totalTokens = live->sessionTotalTokens();
             foot.stallTimeoutSec = c.streamStallTimeoutSec > 0
                                        ? c.streamStallTimeoutSec
                                        : 45;
@@ -1586,7 +1611,7 @@ class AgentScene final : public BaseScene {
         const int promptH = chat::promptBoxHeight(vm, p.w);
         const int footerH = chat::chatFooterReserve(&foot, p.h, promptH, menuH);
         model_->transcriptView.viewport_h =
-            std::max(1, p.h - footerH - promptH - menuH);
+            std::max(1, p.h - footerH - promptH - menuH);  // prompt borders live in promptH
         // Keep scroll math in DISPLAY space (wrap total), not source-line count.
         if (model_->transcriptWrapCache.totalDisplayLines > 0)
             model_->transcriptView.content_h = model_->transcriptWrapCache.totalDisplayLines;
@@ -1602,8 +1627,15 @@ class AgentScene final : public BaseScene {
         if (model_->askActive)
             chat::drawAskDialog(surface, p, model_->askDialog, model_->askInput.value,
                                 model_->askMultiSelected);
-        else if (model_->helpVisible)
-            chat::drawHelpOverlay(surface, p);
+        else if (model_->helpVisible) {
+            const int64_t elapsed =
+                model_->helpOpenedAtMs > 0
+                    ? (model::DashboardState::nowMs() - model_->helpOpenedAtMs)
+                    : int64_t{100000};
+            const TimelineRow* selRow = model_->timelineFocus ? model_->selectedRow() : nullptr;
+            chat::drawHelpOverlay(surface, p, currentHelpRegistry(),
+                                  selRow ? "HELP · BLOCK" : "HELP", elapsed);
+        }
         // Palette above help/ask chrome
         components::drawCmdPalette(surface, p, model_->cmdPalette);
         // Block reader on top of everything except (none) — full-page read mode.
@@ -1613,6 +1645,21 @@ class AgentScene final : public BaseScene {
             chat::drawArtifactBrowser(surface, p, model_->artifactBrowser);
         if (model_->contextCanvas.open)
             chat::drawContextCanvas(surface, p, model_->contextCanvas);
+    }
+
+    void handleModelsCommand(const std::string& providerArg) {
+        std::vector<std::string> lines;
+        const std::string want = chat::trimCommandText(providerArg);
+        bool any = false;
+        for (const auto& p : providers::availableProviders()) {
+            if (!want.empty() && p != want) continue;
+            const std::string dm = providers::defaultProviderModel(p);
+            lines.push_back(p + "  default " + (dm.empty() ? std::string("?") : dm));
+            any = true;
+        }
+        if (!any)
+            lines.push_back("unknown provider: " + want + " — try /models");
+        model_->appendNotice("models", lines);
     }
 
     void handleModelCommand(const std::string& spec) {
@@ -1866,7 +1913,7 @@ class AgentScene final : public BaseScene {
     bool slashDevMode() const {
         if (model_->uiDevMode) return true;
         if (model_->rootAgent && model_->rootAgent->devMode()) return true;
-        if (const char* e = std::getenv("CORTEX_DEV_MODE")) {
+        if (const char* e = std::getenv("LEVIATHAN_DEV_MODE")) {
             std::string v = e;
             if (!(v.empty() || v == "0" || v == "false" || v == "FALSE"))
                 return true;
@@ -1936,6 +1983,7 @@ class AgentScene final : public BaseScene {
         }
 
         chat::ChatCommandContext ctx;
+        ctx.activeSessionId = model_->activeSessionId;
         ctx.manifestPath = cfg_.manifestPath;
         ctx.harnessPath = cfg_.harnessPath;
         ctx.systemPromptPath = cfg_.systemPromptPath;
@@ -2053,7 +2101,7 @@ class AgentScene final : public BaseScene {
         }
         if (result.exportChat) {
             std::ostringstream hdr;
-            hdr << "# cortex-mk3 chat export\n"
+            hdr << "# leviathan chat export\n"
                 << "# agent=" << model_->agentName
                 << " provider=" << model_->agentProvider
                 << " model=" << model_->agentModel << "\n"
@@ -2074,7 +2122,7 @@ class AgentScene final : public BaseScene {
                 std::string dir = model_->rootAgent->lastDevDumpDir();
                 model_->appendNotice(
                     "export dump",
-                    {dir.empty() ? "dump wrote (path unknown — see .cortex/dev/)"
+                    {dir.empty() ? "dump wrote (path unknown — see .leviathan/dev/)"
                                  : ("wrote " + dir +
                                     " (iterations.md raw.md history.md protocol.md)"),
                      "no agent.yml runtime.dev_mode required"});
@@ -2099,14 +2147,707 @@ class AgentScene final : public BaseScene {
         if (result.switchModel) {
             handleModelCommand(result.modelSpec);
         }
+        if (result.listModels) {
+            handleModelsCommand(result.modelsProviderArg);
+        }
+        // ── Slash command batch runtime handlers ───────────────────────
+        auto noticeLines = [&](const std::string& title,
+                               const std::vector<std::string>& lines) {
+            model_->appendNotice(title, lines);
+        };
+        auto splitLinesCapped = [&](const std::string& body, int cap) {
+            std::vector<std::string> ls = splitDisplayLines(body);
+            if (static_cast<int>(ls.size()) > cap) {
+                ls.resize(static_cast<size_t>(cap));
+                ls.push_back("… (truncated)");
+            }
+            return ls;
+        };
+        auto persistConfigKey = [](const std::string& key, const std::string& value) {
+            const char* xdg = std::getenv("XDG_CONFIG_HOME");
+            const char* home = std::getenv("HOME");
+            std::string dir = (xdg && xdg[0]) ? std::string(xdg) + "/leviathan"
+                                              : std::string(home && home[0] ? home : ".") +
+                                                    "/.config/leviathan";
+            std::string path = dir + "/config";
+            std::vector<std::string> lines;
+            {
+                std::ifstream in(path);
+                std::string line;
+                while (std::getline(in, line)) lines.push_back(line);
+            }
+            bool replaced = false;
+            for (auto& line : lines) {
+                if (line.rfind(key + "=", 0) == 0) {
+                    line = key + "=" + value;
+                    replaced = true;
+                }
+            }
+            if (!replaced) lines.push_back(key + "=" + value);
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+            std::ofstream out(path, std::ios::trunc);
+            if (!out) return false;
+            for (const auto& line : lines) out << line << "\n";
+            return true;
+        };
+        Agent* slashAg = model_->rootAgent;
+        if (result.showContext) {
+            std::vector<std::string> L;
+            if (!slashAg) {
+                L.push_back("no live agent");
+            } else {
+                const auto& c = slashAg->config();
+                int win = providers::providerKnownContextWindow(c.provider, c.model);
+                if (c.trim.modelContextTokens > 0) win = c.trim.modelContextTokens;
+                if (c.compaction.modelContextTokens > win)
+                    win = c.compaction.modelContextTokens;
+                L.push_back("agent     " + c.name + " · " + c.provider + "/" + c.model);
+                L.push_back("session   " + (model_->activeSessionId.empty()
+                                               ? std::string("(none)")
+                                               : model_->activeSessionId));
+                L.push_back("window    " + formatTokensShort(win) + " tok  ·  prompt ~" +
+                            formatTokensShort(slashAg->estimatedPromptTokens()) + " tok");
+                L.push_back("history   " + std::to_string(slashAg->history().size()) +
+                            " lines  ·  cap " + std::to_string(c.effectiveHistoryCap()));
+                L.push_back(std::string("trim      ") +
+                            (c.trim.filterEnabled ? "filter" : (c.trim.enabled ? "tail" : "off")) +
+                            "  ·  tail " + std::to_string(c.trim.tailCap > 0 ? c.trim.tailCap
+                                                                          : c.historyCap));
+                L.push_back(std::string("compact   ") +
+                            (c.compaction.enabled ? "on " + c.compaction.profile : "off"));
+                L.push_back("cost      " + formatUsd(slashAg->sessionCostUsd()) +
+                            (c.maxCostUsd > 0 ? " / " + formatUsd(c.maxCostUsd) : "") +
+                            "  ·  " + formatTokensShort(slashAg->sessionTotalTokens()) + " tok");
+            }
+            noticeLines("context", L);
+        }
+        if (result.compactCommand) {
+            if (!slashAg) {
+                noticeLines("compact", {"no live agent"});
+            } else if (model_->running) {
+                noticeLines("compact", {"turn live — stop first"});
+            } else {
+                std::string prof = result.compactProfile;
+                if (!prof.empty()) {
+                    if (prof != "light" && prof != "balanced" && prof != "aggressive" &&
+                        prof != "off") {
+                        noticeLines("compact", {"usage: /compact [light|balanced|aggressive|off]"});
+                        model_->rebuildViews();
+                        return true;
+                    }
+                    if (prof == "off") slashAg->setCompactionEnabled(false);
+                    else slashAg->setCompactionProfile(prof);
+                }
+                bool fired = slashAg->applyCtxEconomyInPlace(0, true, model_->activeSessionId);
+                std::string note = slashAg->lastCompactNote();
+                noticeLines("compact", {fired ? "compaction/trim pass executed" : "nothing to compact",
+                                        note.empty() ? "(no compaction note)" : note});
+            }
+        }
+        if (result.trimCommand) {
+            if (!slashAg) {
+                noticeLines("trim", {"no live agent"});
+            } else {
+                std::string arg = result.trimArg;
+                std::vector<std::string> L;
+                const auto& c = slashAg->config();
+                if (arg.empty()) {
+                    L.push_back(std::string("state     ") +
+                                (c.trim.filterEnabled ? "filter" : (c.trim.enabled ? "tail" : "off")));
+                    L.push_back("tail_cap  " + std::to_string(c.trim.tailCap > 0 ? c.trim.tailCap
+                                                                                 : c.historyCap));
+                    L.push_back("usage: /trim [on|off|filter on|off|tokens <n>]");
+                } else if (arg == "on") {
+                    slashAg->setTrimEnabled(true);
+                    L.push_back("trim enabled");
+                } else if (arg == "off") {
+                    slashAg->setTrimEnabled(false);
+                    slashAg->setTrimFilterEnabled(false);
+                    L.push_back("trim disabled");
+                } else if (arg == "filter" || arg.rfind("filter ", 0) == 0) {
+                    std::string v = arg.size() > 7 ? chat::trimCommandText(arg.substr(7)) : "on";
+                    if (v == "on" || v.empty()) {
+                        slashAg->setTrimFilterEnabled(true);
+                        L.push_back("trim filter enabled");
+                    } else if (v == "off") {
+                        slashAg->setTrimFilterEnabled(false);
+                        L.push_back("trim filter disabled");
+                    } else {
+                        L.push_back("usage: /trim filter on|off");
+                    }
+                } else if (arg.rfind("tokens ", 0) == 0) {
+                    try {
+                        int n = std::stoi(chat::trimCommandText(arg.substr(7)));
+                        if (n > 0) {
+                            slashAg->setTrimTailCap(n);
+                            L.push_back("trim tail cap → " + std::to_string(n));
+                        } else {
+                            L.push_back("tokens must be > 0");
+                        }
+                    } catch (...) {
+                        L.push_back("usage: /trim tokens <n>");
+                    }
+                } else {
+                    L.push_back("usage: /trim [on|off|filter on|off|tokens <n>]");
+                }
+                noticeLines("trim", L);
+            }
+        }
+        if (result.contextPin) {
+            if (!slashAg) {
+                noticeLines("pin", {"no live agent"});
+            } else {
+                std::string text = result.pinArg;
+                if (text.empty()) text = model_->selectedBlocksText();
+                if (text.empty()) {
+                    noticeLines("pin", {"usage: /pin <text>  (or select blocks with v/V first)"});
+                } else {
+                    Json::Value r = slashAg->contextPinText("slash-pin", text, true);
+                    if (r.get("success", false).asBool()) {
+                        noticeLines("pin", {"pinned " + std::to_string(r.get("bytes", 0).asUInt64()) +
+                                            "B · " + std::to_string(r.get("pinned_count", 0).asInt()) +
+                                            " pinned entries"});
+                    } else {
+                        noticeLines("pin", {"pin failed: " + r.get("error", "unknown").asString()});
+                    }
+                }
+            }
+        }
+        if (result.contextUnpin) {
+            if (!slashAg) {
+                noticeLines("unpin", {"no live agent"});
+            } else if (result.unpinArg.empty()) {
+                noticeLines("unpin", {"usage: /unpin <label|id>"});
+            } else {
+                Json::Value r = slashAg->contextUnpin(result.unpinArg);
+                if (r.get("success", false).asBool())
+                    noticeLines("unpin", {"unpinned " + result.unpinArg});
+                else
+                    noticeLines("unpin", {"not found: " + result.unpinArg});
+            }
+        }
+        if (result.contextPeek) {
+            if (!slashAg) {
+                noticeLines("peek", {"no live agent"});
+            } else if (result.peekArg.empty()) {
+                noticeLines("peek", {"usage: /peek <ctx://...|path>"});
+            } else {
+                Json::Value r = slashAg->contextPeek(result.peekArg, 1, true);
+                std::string body = r.get("content", r.get("output", r.get("note", ""))).asString();
+                if (body.empty()) body = r.get("error", "no content").asString();
+                noticeLines("peek", splitLinesCapped(body, 40));
+            }
+        }
+        if (result.listRefs) {
+            std::set<std::string> refs;
+            auto harvest = [&](const std::string& s) {
+                size_t at = 0;
+                while ((at = s.find("ctx://", at)) != std::string::npos) {
+                    size_t end = s.find_first_of(" \t\r\n\"'`,;)]}", at);
+                    refs.insert(s.substr(at, end == std::string::npos ? std::string::npos
+                                                                      : end - at));
+                    at += 6;
+                }
+            };
+            for (const auto& r : model_->rootRows) {
+                harvest(r.body);
+                harvest(r.title);
+            }
+            std::vector<std::string> L(refs.begin(), refs.end());
+            if (L.empty()) L.push_back("no ctx:// references in transcript");
+            noticeLines("refs", L);
+        }
+        if (result.showCost) {
+            std::vector<std::string> L;
+            if (!slashAg) {
+                L.push_back("no live agent");
+            } else {
+                const auto& c = slashAg->config();
+                L.push_back("spent      " + formatUsd(slashAg->sessionCostUsd()));
+                L.push_back("cap        " + (c.maxCostUsd > 0 ? formatUsd(c.maxCostUsd)
+                                                              : std::string("(off)")));
+                L.push_back("tokens     prompt " + formatTokensShort(slashAg->sessionPromptTokens()) +
+                            " · completion " + formatTokensShort(slashAg->sessionCompletionTokens()) +
+                            " · cached " + formatTokensShort(slashAg->sessionCachedTokens()));
+                L.push_back("engine     " + c.provider + "/" + c.model);
+            }
+            model_->appendNotice("cost", L);
+        }
+        if (result.budgetCommand) {
+            if (!slashAg) {
+                noticeLines("budget", {"no live agent"});
+            } else if (result.budgetArg.empty()) {
+                double cap = slashAg->maxCostUsd();
+                noticeLines("budget", {cap > 0 ? ("cap " + formatUsd(cap) + " · spent " +
+                                                  formatUsd(slashAg->sessionCostUsd()))
+                                               : std::string("cap off · spent " +
+                                                             formatUsd(slashAg->sessionCostUsd())),
+                                       "usage: /budget <usd>  (0 = off)"});
+            } else {
+                try {
+                    double v = std::stod(result.budgetArg);
+                    if (v < 0) v = 0;
+                    slashAg->setMaxCostUsd(v);
+                    persistConfigKey("max_cost", v > 0 ? result.budgetArg : "0");
+                    noticeLines("budget", {v > 0 ? ("cap set " + formatUsd(v) + " (session + config)")
+                                                 : std::string("cap off (session + config)")});
+                } catch (...) {
+                    noticeLines("budget", {"usage: /budget <usd>"});
+                }
+            }
+        }
+        if (result.cwdCommand) {
+            std::error_code ec;
+            if (result.cwdArg.empty()) {
+                noticeLines("cwd", {std::filesystem::current_path(ec).string()});
+            } else {
+                std::string p = result.cwdArg;
+                if (p == "~" || p.rfind("~/", 0) == 0) {
+                    const char* home = std::getenv("HOME");
+                    p = std::string(home ? home : "") + p.substr(1);
+                }
+                std::filesystem::path np(p);
+                if (!std::filesystem::is_directory(np, ec)) {
+                    noticeLines("cwd", {"not a directory: " + p});
+                } else {
+                    std::filesystem::current_path(np, ec);
+                    if (ec) {
+                        noticeLines("cwd", {"chdir failed: " + ec.message()});
+                    } else {
+                        model_->sessionCwd = std::filesystem::current_path().string();
+                        noticeLines("cwd", {"cwd → " + model_->sessionCwd});
+                    }
+                }
+            }
+        }
+        if (result.attachFile) {
+            if (result.attachArg.empty()) {
+                noticeLines("attach", {"usage: /attach <file>"});
+            } else {
+                std::string p = result.attachArg;
+                if (p == "~" || p.rfind("~/", 0) == 0) {
+                    const char* home = std::getenv("HOME");
+                    p = std::string(home ? home : "") + p.substr(1);
+                }
+                std::ifstream in(p, std::ios::binary);
+                if (!in) {
+                    noticeLines("attach", {"cannot read: " + p});
+                } else {
+                    std::ostringstream ss;
+                    ss << in.rdbuf();
+                    std::string body = ss.str();
+                    if (body.size() > 262144) body = body.substr(0, 262144) + "\n… (truncated)";
+                    std::string block = "File: " + p + "\n```\n" + body + "\n```\n";
+                    if (model_->composer.value.empty()) model_->composer.value = block;
+                    else model_->composer.value += "\n" + block;
+                    model_->composer.cursor =
+                        static_cast<int>(model_->composer.value.size());
+                    model_->focusComposer();
+                    noticeLines("attach", {"staged " + std::to_string(body.size()) + "B in composer"});
+                }
+            }
+        }
+        if (result.askSubmit) {
+            std::string ctxText = model_->pendingAskContext;
+            if (ctxText.empty()) ctxText = model_->selectedBlocksText();
+            std::string q = result.askArg;
+            if (q.empty() && ctxText.empty()) {
+                noticeLines("ask", {"usage: /ask <question>  (select blocks with v/V to attach context)"});
+            } else {
+                std::string prompt = "Answer the question using the selected context.\n\n";
+                if (!ctxText.empty())
+                    prompt += "<selected_context>\n" + ctxText + "\n</selected_context>\n\n";
+                prompt += "Question: " +
+                          (q.empty() ? std::string("Explain the selected context and highlight what matters.")
+                                     : q);
+                model_->pendingAskContext.clear();
+                model_->selectedBlocks.clear();
+                model_->composer.value = prompt;
+                model_->composer.cursor = static_cast<int>(prompt.size());
+                model_->submitComposer();
+            }
+        }
+        if (result.summarizeCommand) {
+            std::string text = model_->selectedBlocksText();
+            if (text.empty()) text = model_->lastResponseBody();
+            if (text.empty()) {
+                noticeLines("summarize", {"nothing to summarize — select a block first"});
+            } else {
+                std::string prompt = "Summarize the following";
+                if (!result.summarizeArg.empty()) prompt += " (" + result.summarizeArg + ")";
+                prompt += ":\n\n" + text + "\n";
+                model_->composer.value = prompt;
+                model_->composer.cursor = static_cast<int>(prompt.size());
+                model_->focusComposer();
+                noticeLines("summarize", {"staged in composer — Enter to send"});
+            }
+        }
+        if (result.switchProvider) {
+            if (result.providerArg.empty()) {
+                handleModelsCommand("");
+            } else {
+                std::string prov = result.providerArg;
+                std::string spec = prov;
+                if (prov.find('/') == std::string::npos) {
+                    std::string dm = providers::defaultProviderModel(prov);
+                    spec = dm.empty() ? prov : (prov + "/" + dm);
+                }
+                handleModelCommand(spec);
+            }
+        }
+        if (result.thinkingCommand) {
+            if (!slashAg) {
+                noticeLines("thinking", {"no live agent"});
+            } else if (result.thinkingArg.empty()) {
+                std::string cur = slashAg->config().thinkingLevel;
+                noticeLines("thinking", {"current: " + (cur.empty() ? std::string("off") : cur),
+                                         "usage: /thinking [minimal|low|medium|high|off]"});
+            } else {
+                std::string v = result.thinkingArg;
+                if (v != "minimal" && v != "low" && v != "medium" && v != "high" &&
+                    v != "off") {
+                    noticeLines("thinking", {"usage: /thinking [minimal|low|medium|high|off]"});
+                } else {
+                    slashAg->setThinkingLevel(v);
+                    noticeLines("thinking", {"thinking level → " + v + " (live; manifest not rewritten)"});
+                }
+            }
+        }
+        if (result.maxTokensCommand) {
+            if (!slashAg) {
+                noticeLines("max-tokens", {"no live agent"});
+            } else if (result.maxTokensArg.empty()) {
+                noticeLines("max-tokens", {std::to_string(slashAg->config().maxTokens),
+                                           "usage: /max-tokens <n>  (0 = provider default)"});
+            } else {
+                try {
+                    int n = std::stoi(result.maxTokensArg);
+                    if (n < 0) n = 0;
+                    slashAg->setMaxTokens(n);
+                    noticeLines("max-tokens", {"max tokens → " + std::to_string(n) +
+                                               " (live; manifest not rewritten)"});
+                } catch (...) {
+                    noticeLines("max-tokens", {"usage: /max-tokens <n>"});
+                }
+            }
+        }
+        if (result.temperatureCommand) {
+            if (!slashAg) {
+                noticeLines("temperature", {"no live agent"});
+            } else if (result.temperatureArg.empty()) {
+                char b[32];
+                std::snprintf(b, sizeof(b), "%.2f", slashAg->config().temperature);
+                noticeLines("temperature", {b, "usage: /temperature <0..2>"});
+            } else {
+                try {
+                    double v = std::stod(result.temperatureArg);
+                    if (v < 0.0 || v > 2.0) {
+                        noticeLines("temperature", {"range 0..2"});
+                    } else {
+                        slashAg->setTemperature(v);
+                        char b[64];
+                        std::snprintf(b, sizeof(b), "temperature → %.2f (live; manifest not rewritten)", v);
+                        noticeLines("temperature", {b});
+                    }
+                } catch (...) {
+                    noticeLines("temperature", {"usage: /temperature <0..2>"});
+                }
+            }
+        }
+        if (result.toolsCommand) {
+            if (!slashAg) {
+                noticeLines("tools", {"no live agent"});
+            } else {
+                std::string a = result.toolsArg;
+                if (a.empty() || a == "list") {
+                    auto names = slashAg->toolNames();
+                    std::sort(names.begin(), names.end());
+                    std::vector<std::string> L;
+                    for (const auto& n : names) L.push_back(n);
+                    if (L.empty()) L.push_back("(no tools imported)");
+                    noticeLines("tools", L);
+                } else if (a.rfind("run ", 0) == 0) {
+                    std::string rest = chat::trimCommandText(a.substr(4));
+                    std::string name = rest;
+                    std::string paramsArg;
+                    auto sp = rest.find(' ');
+                    if (sp != std::string::npos) {
+                        name = rest.substr(0, sp);
+                        paramsArg = chat::trimCommandText(rest.substr(sp + 1));
+                    }
+                    if (name.empty()) {
+                        noticeLines("tools", {"usage: /tools run <name> [json]"});
+                    } else if (model_->running) {
+                        noticeLines("tools", {"turn live — stop first"});
+                    } else {
+                        Json::Value params(Json::objectValue);
+                        if (!paramsArg.empty()) {
+                            Json::CharReaderBuilder rb;
+                            std::string errs;
+                            std::unique_ptr<Json::CharReader> r(rb.newCharReader());
+                            Json::Value parsed;
+                            if (r->parse(paramsArg.data(), paramsArg.data() + paramsArg.size(),
+                                         &parsed, &errs) && parsed.isObject())
+                                params = parsed;
+                            else
+                                params["input"] = paramsArg;
+                        }
+                        Json::Value res = slashAg->executeToolByName(name, params);
+                        Json::StreamWriterBuilder wb;
+                        wb["indentation"] = " ";
+                        std::string out = Json::writeString(wb, res);
+                        noticeLines("tool " + name, splitLinesCapped(out, 30));
+                    }
+                } else {
+                    noticeLines("tools", {"usage: /tools [list|run <name> [json]]"});
+                }
+            }
+        }
+        if (result.agentsCommand) {
+            std::vector<std::string> L;
+            std::string a = result.agentsArg;
+            if (a.rfind("launch ", 0) == 0) {
+                std::string name = chat::trimCommandText(a.substr(7));
+                std::string err;
+                std::string path = catalog::resolveAgent(name, "", &err);
+                if (path.empty()) {
+                    noticeLines("agents", {"cannot resolve '" + name + "': " + err});
+                } else if (model_->running) {
+                    noticeLines("agents", {"live turn — stop before launching another agent"});
+                } else {
+                    model_->pendingLaunchManifest = path;
+                    noticeLines("agents", {"launching " + name + " …"});
+                }
+            } else {
+                if (slashAg) {
+                    auto names = slashAg->subAgentNames();
+                    std::sort(names.begin(), names.end());
+                    for (const auto& n : names) L.push_back(n);
+                }
+                if (L.empty()) L.push_back("(no sub-agents imported)");
+                noticeLines("agents", L);
+            }
+        }
+        if (result.workflowsCommand) {
+            std::string a = result.workflowsArg;
+            auto all = catalog::discoverManifestsCached(model_->dashboard.manifestDir);
+            std::vector<const catalog::ManifestEntry*> wfs;
+            for (const auto& m : all)
+                if (m.kind == "workflow") wfs.push_back(&m);
+            if (a.rfind("run ", 0) == 0 || (!a.empty() && a != "list" &&
+                                            a.find(' ') == std::string::npos)) {
+                std::string name = a.rfind("run ", 0) == 0
+                                       ? chat::trimCommandText(a.substr(4))
+                                       : a;
+                const catalog::ManifestEntry* hit = nullptr;
+                for (const auto* m : wfs)
+                    if (m->name == name || m->path == name) {
+                        hit = m;
+                        break;
+                    }
+                if (!hit && !wfs.empty() && a.rfind("run ", 0) != 0) hit = wfs.front();
+                if (!hit) {
+                    noticeLines("workflows", {"workflow not found: " + name});
+                } else if (model_->workflowRun.isLive()) {
+                    noticeLines("workflows", {"workflow already running"});
+                } else {
+                    model_->pendingRunWorkflow = hit->path;
+                    model_->activeWorkflowManifestPath = hit->path;
+                    model_->activeWorkflowName = hit->name;
+                    model_->requestRoute(PendingRoute::Workflow);
+                    noticeLines("workflows", {"running " + hit->name + " …"});
+                }
+            } else {
+                std::vector<std::string> L;
+                for (const auto* m : wfs) L.push_back(m->name + "  ·  " + m->relPath);
+                if (L.empty()) L.push_back("(no workflows discovered)");
+                L.push_back("usage: /workflows [list|run <name>]");
+                noticeLines("workflows", L);
+            }
+        }
+        if (result.relicsCommand) {
+            std::string a = result.relicsArg;
+            auto all = catalog::discoverManifestsCached(model_->dashboard.manifestDir);
+            std::vector<const catalog::ManifestEntry*> rl;
+            for (const auto& m : all)
+                if (m.kind == "relic") rl.push_back(&m);
+            auto find = [&](const std::string& name) -> const catalog::ManifestEntry* {
+                for (const auto* m : rl)
+                    if (m->name == name || m->path == name) return m;
+                return nullptr;
+            };
+            if (a.rfind("probe ", 0) == 0 || a.rfind("open ", 0) == 0) {
+                std::string name = chat::trimCommandText(a.substr(a.find(' ') + 1));
+                const auto* hit = find(name);
+                if (!hit) {
+                    noticeLines("relics", {"relic not found: " + name});
+                } else {
+                    model_->activeRelicManifestPath = hit->path;
+                    model_->activeRelicName = hit->name;
+                    model_->requestRoute(PendingRoute::Relic);
+                }
+            } else {
+                std::vector<std::string> L;
+                for (const auto* m : rl) L.push_back(m->name + "  ·  " + m->relPath);
+                if (L.empty()) L.push_back("(no relics discovered)");
+                L.push_back("usage: /relics [list|probe <name>]");
+                noticeLines("relics", L);
+            }
+        }
+        if (result.feedsCommand) {
+            std::string a = result.feedsArg;
+            auto all = catalog::discoverManifestsCached(model_->dashboard.manifestDir);
+            std::vector<const catalog::ManifestEntry*> fs;
+            for (const auto& m : all)
+                if (m.kind == "feed") fs.push_back(&m);
+            auto find = [&](const std::string& name) -> const catalog::ManifestEntry* {
+                for (const auto* m : fs)
+                    if (m->name == name || m->path == name) return m;
+                return nullptr;
+            };
+            if (a.rfind("sample ", 0) == 0 || a.rfind("open ", 0) == 0) {
+                std::string name = chat::trimCommandText(a.substr(a.find(' ') + 1));
+                const auto* hit = find(name);
+                if (!hit) {
+                    noticeLines("feeds", {"feed not found: " + name});
+                } else {
+                    model_->activeFeedManifestPath = hit->path;
+                    model_->requestRoute(PendingRoute::Feed);
+                }
+            } else {
+                std::vector<std::string> L;
+                for (const auto* m : fs) L.push_back(m->name + "  ·  " + m->relPath);
+                if (L.empty()) L.push_back("(no feeds discovered)");
+                L.push_back("usage: /feeds [list|sample <name>]");
+                noticeLines("feeds", L);
+            }
+        }
+        if (result.settingsCommand) {
+            model_->dashboard.select(model::DashboardSection::Settings);
+            model_->requestRoute(PendingRoute::Main);
+        }
+        if (result.openHelp) {
+            model_->helpVisible = true;
+            model_->helpOpenedAtMs = model::DashboardState::nowMs();
+            model_->openModalFocus("help");
+        }
+        if (result.toggleZen) {
+            model_->zenMode = !model_->zenMode;
+            model_->dashboard.chromeHiddenNow = model_->zenMode;
+            if (!model_->zenMode) model_->dashboard.bumpNavActivity();
+            model_->dashboard.flashNotice(model_->zenMode ? "zen on" : "zen off");
+        }
+        if (result.fieldCommand) {
+            std::string a = result.fieldArg;
+            std::istringstream iss(a);
+            std::vector<std::string> tok;
+            std::string w;
+            while (iss >> w) tok.push_back(w);
+            std::string sub = tok.empty() ? "" : tok[0];
+            std::vector<std::string> L;
+            if (sub == "on") {
+                gfx::setFieldEnabled(true);
+                L.push_back("field on");
+            } else if (sub == "off") {
+                gfx::setFieldEnabled(false);
+                L.push_back("field off");
+            } else if (sub == "next" || sub == "prev") {
+                gfx::cycleField(sub == "next" ? 1 : -1);
+                L.push_back(std::string("shader → ") + gfx::activeFieldName());
+            } else if (sub == "shader" && tok.size() >= 2) {
+                bool found = false;
+                for (int i = 0; i < gfx::fieldCount(); ++i) {
+                    const auto& sh = gfx::fieldShaders()[static_cast<size_t>(i)];
+                    if (tok[1] == sh.id || tok[1] == sh.name || tok[1] == std::to_string(i)) {
+                        gfx::setFieldIndex(i);
+                        found = true;
+                        break;
+                    }
+                }
+                L.push_back(found ? (std::string("shader → ") + gfx::activeFieldName())
+                                  : ("unknown shader: " + tok[1]));
+            } else if (sub == "intensity" && tok.size() >= 2) {
+                try { gfx::setFieldIntensityPct(std::stoi(tok[1])); L.push_back("intensity set"); }
+                catch (...) { L.push_back("usage: /field intensity <50..200>"); }
+            } else if (sub == "speed" && tok.size() >= 2) {
+                try { gfx::setFieldSpeedPermille(std::stoi(tok[1])); L.push_back("speed set"); }
+                catch (...) { L.push_back("usage: /field speed <500..2000>"); }
+            } else if (sub == "interval" && tok.size() >= 2) {
+                try { gfx::setFieldBucketMs(std::stoi(tok[1])); L.push_back("interval set"); }
+                catch (...) { L.push_back("usage: /field interval <50..2000>"); }
+            } else if (sub == "alpha" && tok.size() >= 2) {
+                try { gfx::setFieldOverlayAlphaPct(std::stoi(tok[1])); L.push_back("overlay alpha set"); }
+                catch (...) { L.push_back("usage: /field alpha <0..100>"); }
+            } else {
+                L.push_back(std::string("field   ") + (gfx::fieldEnabled() ? "on" : "off") +
+                            " · shader " + gfx::activeFieldName() + " (" + gfx::activeFieldId() + ")");
+                L.push_back("motion  intensity " + std::to_string(gfx::fieldIntensityPct()) +
+                            "% · speed " + std::to_string(gfx::fieldSpeedPermille()) +
+                            " · interval " + std::to_string(gfx::fieldBucketMs()) +
+                            "ms · alpha " + std::to_string(gfx::fieldOverlayAlphaPct()) + "%");
+                L.push_back("usage: /field [on|off|next|prev|shader <id|idx>|intensity <pct>|speed <permille>|interval <ms>|alpha <pct>]");
+            }
+            persistUiPrefs(*model_);
+            noticeLines("field", L);
+        }
+        if (result.copyCommand) {
+            std::string mode = result.copyMode;
+            std::string text;
+            if (mode == "selection") text = model_->selectedBlocksText();
+            else if (mode == "all") text = chat::joinLines(model_->transcriptView.lines);
+            else {
+                mode = "last";
+                text = model_->lastResponseBody();
+            }
+            if (text.empty()) {
+                noticeLines("copy", {"nothing to copy (" + mode + ")"});
+            } else {
+                auto copied = chat::copyText(text, "/tmp/leviathan-copy.txt");
+                noticeLines("copy", {copied.copied ? ("copied " + std::to_string(text.size()) +
+                                                      "B (" + mode + ")")
+                                                   : ("failed → " + copied.destination)});
+            }
+        }
+        if (result.searchCommand) {
+            if (result.searchQuery.empty()) {
+                noticeLines("search", {"usage: /search <query>"});
+            } else {
+                std::string needle = result.searchQuery;
+                std::string lowNeedle = needle;
+                for (char& c : lowNeedle) c = static_cast<char>(std::tolower((unsigned char)c));
+                std::vector<std::string> hits;
+                const auto& lines = model_->transcriptView.lines;
+                for (size_t i = 0; i < lines.size() && hits.size() < 12; ++i) {
+                    std::string low = lines[i];
+                    for (char& c : low) c = static_cast<char>(std::tolower((unsigned char)c));
+                    if (low.find(lowNeedle) != std::string::npos)
+                        hits.push_back(std::to_string(i + 1) + ": " +
+                                       inkcell::text::truncate(lines[i], 100));
+                }
+                if (hits.empty()) hits.push_back("no matches for: " + needle);
+                noticeLines("search", hits);
+            }
+        }
+        if (result.reloadCommand) {
+            std::string target = result.reloadTarget;
+            if (target == "ui") {
+                ::leviathan::ui::loadUiPrefs();
+                noticeLines("reload", {"ui prefs reloaded"});
+            } else {
+                model_->dashboard.refreshManifests();
+                if (slashAg) slashAg->reloadManifests(false);
+                noticeLines("reload", {"manifests reloaded"});
+            }
+        }
         if (result.copyAll) {
-            auto copied = chat::copyText(chat::joinLines(model_->transcriptView.lines), "/tmp/mk3-cp-all.txt");
+            auto copied = chat::copyText(chat::joinLines(model_->transcriptView.lines), "/tmp/leviathan-cp-all.txt");
             model_->appendNotice("copy transcript", {copied.copied ? "wrote " + copied.destination
                                                                   : "failed " + copied.destination});
         }
         if (result.copyRaw) {
             std::string raw = model_->rootAgent ? model_->rootAgent->rawLlOutput() : model_->raw;
-            auto copied = chat::copyText(raw, "/tmp/mk3-cp-raw.txt");
+            auto copied = chat::copyText(raw, "/tmp/leviathan-cp-raw.txt");
             model_->appendNotice("copy raw", {copied.copied ? "wrote " + copied.destination
                                                            : "failed " + copied.destination});
         }
@@ -2196,11 +2937,87 @@ class AgentScene final : public BaseScene {
         }
     }
 
-    // GNU-readline-ish slash completion:
-    //  1) first Tab → extend to longest common prefix
-    //  2) if already at LCP (or single match) → cycle matches
-    //  3) Shift-Tab cycles backwards
-    //  4) unique match gets a trailing space
+    // Completion state for the current composer value: command token rows
+    // before the first space, argument rows (history + suggestions) after it.
+    struct CompletionState {
+        std::vector<chat::ChatCompletionItem> items;
+        std::string stem;
+        bool argMode = false;
+    };
+
+    CompletionState buildCompletionsFor(const std::string& value, int cursor) const {
+        CompletionState st;
+        if (value.empty() || value[0] != '/') return st;
+        size_t sp = value.find(' ');
+        int cur = std::max(0, std::min(cursor, static_cast<int>(value.size())));
+        if (sp == std::string::npos || cur <= static_cast<int>(sp)) {
+            std::string prefix = sp == std::string::npos ? value : value.substr(0, sp);
+            st.items = chat::completeChatCommandItems(prefix, slashDevMode());
+            st.stem = prefix;
+            return st;
+        }
+        std::string cmd = value.substr(0, sp);
+        std::string argPrefix =
+            value.substr(sp + 1, static_cast<size_t>(std::max(0, cur - static_cast<int>(sp) - 1)));
+        std::vector<std::string> extra;
+        if (cmd == "/model" || cmd == "/models") {
+            for (const auto& p : providers::availableProviders()) {
+                extra.push_back(p);
+                std::string dm = providers::defaultProviderModel(p);
+                if (!dm.empty()) extra.push_back(p + "/" + dm);
+            }
+        } else if (cmd == "/theme") {
+            extra = {"graphite", "neon"};
+        } else if (cmd == "/debug") {
+            extra = {"export-chat", "export-dump", "prompts", "dump-prompt", "copy-raw"};
+        }
+        st.argMode = true;
+        st.items = chat::completeChatArgItems(cmd, argPrefix, model_->promptHistory, extra);
+        st.stem = cmd + " " + argPrefix;
+        return st;
+    }
+
+    void applyCompletionItems(const CompletionState& st, int selectIndex) {
+        model_->tabMatches.clear();
+        model_->tabDescriptions.clear();
+        model_->tabKinds.clear();
+        for (const auto& it : st.items) {
+            model_->tabMatches.push_back(it.value);
+            model_->tabDescriptions.push_back(it.description);
+            model_->tabKinds.push_back(it.kind);
+        }
+        model_->tabStem = st.stem;
+        if (st.items.empty()) model_->tabMatchIndex = -1;
+        else if (selectIndex < 0) model_->tabMatchIndex = 0;
+        else model_->tabMatchIndex = selectIndex % static_cast<int>(st.items.size());
+    }
+
+    void refreshLiveCompletion() {
+        auto st = buildCompletionsFor(model_->composer.value, model_->composer.cursor);
+        if (st.items.empty()) {
+            model_->clearTabCompletion();
+            return;
+        }
+        applyCompletionItems(st, 0);
+    }
+
+    void cycleCompletion(int delta) {
+        if (model_->tabMatches.empty()) return;
+        const int n = static_cast<int>(model_->tabMatches.size());
+        int idx = model_->tabMatchIndex;
+        if (idx < 0) idx = delta >= 0 ? 0 : n - 1;
+        else idx = ((idx + delta) % n + n) % n;
+        model_->tabMatchIndex = idx;
+        const std::string& pick = model_->tabMatches[static_cast<size_t>(idx)];
+        model_->composer.value = pick;
+        model_->composer.cursor = static_cast<int>(pick.size());
+    }
+
+    // Completion contract:
+    //  - Tab: bash/readline-style completion only — extend to longest common
+    //    prefix; single match completes (command gets trailing space). Never
+    //    cycles rows. Remaining candidates stay listed in the dropdown.
+    //  - Arrows / Ctrl-J/K / Shift-Tab: traverse dropdown selection.
     void completeSlashCommand(bool reverse, bool fromArrows = false) {
         std::string value = model_->composer.value;
         if (value.empty()) {
@@ -2209,63 +3026,164 @@ class AgentScene final : public BaseScene {
             model_->composer.cursor = 1;
         }
         if (value[0] != '/') return;
-
-        size_t space = value.find(' ');
-        // Only complete the command token (before first space).
-        if (space != std::string::npos &&
-            model_->composer.cursor > static_cast<int>(space))
+        auto st = buildCompletionsFor(model_->composer.value, model_->composer.cursor);
+        if (st.items.empty()) {
+            model_->clearTabCompletion();
             return;
-
-        std::string prefix =
-            space == std::string::npos ? value : value.substr(0, space);
-
-        // Fresh match set when stem changed.
-        if (model_->tabMatches.empty() || model_->tabStem != prefix) {
-            model_->tabMatches = chat::completeChatCommand(prefix, slashDevMode());
-            model_->tabStem = prefix;
-            model_->tabMatchIndex = -1;
         }
+        const bool navigating = fromArrows || reverse;
+        if (navigating) {
+            if (model_->tabMatches.empty() || model_->tabStem != st.stem)
+                applyCompletionItems(st, -1);
+            auto& matches = model_->tabMatches;
+            const int n = static_cast<int>(matches.size());
+            if (n <= 0) return;
+            int idx;
+            if (model_->tabMatchIndex < 0)
+                idx = (fromArrows && !reverse) ? 0 : (reverse ? n - 1 : 0);
+            else if (reverse)
+                idx = (model_->tabMatchIndex - 1 + n) % n;
+            else
+                idx = (model_->tabMatchIndex + 1) % n;
+            model_->tabMatchIndex = idx;
+            const std::string& pick = matches[static_cast<size_t>(idx)];
+            model_->composer.value = pick;
+            model_->composer.cursor = static_cast<int>(pick.size());
+            return;
+        }
+        // Tab: complete only, never cycle.
+        if (model_->tabMatches.empty() || model_->tabStem != st.stem)
+            applyCompletionItems(st, -1);
         auto& matches = model_->tabMatches;
-        if (matches.empty()) {
-            // Silent — no matches. Menu stays empty; do not pollute transcript.
-            return;
-        }
-
         if (matches.size() == 1) {
-            model_->composer.value = matches.front() + " ";
-            model_->composer.cursor = static_cast<int>(model_->composer.value.size());
-            if (!fromArrows) model_->clearTabCompletion();  // unique resolve closes menu (Tab path)
+            std::string pick = matches.front();
+            if (!st.argMode && (pick.empty() || pick.back() != ' ')) pick += " ";
+            model_->composer.value = pick;
+            model_->composer.cursor = static_cast<int>(pick.size());
+            model_->clearTabCompletion();
             return;
         }
-
         std::string lcp = chat::commonPrefixOf(matches);
-        // First press (or after typing): jump to LCP if it extends the prefix.
-        // Menu stays visible with the narrowed candidate set (readline list).
-        if (model_->tabMatchIndex < 0 && lcp.size() > prefix.size()) {
+        const std::string cur = model_->composer.value;
+        if (lcp.size() > cur.size() && lcp.compare(0, cur.size(), cur) == 0) {
             model_->composer.value = lcp;
             model_->composer.cursor = static_cast<int>(lcp.size());
-            model_->tabStem = lcp;
-            model_->tabMatches = chat::completeChatCommand(lcp, slashDevMode());
-            model_->tabMatchIndex = -1;  // highlight none until cycle
+            auto st2 = buildCompletionsFor(lcp, static_cast<int>(lcp.size()));
+            if (st2.items.size() == 1) {
+                std::string pick = st2.items.front().value;
+                if (!st2.argMode && (pick.empty() || pick.back() != ' ')) pick += " ";
+                model_->composer.value = pick;
+                model_->composer.cursor = static_cast<int>(pick.size());
+                model_->clearTabCompletion();
+            } else if (!st2.items.empty()) {
+                applyCompletionItems(st2, 0);
+            }
             return;
         }
+        // Already at LCP: keep the remaining options listed; no cycling.
+        if (model_->tabMatchIndex < 0) model_->tabMatchIndex = 0;
+    }
 
-        // Cycle through full matches — composer shows the pick; menu highlights it.
-        if (model_->tabMatchIndex < 0)
-            model_->tabMatchIndex = reverse ? static_cast<int>(matches.size()) - 1 : 0;
-        else if (reverse)
-            model_->tabMatchIndex =
-                (model_->tabMatchIndex - 1 + static_cast<int>(matches.size())) %
-                static_cast<int>(matches.size());
-        else
-            model_->tabMatchIndex =
-                (model_->tabMatchIndex + 1) % static_cast<int>(matches.size());
+    void addBlockHelp(inkcell::CommandRegistry& reg, const std::string& key,
+                      const std::string& title, const std::string& desc) const {
+        inkcell::Command c;
+        c.id = "block." + key;
+        c.category = "THIS VIEW";
+        c.default_key = key;
+        c.title = title;
+        c.description = desc;
+        c.visible = true;
+        c.enabled = true;
+        reg.add(c);
+    }
 
-        const std::string& pick = matches[static_cast<size_t>(model_->tabMatchIndex)];
-        model_->composer.value = pick;
-        model_->composer.cursor = static_cast<int>(pick.size());
-        model_->tabStem = pick;
-        // tabMatches unchanged → draw layer paints the menu with selection.
+    inkcell::CommandRegistry currentHelpRegistry() const {
+        using inkcell::CommandRegistry;
+        const TimelineRow* row = model_->timelineFocus ? model_->selectedRow() : nullptr;
+        if (!row) {
+            CommandRegistry reg;
+            auto add = [&](const std::string& k, const std::string& title, const std::string& desc) {
+                addBlockHelp(reg, k, title, desc);
+            };
+            if (model_->composer.focused) {
+                add("Enter", "Send", "submit prompt or run slash command");
+                add("Shift+Enter", "Newline", "insert a line break");
+                add("Tab", "Complete", "slash/arg completion to LCP (no cycle)");
+                add("↑/↓", "History / rows", "prompt history or completion row");
+                add("Ctrl-J/K", "Menu / Page", "traverse completion rows or cycle pages");
+                add("Ctrl-P", "Palette", "command palette");
+                add("Ctrl-C / Ctrl-X", "Stop", "stop the running turn");
+                add("Ctrl-O", "View", "cycle stream / compact / alt view");
+                add("Ctrl-T", "Thoughts", "toggle thought rows");
+                add("Ctrl-F", "Footer", "cycle footer pane");
+                add("Esc", "Timeline", "focus transcript block selection");
+                add("?", "Help", "this sheet");
+            } else {
+                add("j/k", "Move", "select previous / next block");
+                add("g/G", "Ends", "first / last block");
+                add("Enter", "Open", "read selected block / drill sub-agent");
+                add("z", "Collapse", "toggle selected block body");
+                add("y", "Yank", "copy selected block(s) text");
+                add("p", "Pipe", "stage selected block(s) into composer");
+                add("a", "Ask", "ask with selected block(s) as context");
+                add("Space", "Pick", "toggle block in multi-selection");
+                add("v", "Visual pick", "toggle-as-you-move selection");
+                add("V", "Visual range", "grab contiguous block range");
+                add("Ctrl-Z", "Pop exchange", "undo last exchange");
+                add("Esc", "Composer", "return focus to the prompt box");
+                add("?", "Help", "this sheet");
+            }
+            return reg;
+        }
+        CommandRegistry reg;
+        auto kindName = [&]() -> std::string {
+            switch (row->kind) {
+                case TimelineKind::User: return "user prompt";
+                case TimelineKind::Thought: return "thought";
+                case TimelineKind::Action:
+                    return row->actionName.empty() ? std::string("action")
+                                                   : ("action · " + row->actionName);
+                case TimelineKind::Result:
+                    return row->actionName.empty() ? std::string("result")
+                                                   : ("result · " + row->actionName);
+                case TimelineKind::Response: return "response";
+                case TimelineKind::Final: return "final response";
+                case TimelineKind::Error: return "error";
+                case TimelineKind::Status: return "status";
+                case TimelineKind::Stream: return "raw stream";
+                case TimelineKind::Log: return "shell log";
+                case TimelineKind::Ledger: return "context ledger";
+            }
+            return "block";
+        };
+        std::string enterLabel = "Read";
+        std::string enterDesc = "open full block reader";
+        if (row->drillable && !row->actionName.empty()) {
+            enterLabel = "Drill";
+            enterDesc = "enter sub-agent history";
+        } else if (row->kind == TimelineKind::Action) {
+            enterLabel = "Inspect";
+            enterDesc = "open full action payload reader";
+        } else if (row->kind == TimelineKind::Result) {
+            enterLabel = "Inspect";
+            enterDesc = "open full result reader";
+        }
+        addBlockHelp(reg, "Enter", enterLabel + " · " + kindName(), enterDesc);
+        addBlockHelp(reg, "j/k", "Move", "select previous / next block");
+        addBlockHelp(reg, "g/G", "Ends", "first / last block");
+        addBlockHelp(reg, "z", row->collapsed ? "Expand" : "Collapse", "toggle block body collapse");
+        addBlockHelp(reg, "y", "Yank", "copy selected block(s) text");
+        addBlockHelp(reg, "p", "Pipe", "stage selected block(s) into composer");
+        addBlockHelp(reg, "a", "Ask", "ask with selected block(s) as context");
+        addBlockHelp(reg, "Space", "Pick", "toggle block in multi-selection");
+        addBlockHelp(reg, "v", "Visual pick", "toggle-as-you-move selection (Esc ends)");
+        addBlockHelp(reg, "V", "Visual range", "grab contiguous block range");
+        addBlockHelp(reg, "P", "Pin", "inject selected block into agent context");
+        addBlockHelp(reg, "e", "Peek", "open ctx:// body when block elided");
+        addBlockHelp(reg, "Ctrl-Z", "Pop", "undo last exchange (not while running)");
+        addBlockHelp(reg, "Ctrl-J/K", "Scroll", "fine scroll transcript ±1");
+        addBlockHelp(reg, "Esc", "Composer", "return focus to the prompt box");
+        return reg;
     }
 
     void handle(const inkcell::Action& action) override {
@@ -2286,4 +3204,4 @@ class AgentScene final : public BaseScene {
     }
 };
 
-}  // namespace cortex::mk3::ui::scenes
+}  // namespace leviathan::ui::scenes

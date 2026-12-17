@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mock LLM server for cortex-mk3 harness testing.
+"""Mock LLM server for leviathan harness testing.
 Returns deterministic XML protocol responses. No API calls, no cost.
 
 Usage:
@@ -34,7 +34,7 @@ RESPONSES = {
     # 1. Protocol smoke test
     "identity": [
         think("The user asked who I am. I should respond with my identity."),
-        response("I am Cortex MK3, an AI agent using the XML action/response protocol. I communicate via action tags for tool calls and response tags for final answers.")
+        response("I am Leviathan LEVIATHAN, an AI agent using the XML action/response protocol. I communicate via action tags for tool calls and response tags for final answers.")
     ],
     "list files": [
         think("User wants a directory listing. Let me use the list tool."),
@@ -60,7 +60,7 @@ RESPONSES = {
     ],
     "m3_ok": [
         think("Got TODO results. Let me compose the analysis."),
-        response("Project analysis: README describes Cortex MK3. Found 3 TODOs in the codebase. The project structure includes src/, config/, and tests/ directories.")
+        response("Project analysis: README describes Leviathan LEVIATHAN. Found 3 TODOs in the codebase. The project structure includes src/, config/, and tests/ directories.")
     ],
 
     # 3. Sub-agent spawn + collect
@@ -161,7 +161,7 @@ RESPONSES = {
     ],
     "s6_ok": [
         think("Full picture gathered. Composing summary."),
-        response("Project Analysis: Cortex MK3 agent library. Key files: agent.hpp (16KB), config.yml (assistant config). Found 3 TODOs in src/. README describes protocol and build instructions. Project compiles with g++ and depends on libcurl, jsoncpp.")
+        response("Project Analysis: Leviathan LEVIATHAN agent library. Key files: agent.hpp (16KB), config.yml (assistant config). Found 3 TODOs in src/. README describes protocol and build instructions. Project compiles with g++ and depends on libcurl, jsoncpp.")
     ],
 }
 
@@ -169,7 +169,7 @@ RESPONSES = {
 
 FALLBACK_RESPONSE = [
     think("Let me respond to the user's request."),
-    response("I'm a Cortex MK3 agent. I can help with files, commands, searches, and analysis. What would you like me to do?")
+    response("I'm a Leviathan LEVIATHAN agent. I can help with files, commands, searches, and analysis. What would you like me to do?")
 ]
 
 # ── Multi-turn state ──────────────────────────────────────────────

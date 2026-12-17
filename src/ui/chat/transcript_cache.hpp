@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 // Above this source-line count, drawTranscript keeps a full span map but only
 // materializes display lines for the visible viewport (± overscan). Small
@@ -61,4 +61,4 @@ struct TranscriptWrapCache {
     }
 };
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

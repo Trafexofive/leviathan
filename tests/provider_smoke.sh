@@ -30,8 +30,8 @@ echo "--- Sending hello request ---"
 RESPONSE=$(curl -s -w "\n%{http_code}" "$BASE_URL/chat/completions" \
     -H "Authorization: Bearer $OPENCODE_API_KEY" \
     -H "Content-Type: application/json" \
-    -H "X-Title: Cortex-MK3" \
-    -H "HTTP-Referer: https://github.com/Cortex-Prime-MK1" \
+    -H "X-Title: Leviathan-LEVIATHAN" \
+    -H "HTTP-Referer: https://github.com/Trafexofive/leviathan" \
     -d '{
         "model": "'"$MODEL"'",
         "messages": [

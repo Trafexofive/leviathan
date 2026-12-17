@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Sub-agent delegation tests (parallel fan-out surface)
+// agent-lib-LEVIATHAN — Sub-agent delegation tests (parallel fan-out surface)
 //
 // Covers the fleet surface without any model call:
 //   - op=list on an agent with no children → success, 0 children
@@ -22,7 +22,7 @@
 #include "src/protocol/parser.hpp"
 #include "src/providers/factory.hpp"
 
-using namespace cortex::mk3;
+using namespace leviathan;
 namespace fs = std::filesystem;
 
 static int passed = 0, failed = 0;
@@ -165,7 +165,7 @@ void test_ephemeral_unknown_child() {
 }
 
 int main() {
-    char tmpl[] = "/tmp/mk3-delegate-test-XXXXXX";
+    char tmpl[] = "/tmp/leviathan-delegate-test-XXXXXX";
     if (!mkdtemp(tmpl)) {
         std::cerr << "mkdtemp failed\n";
         return 1;

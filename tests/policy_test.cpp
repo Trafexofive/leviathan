@@ -4,8 +4,8 @@
 #include <cassert>
 #include <iostream>
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::sandbox;
+using namespace leviathan;
+using namespace leviathan::sandbox;
 
 int main() {
     int failures = 0;

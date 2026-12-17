@@ -14,7 +14,7 @@
 #include "src/ui/model/workflow_runner.hpp"
 #include "src/workflows/workflow_engine.hpp"
 
-namespace cortex::mk3::ui::components {
+namespace leviathan::ui::components {
 
 // Draw the full workflow detail stage. Mirrors hub drawWorkflowStage exactly;
 // both surfaces must render identically.
@@ -273,4 +273,4 @@ inline void drawWorkflowDetail(inkcell::Surface& surface, inkcell::Rect frame,
     ui::wfCamRemember(m.path, cam.zoom, cam.x, cam.y, dashMut.wfFocusNode);
 }
 
-}  // namespace cortex::mk3::ui::components
+}  // namespace leviathan::ui::components

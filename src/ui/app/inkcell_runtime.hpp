@@ -1,7 +1,7 @@
 #pragma once
 // =============================================================================
 // InkcellRuntime — single place for wake/tick coalesce + session flush RAII (F5)
-// Product owns domain; this owns the inkcell Engine glue Cortex kept re-copying.
+// Product owns domain; this owns the inkcell Engine glue Leviathan kept re-copying.
 // =============================================================================
 
 #include <atomic>
@@ -18,8 +18,9 @@
 #include "src/ui/bridge/agent_bridge.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
+#include "src/ui/model/ui_prefs.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 // ── Session flush (explicit + atexit safety net) ─────────────────────────────
 
@@ -154,10 +155,10 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
     app.engine().input_poll_ms(16).wake_fd(bridge.wakeFd()).on_wake([]() {});
     // Frame profiler -> model. Cheap (two stores); no redraw requested.
     app.engine().on_frame_end([model](const inkcell::FrameStats& fs) {
-        // CORTEX_FRAME_LOG=/tmp/f.log appends one line per presented frame so
+        // LEVIATHAN_FRAME_LOG=/tmp/f.log appends one line per presented frame so
         // per-section draw cost can be attributed without a profiler.
-        const char* logPath = std::getenv("CORTEX_FRAME_LOG");
-        static const int logMinMs = [] { const char* e = std::getenv("CORTEX_FRAME_LOG_MS"); return e ? std::atoi(e) : 4; }();
+        const char* logPath = std::getenv("LEVIATHAN_FRAME_LOG");
+        static const int logMinMs = [] { const char* e = std::getenv("LEVIATHAN_FRAME_LOG_MS"); return e ? std::atoi(e) : 4; }();
         if (logPath && logPath[0] && fs.frame_ms >= logMinMs) {
             if (FILE* f = std::fopen(logPath, "a")) {
                 std::fprintf(f, "%d ms draw=%d fps=%.0f  section=%s%c", fs.frame_ms, fs.draw_ms, fs.fps,
@@ -198,7 +199,8 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
         // Help sheet open animation is time-driven; without a mark the
         // idle-skip parks it at the first frame (openFrac stuck at 0.24).
         if (model->helpVisible && model->helpOpenedAtMs > 0 &&
-            model::DashboardState::nowMs() - model->helpOpenedAtMs < 300)
+            model::DashboardState::nowMs() - model->helpOpenedAtMs <
+                std::max<int64_t>(300, ui::uiPrefShadow().overlayAnimMs))
             live = true;
         if (gfx::fieldEnabled() && gfx::fieldAnimated()) {
             // Wallpaper tax only where a field is actually painted: hub main,
@@ -232,6 +234,11 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
         const PendingRoute route = model->pendingRoute;
         if (route == PendingRoute::None) return;
         model->clearRoute();
+        if (!model->pageKindCycleRoute) {
+            model->pageKindList = false;
+            model->detailFromKindList = false;
+        }
+        model->pageKindCycleRoute = false;
         if (pendingRoutePersistBefore(route)) {
             model->persistUiTimeline();
             // Route transitions are the only place a quit can happen, so this is
@@ -244,4 +251,4 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
     });
 }
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

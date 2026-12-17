@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — GenericOpenAI Client Implementation
+// agent-lib-LEVIATHAN — GenericOpenAI Client Implementation
 // =============================================================================
 
 #include "generic_openai.hpp"
@@ -16,14 +16,48 @@
 
 #include "../core/run_control.hpp"  // runIsActive / g_running
 
-namespace cortex::mk3::providers {
+namespace leviathan::providers {
+
+// Parse OpenAI-compatible usage objects (chat completions + responses API).
+static bool parseUsageJson(const Json::Value& u, long long& prompt, long long& completion,
+                           long long& cached, long long& total) {
+    if (!u.isObject()) return false;
+    bool any = false;
+    auto take = [&](const char* key, long long& out) {
+        if (u.isMember(key) && u[key].isNumeric()) {
+            out = u[key].asInt64();
+            any = true;
+        }
+    };
+    take("prompt_tokens", prompt);
+    take("completion_tokens", completion);
+    take("input_tokens", prompt);
+    take("output_tokens", completion);
+    take("total_tokens", total);
+    if (u.isMember("prompt_tokens_details") && u["prompt_tokens_details"].isObject()) {
+        const auto& d = u["prompt_tokens_details"];
+        if (d.isMember("cached_tokens") && d["cached_tokens"].isNumeric()) {
+            cached = d["cached_tokens"].asInt64();
+            any = true;
+        }
+    }
+    if (u.isMember("input_tokens_details") && u["input_tokens_details"].isObject()) {
+        const auto& d = u["input_tokens_details"];
+        if (d.isMember("cached_tokens") && d["cached_tokens"].isNumeric()) {
+            cached = d["cached_tokens"].asInt64();
+            any = true;
+        }
+    }
+    if (total == 0) total = prompt + completion;
+    return any;
+}
 
 static std::string generateOpenCodeSessionId() {
     static std::atomic<uint64_t> counter{0};
     auto now = std::chrono::steady_clock::now().time_since_epoch().count();
     auto c = counter.fetch_add(1, std::memory_order_relaxed);
     char buf[128];
-    snprintf(buf, sizeof(buf), "cortex-%llx-%llx", (unsigned long long)now, (unsigned long long)c);
+    snprintf(buf, sizeof(buf), "leviathan-%llx-%llx", (unsigned long long)now, (unsigned long long)c);
     return buf;
 }
 
@@ -212,7 +246,12 @@ Json::Value GenericOpenAIClient::buildRequestBody(const ChatMessages& msgs, bool
 
     Json::Value body;
     body["model"] = model_;
-    body["temperature"] = temperature_;
+    if (config_.name == "subq") {
+        // SubQ Savant: temperature must be 1 (or omitted) — never send custom.
+        body["temperature"] = 1.0;
+    } else {
+        body["temperature"] = temperature_;
+    }
     body["top_p"] = topP_;
     bool allowTopK = config_.supportsTopK;
     auto topKIt = modelTopKSupport_.find(model_);
@@ -222,8 +261,12 @@ Json::Value GenericOpenAIClient::buildRequestBody(const ChatMessages& msgs, bool
         body["top_k"] = topK_;
     // Test-time compute / reasoning — default to high for all providers.
     // DeepSeek, Grok, Gemini, Qwen etc. all support reasoning_effort.
-    body["reasoning_effort"] =
-        config_.reasoningEffort.empty() ? "high" : config_.reasoningEffort;
+    {
+        std::string effort =
+            config_.reasoningEffort.empty() ? "high" : config_.reasoningEffort;
+        if (config_.name == "subq" && effort == "none") effort = "minimal";
+        body["reasoning_effort"] = effort;
+    }
     if (presencePenalty_ != 0.0)
         body["presence_penalty"] = presencePenalty_;
     if (frequencyPenalty_ != 0.0)
@@ -295,6 +338,10 @@ std::string GenericOpenAIClient::generate(const ChatMessages& msgs) {
         throw std::runtime_error("API error: " + errMsg);
     }
 
+    if (root.isMember("usage"))
+        parseUsageJson(root["usage"], lastStats_.promptTokens,
+                       lastStats_.completionTokens, lastStats_.cachedTokens,
+                       lastStats_.totalTokens);
     auto& choices = root["choices"];
     if (choices.size() > 0) {
         auto& msg = choices[0]["message"];
@@ -321,6 +368,13 @@ void GenericOpenAIClient::generateStream(const ChatMessages& msgs, StreamCallbac
     abortGeneration_.store(false, std::memory_order_release);
     lastStats_ = StreamStats{};
     Json::Value body = buildRequestBody(msgs, true);
+    // Ask OpenAI-compatible gateways that support it to include the usage
+    // object in the final streamed chunk (cost/token accounting).
+    if (config_.name == "deepseek" || config_.name == "openrouter" ||
+        config_.name == "subq" || config_.name == "opencode-go") {
+        body["stream_options"] = Json::Value(Json::objectValue);
+        body["stream_options"]["include_usage"] = true;
+    }
     httpPost(config_.baseUrl + config_.chatEndpoint, body, cb, true);
     if (cb && !lastStats_.anyContent) {
         // Ensure the consumer's parser/loop sees a final flush even when the
@@ -375,7 +429,7 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             headers = curl_slist_append(headers, "OpenAI-Beta: responses=experimental");
             headers = curl_slist_append(headers, accountHeader.c_str());
             headers = curl_slist_append(headers, "originator: pi");
-            headers = curl_slist_append(headers, "User-Agent: pi (linux; cortex-mk3)");
+            headers = curl_slist_append(headers, "User-Agent: pi (linux; leviathan)");
         }
         for (const auto& [k, v] : config_.extraHeaders) {
             std::string h = k + ": " + v;
@@ -508,6 +562,10 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
         lastStats_.anyContent = ctx.anyContent;
         lastStats_.finishReason = ctx.finishReason.empty() ? std::string("stop") : ctx.finishReason;
         lastStats_.httpStatus = httpCode;
+        lastStats_.promptTokens = ctx.promptTokens;
+        lastStats_.completionTokens = ctx.completionTokens;
+        lastStats_.cachedTokens = ctx.cachedTokens;
+        lastStats_.totalTokens = ctx.totalTokens;
         return responseBuffer;
     }  // retry loop
     throw std::runtime_error("max retries exceeded");
@@ -629,6 +687,16 @@ size_t GenericOpenAIClient::streamCb(void* ptr, size_t sz, size_t nmemb, void* u
         std::istringstream ss(data);
         if (!Json::parseFromStream(reader, ss, &root, &errs))
             continue;
+
+        // Usage may arrive on any chunk (often the final chunk with empty
+        // choices). Capture before the choices empty-check returns.
+        if (root.isMember("usage"))
+            parseUsageJson(root["usage"], ctx->promptTokens, ctx->completionTokens,
+                           ctx->cachedTokens, ctx->totalTokens);
+        if (root.isMember("response") && root["response"].isObject() &&
+            root["response"].isMember("usage"))
+            parseUsageJson(root["response"]["usage"], ctx->promptTokens,
+                           ctx->completionTokens, ctx->cachedTokens, ctx->totalTokens);
 
         if (ctx->codexResponses) {
             std::string type =
@@ -812,6 +880,9 @@ int GenericOpenAIClient::abortCheckCb(void* clientp, curl_off_t, curl_off_t, cur
 static int knownContextWindow(const std::string& provider, const std::string& modelId,
                               int fallback) {
     static const std::unordered_map<std::string, int> opencodeGo = {
+        {"subq-savant-1.4-free", 4000000},  // SubQ Savant 4M (free lane on opencode-go)
+        {"subq-savant-1.4", 4000000},
+        {"subq-savant-latest", 4000000},
         {"deepseek-v4.1-flash", 1000000},  // live go catalog
         {"deepseek-v4-pro", 1000000},  // live go catalog
         {"glm-5.3", 1000000},  // live go catalog
@@ -942,6 +1013,9 @@ static int knownContextWindow(const std::string& provider, const std::string& mo
         auto it = xai.find(key);
         if (it != xai.end())
             return it->second;
+    }
+    if (provider == "subq") {
+        if (key.rfind("subq-savant", 0) == 0) return 4000000;
     }
     return fallback;
 }
@@ -1109,4 +1183,4 @@ ILlmProvider::ModelInfo GenericOpenAIClient::modelInfoFromJson(const OpenAIProvi
     return info;
 }
 
-}  // namespace cortex::mk3::providers
+}  // namespace leviathan::providers

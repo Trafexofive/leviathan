@@ -22,9 +22,9 @@ int main() {
         }
     };
 
-    cortex::mk3::tools::registerDefaults();
+    leviathan::tools::registerDefaults();
 
-    auto& reg = cortex::mk3::tools::ToolRegistry::instance();
+    auto& reg = leviathan::tools::ToolRegistry::instance();
     auto fn = reg.get("ask_tool");
     check(fn != nullptr, "ask_tool registered in ToolRegistry");
 
@@ -63,7 +63,7 @@ int main() {
     opts.append("a");
     opts.append("b");
     legacy["options"] = opts;
-    auto n = cortex::mk3::tools::normalizeAskParams(legacy);
+    auto n = leviathan::tools::normalizeAskParams(legacy);
     check(n["title"].asString() == "pick one", "legacy question → title");
     check(n["cards"][0]["type"].asString() == "choice", "legacy options → choice card");
     check(n["cards"][0]["id"].asString() == "response", "legacy card id=response");

@@ -46,7 +46,7 @@ input_schema:
       default: true
     user_agent:
       type: string
-      default: cortex-mk3/1.0
+      default: leviathan/1.0
 output_schema:
   type: object
   properties:

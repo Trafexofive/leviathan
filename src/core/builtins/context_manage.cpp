@@ -9,7 +9,7 @@
 // `force: true` when it explicitly needs a large file in context.
 #include "../agent.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 void Agent::tickContextCycles() {
     for (auto it = peeking_.begin(); it != peeking_.end();) {
@@ -56,4 +56,4 @@ Json::Value Agent::contextSnapshot() const {
     return r;
 }
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

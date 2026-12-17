@@ -1,0 +1,12 @@
+kind: command
+name: review
+description: Review code or a diff for bugs, regressions, and missing tests
+argument_hint: <path|diff|scope>
+args: [scope]
+prompt: |
+  Act as a senior reviewer. Inspect ${scope} (or the current diff if empty),
+  list concrete bugs/regressions with file:line, call out missing tests and
+  edge cases, and rank findings by severity. Do not rewrite everything; be
+  precise and actionable.
+
+  Scope: $ARGUMENTS

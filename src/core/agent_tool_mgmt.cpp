@@ -1,7 +1,7 @@
 // src/core/agent_tool_mgmt.cpp — tool registration surface on Agent
 #include "agent.hpp"
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 void Agent::addTool(tools::Tool tool) {
     tools_[tool.name()] = std::move(tool);
@@ -56,4 +56,4 @@ std::vector<std::string> Agent::toolNames() const {
 
 // ═══════════════════════════════════════════════════════════════════════
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

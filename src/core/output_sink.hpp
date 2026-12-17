@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::core {
+namespace leviathan::core {
 
 // Abstract output sink — agent feeds events, implementation decides how to display
 struct OutputSink {
@@ -69,4 +69,4 @@ struct NullSink : OutputSink {
     }
 };
 
-}  // namespace cortex::mk3::core
+}  // namespace leviathan::core

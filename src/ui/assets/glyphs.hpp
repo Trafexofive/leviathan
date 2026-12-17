@@ -1,11 +1,11 @@
 #pragma once
-// Cortex-local UI glyphs and static copy.
+// Leviathan-local UI glyphs and static copy.
 // NOT part of inkcell — inkcell stays a primitive terminal kit.
-// Assets/components for MK3 live under src/ui/{assets,components}/.
+// Assets/components for LEVIATHAN live under src/ui/{assets,components}/.
 
 #include <string>
 
-namespace cortex::mk3::ui::assets {
+namespace leviathan::ui::assets {
 
 // ── Layout marks ──────────────────────────────────────────────────────
 inline constexpr const char* ACCENT_BAR = "▌";
@@ -27,6 +27,7 @@ inline const char* kindTag(const std::string& kind) {
     if (kind == "relic") return "RLC";
     if (kind == "workflow") return "WFL";
     if (kind == "skill") return "SKL";
+    if (kind == "command") return "CMD";
     if (kind == "harness") return "HRN";
     if (kind == "prompt") return "PMT";
     if (kind == "system") return "SYS";
@@ -47,11 +48,11 @@ inline const char* kindLabel(const std::string& kind) {
 }
 
 // ── Dashboard chrome copy ─────────────────────────────────────────────
-inline constexpr const char* DASH_TITLE = "CORTEX MK3";
+inline constexpr const char* DASH_TITLE = "LEVIATHAN LEVIATHAN";
 inline constexpr const char* DASH_SUB = "control hub";
 inline constexpr const char* MANIFESTS_EMPTY =
     "No manifests under manifests/ — PROD registry is empty.";
 inline constexpr const char* MANIFESTS_HINT =
     "manifests/ = PROD · config/ = DEV/MVP · Enter = detail · a = refresh";
 
-}  // namespace cortex::mk3::ui::assets
+}  // namespace leviathan::ui::assets

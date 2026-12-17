@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Agent Runtime
+// agent-lib-LEVIATHAN — Agent Runtime
 // The core agent loop: prompt → LLM → parse → dispatch → loop
 // =============================================================================
 
@@ -18,9 +18,11 @@
 #include <vector>
 
 #include "../core/provider.hpp"
+#include "../economy/compaction.hpp"
 #include "protocol_log.hpp"
 #include "../core/run_control.hpp"
 #include "../core/types.hpp"
+#include "cost.hpp"
 #include "../protocol/events.hpp"  // ProtocolEvent* PODs (foundation F1)
 #include "../protocol/parser.hpp"
 #include "../sandbox/policy.hpp"
@@ -28,7 +30,7 @@
 #include "../tools/registry.hpp"
 #include "../workflows/workflow.hpp"  // WorkflowResult (handleWorkflowDelegate)
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 namespace dispatch { class ActionDispatcher; }
 struct TurnEmitter;
@@ -100,7 +102,7 @@ class Agent {
     void setDevMode(bool v) {
         devMode_ = v;
         if (v) {
-            // File dumps only (iterations.md / raw.md under .cortex/dev).
+            // File dumps only (iterations.md / raw.md under .leviathan/dev).
             // NEVER auto-enable verbose_/raw_ — those print full prompts to
             // stderr and destroy the alt-screen TUI (looks like mashed text,
             // prompt leakage, overlapping blocks). Use -V / --raw explicitly
@@ -332,6 +334,79 @@ class Agent {
         provider_->setModel(modelName);
     }
 
+    // ── Live model / context knobs (slash commands) ─────────────────
+    // These mutate the live AgentConfig; manifest persistence is NOT written
+    // back to agent.yml (documented gap in docs/COMMANDS.md).
+    void setThinkingLevel(const std::string& level) {
+        config_.thinkingLevel = level == "off" ? std::string() : level;
+    }
+    void setMaxTokens(int n) {
+        config_.maxTokens = n > 0 ? n : 0;
+        if (provider_ && n > 0) provider_->setMaxTokens(n);
+    }
+    void setTemperature(double t) {
+        config_.temperature = t;
+        if (provider_) provider_->setTemperature(t);
+    }
+    void setTrimEnabled(bool on) {
+        config_.trim.configured = true;
+        config_.trim.enabled = on;
+    }
+    void setTrimFilterEnabled(bool on) {
+        config_.trim.configured = true;
+        config_.trim.enabled = true;
+        config_.trim.filterEnabled = on;
+    }
+    void setTrimTailCap(int n) {
+        config_.trim.configured = true;
+        config_.trim.tailCap = n > 0 ? n : 0;
+    }
+    void setCompactionProfile(const std::string& profile) {
+        config_.compaction.configured = true;
+        config_.compaction.profile = profile;
+        config_.compaction.enabled = !profile.empty() && profile != "none";
+        if (config_.compaction.enabled) compaction::applyProfile(config_.compaction);
+    }
+    void setCompactionEnabled(bool on) {
+        config_.compaction.configured = true;
+        config_.compaction.enabled = on;
+        if (on && !config_.compaction.profile.empty())
+            compaction::applyProfile(config_.compaction);
+    }
+    // Pin arbitrary inline text (selection / /pin <text>) as a context entry.
+    // Mirrors contextPin's response shape; keyed by label + content hash.
+    Json::Value contextPinText(const std::string& label, const std::string& content,
+                               bool force = false) {
+        Json::Value r;
+        if (content.empty()) {
+            r["success"] = false;
+            r["error"] = "empty content";
+            return r;
+        }
+        if (!force && content.size() > kContextSizeLimit) {
+            r["success"] = false;
+            r["error"] = "size " + std::to_string(content.size()) + " exceeds limit " +
+                          std::to_string(kContextSizeLimit) + " (override with force: true)";
+            return r;
+        }
+        const std::string key =
+            "inline:" + (label.empty() ? std::string("text") : label) + ":" +
+            std::to_string(std::hash<std::string>{}(content));
+        PinnedEntry e;
+        e.displayPath = label.empty() ? key : label;
+        e.content = content;
+        e.bytes = content.size();
+        peeking_.erase(key);
+        pinned_[key] = std::move(e);
+        r["success"] = true;
+        r["path"] = pinned_[key].displayPath;
+        r["bytes"] = static_cast<Json::UInt64>(pinned_[key].bytes);
+        r["mode"] = "pinned";
+        r["pinned_count"] = static_cast<int>(pinned_.size());
+        r["peek_count"] = static_cast<int>(peeking_.size());
+        return r;
+    }
+
     // ---- Sandbox ----
     void setSandboxPolicy(const sandbox::SandboxPolicy& policy) {
         sandboxPolicy_ = policy;
@@ -354,6 +429,31 @@ class Agent {
     }
     void setIterationCap(int cap) {
         config_.iterationCap = cap;
+    }
+    void setMaxCostUsd(double usd) {
+        config_.maxCostUsd = usd > 0.0 ? usd : 0.0;
+    }
+    double sessionCostUsd() const { return sessionCostUsd_; }
+    double maxCostUsd() const { return config_.maxCostUsd; }
+    bool budgetExceeded() const { return budgetExceeded_; }
+    long long sessionPromptTokens() const { return sessionPromptTokens_; }
+    long long sessionCompletionTokens() const { return sessionCompletionTokens_; }
+    long long sessionCachedTokens() const { return sessionCachedTokens_; }
+    long long sessionTotalTokens() const {
+        return sessionPromptTokens_ + sessionCompletionTokens_;
+    }
+    // Accumulate one generation's usage (called by runLoop after stream).
+    void recordUsage(const ILlmProvider::StreamStats& s) {
+        if (s.promptTokens <= 0 && s.completionTokens <= 0 && s.cachedTokens <= 0) return;
+        long long pt = std::max(0LL, s.promptTokens);
+        long long ct = std::max(0LL, s.completionTokens);
+        long long ca = std::max(0LL, s.cachedTokens);
+        sessionPromptTokens_ += pt;
+        sessionCompletionTokens_ += ct;
+        sessionCachedTokens_ += ca;
+        sessionCostUsd_ += estimateCostUsd(config_.provider, config_.model, pt, ct, ca);
+        if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd)
+            budgetExceeded_ = true;
     }
     const std::string& name() const {
         return config_.name;
@@ -399,10 +499,14 @@ class Agent {
     std::string buildUserPrompt(const AgentContext& ctx) const;
     std::string buildDynamicContextPrompt() const;
     // Tool dispatch
-    Json::Value dispatchTool(const protocol::ParsedAction& action);
+    Json::Value dispatchTool(const protocol::ParsedAction& action, bool streamLive = false,
+                             const std::function<void()>& nudge = {});
+    // Live tool-output streaming: upsert a partial RESULT event for an action.
+    void pushPartialToolResult(const std::string& id, const std::string& toolName,
+                               const std::string& text);
     Json::Value dispatchAskTool(const Json::Value& params);
     Json::Value executeScriptTool(const tools::Tool& tool, const Json::Value& params);
-    // Session-scoped dev dump dir (~/.cortex/dev/<id>/). Creates parents.
+    // Session-scoped dev dump dir (~/.leviathan/dev/<id>/). Creates parents.
     std::string devDumpDirectory() const;
 
     // Output sanitization
@@ -494,6 +598,12 @@ class Agent {
     mutable std::string lastCompactUiPending_;
     mutable std::string lastEconomyCode_;  // TRIM | COMPACT | TAIL
     // One cognitive_engine.fallback attempt per top-level prompt().
+    // Spend tracking (hybrid: metered $ + token counts for flat/free quotas).
+    double sessionCostUsd_ = 0.0;
+    long long sessionPromptTokens_ = 0;
+    long long sessionCompletionTokens_ = 0;
+    long long sessionCachedTokens_ = 0;
+    bool budgetExceeded_ = false;
     bool fallbackTriedThisTurn_ = false;
     bool fallbackSwappedThisTurn_ = false;
     LlmProviderPtr fallbackSavedProvider_;
@@ -501,4 +611,4 @@ class Agent {
     std::string fallbackSavedModel_;
 };
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

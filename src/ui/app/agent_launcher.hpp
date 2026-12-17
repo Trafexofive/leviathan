@@ -13,7 +13,7 @@
 #include "src/providers/factory.hpp"
 #include "src/ui/bridge/agent_bridge.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 struct LiveAgentSlot {
     Agent *external = nullptr;
@@ -42,11 +42,11 @@ buildAgentFromManifest(const std::string &manifestPath, AgentBridge &bridge,
             return nullptr;
         }
         auto agent = std::make_unique<Agent>(acfg, provider);
-        // Honor runtime.dev_mode + CORTEX_DEV_MODE for hub-launched agents too.
+        // Honor runtime.dev_mode + LEVIATHAN_DEV_MODE for hub-launched agents too.
         if (acfg.devMode ||
-            (std::getenv("CORTEX_DEV_MODE") &&
-             std::string(std::getenv("CORTEX_DEV_MODE")) != "0" &&
-             std::string(std::getenv("CORTEX_DEV_MODE")) != "false")) {
+            (std::getenv("LEVIATHAN_DEV_MODE") &&
+             std::string(std::getenv("LEVIATHAN_DEV_MODE")) != "0" &&
+             std::string(std::getenv("LEVIATHAN_DEV_MODE")) != "false")) {
             agent->setDevMode(true);
         }
         ManifestLoader::loadFeeds(manifestPath, *agent);
@@ -81,4 +81,4 @@ buildAgentFromManifest(const std::string &manifestPath, AgentBridge &bridge,
         return nullptr;
     }
 }
-} // namespace cortex::mk3::ui
+} // namespace leviathan::ui

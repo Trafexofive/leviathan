@@ -1,4 +1,4 @@
-# agent-lib-MK3 — Build System
+# agent-lib-LEVIATHAN — Build System
 # Lean, modular C++17 agent runtime with native DeepSeek inference.
 
 # --- Cosmetics ---
@@ -21,14 +21,14 @@ BUILD_STAMP := $(shell git -C $(CURDIR) rev-parse --short HEAD 2>/dev/null)
 ifeq ($(BUILD_STAMP),)
 BUILD_STAMP := nogit
 endif
-CXXFLAGS += -DCORTEX_BUILD_STAMP=\"$(BUILD_STAMP)\"
+CXXFLAGS += -DLEVIATHAN_BUILD_STAMP=\"$(BUILD_STAMP)\"
 LDFLAGS  ?= -lcurl -ljsoncpp -lpthread -lreadline -lmd4c
 
 SRC_DIR   := src
 BUILD_DIR := build
 
 # inkcell sibling dependency (new TUI path). Override INKCELL_ROOT if installed elsewhere.
-INKCELL_ROOT ?= ../inkcell
+INKCELL_ROOT ?= ../../../inkcell
 INKCELL_LIB  := $(INKCELL_ROOT)/build/libinkcell.a
 
 # Include paths
@@ -46,20 +46,20 @@ TEST_SRCS := $(shell find $(SRC_DIR)/testing -name '*.cpp')
 DEPS := $(OBJS:.o=.d) $(TEST_SRCS:$(SRC_DIR)/%.cpp=$(BUILD_DIR)/%.d) $(BUILD_DIR)/main.d $(BUILD_DIR)/server_main.d
 
 # Targets
-BIN_CLI    := cortex-mk3
-BIN_SERVER := cortex-mk3-server
-LIB_SHARED := libagent-mk3.so
-LIB_STATIC := libagent-mk3.a
+BIN_CLI    := leviathan
+BIN_SERVER := leviathan-server
+LIB_SHARED := libagent-leviathan.so
+LIB_STATIC := libagent-leviathan.a
 
 .PHONY: all lib clean run test eval eval-one test-docs install uninstall format lint watch dev all-tests smoke inkcell-lib env-check env-create help
 
 help:
 	@echo -e "$(BLUE)=========================================================================$(NC)"
-	@echo -e " $(CYAN)CORTEX MK3 — Production Agent Runtime & inkcell Glass$(NC)"
+	@echo -e " $(CYAN)LEVIATHAN LEVIATHAN — Production Agent Runtime & inkcell Glass$(NC)"
 	@echo -e "$(BLUE)=========================================================================$(NC)"
 	@echo -e "$(YELLOW)Build targets:$(NC)"
-	@echo -e "  make -j           Build cortex-mk3 CLI, server, and libraries"
-	@echo -e "  make install      Install cortex-mk3 to ~/.local/bin"
+	@echo -e "  make -j           Build leviathan CLI, server, and libraries"
+	@echo -e "  make install      Install leviathan to ~/.local/bin"
 	@echo -e "  make clean        Clean build directory and target binaries"
 	@echo -e ""
 	@echo -e "$(YELLOW)Environment & Infra:$(NC)"
@@ -176,7 +176,7 @@ test-ui-model: $(UI_MODEL_TEST_BIN)
 UI_VIEW_TEST_SRC := src/testing/ui_view_test.cpp
 UI_VIEW_TEST_BIN := $(BUILD_DIR)/ui-view-test
 
-$(UI_VIEW_TEST_BIN): $(UI_VIEW_TEST_SRC) src/ui/chat/chat_view.hpp src/ui/views/timeline_view.hpp src/ui/model/timeline_model.hpp src/ui/layout/sbtui_layout.hpp src/ui/theme/cortex_theme.hpp
+$(UI_VIEW_TEST_BIN): $(UI_VIEW_TEST_SRC) src/ui/chat/chat_view.hpp src/ui/views/timeline_view.hpp src/ui/model/timeline_model.hpp src/ui/layout/sbtui_layout.hpp src/ui/theme/leviathan_theme.hpp
 	$(CXX) $(CXXFLAGS) $(UI_VIEW_TEST_SRC) -o $@ $(LDFLAGS)
 
 test-ui-view: $(UI_VIEW_TEST_BIN)
@@ -184,7 +184,7 @@ test-ui-view: $(UI_VIEW_TEST_BIN)
 
 FOOTER_TEST_SRC := src/testing/footer_test.cpp
 FOOTER_TEST_BIN := $(BUILD_DIR)/footer-test
-$(FOOTER_TEST_BIN): $(FOOTER_TEST_SRC) src/ui/chat/chat_footer.hpp src/ui/theme/cortex_theme.hpp
+$(FOOTER_TEST_BIN): $(FOOTER_TEST_SRC) src/ui/chat/chat_footer.hpp src/ui/theme/leviathan_theme.hpp
 	$(CXX) $(CXXFLAGS) $(FOOTER_TEST_SRC) -o $@ $(LDFLAGS)
 test-footer: $(FOOTER_TEST_BIN)
 	./$(FOOTER_TEST_BIN)
@@ -685,7 +685,7 @@ test-scripted-provider: $(SCRIPTED_PROVIDER_TEST_BIN)
 	@./$(SCRIPTED_PROVIDER_TEST_BIN)
 
 # ── Live smoke: real-model mid-low live test against opencode-go ───────────
-# Runs cortex-mk3 against a real LLM on the opencode-go router and asserts
+# Runs leviathan against a real LLM on the opencode-go router and asserts
 # the rendered chat surface contains the expected response + header. Catches
 # what offline tests cannot: real provider HTTP, real streaming, real
 # protocol shape. Graceful skip when OPENCODE_API_KEY is unset (live tests
@@ -747,13 +747,16 @@ install: $(BIN_CLI)
 	@mkdir -p $(DESTDIR)$(BINDIR)
 	install -m 755 $(BIN_CLI) $(DESTDIR)$(BINDIR)/$(BIN_CLI)
 	@echo "✓ installed $(BIN_CLI) → $(DESTDIR)$(BINDIR)/$(BIN_CLI)"
-	ln -sf $(BIN_CLI) $(DESTDIR)$(BINDIR)/leviathan
-	@echo "✓ linked leviathan → $(DESTDIR)$(BINDIR)/leviathan"
 	@if [ -f $(BIN_SERVER) ]; then install -m 755 $(BIN_SERVER) $(DESTDIR)$(BINDIR)/$(BIN_SERVER); echo "✓ installed $(BIN_SERVER) → $(DESTDIR)$(BINDIR)/$(BIN_SERVER)"; fi
-	@if [ -f share/applications/cortex-mk3.desktop ]; then \
+	@if [ -f share/applications/leviathan.desktop ]; then \
 	  mkdir -p $(HOME)/.local/share/applications; \
-	  install -m 644 share/applications/cortex-mk3.desktop $(HOME)/.local/share/applications/cortex-mk3.desktop; \
-	  echo "✓ desktop entry → ~/.local/share/applications/cortex-mk3.desktop"; \
+	  install -m 644 share/applications/leviathan.desktop $(HOME)/.local/share/applications/leviathan.desktop; \
+	  echo "✓ desktop entry → ~/.local/share/applications/leviathan.desktop"; \
+	fi
+	@mkdir -p $(HOME)/.local/share/leviathan; \
+	if [ ! -e $(HOME)/.local/share/leviathan/manifests ]; then \
+	  ln -sfn "$(CURDIR)/manifests" $(HOME)/.local/share/leviathan/manifests; \
+	  echo "✓ manifests linked → $(HOME)/.local/share/leviathan/manifests"; \
 	fi
 
 reinstall: install
@@ -761,7 +764,6 @@ reinstall: install
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/$(BIN_CLI)
-	rm -f $(DESTDIR)$(BINDIR)/leviathan
 	rm -f $(DESTDIR)$(BINDIR)/$(BIN_SERVER)
 	@echo "✓ uninstalled from $(DESTDIR)$(BINDIR)"
 
@@ -779,7 +781,7 @@ lint:
 # ── Development shortcuts ──
 watch:
 	@which entr >/dev/null 2>&1 || { echo "entr not found — install with: sudo pacman -S entr"; exit 1; }
-	find src main.cpp -name '*.cpp' -o -name '*.hpp' | entr -c make cortex-mk3
+	find src main.cpp -name '*.cpp' -o -name '*.hpp' | entr -c make leviathan
 
 smoke: $(BIN_CLI)
 	@echo "=== smoke: version ===" && ./$(BIN_CLI) version 2>/dev/null

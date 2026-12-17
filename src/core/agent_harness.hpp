@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3 {
+namespace leviathan {
 
 inline std::string findHarnessPath(const std::string &fromManifest,
                                    std::vector<std::string> &looked) {
@@ -69,7 +69,7 @@ inline std::string findHarnessPath(const std::string &fromManifest,
         if (last == std::string::npos)
             return {};
         std::string prefix = bindir.substr(0, last);
-        std::string cand = prefix + "/share/cortex-mk3/" + suffix;
+        std::string cand = prefix + "/share/leviathan/" + suffix;
         looked.push_back(cand);
         std::ifstream f(cand);
         if (f.good())
@@ -85,15 +85,15 @@ inline std::string findHarnessPath(const std::string &fromManifest,
         if (auto r = tryOpen(fromManifest, looked); !r.empty())
             return r;
     }
-    // 2. CORTEX_HOME
-    if (const char *home = std::getenv("CORTEX_HOME"); home && *home) {
+    // 2. LEVIATHAN_HOME
+    if (const char *home = std::getenv("LEVIATHAN_HOME"); home && *home) {
         if (auto r = tryRoot(home); !r.empty())
             return r;
     }
-    // 2'. Exe-relative: the binary lives at <install>/cortex-mk3 and
+    // 2'. Exe-relative: the binary lives at <install>/leviathan and
     // shares an install tree with manifests/. When launched from any
     // cwd (e.g. ~) this is the only reliable way to find the harness
-    // without a CORTEX_HOME hint.
+    // without a LEVIATHAN_HOME hint.
     try {
         std::error_code ec;
         auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
@@ -108,19 +108,21 @@ inline std::string findHarnessPath(const std::string &fromManifest,
         }
     } catch (...) {
     }
-    // 2''. FHS-style install root: <prefix>/share/cortex-mk3/manifests/...
+    // 2''. FHS-style install root: <prefix>/share/leviathan/manifests/...
     // for binaries installed via pacman / apt / a future install script.
     if (auto r = tryFhsInstall(suffixFor(hintRel)); !r.empty())
         return r;
     // 3. cwd-relative (any cwd, not hardcoded developer box)
-    tryRoot(std::filesystem::current_path().string());
-    // 4. ~/.config/cortex-mk3 (installed layout)
+    if (auto r = tryRoot(std::filesystem::current_path().string()); !r.empty())
+        return r;
+    // 4. ~/.config/leviathan (installed layout)
     if (const char *home = std::getenv("HOME"); home && *home) {
-        tryRoot(std::string(home) + "/.config/cortex-mk3");
+        if (auto r = tryRoot(std::string(home) + "/.config/leviathan"); !r.empty())
+            return r;
     }
     // Final fallback: default.md in same roots, in the same order.
     if (hintRel != "default.md") {
-        if (const char *home = std::getenv("CORTEX_HOME"); home && *home) {
+        if (const char *home = std::getenv("LEVIATHAN_HOME"); home && *home) {
             if (auto r = tryRootDefault(home); !r.empty())
                 return r;
         }
@@ -142,13 +144,15 @@ inline std::string findHarnessPath(const std::string &fromManifest,
             }
         } catch (...) {
         }
-        tryRootDefault(std::filesystem::current_path().string());
+        if (auto r = tryRootDefault(std::filesystem::current_path().string()); !r.empty())
+            return r;
         if (const char *home = std::getenv("HOME"); home && *home) {
-            tryRootDefault(std::string(home) + "/.config/cortex-mk3");
+            if (auto r = tryRootDefault(std::string(home) + "/.config/leviathan"); !r.empty())
+                return r;
         }
     }
     return {};
 }
 
 
-}  // namespace cortex::mk3
+}  // namespace leviathan

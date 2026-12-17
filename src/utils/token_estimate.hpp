@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — TokenEstimate — Rough token counting for prompt budgeting
+// agent-lib-LEVIATHAN — TokenEstimate — Rough token counting for prompt budgeting
 // Ported from MK2 (src/utils/TokenEstimate.hpp)
 // =============================================================================
 // OpenAI-style tokenization: ~4 chars per token for ASCII English, ~1.5 for CJK.
@@ -11,7 +11,7 @@
 #include <cstddef>
 #include <string>
 
-namespace cortex::mk3::utils {
+namespace leviathan::utils {
 
 /// Estimate token count for a string. Returns >= 1 for any non-empty text.
 inline size_t estimateTokens(const std::string& text) {
@@ -81,4 +81,4 @@ struct TokenBudget {
     }
 };
 
-}  // namespace cortex::mk3::utils
+}  // namespace leviathan::utils

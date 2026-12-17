@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run real MK3 scenarios in isolated workspaces.
+"""Run real LEVIATHAN scenarios in isolated workspaces.
 
 This is not a prompt micro-test. It exercises agent work loops:
 - protocol/harness compliance
@@ -84,7 +84,7 @@ def run_scenario(scenario, args):
 
     env = os.environ.copy()
     cmd = [
-        str(ROOT / "cortex-mk3"),
+        str(ROOT / "leviathan"),
         "--raw",
         "--provider", args.provider,
         "--model", args.model,
@@ -129,8 +129,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenario", action="append", help="Scenario id to run; repeatable")
     ap.add_argument("--tier", help="Run all scenarios in tier")
-    ap.add_argument("--provider", default=os.getenv("CORTEX_PROVIDER", "deepseek"))
-    ap.add_argument("--model", default=os.getenv("CORTEX_MODEL", "deepseek-v4-pro"))
+    ap.add_argument("--provider", default=os.getenv("LEVIATHAN_PROVIDER", "deepseek"))
+    ap.add_argument("--model", default=os.getenv("LEVIATHAN_MODEL", "deepseek-v4-pro"))
     ap.add_argument("--timeout", type=int, default=180)
     ap.add_argument("--verify-timeout", type=int, default=30)
     ap.add_argument("--no-sandbox", dest="sandbox", action="store_false")

@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — CLI Runner v3.1
+// agent-lib-LEVIATHAN — CLI Runner v3.1
 // Thin entry point: parse args, apply config, dispatch to src/cli modules.
 // =============================================================================
 
@@ -12,9 +12,10 @@
 #include "src/cli/options.hpp"
 #include "src/cli/run.hpp"
 #include "src/cli/serve.hpp"
+#include "src/utils/legacy_migration.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::cli;
+using namespace leviathan;
+using namespace leviathan::cli;
 
 namespace fs = std::filesystem;
 
@@ -27,15 +28,17 @@ void signalHandler(int sig) {
     // SIGTERM = external wall (`timeout`, systemd, kill) — not operator Ctrl-C.
     // SIGINT = operator interrupt at process level.
     if (sig == SIGTERM)
-        cortex::mk3::requestRunStop(cortex::mk3::RunStopKind::ExternalSignal);
+        leviathan::requestRunStop(leviathan::RunStopKind::ExternalSignal);
     else
-        cortex::mk3::requestRunStop(cortex::mk3::RunStopKind::Operator);
+        leviathan::requestRunStop(leviathan::RunStopKind::Operator);
 }
 
 // ═══════════════════════════════════════════════════════════════════════
 // Command: version
 // ═══════════════════════════════════════════════════════════════════════
 int main(int argc, char* argv[]) {
+    leviathan::migrateLegacyEnv();
+    leviathan::migrateLegacyPaths();
     signal(SIGINT, signalHandler);
     signal(SIGTERM, signalHandler);  // atexit still runs on default-handled SIGTERM if we catch it
     signal(SIGWINCH, signalHandler);
@@ -74,21 +77,21 @@ int main(int argc, char* argv[]) {
         // a torn config file used to terminate() mid-main with a noisy
         // SIGABRT. Pretty-print the exception and exit 2 so operators can
         // see the message and continue without a core dump.
-        std::cerr << "\033[31mcortex-mk3:\033[0m " << e.what() << "\n";
-        // Only nudge CORTEX_HOME when the error looks path/manifest related —
+        std::cerr << "\033[31mleviathan:\033[0m " << e.what() << "\n";
+        // Only nudge LEVIATHAN_HOME when the error looks path/manifest related —
         // bare std::bad_alloc / stoi noise is not fixed by env vars.
         const std::string msg = e.what();
         const bool pathish =
             msg.find("manifest") != std::string::npos ||
             msg.find("harness") != std::string::npos ||
-            msg.find("CORTEX_HOME") != std::string::npos ||
+            msg.find("LEVIATHAN_HOME") != std::string::npos ||
             msg.find("No such file") != std::string::npos ||
             msg.find("not found") != std::string::npos;
         if (pathish) {
-            if (const char* hint = std::getenv("CORTEX_HOME"); !hint || !*hint) {
+            if (const char* hint = std::getenv("LEVIATHAN_HOME"); !hint || !*hint) {
                 std::cerr << "  \033[2mhint\033[0m: configure with "
-                             "`--manifest-dir /path/to/cortex` or "
-                             "`CORTEX_HOME=/path/to/cortex`.\n";
+                             "`--manifest-dir /path/to/leviathan` or "
+                             "`LEVIATHAN_HOME=/path/to/leviathan`.\n";
             }
         }
         return 2;

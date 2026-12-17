@@ -10,9 +10,9 @@
 
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::components {
+namespace leviathan::ui::components {
 
 // ── Easing ───────────────────────────────────────────────────────────
 inline float clamp01(float t) { return t < 0.f ? 0.f : (t > 1.f ? 1.f : t); }
@@ -138,4 +138,4 @@ inline int listNudgeX(int dir, float t, int maxNudge = 4) {
     return dir * static_cast<int>(std::lround(wave * maxNudge));
 }
 
-}  // namespace cortex::mk3::ui::components
+}  // namespace leviathan::ui::components

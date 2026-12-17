@@ -120,7 +120,7 @@ runtime:
       mode: summarize_rules
       archive:
         enabled: true
-        # file | artifact | none  (both file/artifact → .cortex/compact/<session>/)
+        # file | artifact | none  (both file/artifact → .leviathan/compact/<session>/)
         sink: file
         format: markdown # markdown | jsonl
 

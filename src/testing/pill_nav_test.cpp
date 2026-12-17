@@ -9,7 +9,7 @@
 #include "inkcell/surface.hpp"
 #include "src/ui/components/pill_nav.hpp"
 
-using namespace cortex::mk3::ui::components;
+using namespace leviathan::ui::components;
 
 namespace {
 

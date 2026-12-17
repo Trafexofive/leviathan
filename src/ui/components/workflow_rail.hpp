@@ -11,9 +11,9 @@
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
 #include "src/ui/model/workflow_run_model.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::components {
+namespace leviathan::ui::components {
 
 inline std::string formatStepMs(double ms) {
     if (ms <= 0.0) return {};
@@ -155,4 +155,4 @@ inline int drawStepInspector(inkcell::Surface& s, inkcell::Rect r,
     return y;
 }
 
-}  // namespace cortex::mk3::ui::components
+}  // namespace leviathan::ui::components

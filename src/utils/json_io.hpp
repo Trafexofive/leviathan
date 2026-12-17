@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — JSON IO helpers
+// agent-lib-LEVIATHAN — JSON IO helpers
 //
 // Thin convenience wrappers over jsoncpp so call sites don't repeat the
 // StreamWriterBuilder/CharReaderBuilder boilerplate. Pure refactor: behavior
@@ -12,7 +12,7 @@
 #include <sstream>
 #include <string>
 
-namespace cortex::mk3::json {
+namespace leviathan::json {
 
 // Serialize a Json::Value to a string. `pretty=true` uses 2-space indentation.
 inline std::string stringify(const Json::Value& v, bool pretty = false) {
@@ -57,4 +57,4 @@ inline Json::Value ok(const Json::Value& data = Json::Value(Json::objectValue)) 
     return v;
 }
 
-}  // namespace cortex::mk3::json
+}  // namespace leviathan::json

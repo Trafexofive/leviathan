@@ -19,7 +19,7 @@
 
 #include <md4c.h>
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 enum class MarkdownBackend : uint8_t { Legacy = 0, Md4c = 1, Plain = 2 };
 
@@ -425,4 +425,4 @@ inline const std::vector<MdLine>& parseMarkdownCached(const std::string& body,
     return cache.back().second;
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat

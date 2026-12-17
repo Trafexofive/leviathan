@@ -15,7 +15,7 @@
 #include "src/ui/model/timeline_store.hpp"
 #include "src/ui/text/sanitize.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 struct TurnState {
     bool running = false;
@@ -153,6 +153,15 @@ inline ReduceEffects reduceUiEvent(TimelineStore& store, TurnState& turn, const 
             }
             TimelineRow row = rowFromProtocol(pe);
             if (row.kind == TimelineKind::Log && row.title == "noise") break;
+
+            // Partial streaming tool output: update the card live without
+            // counting it as a completed result (pendingOps stays intact).
+            if (pe.kind == ProtocolEventKind::RESULT && pe.result.partial) {
+                store.upsertProtocol(e.protocolIndex, std::move(row));
+                if (atRoot) fx.needRebuild = true;
+                else fx.needRefreshNested = true;
+                break;
+            }
 
             if (pe.kind == ProtocolEventKind::ACTION) {
                 if (store.pendingActionIds.insert(pe.action.id).second) {
@@ -321,4 +330,4 @@ inline ReduceEffects reduceUiEvent(TimelineStore& store, TurnState& turn, const 
     return fx;
 }
 
-}  // namespace cortex::mk3::ui
+}  // namespace leviathan::ui

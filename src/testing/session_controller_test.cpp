@@ -13,8 +13,8 @@
 #include "src/session/controller.hpp"
 #include "src/session/manager.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::session;
+using namespace leviathan;
+using namespace leviathan::session;
 
 namespace {
 int failures = 0;
@@ -25,7 +25,7 @@ void check(bool ok, const std::string& name) {
 
 std::string tmpDir() {
     auto p = std::filesystem::temp_directory_path() /
-             ("mk3-sessctl-" + std::to_string(
+             ("leviathan-sessctl-" + std::to_string(
                   std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(p);
     return p.string();

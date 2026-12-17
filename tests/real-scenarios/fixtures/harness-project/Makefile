@@ -1,8 +1,8 @@
-# agent-lib-MK3 — Build System
+# agent-lib-LEVIATHAN — Build System
 # Lean, modular C++17 agent runtime with native DeepSeek inference.
 
 CXX      ?= g++
-CXXFLAGS ?= -std=c++17 -Wall -Wextra -O2 -g -fPIC -DMK3_DUMP_SESSION -MMD -MP
+CXXFLAGS ?= -std=c++17 -Wall -Wextra -O2 -g -fPIC -DLEVIATHAN_DUMP_SESSION -MMD -MP
 LDFLAGS  ?= -lcurl -ljsoncpp -lpthread -lreadline
 
 SRC_DIR   := src
@@ -18,10 +18,10 @@ OBJS := $(SRCS:%.cpp=$(BUILD_DIR)/%.o)
 DEPS := $(OBJS:.o=.d) $(BUILD_DIR)/main.o.d $(BUILD_DIR)/server_main.o.d
 
 # Targets
-BIN_CLI    := cortex-mk3
-BIN_SERVER := cortex-mk3-server
-LIB_SHARED := libagent-mk3.so
-LIB_STATIC := libagent-mk3.a
+BIN_CLI    := leviathan
+BIN_SERVER := leviathan-server
+LIB_SHARED := libagent-leviathan.so
+LIB_STATIC := libagent-leviathan.a
 
 .PHONY: all lib clean run test
 

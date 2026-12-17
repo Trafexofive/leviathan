@@ -1,7 +1,7 @@
-Usage: cortex-mk3 [global-flags] <command> [command-flags]
+Usage: leviathan [global-flags] <command> [command-flags]
 
 Global flags:
-  --config <path>      Config file (default: ~/.config/cortex-mk3/config)
+  --config <path>      Config file (default: ~/.config/leviathan/config)
   --manifest-dir <dir> Extra manifests/ root (global surface is manifests/ only)
   -m, --manifest [name|path]  Agent under manifests/agents; bare -m opens the manifest browser
   --agent [name|path]  Alias for --manifest
@@ -26,7 +26,7 @@ Global flags:
   --ephemeral          Exit when the agent turn finishes
   --headless           Alias of --ephemeral (stdout stream, no interactive hub)
   --tui <experimental|inkcell>
-                       TUI backend (env: MK3_TUI). Default: experimental.
+                       TUI backend (env: LEVIATHAN_TUI). Default: experimental.
                        inkcell = alias of experimental (native inkcell App).
   --dry-run            Validate config + prompt without calling LLM
   --help               Show this help
@@ -41,10 +41,10 @@ Commands:
   help [command]       Show help for a command
 
 Examples:
-  cortex-mk3 run -p "List files"
-  cortex-mk3 --provider groq run -p "Search for TODOs"
-  cortex-mk3 --sandbox run -p "Run make" --harness config/harness/default.md
-  cortex-mk3 serve --port 9090 --api-key my-secret
-  cortex-mk3 list --providers
-  cortex-mk3 list --models deepseek
-  cortex-mk3 completions bash > /etc/bash_completion.d/cortex-mk3
+  leviathan run -p "List files"
+  leviathan --provider groq run -p "Search for TODOs"
+  leviathan --sandbox run -p "Run make" --harness config/harness/default.md
+  leviathan serve --port 9090 --api-key my-secret
+  leviathan list --providers
+  leviathan list --models deepseek
+  leviathan completions bash > /etc/bash_completion.d/leviathan

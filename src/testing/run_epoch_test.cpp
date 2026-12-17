@@ -22,8 +22,8 @@
 #include "src/session/manager.hpp"
 #include "src/testing/scripted_provider.hpp"
 
-using namespace cortex::mk3;
-using namespace cortex::mk3::testing;
+using namespace leviathan;
+using namespace leviathan::testing;
 namespace fs = std::filesystem;
 
 static int g_fail = 0;
@@ -54,7 +54,7 @@ static bool run2ResponseIsPure(const Agent& a,
 
 int main() {
     std::cout << "run-epoch stream isolation…\n";
-    char tmpl[] = "/tmp/cortexmk3-epochXXXXXX";
+    char tmpl[] = "/tmp/leviathan-epochXXXXXX";
     char* dir = ::mkdtemp(tmpl);
     assert(dir);
     auto prev = fs::current_path();

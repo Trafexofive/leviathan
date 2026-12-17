@@ -33,8 +33,8 @@ static Json::Value parse(const std::string& raw) {
 
 int main() {
     std::cout << "squeezer_test\n";
-    cortex::mk3::tools::registerDefaults();
-    auto& reg = cortex::mk3::tools::ToolRegistry::instance();
+    leviathan::tools::registerDefaults();
+    auto& reg = leviathan::tools::ToolRegistry::instance();
     auto fn = reg.get("squeezer");
     CHECK(fn != nullptr, "squeezer registered in ToolRegistry");
     if (!fn) {
@@ -72,11 +72,11 @@ int main() {
     CHECK(mdJ["files"].size() == 1, "one skipped file record");
     CHECK(mdJ["files"][0].isMember("skipped_reason"), "Makefile skipped_reason");
 
-    std::string alias = cortex::mk3::tools::dispatch("squeeze", self);
+    std::string alias = leviathan::tools::dispatch("squeeze", self);
     auto aliasJ = parse(alias);
     CHECK(aliasJ["success"].asBool(), "alias squeeze → squeezer");
 
-    std::string unk = cortex::mk3::tools::dispatch("squeezer_not_a_tool", self);
+    std::string unk = leviathan::tools::dispatch("squeezer_not_a_tool", self);
     CHECK(unk.find("unknown tool") != std::string::npos, "unknown name still errors");
 
     std::cout << passed << " passed, " << failed << " failed\n";

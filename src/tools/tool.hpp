@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Tool Sovereign Class
+// agent-lib-LEVIATHAN — Tool Sovereign Class
 // Single-responsibility: a Tool owns its definition, execution, validation,
 // schema generation, and XML serialization. No more scattered ToolDef structs
 // with logic in faraway dispatch code.
@@ -21,7 +21,7 @@
 
 #include "../core/types.hpp"
 
-namespace cortex::mk3::tools {
+namespace leviathan::tools {
 
 // ── Execution callback ──
 using ToolStreamCallback = std::function<void(const std::string& chunk, bool stderrStream)>;
@@ -286,7 +286,7 @@ class Tool {
     std::string tempInputPath() const {
         auto now = std::chrono::steady_clock::now().time_since_epoch().count();
         return (std::filesystem::temp_directory_path() /
-                ("cortex-tool-" + def_.name + "-" + std::to_string(now) + ".json"))
+                ("leviathan-tool-" + def_.name + "-" + std::to_string(now) + ".json"))
             .string();
     }
 
@@ -360,4 +360,4 @@ inline ToolCallback makeToolCallback(Fn fn) {
     return [fn](const Json::Value& args) -> std::string { return fn(args).toJson(); };
 }
 
-}  // namespace cortex::mk3::tools
+}  // namespace leviathan::tools

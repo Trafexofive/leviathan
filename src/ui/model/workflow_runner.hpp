@@ -13,7 +13,7 @@
 #include "src/ui/model/workflow_run_model.hpp"
 #include "src/workflows/workflow_engine.hpp"
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 namespace detail {
 
@@ -50,7 +50,7 @@ inline void seedHubDefaults(Json::Value& input) {
     if (!input.isMember("audience") || input["audience"].asString().empty())
         input["audience"] = "builders";
     if (!input.isMember("out_dir") || input["out_dir"].asString().empty())
-        input["out_dir"] = "/tmp/cortex-content";
+        input["out_dir"] = "/tmp/leviathan-content";
     if (!input.isMember("angle") || input["angle"].asString().empty())
         input["angle"] = "first-principles";
 }
@@ -196,4 +196,4 @@ inline bool workflowRunnablePath(const std::string& path, const std::string& nam
     return true;
 }
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

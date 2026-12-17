@@ -1,5 +1,5 @@
 // =============================================================================
-// agent-lib-MK3 — Recursive autoload tests (MA01)
+// agent-lib-LEVIATHAN — Recursive autoload tests (MA01)
 //
 // Verifies that when ManifestAutoload::loadGlobal encounters a sub-agent
 // manifest, the sub-agent's own `import:` block is honored:
@@ -18,7 +18,7 @@
 #include "src/manifest/manifest_autoload.hpp"
 #include "src/providers/factory.hpp"
 
-using namespace cortex::mk3;
+using namespace leviathan;
 
 static int passed = 0, failed = 0;
 
@@ -80,7 +80,7 @@ void test_MA01_subagent_loads_own_tools() {
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
-    std::cout << "║   MK3 Autoload Tests                     ║\n";
+    std::cout << "║   LEVIATHAN Autoload Tests                     ║\n";
     std::cout << "╚══════════════════════════════════════════╝\n\n";
 
     test_MA01_subagent_loads_own_tools();

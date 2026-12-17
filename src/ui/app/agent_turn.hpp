@@ -15,7 +15,7 @@
 #include "src/ui/bridge/ui_event.hpp"
 #include "src/ui/model/protocol_event_diff.hpp"
 
-namespace cortex::mk3::ui {
+namespace leviathan::ui {
 
 inline void runAgentTurn(AgentBridge &bridge, Agent &agent,
                          const std::string &prompt,
@@ -27,7 +27,7 @@ inline void runAgentTurn(AgentBridge &bridge, Agent &agent,
         bridge.publish(UiEvent::status("agent running"));
         // TUI owns the alternate screen. Any agent/provider stderr mid-frame
         // corrupts cells (prompt leakage, "eaten spaces", overlapping blocks).
-        // Dev dumps still write files under .cortex/dev/ — just never the tty.
+        // Dev dumps still write files under .leviathan/dev/ — just never the tty.
         agent.setSilenceTerminal(true);
         {
             auto provider = agent.provider();
@@ -56,6 +56,7 @@ inline void runAgentTurn(AgentBridge &bridge, Agent &agent,
                                           rs.attempt, rs.maxAttempts, id));
             });
         size_t rawSeen = 0;
+        std::mutex uiTokenMu;
         std::vector<ProtocolEvent> previousEvents;
         // Match engine input_poll_ms (33) — publishing faster than the UI can
         // drain is pure wake-storm + full-row reproject cost.
@@ -63,6 +64,7 @@ inline void runAgentTurn(AgentBridge &bridge, Agent &agent,
         auto lastUiFlush =
             std::chrono::steady_clock::now() - kUiCoalesce;
         auto onToken = [&](const std::string &token, bool finalChunk) {
+            std::lock_guard<std::mutex> uiTokenLock(uiTokenMu);
             const auto &cur = agent.protocolEvents();
             // O(1) dirty: size change or tail mutation only (stream grows tail).
             bool protocolDirty = cur.size() != previousEvents.size();
@@ -75,8 +77,6 @@ inline void runAgentTurn(AgentBridge &bridge, Agent &agent,
                     // Tail text growth (thought/response) is soft — throttle.
                     // Kind changes on the tail are hard (shouldn't happen often).
                     hardEvent = cur[i].kind != previousEvents[i].kind ||
-                                cur[i].kind == ProtocolEventKind::ACTION ||
-                                cur[i].kind == ProtocolEventKind::RESULT ||
                                 cur[i].kind == ProtocolEventKind::RETRY;
                 }
             }
@@ -150,4 +150,4 @@ inline void runAgentTurn(AgentBridge &bridge, Agent &agent,
     }
     done.store(true, std::memory_order_release);
 }
-} // namespace cortex::mk3::ui
+} // namespace leviathan::ui

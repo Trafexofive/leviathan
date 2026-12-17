@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// agent-lib-MK3 — Workflow Sovereign Class
+// agent-lib-LEVIATHAN — Workflow Sovereign Class
 // Single-responsibility: a Workflow owns its definition (name, version, steps),
 // execution context, and result. The WorkflowEngine orchestrates Workflow
 // objects — it doesn't duplicate workflow state.
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace cortex::mk3::workflows {
+namespace leviathan::workflows {
 
 // ── Forward declarations ──
 struct WorkflowStep;
@@ -374,4 +374,4 @@ class Workflow {
     }
 };
 
-}  // namespace cortex::mk3::workflows
+}  // namespace leviathan::workflows

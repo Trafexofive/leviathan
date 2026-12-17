@@ -11,9 +11,9 @@
 #include "src/ui/components/chrome.hpp"
 #include "src/ui/components/workflow_rail.hpp"
 #include "src/ui/model/workflow_run_model.hpp"
-#include "src/ui/theme/cortex_theme.hpp"
+#include "src/ui/theme/leviathan_theme.hpp"
 
-namespace cortex::mk3::ui::components {
+namespace leviathan::ui::components {
 
 inline inkcell::Style runStatusChipStyle(model::RunStatus st) {
     using model::RunStatus;
@@ -131,4 +131,4 @@ inline std::string runStatusBrief(const model::WorkflowRunState& run) {
     return s;
 }
 
-}  // namespace cortex::mk3::ui::components
+}  // namespace leviathan::ui::components

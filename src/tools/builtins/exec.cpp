@@ -11,7 +11,7 @@
 
 namespace fs = std::filesystem;
 
-namespace cortex::mk3::tools::builtins {
+namespace leviathan::tools::builtins {
 
 static std::vector<std::string> parseArgv(const Json::Value& p) {
     std::vector<std::string> argv;
@@ -97,4 +97,4 @@ std::string execStreaming(const Json::Value& p,
     return jsonStr(processResultJson(process::run(spec)));
 }
 
-}  // namespace cortex::mk3::tools::builtins
+}  // namespace leviathan::tools::builtins

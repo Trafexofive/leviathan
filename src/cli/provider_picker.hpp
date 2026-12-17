@@ -11,7 +11,7 @@
 
 #include "src/providers/factory.hpp"
 
-namespace cortex::mk3::cli {
+namespace leviathan::cli {
 
 static bool endsWith(const std::string& s, const std::string& suffix) {
     return s.size() >= suffix.size() &&
@@ -152,9 +152,9 @@ static bool validateExplicitModel(const std::string& providerName, const std::st
         for (const auto& s : suggestions)
             std::cerr << "  " << s << "\n";
     }
-    std::cerr << "Run 'cortex-mk3 list --provider " << providerName
+    std::cerr << "Run 'leviathan list --provider " << providerName
               << "' to see valid model IDs.\n";
     return false;
 }
 
-}  // namespace cortex::mk3::cli
+}  // namespace leviathan::cli

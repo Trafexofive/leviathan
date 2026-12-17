@@ -15,7 +15,7 @@
 
 #include "src/workflows/workflow.hpp"
 
-namespace cortex::mk3::ui::model {
+namespace leviathan::ui::model {
 
 enum class StepStatus : uint8_t { Pending = 0, Running, Ok, Fail, Skip };
 
@@ -218,7 +218,7 @@ inline Json::Value defaultInputFromSchema(const Json::Value& schema) {
             else if (name == "topic")
                 out[name] = "terminal-native content systems";
             else if (name == "out_dir")
-                out[name] = "/tmp/cortex-content";
+                out[name] = "/tmp/leviathan-content";
             else if (name == "audience")
                 out[name] = "builders";
             else if (name == "angle")
@@ -471,4 +471,4 @@ class WorkflowRunHub {
     std::atomic<bool> cancel_{false};
 };
 
-}  // namespace cortex::mk3::ui::model
+}  // namespace leviathan::ui::model

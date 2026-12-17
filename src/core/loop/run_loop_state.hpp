@@ -22,7 +22,7 @@
 
 #include "src/core/agent.hpp"
 
-namespace cortex::mk3::runloop {
+namespace leviathan::runloop {
 
 // ── Limits ─────────────────────────────────────────────────────────────────
 // Sub-agent joins get a floor because a child turn legitimately runs minutes;
@@ -72,4 +72,4 @@ struct State {
     void reset() { *this = State{}; }
 };
 
-}  // namespace cortex::mk3::runloop
+}  // namespace leviathan::runloop

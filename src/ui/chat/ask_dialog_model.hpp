@@ -12,7 +12,7 @@
 #include <vector>
 
 
-namespace cortex::mk3::ui::chat {
+namespace leviathan::ui::chat {
 
 struct DialogOption {
     std::string value;
@@ -376,4 +376,4 @@ static inline bool handleDialogLine(DialogState& state, const std::string& rawLi
     return false;
 }
 
-}  // namespace cortex::mk3::ui::chat
+}  // namespace leviathan::ui::chat
