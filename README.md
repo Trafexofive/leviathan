@@ -388,7 +388,7 @@ link, demo video or screenshots, `@subquadratic`, `#BuiltWithSavant` `#contest`)
 - SubQ pricing row is absent from `src/core/cost.hpp`; tokens/cached are tracked
   and SubQ is currently free, so `/cost` shows `$0`.
 - No automatic whole-repo prompt packing yet: use discovery + pinning/attach.
-- Server mode REST S1 subset is live (sessions CRUD/prompt/stream/cancel, /api/v1/self, OpenAI-compat, auth); WebSocket actor transport and peer federation are not yet shipped.
+- Server mode S1 subset is live (REST sessions API + /ws/v1 with hello/welcome, attach/replay, async prompt streaming, queue, steer/cancel, idempotency, fan-out); full actor snapshots/peer federation pending.
 - `/tree` renders fork/subagent relationships; full interactive branch switching
   is a follow-up.
 

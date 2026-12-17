@@ -449,6 +449,15 @@ void test_slash_tab_completion_lcp_and_stop_command() {
     check(stop.handled && stop.stopLoop, "/stop sets stopLoop");
     auto goneAlias = chat::executeChatCommand("/cont");
     check(goneAlias.title == "unknown command", "alias slop removed (/cont unknown)");
+
+    auto newCmd = chat::executeChatCommand("/new default");
+    check(newCmd.newSession && newCmd.newAgentArg == "default", "/new parses optional agent");
+    check(chat::executeChatCommand("/stats").statsCommand, "/stats classifies");
+    check(chat::executeChatCommand("/doctor").doctorCommand, "/doctor classifies");
+    check(chat::executeChatCommand("/undo").blockUndo, "/undo classifies");
+    check(chat::executeChatCommand("/redo").blockRedo, "/redo classifies");
+    auto expCmd = chat::executeChatCommand("/expand none");
+    check(expCmd.expandBlocks && expCmd.expandArg == "none", "/expand parses arg");
 }
 
 // ── Composer command batching ──────────────────────────────────────────
