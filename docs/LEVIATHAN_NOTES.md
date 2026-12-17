@@ -716,3 +716,17 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   `/undo` + `/redo` (block op stack), `/expand [all|none|block]`.
 - Catalog/descriptions/help lines + docs/TUI_KEYBINDS + PROPOSED_COMMANDS
   updated; verified `/doctor` and `/new` live in isolated chat; tests/install.
+
+## 2026-12-17 18:40 UTC — PR #1 merged + higher-level protocol/subagent audit
+- Reviewed and merged PR #1 (silver-giggle README rewrite) conflict-resolved:
+  kept grounded context-first framing/What-it-provides/protocol example, preserved
+  competition-required Savant/Snap sections + current feature list; pushed main
+  (PR #1 state MERGED, merge commit 618ba41).
+- Wrote docs/AGENT_PROTOCOL_SUBAGENT_AUDIT.md (higher-level audit + proposal):
+  current agent actions (prompt/inspect/list, modes, depends_on, lineage,
+  budgets/guards) vs gaps in control/visibility/flexibility/persistence/
+  permissions; proposed AgentJob/FleetManager handle model, ops
+  status/spawn/wait/steer/cancel/kill/fork/events/configure, typed envelope,
+  per-child grants/budgets, event stream/persistence/UI/server rollout, open
+  operator questions. Delegated deeper runtime/parser audit + workflow overhaul
+  plan + flash slop audit running in parallel.
