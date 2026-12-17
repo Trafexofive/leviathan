@@ -1,129 +1,193 @@
-# MK3 TUI Keybinds
+# LEVIATHAN TUI Keybinds
 
-Canonical keybinding reference for the `cortex-mk3` interactive TUI/REPL.
+Canonical reference for the LEVIATHAN inkcell TUI. The `?` key always opens the
+contextual help sheet for the focused surface (animated; `?`/Esc closes).
 
-## Launching the TUI
+## Launch
 
 ```bash
-cortex-mk3 run
-cortex-mk3 run --repl
-cortex-mk3 --continue run
-cortex-mk3 --resume run
-cortex-mk3 --session <session-id> run
+leviathan                                  # default agent chat (subq/subq-savant-1.4)
+LEVIATHAN_BOOT=hub leviathan               # boot directly on the hub (Home/Manifests/…)
+leviathan -m <agent>                       # agent under manifests/agents/
+leviathan --manifest <path>                # explicit agent manifest
+leviathan -c | -r | --session <id>         # continue / picker / explicit session
+leviathan --fork <id>                      # copy session and continue
+leviathan run --ephemeral -p "…"           # headless one-shot
 ```
 
-If `run -p/--prompt` is used without `--repl`, MK3 runs one-shot mode instead of the interactive TUI.
-
-## Prompt editing
+## Global hub keys
 
 | Key | Action |
 |---|---|
-| `Enter` | Submit current prompt |
-| `\` then `Enter` | Insert newline / continue multi-line prompt |
-| `Backspace`, `Ctrl-H` | Delete character before cursor |
-| `Ctrl-D` | Exit if prompt is empty; otherwise delete character after cursor |
-| `Ctrl-A` | Move cursor to start of line |
-| `Ctrl-E` | Move cursor to end of line |
-| `Ctrl-B`, `Left` | Move cursor left |
-| `Ctrl-F`, `Right` | Move cursor right |
-| `Alt-B`, `Ctrl-Left` | Move one word left |
-| `Alt-F`, `Ctrl-Right` | Move one word right |
-| `Ctrl-U` | Kill from cursor to start of line |
-| `Ctrl-K` | Kill from cursor to end of line |
-| `Ctrl-W` | Kill previous word |
-| `Ctrl-Y` | Yank last killed text |
-| `Tab` | Complete slash command prefix when prompt starts with `/` |
+| `a` | Manifests (all; clears kind/tag/search when already on manifest pages) |
+| `m` | Manifests (restores last Manifests filter) |
+| `t` | Tools (kind-scoped manifest browser) |
+| `l` | Relics |
+| `w` | Workflows hub |
+| `s` | Sessions |
+| `g` | Home |
+| `Tab` / `Shift-Tab` | Next / previous section (nav pill order) |
+| `Ctrl-J` / `Ctrl-K` | Previous / next page (hub ring), also completion traversal in chat |
+| `?` | Contextual help sheet for current section |
+| `z` | Zen mode (hide chrome/pill; nav activity resurfaces) |
+| `Z` | Workflow selection: expand canvas (legacy); elsewhere zen toggle |
+| `T` | Toggle theme Graphite ↔ Neon (persisted) |
+| `b` | Toggle field backdrop on/off (persisted) |
+| `R` | Refresh manifests/sessions (re-scan) |
+| `/` | Search/filter on Home/Sessions/Manifests |
+| `Esc` | Clear active filter/search/input (back out) |
+| `Ctrl-P` | Command palette |
+| `Ctrl-A` | Artifacts fullscreen manager (Esc/Ctrl-A/q closes) |
+| `n` | New session (Home/Sessions) |
+| `q` | Quit |
 
-## History and search
-
-| Key | Action |
-|---|---|
-| `Up`, `Ctrl-P` | Previous prompt history entry |
-| `Down`, `Ctrl-N` | Next prompt history entry |
-| `Ctrl-R` | Reverse-search prompt history |
-| `Ctrl-R` again | Cycle search matches |
-| `Enter` during search | Accept current search match and submit |
-| `Esc`, `Ctrl-C`, `Ctrl-D` during search | Cancel search |
-
-## Scrolling and redraw
-
-### Inkcell agent chat (current)
-
-Complementary binds — **no mode toggle**:
+## Home
 
 | Key | Action |
 |---|---|
-| **`j` / `k`** | Block select (history focus); viewport follows selection |
-| **`Ctrl-J` / `Ctrl-K`** | Fine scroll transcript ±1 line (history **and** while typing) |
-| **`gg` / `G`** | Select first / last block |
-| **`Shift-[` / `Shift-]`** (or `{` / `}`) | Skip ±4 blocks |
-| **`y`** | Yank selected block body (clipboard or `/tmp/mk3-yank.txt`) |
-| `↑` / `↓` | Fine scroll ±1 (history focus) |
-| `PageUp` / `PageDown` | Half-page scroll |
-| `Home` / `End` | Jump transcript top / bottom |
-| **`Ctrl-O`** | Toggle body truncate (forces full rewrap) |
+| `j/k` | Move over quick actions (`OPEN`, `NEW`, `SESSIONS`, `REGISTRY`) and recents |
+| `Enter` | Activate focused action |
+| `n` | Arm a new session and open chat |
+| `c` | Open chat (live transcript) |
+| `m` | Browse manifests |
+| `r` | Resume latest session or workflow |
+| `x` | Stop live turn / running workflow |
 
-Note: `Ctrl-J` is LF on classic TTYs; inkcell decodes it as `j`+Ctrl (distinct from Enter/`\r`).  
-`Ctrl-K` in chat steals TextArea kill-to-EOL; `Ctrl-U` still kills-to-start.
-
-### Legacy REPL notes
+## Manifests / Tools / Relics (shared browser chrome)
 
 | Key | Action |
 |---|---|
-| `PageUp`, `Alt-K` | Scroll output/history up |
-| `PageDown`, `Alt-J` | Scroll output/history down |
-| `Ctrl-L` | Clear/redraw the screen |
-| Terminal resize | Recalculates layout and redraws |
+| `j/k`, `g/G` | Move selection (focusable manifest rows) |
+| `Enter` | Launch agent / open workflow/tool/relic page / inspect |
+| `v` | Toggle ownership tree (default **on**; header shows `tree on` / `flat`; persisted) |
+| `0-9` | Kind facet (`0` = all; Tools/Relics are kind-scoped) |
+| `a` | All manifests (clears kind/tag/search + memo) |
+| `f` / `F` | Cycle kind facet (widget) / expand workflow canvas on selected workflow |
+| `/` | Filter manifests (name/summary/relPath/category/tags) |
+| `e` | Export selected module → `./exported-manifests/<name>` (collision suffix) |
+| `i` | Import module dir/file into primary manifests root (path modal in app bar) |
+| `d`, `d` | Archive selected module → `<manifestsRoot>/.trash/` (recoverable, double-press confirm) |
+| `R` | Reload manifests from disk |
+| `?` | Contextual help (includes `v` tree, export/import/archive) |
 
-## Cancel / exit
+Workflow selection extras: `r` resume/run in place, `.` frame canvas, `Z` expand
+canvas, `[`/`]` step nodes, `r` run.
 
-| Key / command | Action |
-|---|---|
-| `Ctrl-C` | Cancel active prompt/input; during streaming, requests shutdown/cancel |
-| `Esc` | Cancel active dialog; during streaming without dialog, cancels agent run |
-| `Ctrl-D` on empty prompt | Exit REPL via `/exit` |
-| `/exit`, `/quit` | Exit REPL |
-
-## Dialog / ask_tool cards
-
-When an `ask_tool` dialog is active, it takes over the viewport and some normal REPL keys are intercepted.
+## Sessions
 
 | Key | Action |
 |---|---|
-| `j`, `Down`, `Ctrl-N` | Move to next choice / ranker option |
-| `k`, `Up`, `Ctrl-P` | Move to previous choice / ranker option |
-| `y` / `Y` | Immediate yes for confirm cards |
-| `n` / `N` | Immediate no for confirm cards |
-| `Enter` | Submit text/current dialog line |
-| `Esc` | Cancel dialog |
+| `j/k`, `g/G` | Move selection |
+| `Enter` | Resume selected session (live guard: refuses switch while turn running onto another agent) |
+| `n` | New/arm session (refused if a turn is currently live — stop first) |
+| `r` | Rename session (inline, Enter commit, Esc cancel) |
+| `i` | Describe session (inline) |
+| `f` | Fork session (deep copy, `forked_from`; forks nest under parent) |
+| `d`, `d` | Delete session (confirmation) |
+| `e` | Export session JSON |
+| `k` / `K` | Kill live session (stops turn, deletes record) |
+| `*` | Star/favorite (pins first) |
+| `u` | Toggle sub-agent sessions visibility (nested under parents) |
+| `/` | Filter sessions |
 
-While a dialog is active, slash completion/search/scroll/clear-screen are blocked so the dialog owns input cleanly.
+## Chat composer
 
-## Built-in slash commands
-
-| Command | Action |
+| Key | Action |
 |---|---|
-| `/help`, `/commands` | Show slash command catalog |
-| `/manifests` | Show active tools, feeds, relics, agents, workflows |
-| `/prompts` | Toggle prompt inspection mode |
-| `/dump-prompt`, `/dp` | Write captured prompts to `/tmp/mk3-prompt-iterN.xml` |
-| `/dump-render`, `/dr` | Write TUI render/debug state to the debug dump path |
-| `/sessions` | List saved sessions |
-| `/cp-all` | Copy visible history + output to clipboard, fallback `/tmp/mk3-cp-all.txt` |
-| `/cp-raw` | Copy raw LLM output to clipboard, fallback `/tmp/mk3-cp-raw.txt` |
-| `/exit`, `/quit` | Exit the REPL |
+| `Enter` | Submit prompt / run slash command / `!cmd` / `!!cmd` |
+| `Shift-Enter`, `Ctrl-Enter` | Insert newline |
+| `Tab` | Complete to longest common prefix only (never cycles); single match adds trailing space and refreshes arg menu |
+| `Shift-Tab` | Reverse traverse completion rows (legacy) |
+| `Ctrl-J/K`, `↑/↓` | Traverse completion rows when menu open; otherwise history/rows |
+| `Ctrl-P` | Command palette |
+| `Ctrl-U` | Clear whole composer draft |
+| `Backspace` (empty) | Stays in composer (never navigates back) |
+| `!cmd` | Run shell async; Log row lands immediately; composer clears at submit |
+| `!!cmd` | Run shell async and insert output into composer |
+| `@path` + Tab | Complete filesystem path |
+| `/` | Open stacked slash completion (kind + description); `Ctrl-J/K` traverse; Tab LCP; arg suggestions + per-command prompt history |
+| `?` on empty composer | Open animated help sheet (with text present inserts literal `?`) |
+| `Esc` | Move focus to timeline/block selection |
+| `Ctrl-C` | Stop live turn (second when idle exits) |
+| `Ctrl-X` | Kill switch: stop running turn |
+| `Ctrl-O` | Cycle body view (stream/compact/canvas) |
+| `Ctrl-T` | Toggle thought rows |
+| `Ctrl-F` | Cycle footer pane |
+| `PageUp/PageDown` | Scroll transcript half page |
+| `Home/End` | Line start/end in composer |
 
-Additional prompt-library and skill slash commands may be loaded dynamically from manifests/config. Use `/commands` in the TUI for the complete live catalog.
+### Slash command surface (highlights)
 
-## Related CLI session shortcuts
+`/help`, `/clear`, `/context`, `/compact [light|balanced|aggressive]`, `/trim`,
+`/pin`, `/unpin`, `/peek`, `/refs`, `/cost`, `/budget [usd]`, `/model | /models`,
+`/provider`, `/tools`, `/agents`, `/workflows`, `/relics`, `/feeds`, `/settings`,
+`/keys`, `/field`, `/zen`, `/copy`, `/search`, `/reload`, `/session`,
+`/rename`, `/describe`, `/fork`, `/tree`, `/export`, `/attach`, `/ask`,
+`/summarize`, `/thinking`, `/max-tokens`, `/temperature`, `/debug`
+(`export-chat|export-dump|prompts|dump-prompt|copy-raw`), `/voice`
+(`status|transcribe <audio>|speak <text>`), `/server` (REST S1 status).
+Removed alias slop (`/cont`, `/commands`, `/exit`, `/cancel`, `/prompts`, `/dump-prompt`);
+dev commands live under `/debug`.
 
-These are shell flags, not TUI keybinds:
+## Select mode (timeline/block focus)
 
-| Command | Action |
+Press `Esc` from composer or `j/k` at timeline. `?` reflects the focused block
+type and operators only.
+
+| Key | Action |
 |---|---|
-| `cortex-mk3 -r run` / `cortex-mk3 --resume run` | Select a project-local session to resume |
-| `cortex-mk3 -c run` / `cortex-mk3 --continue run` | Continue the most recently updated project-local session |
-| `cortex-mk3 --session <id> run` | Use a specific session id |
-| `cortex-mk3 --no-session run` | Ephemeral run; do not save session |
+| `j/k`, `gg/G`, `Shift-[`/`]` | Move block selection |
+| `Enter` | Read/inspect block (or drill into sub-agent history) |
+| `z` | Collapse/expand block body |
+| `Space` | Toggle block in multi-selection |
+| `v` | Visual pick (toggle as cursor moves; Esc ends) |
+| `V` | Visual range (grab contiguous range from anchor) |
+| `y` | Yank selected block(s) text |
+| `Y` | Yank stable refs (`block/action/ctx://` refs) |
+| `x` | Delete selected block(s) (refused while turn live; `u` undo) |
+| `J` / `K` | Move selected block(s) down / up (`u` undo) |
+| `u` / `U` | Undo / redo block operator edits (64-deep snapshot incl. selection + Agent history) |
+| `a` | Ask with selection (`/ask --refs` for refs) |
+| `p` | Pipe/stage selected block(s) into composer |
+| `P` | Pin selected block into agent context |
+| `e` | Peek `ctx://` body when elided |
+| `Ctrl-Z` | Pop last exchange (not while running) |
+| `Ctrl-J/K`, `↑/↓` | Fine scroll transcript ±1 |
+| `Esc` | Return focus to composer |
+| `?` | Contextual block help |
 
-By default, non-ephemeral runs autosave under the current project’s `.cortex/sessions/` and state checkpoints under `.cortex/state/`. Resume reconstructs the runtime surface from session metadata before loading the checkpoint.
+`/ask --refs <question>` combines selection/yanked refs; `/refs` lists stable
+refs including selected blocks.
+
+## Sessions / workflow / manifest config pages
+
+- Workflow canvas: `j/k` select, `Enter` open, `r` run/resume, `x` stop, `.` frame,
+  `0-9` facets, `Tab` canvas focus, `?` help.
+- Manifest config sub-pages (`manifest_config_scene`): `j/k` rows, `Enter` open
+  value, `Esc` back, `r` reload, `?` help.
+- Feed/Relic scenes: context `?` help; Relics `p` probe health; Feeds `r` sample.
+
+## Settings
+
+| Key | Action |
+|---|---|
+| `j/k` | Move sections (`LOOK CHAT CONTEXT MODEL SESSION OVERLAYS STYLE KEYS DEV ACTIONS`) |
+| `l/Enter` | Enter value rows |
+| `h` | Back to section list |
+| `Enter` / `Space` | Toggle bool / advance enum / open path edit |
+| `Left/Right` | Cycle enum value when on row |
+| `/` | Search/filter settings |
+| `Esc` | Back out / close |
+| `?` | Settings help |
+
+STYLE section includes Settings Layout (`Auto/Sidebar/Stacked/Compact/Arcade`),
+Toggle Style, Cycle Glyphs, Row Highlight, Show YAML/Defaults/Inspector.
+
+## CLI companions
+
+```bash
+leviathan sessions [list|show|rename|describe|fork|tree|rm|export|compactions] <args>
+leviathan manifest [list|validate|import|export|fork|disable|enable|archive] <args>
+leviathan voice [status|transcribe <file>|speak <text>] [--provider p] [--model m] [--voice v] [--out file]
+leviathan serve [--host H --port P --api-key T --threads N]
+```
