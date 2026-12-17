@@ -41,3 +41,13 @@ convert-into-prompt, create-prompt, init-project
 ## Usage
 
 Reference by filename in agent manifest `system` or `promptTemplate` fields.
+
+
+## Bench prompts (`bench/`)
+
+- `bench/maintainer-redteam.md` — red-team LEVIATHAN by maintaining a real
+  inkcell product end-to-end (baseline, PTY stress, adversarial edge cases,
+  code audit, verified fixes, harness self-critique).
+- `bench/cmus-reinvent.md` — clone cmus as a clean-room reference and
+  reinvent a real music-player TUI on INKCELL with playback/persistence/PTY
+  stress and a judgeable evidence contract.
