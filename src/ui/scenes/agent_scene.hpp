@@ -1114,6 +1114,11 @@ class AgentScene final : public BaseScene {
             model_->clearTabCompletion();
             return true;
         }
+        if (model_->composer.focused && event.code == KeyCode::Backspace &&
+            model_->composer.value.empty()) {
+            // Empty composer Backspace must never bubble into "navigate back".
+            return true;
+        }
         if (model_->composer.handle_key(event)) {
             // Live slash + arg menu: typing '/' opens filtered command rows;
             // after the command token it completes args (history + hints).
