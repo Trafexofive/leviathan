@@ -1,7 +1,7 @@
 kind: Tool
 name: exec
 version: "3.0"
-summary: "Run shell commands or direct argv processes with bounded I/O"
+summary: "Run shell/argv processes with bounded I/O; background sessions via exec_output/exec_kill"
 description: |
   Bounded process runner (shell or argv) with stdout/stderr caps and timeout.
 
@@ -52,6 +52,10 @@ input_schema:
     timeout_ms:
       type: integer
       description: "Timeout in milliseconds, overrides timeout"
+    background:
+      type: boolean
+      default: false
+      description: "Start long-running process in background; returns session_id (use exec_output/exec_kill)"
     max_bytes:
       type: integer
       description: "Default cap for stdout/stderr bytes"

@@ -49,6 +49,9 @@ context:
 import:
   tools:
     - exec
+    - exec_output
+    - exec_kill
+    - exec_sessions
     - grep
     - list
     - fs_read
@@ -64,6 +67,7 @@ import:
     - context_compact
     - context_status
     - plan_todo
+    - ../../../manifests-lab/tools/context_discover/tool.yml
     - ../../tools/tree/tool.yml
     - ../../tools/squeezer/tool.yml
     - ../deepsearch/tools/web_search/tool.yml

@@ -851,3 +851,11 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - Researched Claude Code / Codex CLI / OpenCode / Cline / Aider / Goose builtin tool surfaces vs LEVIATHAN; full table + gap plan saved in docs/HARNESS_TOOLS_COMPARISON.md (artifact copy).
 - Top gaps: plan/todo, permission approvals/hooks, background process sessions, multi-file apply_patch, subagent lifecycle tools, context introspection, rich read/vision, builtin web_search, code-mode, memory/MCP.
 - Shipped P0 #1/#2 immediately: plan_todo builtin (tree paths, statuses, undo, <plan> prompt injection, checkpoint persistence) + context_status + context_compact builtins; manifests/imports/no-manifest fallback; tests 41/41. `/context analyze` async slash command + context_analyze tool landed (offline+Snap+LLM notice).
+
+## 2026-12-17 23:00 UTC — background exec sessions (P0 tools gap #3)
+- `exec` gains `background: true` → `{session_id,status}`; new builtins
+  `exec_output` (tail_lines/pattern, done/exit/cancelled/bytes), `exec_kill`
+  (stop + join + optional remove), `exec_sessions` (list); bounded 256KB
+  buffers, stop propagation kills process group; process::Spec timeoutMs<=0
+  now means no timeout. Manifests + default/support imports + fallback list.
+- BackgroundExec tests pass (completion-policy 48/48).

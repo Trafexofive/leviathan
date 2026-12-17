@@ -1,0 +1,19 @@
+kind: Tool
+name: exec_kill
+version: "1.0"
+summary: "Stop/terminate a background exec session (process group)"
+description: |
+  Signal a background exec session to stop (SIGTERM then SIGKILL via the
+  process runner), join its worker, and optionally remove it from the registry.
+category: runtime
+tags: [exec, background, process, kill, stop]
+state: stable
+input_schema:
+  type: object
+  required: [session_id]
+  properties:
+    session_id: {type: string}
+    remove: {type: boolean, default: false, description: "Drop session after stopping"}
+output_schema:
+  type: object
+  required: [success]

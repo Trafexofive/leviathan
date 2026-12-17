@@ -1,6 +1,7 @@
 // src/tools/builtins/exec.cpp — production-grade exec native builtin
 #include "exec.hpp"
 #include "common.hpp"
+#include "exec_bg.hpp"
 #include "src/core/run_control.hpp"
 
 #include <algorithm>
@@ -95,6 +96,23 @@ std::string execStreaming(const Json::Value& p,
         };
     }
 
+    if (p.get("background", false).asBool()) {
+        std::string err;
+        std::string sid = BackgroundExec::instance().start(spec, err);
+        if (!sid.empty() && err.empty()) {
+            Json::Value r(Json::objectValue);
+            r["success"] = true;
+            r["session_id"] = sid;
+            r["status"] = "running";
+            r["command"] = spec.command;
+            r["note"] = "Use exec_output {session_id} to poll, exec_kill {session_id} to stop.";
+            return jsonStr(r);
+        }
+        Json::Value r(Json::objectValue);
+        r["success"] = false;
+        r["error"] = err.empty() ? "failed to start background session" : err;
+        return jsonStr(r);
+    }
     spec.shouldStop = []() { return !runIsActive(); };
     return jsonStr(processResultJson(process::run(spec)));
 }

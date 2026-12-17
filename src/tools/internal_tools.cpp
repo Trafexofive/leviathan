@@ -3,6 +3,7 @@
 #include <string>
 
 #include "builtins/builtins.hpp"
+#include "builtins/exec_bg.hpp"
 #include "builtins/common.hpp"
 #include "registry.hpp"
 
@@ -15,7 +16,9 @@ static const std::map<std::string, std::string> ALIASES = {
     {"fetch", "web_fetch"}, {"curl", "web_fetch"},    {"http", "web_fetch"},
     {"pin", "context_pin"}, {"peek", "context_peek"}, {"unpin", "context_unpin"},
     {"squeeze", "squeezer"}, {"signatures", "squeezer"}, {"fmap", "squeezer"},
-    {"dirtree", "tree"},
+    {"dirtree", "tree"},    {"exec_output", "exec_output"}, {"exec_kill", "exec_kill"},
+    {"exec_sessions", "exec_sessions"}, {"bg_output", "exec_output"},
+    {"bg_kill", "exec_kill"}, {"bg_list", "exec_sessions"},
 };
 
 std::string dispatch(const std::string& toolName, const Json::Value& params) {
@@ -42,6 +45,9 @@ void registerDefaults() {
     reg.registerStreamingFn("list", builtins::listStreaming);
     reg.registerStreamingFn("grep", builtins::grepStreaming);
     reg.registerStreamingFn("fs_read", builtins::fsReadStreaming);
+    reg.registerFunction("exec_output", builtins::execOutput);
+    reg.registerFunction("exec_kill", builtins::execKill);
+    reg.registerFunction("exec_sessions", builtins::execSessions);
     reg.registerStreamingFn("fs_write", builtins::fsWriteStreaming);
     reg.registerStreamingFn("simple_fs_write", builtins::fsWriteStreaming);
     reg.registerStreamingFn("json", builtins::jsonStreaming);

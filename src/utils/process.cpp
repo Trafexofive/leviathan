@@ -126,7 +126,7 @@ Result run(const Spec& spec) {
         auto now = std::chrono::steady_clock::now();
         result.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
         if ((spec.shouldStop && spec.shouldStop()) ||
-            result.elapsedMs > spec.timeoutMs) {
+            (spec.timeoutMs > 0 && result.elapsedMs > spec.timeoutMs)) {
             const bool stopRequested = spec.shouldStop && spec.shouldStop();
             kill(-pid, SIGTERM);
             usleep(100000);

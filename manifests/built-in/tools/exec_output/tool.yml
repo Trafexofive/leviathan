@@ -1,0 +1,21 @@
+kind: Tool
+name: exec_output
+version: "1.0"
+summary: "Read buffered stdout/stderr from a background exec session"
+description: |
+  Poll a background `exec background=true` session. Returns running/done,
+  exit_code, cancelled/timed_out, full bounded output or filtered tail.
+  Use tail_lines/pattern to keep context small; kill with exec_kill.
+category: runtime
+tags: [exec, background, process, output, session]
+state: stable
+input_schema:
+  type: object
+  required: [session_id]
+  properties:
+    session_id: {type: string, description: "background session id (bg-N)"}
+    tail_lines: {type: integer, description: "Return only last N lines (0 = full bounded buffer)"}
+    pattern: {type: string, description: "Only lines containing this substring"}
+output_schema:
+  type: object
+  required: [success]

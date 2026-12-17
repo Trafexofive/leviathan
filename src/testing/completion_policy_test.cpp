@@ -7,6 +7,7 @@
 #include "src/core/agent_run_helpers.hpp"
 #include "src/core/types.hpp"
 #include "src/testing/scripted_provider.hpp"
+#include "src/tools/builtins/exec_bg.hpp"
 
 using namespace leviathan;
 using namespace leviathan::testing;
@@ -317,6 +318,38 @@ void test_plan_todo_and_context_tools() {
           "context_compact returns fired/note");
 }
 
+void test_background_exec_sessions() {
+    using leviathan::tools::builtins::BackgroundExec;
+    process::Spec spec;
+    spec.shell = true;
+    spec.command = "echo BG_START; sleep 0.25; echo BG_DONE";
+    std::string err;
+    std::string sid = BackgroundExec::instance().start(spec, err);
+    CHECK(!sid.empty(), "background exec starts and returns session id");
+    Json::Value out;
+    for (int i = 0; i < 40; ++i) {
+        out = BackgroundExec::instance().output(sid, 0, "");
+        if (out.get("done", false).asBool()) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    CHECK(out.get("done", false).asBool(), "background session completes");
+    CHECK(out["stdout"].asString().find("BG_START") != std::string::npos &&
+              out["stdout"].asString().find("BG_DONE") != std::string::npos,
+          "background output captures full stream");
+    process::Spec longSpec;
+    longSpec.shell = true;
+    longSpec.command = "sleep 5; echo NEVER";
+    std::string sid2 = BackgroundExec::instance().start(longSpec, err);
+    CHECK(!sid2.empty(), "long background session starts");
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    auto killed = BackgroundExec::instance().kill(sid2, true);
+    CHECK(killed.get("success", false).asBool(), "background kill succeeds");
+    auto missing = BackgroundExec::instance().output(sid2, 0, "");
+    CHECK(!missing.get("success", true).asBool(), "removed session no longer present");
+    auto list = BackgroundExec::instance().list();
+    CHECK(list.isArray(), "background sessions list returns array");
+}
+
 int main() {
     std::cout << "completion_policy_test\n";
     test_bare_text_recovers_then_final();
@@ -329,6 +362,7 @@ int main() {
     test_autonomous_refires_past_cap_and_stalls();
     test_autonomous_continues_after_provider_error();
     test_plan_todo_and_context_tools();
+    test_background_exec_sessions();
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;
 }

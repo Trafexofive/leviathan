@@ -1,0 +1,13 @@
+kind: Tool
+name: exec_sessions
+version: "1.0"
+summary: "List background exec sessions with running state/exit/bytes"
+category: runtime
+tags: [exec, background, process, list]
+state: stable
+input_schema:
+  type: object
+  properties: {}
+output_schema:
+  type: object
+  required: [success]

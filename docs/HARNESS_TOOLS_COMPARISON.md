@@ -63,10 +63,12 @@ Already shipped in LEVIATHAN right after this audit:
 - `context_analyze` tool + `/context analyze` / `/context dump` + support agent — structured context/raw-context auditing with offline stats, SubQ Snap decisions, and Savant LLM.
 - Evals hub page (cases/scenarios/results/scripts preview, yank path, refresh).
 
+Shipped next:
+- Background exec sessions: `exec background:true` → `session_id`; `exec_output`/`exec_kill`/`exec_sessions`; captured bounded output + stop/kill/join; `process::Spec` timeout<=0 means no wall cap for background; tests 48/48.
+
 Next in priority order:
-1. Background exec sessions (`exec background`, `exec_output`, `exec_kill`) with ring-buffer output + stop propagation.
-2. Approval gate + `request_permission` (auto/ask/never; once/session/always) wired after sandbox validate.
-3. Multi-file atomic `apply_patch` builtin (OpenCode/Codex patch format).
+1. (next) Approval gate + `request_permission` (auto/ask/never; once/session/always) wired after sandbox validate.
+2. Multi-file atomic `apply_patch` builtin (OpenCode/Codex patch format).
 4. Subagent lifecycle tools (`agent_spawn/wait/cancel/status`) over existing delegate ops.
 5. Builtin `web_search` (SearXNG/DDG/Brave fail-loud) + on-demand `skill` tool.
 6. Memory graph builtin + `view_image`/binary-aware read + code-mode `execute`.

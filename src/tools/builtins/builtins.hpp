@@ -4,6 +4,7 @@
 #pragma once
 
 #include "exec.hpp"
+#include "exec_bg.hpp"
 #include "list.hpp"
 #include "grep.hpp"
 #include "fs_read.hpp"

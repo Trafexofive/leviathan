@@ -1200,6 +1200,7 @@ class ManifestLoader {
             "exec", "grep", "list", "fs_read", "fs_write", "json", "web_fetch", "sleep", "artifact",
             "context_pin", "context_peek", "context_unpin", "ask_tool",
             "context_status", "context_compact", "plan_todo",
+            "exec_output", "exec_kill", "exec_sessions",
         };
         std::vector<ToolSchema> schemas;
         tools::registerDefaults();
