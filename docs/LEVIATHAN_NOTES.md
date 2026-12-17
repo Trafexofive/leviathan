@@ -894,3 +894,23 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   context_sufficient 0.997, contradictory 0.023, quality 3.28/4, next_focus
   `continue` 0.867 (confidence 0.82) → continue shipping highest priority;
   golden bits preserved here + SESSION analysis doc.
+
+## 2026-12-17 22:20 UTC — manifest ownership + thinking write-back + steer ledger
+- Manifests tree now includes explicit agent imports even when outside active
+  manifest roots (e.g. default's `../../../manifests-lab/tools/context_discover/tool.yml`
+  appears under default as imported; tree/squeezer/context_analyze/web_search/
+  web_fetch/diagram-render also nested under default; synthetic catalog entries
+  for non-root imports; directory nesting preserved; first importer wins for
+  shared imports). Tests added (ui-model all passed).
+- Chat `/thinking`, `/max-tokens`, `/temperature` now persist to active agent.yml
+  (`cognitive_engine.primary...`) via targeted comment-preserving scalar write
+  with temp validation + backup + atomic rename; notice says live + manifest saved
+  or live-only reason. shared helper src/ui/manifest_yaml_edit.hpp; test verifies
+  reload + comment preservation.
+- **Operator steer ledger (reread list):** evals page 3/10 polish pending;
+  chat rendering/UI/color issues resume ASAP; harness prompting expanded (keep
+  iterating); built-in yank done; context analysis/debug utilities + harness-analyst
+  4M tested on substrate-1797539193025; Snap golden-bits pass done; default
+  context_discover/imports tree fixed; thinking switch reflected in manifest;
+  no stoppage autonomous; protocol revision; input_schema; session IDs; manifests-lab
+  opt-in; competition deadline 2026-12-18 23:59 PT operator-gated.

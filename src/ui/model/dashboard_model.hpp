@@ -690,7 +690,54 @@ struct DashboardState {
     std::map<std::string, int> kindCountsCache;
     int allManifestsTotal = 0;
 
-    void applyManifestFilters(std::vector<catalog::ManifestEntry> all) {
+    void applyManifestFilters(std::vector<catalog::ManifestEntry> all,
+                              std::vector<catalog::AgentEntry> agentsIn = {}) {
+        if (agentsIn.empty()) agentsIn = catalog::discoverAgents(manifestDir);
+        // Import ownership: agent manifests explicitly import tools/agents/
+        // workflows/feeds/relics (including paths outside the active manifest
+        // roots, e.g. manifests-lab opt-in). Surface those under the importing
+        // agent as owned children, synthesizing catalog entries when the file
+        // is not part of any discovered root.
+        std::map<std::string, std::pair<std::string, std::string>> importOwners;
+        std::map<std::string, size_t> byPath;
+        auto normPath = [](const std::string& s) {
+            std::error_code ec;
+            auto p = std::filesystem::weakly_canonical(s, ec);
+            return ec ? s : p.string();
+        };
+        for (size_t i = 0; i < all.size(); ++i) byPath[normPath(all[i].path)] = i;
+        auto importKind = [](const std::string& k) {
+            return k == "tool" || k == "agent" || k == "workflow" || k == "feed" || k == "relic";
+        };
+        for (const auto& ag : agentsIn) {
+            for (const auto& o : ag.owned) {
+                if (!importKind(o.kind) || !o.exists || o.resolved.empty()) continue;
+                std::string rp = normPath(o.resolved);
+                std::error_code ec;
+                if (!std::filesystem::is_regular_file(rp, ec)) continue;
+                auto it = byPath.find(rp);
+                if (it == byPath.end()) {
+                    auto e = catalog::readYamlManifestMeta(rp, o.kind, "import",
+                                                           ag.manifestsRoot.empty()
+                                                               ? std::filesystem::path(manifestDir)
+                                                               : std::filesystem::path(ag.manifestsRoot));
+                    e.category = e.category.empty() ? o.kind : e.category;
+                    e.source = "import";
+                    if (std::find(e.tags.begin(), e.tags.end(), std::string("imported")) == e.tags.end())
+                        e.tags.push_back("imported");
+                    byPath[rp] = all.size();
+                    all.push_back(std::move(e));
+                    it = byPath.find(rp);
+                }
+                // First importer wins for shared imports; directory nesting
+                // still takes precedence for files under the owner's own dir.
+                if (it != byPath.end()) {
+                    std::string key = normPath(all[it->second].path);
+                    if (!importOwners.count(key))
+                        importOwners[key] = {ag.name, ag.manifestPath};
+                }
+            }
+        }
         kindCountsCache.clear();
         allManifestsTotal = static_cast<int>(all.size());
         for (const auto& m : all) kindCountsCache[m.kind]++;
@@ -749,9 +796,21 @@ struct DashboardState {
                 }
                 links[m.path] = {bestName, bestPath};
             }
+            for (auto& m : all) {
+                auto it = links.find(m.path);
+                std::string key = normPath(m.path);
+                if ((it == links.end() || it->second.name.empty()) && importOwners.count(key)) {
+                    links[m.path] = {importOwners[key].first, importOwners[key].second};
+                    it = links.find(m.path);
+                }
+                if (it != links.end() && !it->second.name.empty()) {
+                    m.ownerName = it->second.name;
+                    m.ownerPath = it->second.path;
+                }
+            }
             for (auto& m : manifests) {
                 auto it = links.find(m.path);
-                if (it != links.end()) {
+                if (it != links.end() && !it->second.name.empty()) {
                     m.ownerName = it->second.name;
                     m.ownerPath = it->second.path;
                 }
@@ -827,8 +886,9 @@ struct DashboardState {
     void refreshManifests() {
         auto all = catalog::discoverManifests(manifestDir);
         catalog::seedManifestCache(manifestDir, all);
-        applyManifestFilters(std::move(all));
-        agents = catalog::discoverAgents(manifestDir);
+        auto agentsList = catalog::discoverAgents(manifestDir);
+        applyManifestFilters(std::move(all), agentsList);
+        agents = std::move(agentsList);
     }
 
     void refreshAgents() { refreshManifests(); }

@@ -19,6 +19,7 @@
 #include "src/ui/model/navigation_model.hpp"
 #include "src/ui/model/workflow_run_model.hpp"
 #include "src/ui/model/workflow_runner.hpp"
+#include "src/ui/manifest_yaml_edit.hpp"
 #include "src/workflows/workflow.hpp"
 
 using namespace leviathan;
@@ -1273,9 +1274,45 @@ void test_block_operators_ops() {
           "undo after clearTranscript is a no-op (no cross-session resurrection)");
 }
 
+void test_persist_manifest_scalar() {
+    namespace fs = std::filesystem;
+    fs::path dir = fs::temp_directory_path() / ("lev_manifest_edit_" + std::to_string(::getpid()));
+    fs::create_directories(dir);
+    fs::path f = dir / "agent.yml";
+    {
+        std::ofstream out(f);
+        out << "kind: Agent\nname: testagent\ncognitive_engine:\n  primary:\n    provider: opencode-go\n    model: x\n    thinking_level: minimal # keep comment\n";
+    }
+    std::string err = leviathan::ui::persistManifestScalar(
+        f.string(), {"cognitive_engine", "primary", "thinking_level"}, "high");
+    check(err.empty(), "persistManifestScalar writes valid agent manifest");
+    auto cfg = leviathan::ManifestLoader::loadAgentConfig(f.string());
+    check(cfg.thinkingLevel == "high", "persisted thinking_level reloads via ManifestLoader");
+    std::ifstream in(f);
+    std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    check(s.find("keep comment") != std::string::npos, "manifest write preserves trailing comment");
+    fs::remove_all(dir);
+}
+
+void test_manifest_import_ownership_tree() {
+    DashboardState dash;
+    dash.refreshManifests();
+    bool foundDiscover = false, treeOwned = false;
+    for (const auto& m : dash.manifests) {
+        if (m.name == "context_discover" && m.ownerName == "default" && m.depth >= 1)
+            foundDiscover = true;
+        if (m.name == "tree" && m.ownerName == "default" && m.depth >= 1)
+            treeOwned = true;
+    }
+    check(foundDiscover, "manifests tree shows default's imported manifests-lab context_discover");
+    check(treeOwned, "manifests tree nests default's external tool imports");
+}
+
 int main() {
     std::cout << "UI model tests\n";
     test_tool_action_result();
+    test_manifest_import_ownership_tree();
+    test_persist_manifest_scalar();
     test_agent_drillability();
     test_missing_child_not_drillable();
     test_thought_toggle_and_path_prefix();

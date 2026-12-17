@@ -17,6 +17,7 @@
 #include "src/core/cost.hpp"
 #include "src/ui/chat/block_reader.hpp"
 #include "src/ui/chat/chat_commands.hpp"
+#include "src/ui/manifest_yaml_edit.hpp"
 #include "src/ui/chat/chat_io.hpp"
 #include "src/ui/chat/chat_view.hpp"
 #include "src/ui/scenes/chat_metrics.hpp"
@@ -2909,7 +2910,15 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                     noticeLines("thinking", {"usage: /thinking [minimal|low|medium|high|off]"});
                 } else {
                     slashAg->setThinkingLevel(v);
-                    noticeLines("thinking", {"thinking level → " + v + " (live; manifest not rewritten)"});
+                    std::string mp = slashAg->config().manifestPath;
+                    if (mp.empty()) mp = model_->activeManifestPath;
+                    std::string perr = persistManifestScalar(
+                        mp, {"cognitive_engine", "primary", "thinking_level"},
+                        v == "off" ? std::string() : v);
+                    if (perr.empty())
+                        noticeLines("thinking", {"thinking level → " + v + " (live + manifest saved)"});
+                    else
+                        noticeLines("thinking", {"thinking level → " + v + " (live; manifest not updated: " + perr + ")"});
                 }
             }
         }
@@ -2924,8 +2933,14 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                     int n = std::stoi(result.maxTokensArg);
                     if (n < 0) n = 0;
                     slashAg->setMaxTokens(n);
+                    std::string mp = slashAg->config().manifestPath;
+                    if (mp.empty()) mp = model_->activeManifestPath;
+                    std::string perr = persistManifestScalar(
+                        mp, {"cognitive_engine", "primary", "parameters", "max_tokens"},
+                        std::to_string(n));
                     noticeLines("max-tokens", {"max tokens → " + std::to_string(n) +
-                                               " (live; manifest not rewritten)"});
+                                               (perr.empty() ? " (live + manifest saved)"
+                                                             : " (live; manifest not updated: " + perr + ")")});
                 } catch (...) {
                     noticeLines("max-tokens", {"usage: /max-tokens <n>"});
                 }
@@ -2945,8 +2960,16 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                         noticeLines("temperature", {"range 0..2"});
                     } else {
                         slashAg->setTemperature(v);
-                        char b[64];
-                        std::snprintf(b, sizeof(b), "temperature → %.2f (live; manifest not rewritten)", v);
+                        std::string mp = slashAg->config().manifestPath;
+                        if (mp.empty()) mp = model_->activeManifestPath;
+                        char bs[32];
+                        std::snprintf(bs, sizeof(bs), "%.2f", v);
+                        std::string perr = persistManifestScalar(
+                            mp, {"cognitive_engine", "primary", "parameters", "temperature"}, bs);
+                        char b[160];
+                        std::snprintf(b, sizeof(b), "temperature → %.2f (%s)", v,
+                                      perr.empty() ? "live + manifest saved"
+                                                   : "live; manifest not updated");
                         noticeLines("temperature", {b});
                     }
                 } catch (...) {
