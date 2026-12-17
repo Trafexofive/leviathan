@@ -813,6 +813,57 @@ void test_provisional_action_on_open_tag() {
     PASS();
 }
 
+void test_no_actions_after_streamed_final() {
+    TEST("streamed final response blocks following actions");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<response final=\"true\">done</response>"
+                "<action type=\"tool\" name=\"exec\" id=\"after\">"
+                "{\"command\":\"true\"}</action>", true);
+    CHECK(h.responseFinal, "streamed final metadata observed");
+    CHECK(h.actions.empty(), "no action executed after streamed final response");
+    PASS();
+}
+
+void test_malformed_timeout_attr_no_throw() {
+    TEST("malformed action timeout attr does not throw");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<action type=\"tool\" name=\"sleep\" id=\"t1\" timeout=\"abc\">"
+                "{\"seconds\":1}</action>", true);
+    CHECK(h.actions.size() == 1, "action still parsed/executed once");
+    PASS();
+}
+
+void test_flush_truncated_response_and_action() {
+    TEST("EOF flush preserves truncated response / reports unterminated action");
+    {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        parser.feed("<response final=\"true\">partial body", true);
+        CHECK(h.responseFinal, "truncated final response closes as final");
+        CHECK(h.responseText == "partial body", "truncated body emitted as RESPONSE");
+        CHECK(h.actions.empty(), "no action");
+    }
+    {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        parser.feed("<action type=\"tool\" name=\"exec\" id=\"trunc\">{\"comm", true);
+        bool sawErr = false;
+        for (const auto& ev : h.events)
+            if (ev.type == TokenEvent::ERROR &&
+                ev.metadata.count("reason") && ev.metadata.at("reason") == "unterminated_action")
+                sawErr = true;
+        CHECK(sawErr, "unterminated action emits ERROR");
+        CHECK(h.actions.empty(), "truncated action not executed");
+    }
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -844,6 +895,9 @@ int main() {
     test_hollow_object_then_full_body();
     test_depends_on_async_rejected();
     test_provisional_action_on_open_tag();
+    test_no_actions_after_streamed_final();
+    test_malformed_timeout_attr_no_throw();
+    test_flush_truncated_response_and_action();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";

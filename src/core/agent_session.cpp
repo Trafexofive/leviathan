@@ -485,11 +485,6 @@ Json::Value Agent::stateCheckpointJson() const {
     }
     root["peeking"] = peeking;
 
-    Json::Value executedActions(Json::objectValue);
-    for (const auto& [key, value] : executedActions_)
-        executedActions[key] = value;
-    root["executed_actions"] = executedActions;
-
     Json::Value actionResults(Json::objectValue);
     for (const auto& [key, value] : actionResults_)
         actionResults[key] = value;
@@ -556,11 +551,9 @@ void Agent::loadStateCheckpointJson(const Json::Value& root) {
         }
     }
 
-    if (root.isMember("executed_actions") && root["executed_actions"].isObject()) {
-        executedActions_.clear();
-        for (const auto& key : root["executed_actions"].getMemberNames())
-            executedActions_[key] = root["executed_actions"][key].asString();
-    }
+    // executedActions_ is a generation-local read cache — never restored from
+    // persisted checkpoints/sessions.
+    executedActions_.clear();
     if (root.isMember("action_results") && root["action_results"].isObject()) {
         actionResults_.clear();
         for (const auto& key : root["action_results"].getMemberNames())

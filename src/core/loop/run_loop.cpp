@@ -125,6 +125,9 @@ std::string Agent::runLoop(AgentContext &ctx) {
     //    pass with tools disabled.
     // ------------------------------------------------------------------
     for (ctx.iteration = 1;; ctx.iteration++) {
+        // Dedup cache is generation-scoped: never carry stale read results
+        // across iterations/turns.
+        executedActions_.clear();
         liveIteration_.store(ctx.iteration, std::memory_order_relaxed);
         lastLiveIteration_.store(ctx.iteration, std::memory_order_relaxed);
         if (!g_running) {

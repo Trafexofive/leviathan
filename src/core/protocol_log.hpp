@@ -49,6 +49,15 @@ struct ProtocolLog {
         return events_.size();
     }
 
+    // Attempt-scoped rollback: remove events appended after mark while keeping
+    // prior turns and exchange boundaries intact.
+    void truncateTo(size_t mark) {
+        std::lock_guard<std::mutex> g(mu_);
+        if (mark < events_.size()) events_.resize(mark);
+        for (auto& s : exchangeStarts_)
+            if (s > events_.size()) s = events_.size();
+    }
+
     std::vector<ProtocolEvent> snapshot() const {
         std::lock_guard<std::mutex> g(mu_);
         return events_;

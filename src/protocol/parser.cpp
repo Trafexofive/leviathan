@@ -39,7 +39,61 @@ void Parser::feed(const std::string& token, bool isFinal) {
 }
 
 void Parser::flush() {
+    if (inResponse_) {
+        // Truncated response at EOF: its body is still user-visible RESPONSE,
+        // never thought/noise, and close the block so state does not latch.
+        if (readPos_ < buffer_.size()) {
+            emit({TokenEvent::RESPONSE, buffer_.substr(readPos_), {}, {}});
+        }
+        TokenEvent ev{TokenEvent::RESPONSE, "", {}, {}};
+        auto fit = responseAttrs_.find("final");
+        if (fit != responseAttrs_.end()) {
+            ev.metadata["is_final"] = fit->second;
+            if (fit->second == "true") finalResponseSeen_ = true;
+        }
+        ev.metadata["truncated"] = "true";
+        emit(ev);
+        inResponse_ = false;
+        responseAttrs_.clear();
+        readPos_ = buffer_.size();
+        compactBuffer();
+        return;
+    }
+    if (inThought_) {
+        if (readPos_ < buffer_.size())
+            emit({TokenEvent::THOUGHT, buffer_.substr(readPos_), {}, {}});
+        inThought_ = false;
+        readPos_ = buffer_.size();
+        compactBuffer();
+        return;
+    }
     if (readPos_ >= buffer_.size()) return;
+    // Unterminated action at EOF: report protocol_error instead of leaking its
+    // tail as TEXT; clear provisional tracking so generationSettled unlatches.
+    size_t actionPos = buffer_.find("<action", readPos_);
+    if (actionPos != std::string::npos) {
+        std::string id = provisionalActionId_;
+        size_t idPos = buffer_.find("id=\"", actionPos);
+        if (idPos != std::string::npos) {
+            size_t end = buffer_.find('"', idPos + 4);
+            if (end != std::string::npos) id = buffer_.substr(idPos + 4, end - idPos - 4);
+        }
+        Json::Value err;
+        err["success"] = false;
+        err["protocol_error"] = true;
+        err["error"] = "unterminated <action> at end of stream";
+        emit({TokenEvent::ACTION_RESULT,
+              Json::writeString(Json::StreamWriterBuilder(), err),
+              nullptr,
+              {{"id", id}, {"reason", "unterminated_action"}}});
+        emit({TokenEvent::ERROR, err["error"].asString(), nullptr,
+              {{"id", id}, {"reason", "unterminated_action"}}});
+        hasProvisionalAction_ = false;
+        provisionalActionId_.clear();
+        readPos_ = buffer_.size();
+        compactBuffer();
+        return;
+    }
     std::string remaining;
     remaining.reserve(buffer_.size() - readPos_);
     size_t cursor = readPos_;
@@ -152,8 +206,12 @@ void Parser::processBuffer() {
             inResponse_ = false;
             TokenEvent ev{TokenEvent::RESPONSE, "", {}, {}};
             auto fit = responseAttrs_.find("final");
-            if (fit != responseAttrs_.end())
+            if (fit != responseAttrs_.end()) {
                 ev.metadata["is_final"] = fit->second;
+                // Streaming response path bypasses handleResponse(); enforce
+                // the no-actions-after-final contract here too.
+                if (fit->second == "true") finalResponseSeen_ = true;
+            }
             emit(ev);
             responseAttrs_.clear();
             continue;
@@ -728,8 +786,17 @@ std::shared_ptr<ParsedAction> Parser::buildAction(const std::string& json,
 
     // Timeout
     auto timeoutIt = attrs.find("timeout");
-    if (timeoutIt != attrs.end())
-        action->timeout = std::stoi(timeoutIt->second);
+    if (timeoutIt != attrs.end()) {
+        try {
+            size_t used = 0;
+            int t = std::stoi(timeoutIt->second, &used);
+            if (used != timeoutIt->second.size())
+                throw std::invalid_argument("trailing");
+            action->timeout = std::max(1, std::min(t, 86400));
+        } catch (...) {
+            action->timeout = 0;  // malformed model attr: no throw
+        }
+    }
 
     // Depends on
     auto depIt = attrs.find("depends_on");
@@ -895,7 +962,11 @@ void Parser::executeAction(std::shared_ptr<ParsedAction> action) {
     // threshold inject a hard corrective <thought> so the loop stops instead of
     // streaming KBs indefinitely.
     auto trackRepeatFailure = [&]() {
-        int n = ++actionFailCount_[action->id];
+        int n;
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            n = ++actionFailCount_[action->id];
+        }
         if (n >= 3) {
             emit({TokenEvent::THOUGHT,
                   "System: action '" + action->id +
@@ -1053,9 +1124,13 @@ void Parser::executeAction(std::shared_ptr<ParsedAction> action) {
 
     auto doExecute = [this](std::shared_ptr<ParsedAction> a) {
         // Dispatch-time resolution only — deps are complete when we get here.
-        a->params = resolveVars(a->params);
-        if (!a->content.empty())
-            a->content = resolveVars(a->content);
+        // Read results_ under mtx_ (async siblings may write it concurrently).
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            a->params = resolveVars(a->params);
+            if (!a->content.empty())
+                a->content = resolveVars(a->content);
+        }
 
         Json::Value result = executor_(*a);
 
@@ -1158,38 +1233,42 @@ bool Parser::waitForActions(std::chrono::seconds deadline) {
     std::vector<std::future<void>> futs;
     {
         std::lock_guard<std::mutex> lock(mtx_);
-        futs = std::move(futures_);
+        futs.swap(futures_);
     }
-    // Vet-fix: Ctrl-C speed. The previous one-shot `wait_for(deadline)` could
-    // stall the worker for `actionTimeoutSec` (default ~30s+) because the
-    // future was either finished or not — there was no in-band cancellation
-    // path. We slice the wait into short segments and consult g_running on
-    // every slice so Ctrl-C/quit aborts within ~250ms regardless of the
-    // remaining budget. Deadline is honored as an upper bound.
+    if (futs.empty()) return true;
     auto wallStart = std::chrono::steady_clock::now();
     auto deadlineAbs = wallStart + deadline;
     bool hasDeadline = deadline.count() > 0;
-    for (auto& f : futs) {
+    auto requeueFrom = [&](size_t i) {
+        std::lock_guard<std::mutex> lock(mtx_);
+        for (size_t j = i; j < futs.size(); ++j)
+            if (futs[j].valid()) futures_.push_back(std::move(futs[j]));
+    };
+    for (size_t i = 0; i < futs.size(); ++i) {
+        auto& f = futs[i];
         if (!f.valid())
             continue;
         while (true) {
-            if (!g_running)
+            if (!g_running) {
+                // Re-own unfinished futures instead of destroying them (their
+                // destructors would block until the tool finishes).
+                requeueFrom(i);
                 return false;
+            }
             auto now = std::chrono::steady_clock::now();
-            // Both branches emit a duration in the same unit so std::min works.
             std::chrono::milliseconds remaining =
                 hasDeadline ? std::chrono::duration_cast<std::chrono::milliseconds>(
                                  deadlineAbs - now)
                             : std::chrono::milliseconds(250);
-            if (hasDeadline && remaining <= std::chrono::milliseconds(0))
-                return false; // deadline reached, abandon
+            if (hasDeadline && remaining <= std::chrono::milliseconds(0)) {
+                requeueFrom(i);
+                return false;
+            }
             std::chrono::milliseconds want =
                 hasDeadline ? std::min(remaining, std::chrono::milliseconds(250))
                             : std::chrono::milliseconds(250);
-            auto status = f.wait_for(want);
-            if (status == std::future_status::ready)
+            if (f.wait_for(want) == std::future_status::ready)
                 break;
-            // timeout/deferred — loop back, re-read g_running, re-slice.
         }
     }
     return true;
@@ -1238,6 +1317,36 @@ void Parser::clearResults() {
     closingScanInString_ = false;
     closingScanEscape_ = false;
     // usedActionIds_ intentionally retained
+}
+
+size_t Parser::executedActionCount() const {
+    std::lock_guard<std::mutex> lock(mtx_);
+    return usedActionIds_.size();
+}
+
+void Parser::resetAttempt() {
+    std::lock_guard<std::mutex> lock(mtx_);
+    buffer_.clear();
+    readPos_ = 0;
+    pending_.clear();
+    finalResponseSeen_ = false;
+    inResponse_ = false;
+    responseContentStart_ = 0;
+    inThought_ = false;
+    thoughtContentStart_ = 0;
+    responseAttrs_.clear();
+    hasProvisionalAction_ = false;
+    provisionalActionId_.clear();
+    provisionalBodySent_ = 0;
+    closingScanTag_.clear();
+    closingScanContentStart_ = std::string::npos;
+    closingScanPos_ = 0;
+    closingScanDepth_ = 1;
+    closingScanInString_ = false;
+    closingScanEscape_ = false;
+    // usedActionIds_, retainedResults_, actionFailCount_, results_, completed_
+    // intentionally retained so retries cannot duplicate side effects and
+    // ${id} references from executed actions still resolve.
 }
 
 // ---------------------------------------------------------------------------

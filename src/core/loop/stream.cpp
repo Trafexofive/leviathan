@@ -53,17 +53,18 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
             const EffectiveRetry er = effectiveRetry(config_, tierOverride());
             maxAttempts = std::max(1, 1 + er.maxRetries);
             if (attempt == 0) backoffMs = er.initialBackoffMs;
+            const size_t attemptProtocolMark = protocol_.size();
+            const size_t actionsAtAttemptStart = parser.executedActionCount();
             if (attempt > 0) {
-                // Reset per-iteration state for the retry attempt so the
-                // next stream's tokens don't mix with the prior attempt.
+                // Reset per-attempt streaming state without wiping prior
+                // protocol history or actions already executed this attempt.
                 st.llmOutput.clear();
                 st.actionTranscriptOutput.clear();
                 iterationRawOutput.clear();
                 iterationRuntimeOutput.clear();
                 responseOutput_.clear();
                 thoughtOutput_.clear();
-                protocol_.clear();
-                parser.reset();
+                parser.resetAttempt();
 
                 // Out-of-band retry marker — bridge consumes this and
                 // resets its known-protocol baseline so the retry stream
@@ -198,23 +199,19 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                 const bool hasNextTier =
                     (engineTier_ == 0 && (hasAlt || hasFb)) ||
                     (engineTier_ == 1 && hasFb);
-                const CatchDecision dec = decideTransportCatch(
+                CatchDecision dec = decideTransportCatch(
                     tc, sk, static_cast<bool>(g_running), attempt, maxAttempts,
                     false, hasNextTier);
+                const bool actionsThisAttempt =
+                    parser.executedActionCount() > actionsAtAttemptStart;
+                const bool retrySuppressedForActions =
+                    actionsThisAttempt &&
+                    (dec.action == CatchAction::RetryPrimary ||
+                     dec.action == CatchAction::Fallback);
+                if (retrySuppressedForActions)
+                    dec.action = CatchAction::TerminalFail;
                 if (dec.clearSoft && !g_hardKill.load(std::memory_order_acquire))
                     runControl_.clearSoft();
-
-                auto backoffSleep = [&]() {
-                    int waitMs = std::min(er.initialBackoffMs * (attempt + 1),
-                                          er.maxBackoffMs);
-                    auto step = std::chrono::milliseconds(100);
-                    auto left = std::chrono::milliseconds(waitMs);
-                    while (g_running && left.count() > 0) {
-                        auto slice = left < step ? left : step;
-                        std::this_thread::sleep_for(slice);
-                        left -= slice;
-                    }
-                };
 
                 auto streamReason = [&]() {
                     if (msg.find("Failed writing received data") != std::string::npos)
@@ -254,7 +251,8 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                                  std::string(tierName == "primary" ? "Primary" : tierName) +
                                  " stream failed (transient). Retrying same provider "
                                  "before failover. reason: " + reason);
-                    backoffSleep();
+                    protocol_.truncateTo(attemptProtocolMark);
+                    parser.resetAttempt();
                     ++attempt;
                     continue;
                 }
@@ -283,6 +281,8 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                             fallbackSavedModel_ = config_.model;
                             fallbackSwappedThisTurn_ = true;
                         }
+                        protocol_.truncateTo(attemptProtocolMark);
+                        parser.resetAttempt();
                         engineTier_ = nextIdx;
                         if (nextIdx == 1) altTriedThisTurn_ = true;
                         else fallbackTriedThisTurn_ = true;
@@ -326,6 +326,9 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                     notice << "⚠ Provider error: " << msg << "\n"
                            << "Turn aborted without a final response.";
                 }
+                if (retrySuppressedForActions)
+                    notice << "\nRetry suppressed: an action already executed this "
+                              "attempt (prevents duplicate side effects).";
                 const std::string err = notice.str();
                 rawLlOutput_ += err;
                 iterationRawOutput += err;
@@ -347,6 +350,10 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                                         a.stats.anyContent,
                                         a.stats.finishReason))
                 break;
+            if (parser.executedActionCount() > actionsAtAttemptStart)
+                break;  // never replay an attempt that already ran an action
+            protocol_.truncateTo(attemptProtocolMark);
+            parser.resetAttempt();
             ++attempt;
         }
         a.attempt = attempt;

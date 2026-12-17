@@ -89,6 +89,10 @@ class Parser {
     Json::Value getResult(const std::string& id) const;
     std::map<std::string, Json::Value> allResults() const;
     void clearResults();  // clear accumulated results (call between iterations)
+    size_t executedActionCount() const;  // used action ids across prompt
+    // Retry isolation: clear streaming/attempt state but preserve used ids,
+    // retained results, completed results, and failure counters.
+    void resetAttempt();
 
     // Context feeds (for prompt injection)
     std::vector<std::string> contextFeeds() const {
