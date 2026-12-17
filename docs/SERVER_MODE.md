@@ -1,6 +1,6 @@
 # Server mode — multi-client / multi-node session runtime (S0 contract)
 
-- **Status:** design agreed 2026-12-16; S1 in progress
+- **Status:** design agreed 2026-12-16; S1 REST subset live 2026-12-17 (health/self/sessions CRUD/prompt/stream/cancel aliases, auth + token, folded serve); WebSocket actor transport + queue/idempotency pending
 - **Scope:** `leviathan serve` (folded into the main binary), `src/server/`,
   `src/net/` (new), session runtime actor layer
 - **Not this:** peer resource brokering (S2), registry/discovery (S3) — designed

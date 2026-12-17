@@ -1,6 +1,7 @@
 #pragma once
 // `leviathan serve` — folded into the main binary (no separate binary needed).
 
+#include <csignal>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -30,9 +31,14 @@ static int cmdServe(const CliConfig& cli) {
     std::cout << "[LEVIATHAN] serve on " << cfg.host << ":" << cfg.port
               << "  threads=" << cfg.threads
               << "  auth=" << (cfg.apiKey.empty() ? "loopback-open" : "bearer-token") << "\n";
-    std::cout << "[LEVIATHAN] endpoints: /health · /api/v1/agents · /api/v1/agents/:id/prompt|stream ·"
-                 " /v1/chat/completions · /api/v1/providers\n";
+    std::cout << "[LEVIATHAN] endpoints: /health · /api/v1/self · /api/v1/sessions · "
+                 "/api/v1/agents · /v1/chat/completions · /api/v1/providers\n";
     std::cout.flush();
+    // The interactive run signal handler only sets a cooperative stop flag
+    // (no server listener knows it). Restore default termination semantics
+    // for serve so systemd/CLI kill stops the listener cleanly.
+    std::signal(SIGINT, SIG_DFL);
+    std::signal(SIGTERM, SIG_DFL);
     server::LeviathanServer server(cfg);
     server.start();
     return 0;

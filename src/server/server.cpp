@@ -6,6 +6,8 @@
 
 #include <json/json.h>
 
+#include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <thread>
 
@@ -31,8 +33,8 @@ void LeviathanServer::setupRoutes() {
     if (cfg_.cors) {
         svr_.Options(".*", [](const httplib::Request&, httplib::Response& res) {
             res.set_header("Access-Control-Allow-Origin", "*");
-            res.set_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-            res.set_header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+            res.set_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+            res.set_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Api-Key, X-Provider, X-Session-Id");
             res.status = 204;
         });
     }
@@ -43,6 +45,8 @@ void LeviathanServer::setupRoutes() {
             return true;
         auto auth = req.get_header_value("Authorization");
         if (auth == "Bearer " + cfg_.apiKey)
+            return true;
+        if (req.get_header_value("X-Api-Key") == cfg_.apiKey)
             return true;
         res.status = 401;
         res.set_content("{\"error\":\"unauthorized\"}", "application/json");
@@ -72,12 +76,12 @@ void LeviathanServer::setupRoutes() {
 
         AgentConfig acfg;
         acfg.name = body.get("name", "agent").asString();
-        acfg.provider = body.get("provider", "deepseek").asString();
-        acfg.model = body.get("model", "deepseek-chat").asString();
+        acfg.provider = body.get("provider", "subq").asString();
+        acfg.model = body.get("model", "subq-savant-1.4").asString();
         if (body.isMember("temperature"))
             acfg.temperature = body["temperature"].asDouble();
         if (body.isMember("max_tokens"))
-            acfg.maxTokens = body["maxTokens"].asInt();
+            acfg.maxTokens = body["max_tokens"].asInt();
         if (body.isMember("system_prompt"))
             acfg.systemPromptPath = body["system_prompt"].asString();
 
@@ -103,109 +107,100 @@ void LeviathanServer::setupRoutes() {
         res.set_content(Json::writeString(Json::StreamWriterBuilder(), arr), "application/json");
     });
 
-    // ── Prompt (non-streaming) ──
-    svr_.Post("/api/v1/agents/([^/]+)/prompt", [this, checkAuth](const httplib::Request& req,
-                                                                 httplib::Response& res) {
-        if (!checkAuth(req, res))
-            return;
-        std::string agentId = req.matches[1];
-
+    // ── Prompt handler shared by agents + sessions (non-stream / SSE) ──
+    auto doPrompt = [this](const std::string& agentId, const httplib::Request& req,
+                           httplib::Response& res, bool stream) {
         Json::Value body;
         Json::CharReaderBuilder reader;
         std::string errs;
         std::istringstream ss(req.body);
         if (!Json::parseFromStream(reader, ss, &body, &errs)) {
             res.status = 400;
-            res.set_content("{\"error\":\"invalid json\"}", "application/json");
+            res.set_content(stream ? "data: {\"error\":\"invalid json\"}\n\n"
+                                   : "{\"error\":\"invalid json\"}",
+                            stream ? "text/event-stream" : "application/json");
             return;
         }
-
-        std::string prompt = body.get("prompt", "").asString();
+        std::string prompt = body.get("prompt", body.get("text", "")).asString();
         std::string sessionId = body.get("session_id", "").asString();
-
         auto* agent = getAgent(agentId);
         if (!agent) {
             res.status = 404;
-            res.set_content("{\"error\":\"agent not found\"}", "application/json");
+            res.set_content(stream ? "data: {\"error\":\"session not found\"}\n\n"
+                                   : "{\"error\":\"session not found\"}",
+                            stream ? "text/event-stream" : "application/json");
             return;
         }
-
-        // Lock agent for this request
-        auto* inst = agents_[agentId].get();
-        if (inst->busy.exchange(true)) {
+        std::unique_ptr<AgentInstance>* instPtr = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(agentsMtx_);
+            auto it = agents_.find(agentId);
+            if (it != agents_.end()) instPtr = &it->second;
+        }
+        if (!instPtr || (*instPtr)->busy.exchange(true)) {
             res.status = 429;
-            res.set_content("{\"error\":\"agent busy\"}", "application/json");
+            res.set_content(stream ? "data: {\"error\":\"session busy\"}\n\n"
+                                   : "{\"error\":\"session busy\"}",
+                            stream ? "text/event-stream" : "application/json");
             return;
         }
+        try {
+            if (stream) {
+                res.set_header("Content-Type", "text/event-stream");
+                res.set_header("Cache-Control", "no-cache");
+                res.set_header("Connection", "keep-alive");
+                std::string fullResponse;
+                agent->prompt(
+                    prompt,
+                    [&](const std::string& token, bool isFinal) {
+                        if (isFinal) return;
+                        fullResponse += token;
+                        Json::Value ev;
+                        ev["type"] = "token";
+                        ev["content"] = token;
+                        res.body += "data: " +
+                                    Json::writeString(Json::StreamWriterBuilder(), ev) + "\n\n";
+                    },
+                    sessionId);
+                Json::Value done;
+                done["type"] = "done";
+                done["response"] = fullResponse;
+                res.body += "data: " + Json::writeString(Json::StreamWriterBuilder(), done) + "\n\n";
+            } else {
+                std::string result = agent->prompt(prompt, sessionId);
+                Json::Value resp;
+                resp["response"] = result;
+                res.set_content(Json::writeString(Json::StreamWriterBuilder(), resp),
+                                "application/json");
+            }
+        } catch (const std::exception& e) {
+            (*instPtr)->busy = false;
+            res.status = 500;
+            Json::Value err;
+            err["error"] = e.what();
+            if (stream) res.set_content("data: " + Json::writeString(Json::StreamWriterBuilder(), err) + "\n\n", "text/event-stream");
+            else res.set_content(Json::writeString(Json::StreamWriterBuilder(), err), "application/json");
+            return;
+        }
+        (*instPtr)->busy = false;
+    };
 
-        std::string result = agent->prompt(prompt, sessionId);
-        inst->busy = false;
-
-        Json::Value resp;
-        resp["response"] = result;
-        res.set_content(Json::writeString(Json::StreamWriterBuilder(), resp), "application/json");
+    // ── Agents (legacy) prompt endpoints ──
+    svr_.Post("/api/v1/agents/([^/]+)/prompt", [this, checkAuth, doPrompt](const httplib::Request& req,
+                                                                           httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        doPrompt(req.matches[1], req, res, false);
+    });
+    svr_.Post("/api/v1/agents/([^/]+)/stream", [this, checkAuth, doPrompt](const httplib::Request& req,
+                                                                           httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        doPrompt(req.matches[1], req, res, true);
     });
 
-    // ── Prompt (streaming SSE) ──
-    svr_.Post("/api/v1/agents/([^/]+)/stream", [this, checkAuth](const httplib::Request& req,
-                                                                 httplib::Response& res) {
-        if (!checkAuth(req, res))
-            return;
-        std::string agentId = req.matches[1];
-
-        Json::Value body;
-        Json::CharReaderBuilder reader;
-        std::string errs;
-        std::istringstream ss(req.body);
-        if (!Json::parseFromStream(reader, ss, &body, &errs)) {
-            res.status = 400;
-            res.set_content("data: {\"error\":\"invalid json\"}\n\n", "text/event-stream");
-            return;
-        }
-
-        std::string prompt = body.get("prompt", "").asString();
-        std::string sessionId = body.get("session_id", "").asString();
-
-        auto* agent = getAgent(agentId);
-        if (!agent) {
-            res.status = 404;
-            res.set_content("data: {\"error\":\"agent not found\"}\n\n", "text/event-stream");
-            return;
-        }
-
-        auto* inst = agents_[agentId].get();
-        if (inst->busy.exchange(true)) {
-            res.status = 429;
-            res.set_content("data: {\"error\":\"agent busy\"}\n\n", "text/event-stream");
-            return;
-        }
-
-        res.set_header("Content-Type", "text/event-stream");
-        res.set_header("Cache-Control", "no-cache");
-        res.set_header("Connection", "keep-alive");
-
-        std::string fullResponse;
-        agent->prompt(
-            prompt,
-            [&](const std::string& token, bool isFinal) {
-                if (isFinal)
-                    return;
-                fullResponse += token;
-                std::string ev = "data: {\"type\":\"token\",\"content\":\"" +
-                                 Json::valueToQuotedString(token.c_str()) + "\"}\n\n";
-                res.body += ev;
-            },
-            sessionId);
-
-        std::string done = "data: {\"type\":\"done\",\"response\":\"" +
-                           Json::valueToQuotedString(fullResponse.c_str()) + "\"}\n\n";
-        res.body += done;
-
-        inst->busy = false;
-    });
-
-    // ── OpenAI-compatible /v1/chat/completions ──
-    svr_.Post("/v1/chat/completions", [this](const httplib::Request& req, httplib::Response& res) {
+    // ── OpenAI-compatible /v1/chat/completions (ephemeral or X-Session-Id) ──
+    svr_.Post("/v1/chat/completions", [this, checkAuth](const httplib::Request& req,
+                                                        httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
         res.set_header("Access-Control-Allow-Origin", "*");
 
         Json::Value body;
@@ -217,80 +212,80 @@ void LeviathanServer::setupRoutes() {
             res.set_content("{\"error\":\"invalid json\"}", "application/json");
             return;
         }
-
-        // Get or create a default agent for this endpoint
-        std::string agentId = "openai-default";
-        {
-            std::lock_guard<std::mutex> lock(agentsMtx_);
-            if (agents_.find(agentId) == agents_.end()) {
-                AgentConfig acfg;
-                acfg.name = "openai-compat";
-                acfg.provider = body.get("model", "deepseek-chat").asString().find("deepseek") !=
-                                        std::string::npos
-                                    ? "deepseek"
-                                    : "openrouter";
-                acfg.model = body.get("model", "deepseek-chat").asString();
-
-                auto provCfg = providers::deepseekConfig();
-                provCfg.defaultModel = acfg.model;
-                auto prov = std::make_shared<providers::GenericOpenAIClient>(provCfg);
-
-                auto inst = std::make_unique<AgentInstance>();
-                inst->id = agentId;
-                inst->name = acfg.name;
-                inst->provider = prov;
-                inst->agent = std::make_unique<Agent>(acfg, prov);
-                agents_[agentId] = std::move(inst);
-            }
+        std::string model = body.get("model", "subq-savant-1.4").asString();
+        std::string provider = body.get("provider", req.get_header_value("X-Provider")).asString();
+        if (provider.empty()) {
+            if (const char* e = std::getenv("LEVIATHAN_SERVER_PROVIDER"); e && e[0])
+                provider = e;
         }
-
-        auto* inst = agents_[agentId].get();
-        if (inst->busy.exchange(true)) {
-            res.status = 429;
-            res.set_content("{\"error\":\"busy\"}", "application/json");
-            return;
+        if (provider.empty()) {
+            auto slash = model.find('/');
+            provider = slash != std::string::npos ? model.substr(0, slash) : "subq";
         }
-
-        // Extract user message
         std::string prompt;
         if (body.isMember("messages")) {
-            for (auto& m : body["messages"]) {
-                if (m["role"].asString() == "user") {
+            for (auto& m : body["messages"])
+                if (m.get("role", "").asString() == "user")
                     prompt = m["content"].asString();
-                }
-            }
         }
-        if (prompt.empty())
-            prompt = body.get("prompt", "Hello").asString();
-
+        if (prompt.empty()) prompt = body.get("prompt", "Hello").asString();
         bool stream = body.get("stream", false).asBool();
+        bool statusOnly = body.get("max_tokens", 0).asInt() == 0 && body.get("max_tokens", 0).asInt() != 0;
 
+        std::string sessionHeader = req.get_header_value("X-Session-Id");
+        std::unique_ptr<Agent> ephemeral;
+        AgentConfig acfg;
+        acfg.name = "openai-compat";
+        acfg.provider = provider;
+        acfg.model = model;
+        if (body.isMember("temperature")) acfg.temperature = body["temperature"].asDouble();
+        if (body.isMember("max_tokens")) acfg.maxTokens = body["max_tokens"].asInt();
+        std::string reqId = "chatcmpl-leviathan";
+        auto* agent = getAgent(sessionHeader);
+        if (!agent) {
+            auto prov = providers::createProvider(provider, model);
+            if (!prov) {
+                res.status = 400;
+                Json::Value e;
+                e["error"] = "unknown provider/model";
+                e["provider"] = provider;
+                e["model"] = model;
+                res.set_content(Json::writeString(Json::StreamWriterBuilder(), e), "application/json");
+                return;
+            }
+            ephemeral = std::make_unique<Agent>(acfg, prov);
+            agent = ephemeral.get();
+        }
+        (void)statusOnly;
         if (stream) {
             res.set_header("Content-Type", "text/event-stream");
-            std::string full;
-            inst->agent->prompt(prompt, [&](const std::string& token, bool isFinal) {
-                if (isFinal)
-                    return;
-                full += token;
+            res.set_header("Cache-Control", "no-cache");
+            int64_t firstTs = std::chrono::duration_cast<std::chrono::seconds>(
+                                  std::chrono::system_clock::now().time_since_epoch())
+                                  .count();
+            agent->prompt(prompt, [&](const std::string& token, bool isFinal) {
+                if (isFinal) return;
                 Json::Value chunk;
-                chunk["id"] = "chatcmpl-leviathan";
+                chunk["id"] = reqId;
                 chunk["object"] = "chat.completion.chunk";
+                chunk["created"] = static_cast<Json::Int64>(firstTs);
+                chunk["model"] = model;
                 Json::Value choice;
                 choice["index"] = 0;
                 Json::Value delta;
                 delta["content"] = token;
                 choice["delta"] = delta;
+                choice["finish_reason"] = Json::Value::null;
                 chunk["choices"].append(choice);
-                res.body +=
-                    "data: " + Json::writeString(Json::StreamWriterBuilder(), chunk) + "\n\n";
+                res.body += "data: " + Json::writeString(Json::StreamWriterBuilder(), chunk) + "\n\n";
             });
             res.body += "data: [DONE]\n\n";
         } else {
-            std::string result = inst->agent->prompt(prompt);
+            std::string result = agent->prompt(prompt);
             Json::Value resp;
-            resp["id"] = "chatcmpl-leviathan";
+            resp["id"] = reqId;
             resp["object"] = "chat.completion";
-            resp["model"] = inst->agent->config().model;
+            resp["model"] = model;
             Json::Value choice;
             Json::Value msg;
             msg["role"] = "assistant";
@@ -300,15 +295,13 @@ void LeviathanServer::setupRoutes() {
             choice["finish_reason"] = "stop";
             resp["choices"].append(choice);
             Json::Value usage;
+            const int toks = static_cast<int>(agent->sessionTotalTokens());
             usage["prompt_tokens"] = 0;
-            usage["completion_tokens"] = 0;
-            usage["total_tokens"] = 0;
+            usage["completion_tokens"] = toks;
+            usage["total_tokens"] = toks;
             resp["usage"] = usage;
-            res.set_content(Json::writeString(Json::StreamWriterBuilder(), resp),
-                            "application/json");
+            res.set_content(Json::writeString(Json::StreamWriterBuilder(), resp), "application/json");
         }
-
-        inst->busy = false;
     });
 
     // ── Delete agent ──
@@ -326,18 +319,125 @@ void LeviathanServer::setupRoutes() {
                 });
 
     // ── List providers ──
-    svr_.Get("/api/v1/providers", [](const httplib::Request&, httplib::Response& res) {
+    svr_.Get("/api/v1/providers", [this, checkAuth](const httplib::Request& req, httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
         Json::Value arr(Json::arrayValue);
-        arr.append("deepseek");
-        arr.append("openrouter");
-        arr.append("openai-codex");
-        arr.append("groq");
-        arr.append("zen");
-        arr.append("together");
-        arr.append("fireworks");
-        arr.append("ollama-cloud");
+        for (const auto& p : providers::availableProviders()) arr.append(p);
         res.set_content(Json::writeString(Json::StreamWriterBuilder(), arr), "application/json");
     });
+    // ── Node capability manifest (S1 handshake surface) ──
+    svr_.Get("/api/v1/self", [this, checkAuth](const httplib::Request& req, httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        static const auto boot = std::chrono::steady_clock::now();
+        Json::Value v;
+        v["node"] = cfg_.host + ":" + std::to_string(cfg_.port);
+        v["version"] = "leviathan-1.0";
+        v["uptime_s"] = static_cast<Json::Int64>(std::chrono::duration_cast<std::chrono::seconds>(
+                                                      std::chrono::steady_clock::now() - boot)
+                                                      .count());
+        v["methods"] = Json::Value(Json::arrayValue);
+        for (const char* m : {"rest", "sse", "openai-compat", "session-api"})
+            v["methods"].append(m);
+        Json::Value provs(Json::arrayValue);
+        for (const auto& p : providers::availableProviders()) provs.append(p);
+        v["providers"] = provs;
+        v["limits"]["queue_per_session"] = 8;
+        v["auth"] = cfg_.apiKey.empty() ? "loopback-open" : "bearer";
+        res.set_content(Json::writeString(Json::StreamWriterBuilder(), v), "application/json");
+    });
+
+    // ── S1 session API backed by agent instances (REST; WS actor next) ──
+    svr_.Get("/api/v1/sessions", [this, checkAuth](const httplib::Request& req, httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        Json::Value arr(Json::arrayValue);
+        std::lock_guard<std::mutex> lock(agentsMtx_);
+        for (const auto& [id, inst] : agents_) {
+            Json::Value o;
+            o["id"] = id;
+            o["name"] = inst->name;
+            o["busy"] = inst->busy.load();
+            o["provider"] = inst->agent ? inst->agent->config().provider : "";
+            o["model"] = inst->agent ? inst->agent->config().model : "";
+            arr.append(o);
+        }
+        res.set_content(Json::writeString(Json::StreamWriterBuilder(), arr), "application/json");
+    });
+    svr_.Post("/api/v1/sessions", [this, checkAuth](const httplib::Request& req, httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        Json::Value body;
+        Json::CharReaderBuilder reader;
+        std::string errs;
+        std::istringstream ss(req.body);
+        if (!req.body.empty() && !Json::parseFromStream(reader, ss, &body, &errs)) {
+            res.status = 400;
+            res.set_content("{\"error\":\"invalid json\"}", "application/json");
+            return;
+        }
+        AgentConfig acfg;
+        acfg.name = body.get("name", "session").asString();
+        acfg.provider = body.get("provider", "subq").asString();
+        acfg.model = body.get("model", "subq-savant-1.4").asString();
+        if (body.isMember("temperature")) acfg.temperature = body["temperature"].asDouble();
+        if (body.isMember("max_tokens")) acfg.maxTokens = body["max_tokens"].asInt();
+        std::string id = createAgent(acfg.name, acfg);
+        Json::Value resp;
+        resp["id"] = id;
+        resp["name"] = acfg.name;
+        resp["provider"] = acfg.provider;
+        resp["model"] = acfg.model;
+        res.set_content(Json::writeString(Json::StreamWriterBuilder(), resp), "application/json");
+    });
+    svr_.Get("/api/v1/sessions/([^/]+)", [this, checkAuth](const httplib::Request& req,
+                                                          httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        std::lock_guard<std::mutex> lock(agentsMtx_);
+        auto it = agents_.find(req.matches[1]);
+        if (it == agents_.end()) {
+            res.status = 404;
+            res.set_content("{\"error\":\"session not found\"}", "application/json");
+            return;
+        }
+        Json::Value o;
+        o["id"] = it->first;
+        o["name"] = it->second->name;
+        o["busy"] = it->second->busy.load();
+        o["provider"] = it->second->agent ? it->second->agent->config().provider : "";
+        o["model"] = it->second->agent ? it->second->agent->config().model : "";
+        res.set_content(Json::writeString(Json::StreamWriterBuilder(), o), "application/json");
+    });
+    svr_.Delete("/api/v1/sessions/([^/]+)", [this, checkAuth](const httplib::Request& req,
+                                                             httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        if (removeAgent(req.matches[1]))
+            res.set_content("{\"status\":\"deleted\"}", "application/json");
+        else {
+            res.status = 404;
+            res.set_content("{\"error\":\"session not found\"}", "application/json");
+        }
+    });
+    svr_.Post("/api/v1/sessions/([^/]+)/prompt", [this, checkAuth, doPrompt](const httplib::Request& req,
+                                                                            httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        doPrompt(req.matches[1], req, res, false);
+    });
+    svr_.Post("/api/v1/sessions/([^/]+)/stream", [this, checkAuth, doPrompt](const httplib::Request& req,
+                                                                            httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        doPrompt(req.matches[1], req, res, true);
+    });
+    svr_.Post("/api/v1/sessions/([^/]+)/cancel", [this, checkAuth](const httplib::Request& req,
+                                                                  httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        auto* agent = getAgent(req.matches[1]);
+        if (!agent) {
+            res.status = 404;
+            res.set_content("{\"error\":\"session not found\"}", "application/json");
+            return;
+        }
+        agent->requestStop(RunStopKind::Operator);
+        res.set_content("{\"status\":\"cancelled\"}", "application/json");
+    });
+
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -350,8 +450,8 @@ std::string LeviathanServer::createAgent(const std::string& name, AgentConfig ag
 
     auto prov = providers::createProvider(agentCfg.provider, agentCfg.model);
     if (!prov) {
-        agentCfg.provider = "openai-codex";
-        agentCfg.model = "gpt-5.5";
+        agentCfg.provider = "subq";
+        if (agentCfg.model.empty()) agentCfg.model = "subq-savant-1.4";
         prov = providers::createProvider(agentCfg.provider, agentCfg.model);
     }
 

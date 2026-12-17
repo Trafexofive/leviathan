@@ -510,3 +510,18 @@ release is real). Repo: `Trafexofive/leviathan` (competition fork of
   flags work); chat `/voice status|transcribe|speak` wired to same layer.
 - docs/VOICE.md. Verified offline command-provider transcribe/speak + status/
   help/missing-key errors; cloud path not live-probed (no quota probes).
+
+## 2026-12-17 06:30 UTC — autonomous slice 3: server REST S1 subset
+- Server routes hardened: bearer or X-Api-Key auth on /v1/chat/completions,
+  /api/v1/providers, /api/v1/self, sessions CRUD; CORS DELETE + headers; no
+  hardcoded deepseek/openai-default (factory provider/model, ephemeral
+  completions or X-Session-Id attach, max_tokens typo fixed, usage tokens).
+- Added /api/v1/self capability manifest (methods/providers/limits/auth/uptime)
+  and /api/v1/sessions REST surface (GET list/detail, POST create, DELETE,
+  POST prompt/stream/cancel) sharing agents with legacy endpoints; legacy
+  agent prompt/stream refactored through doPrompt with busy exception guard.
+- `leviathan serve` resets SIGINT/SIGTERM to default so listener stops cleanly;
+  verified health/401 self/200 self/create/list/providers/delete/completions
+  401 + clean kill on 127.0.0.1:1808x. No LLM inference called (no quota).
+- Remaining server S1: WebSocket actor transport, per-session event seq/log,
+  queues/idempotency, reconnect since cursor, steer buffers.
