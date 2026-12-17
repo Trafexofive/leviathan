@@ -34,10 +34,25 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
     std::string &fullResponse = *a.fullResponse;
     const size_t runEpochStart = a.runEpochStart;
 
-        int maxAttempts = std::max(1, 1 + config_.emptyResponseMaxRetries);
+        auto tierOverride = [&]() -> const RetryOverride& {
+            if (engineTier_ == 1) return config_.altTier.retry;
+            if (engineTier_ == 2) return config_.fallbackTier.retry;
+            return config_.primaryRetry;
+        };
+        auto hasAltTier = [&]() {
+            return !config_.altTier.provider.empty() && !config_.altTier.model.empty();
+        };
+        auto hasFallbackTier = [&]() {
+            return !config_.fallbackTier.provider.empty() &&
+                   !config_.fallbackTier.model.empty();
+        };
+        int maxAttempts = 1;
         int attempt = 0;
-        int backoffMs = config_.emptyResponseInitialBackoffMs;
+        int backoffMs = 0;
         for (;;) {
+            const EffectiveRetry er = effectiveRetry(config_, tierOverride());
+            maxAttempts = std::max(1, 1 + er.maxRetries);
+            if (attempt == 0) backoffMs = er.initialBackoffMs;
             if (attempt > 0) {
                 // Reset per-iteration state for the retry attempt so the
                 // next stream's tokens don't mix with the prior attempt.
@@ -62,8 +77,7 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                     protocol_.push(std::move(retryMarker));
                 }
 
-                int delay =
-                    std::min(backoffMs, config_.emptyResponseMaxBackoffMs);
+                int delay = std::min(backoffMs, er.maxBackoffMs);
                 // Vet-fix: also fire the structured retry signal so a TUI hook
                 // can publish a Notification card. The bridge collapses by
                 // source+id; the same callback path makes network/HTTP and
@@ -99,9 +113,8 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                 if (!g_running)
                     break;
                 backoffMs = std::min(
-                    static_cast<int>(backoffMs *
-                                     config_.emptyResponseBackoffMultiplier),
-                    config_.emptyResponseMaxBackoffMs);
+                    static_cast<int>(backoffMs * er.multiplier),
+                    er.maxBackoffMs);
             }
 
             try {
@@ -180,18 +193,20 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                 const std::string msg = e.what() ? e.what() : "";
                 const auto sk = currentRunStopKind();
                 const TransportClass tc = classifyTransportError(msg, sk);
-                const bool hasFb = !config_.fallbackProvider.empty() &&
-                                   !config_.fallbackModel.empty();
+                const bool hasFb = hasFallbackTier();
+                const bool hasAlt = hasAltTier();
+                const bool hasNextTier =
+                    (engineTier_ == 0 && (hasAlt || hasFb)) ||
+                    (engineTier_ == 1 && hasFb);
                 const CatchDecision dec = decideTransportCatch(
                     tc, sk, static_cast<bool>(g_running), attempt, maxAttempts,
-                    fallbackTriedThisTurn_, hasFb);
+                    false, hasNextTier);
                 if (dec.clearSoft && !g_hardKill.load(std::memory_order_acquire))
                     runControl_.clearSoft();
 
                 auto backoffSleep = [&]() {
-                    int waitMs = std::min(
-                        config_.emptyResponseInitialBackoffMs * (attempt + 1),
-                        config_.emptyResponseMaxBackoffMs);
+                    int waitMs = std::min(er.initialBackoffMs * (attempt + 1),
+                                          er.maxBackoffMs);
                     auto step = std::chrono::milliseconds(100);
                     auto left = std::chrono::milliseconds(waitMs);
                     while (g_running && left.count() > 0) {
@@ -228,43 +243,64 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                     break;
                 }
                 if (dec.action == CatchAction::RetryPrimary) {
+                    const std::string tierName =
+                        engineTier_ == 1 ? "alt" : (engineTier_ == 2 ? "fallback" : "primary");
                     const std::string reason = streamReason();
-                    emit.status("[RETRY] primary " + config_.provider + "/" +
+                    emit.status("[RETRY] " + tierName + " " + config_.provider + "/" +
                                config_.model + " · attempt " +
                                std::to_string(attempt + 1) + "/" +
                                std::to_string(maxAttempts) + " · " + reason);
                     emit.harness("RETRY",
-                                 "Primary stream failed (transient). Retrying same "
-                                 "provider before any FALLBACK. reason: " + reason);
+                                 std::string(tierName == "primary" ? "Primary" : tierName) +
+                                 " stream failed (transient). Retrying same provider "
+                                 "before failover. reason: " + reason);
                     backoffSleep();
                     ++attempt;
                     continue;
                 }
                 if (dec.action == CatchAction::Fallback) {
-                    auto fb = providers::createProvider(config_.fallbackProvider,
-                                                        config_.fallbackModel);
+                    int nextIdx = -1;
+                    const EngineTierConfig* nextTier = nullptr;
+                    if (engineTier_ == 0 && hasAlt) {
+                        nextIdx = 1;
+                        nextTier = &config_.altTier;
+                    } else if (engineTier_ <= 1 && hasFb) {
+                        nextIdx = 2;
+                        nextTier = &config_.fallbackTier;
+                    }
+                    auto fb = nextTier
+                                  ? providers::createProvider(nextTier->provider,
+                                                              nextTier->model)
+                                  : nullptr;
                     if (fb) {
-                        fallbackTriedThisTurn_ = true;
-                        fb->setQuietLogs(silenceTerminal_);
-                        const std::string from =
-                            config_.provider + "/" + config_.model;
-                        const std::string to =
-                            config_.fallbackProvider + "/" +
-                            config_.fallbackModel;
+                        const std::string fromTier =
+                            engineTier_ == 1 ? "alt" : (engineTier_ == 2 ? "fallback" : "primary");
+                        const std::string from = config_.provider + "/" + config_.model;
+                        const std::string to = nextTier->provider + "/" + nextTier->model;
                         if (!fallbackSwappedThisTurn_) {
                             fallbackSavedProvider_ = provider_;
                             fallbackSavedProviderName_ = config_.provider;
                             fallbackSavedModel_ = config_.model;
                             fallbackSwappedThisTurn_ = true;
                         }
-                        setProvider(fb, config_.fallbackProvider,
-                                    config_.fallbackModel);
-                        std::string reason = streamReason();
-                        emit.status("[FALLBACK] " + from + " → " + to +
-                                   " · after " + std::to_string(maxAttempts) +
-                                   " primary attempt(s) · reason: " + reason);
-                        emit.harness("FALLBACK",
-                                     "primary " + from + " exhausted retries. "
+                        engineTier_ = nextIdx;
+                        if (nextIdx == 1) altTriedThisTurn_ = true;
+                        else fallbackTriedThisTurn_ = true;
+                        fb->setQuietLogs(silenceTerminal_);
+                        setProvider(fb, nextTier->provider, nextTier->model);
+                        // Per-tier retry policy + optional per-tier sampling params.
+                        applyProviderRetryPolicy(nextTier->retry);
+                        if (nextTier->hasTemperature && provider_)
+                            provider_->setTemperature(nextTier->temperature);
+                        if (nextTier->hasMaxTokens && provider_)
+                            provider_->setMaxTokens(nextTier->maxTokens);
+                        const std::string label = nextIdx == 1 ? "ALT" : "FALLBACK";
+                        const std::string reason = streamReason();
+                        emit.status("[" + label + "] " + from + " → " + to +
+                                    " · after " + std::to_string(maxAttempts) +
+                                    " " + fromTier + " attempt(s) · reason: " + reason);
+                        emit.harness(label,
+                                     fromTier + " " + from + " exhausted retries. "
                                      "switched to " + to +
                                      " for the rest of this turn. reason: " + reason);
                         attempt = 0;
@@ -280,8 +316,10 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                            << "This is a transport failure — not a completed answer.";
                 } else if (transient) {
                     notice << "⚠ Upstream network/HTTP failure after "
-                           << maxAttempts << " primary attempt(s)"
-                           << (fallbackTriedThisTurn_ ? " (+ fallback)" : "")
+                           << maxAttempts << " " <<
+                           (engineTier_ == 1 ? "alt" : (engineTier_ == 2 ? "fallback" : "primary")) <<
+                           " attempt(s)"
+                           << (engineTier_ > 0 ? " (+ failover)" : "")
                            << ".\nDetail: " << msg << "\n"
                            << "Turn aborted without a final response.";
                 } else {
@@ -305,7 +343,7 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
 
             a.stats = provider_ ? provider_->lastStreamStats()
                                     : ILlmProvider::StreamStats{};
-            if (!shouldRetryEmptyStream(config_, attempt, maxAttempts,
+            if (!shouldRetryEmptyStream(er, attempt, maxAttempts,
                                         a.stats.anyContent,
                                         a.stats.finishReason))
                 break;

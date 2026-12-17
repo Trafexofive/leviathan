@@ -35,6 +35,87 @@ namespace leviathan {
 
 namespace fs = std::filesystem;
 
+inline bool manifestFlagTrue(const std::string& s) {
+    std::string v = s;
+    for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return v == "true" || v == "1" || v == "yes" || v == "on";
+}
+
+inline std::string retryGetAny(const ManifestYaml::Node& n,
+                               std::initializer_list<const char*> keys) {
+    for (const char* k : keys) {
+        std::string v = ManifestYaml::get(n, k);
+        if (!v.empty()) return v;
+    }
+    return "";
+}
+
+// Parse a retry: block (global runtime.retry or per-tier cognitive_engine.*.retry).
+inline void parseRetryOverrideNode(const ManifestYaml::Node* retry, RetryOverride& o) {
+    if (!retry) return;
+    auto getInt = [&](int& dst, std::initializer_list<const char*> keys) {
+        auto v = retryGetAny(*retry, keys);
+        if (v.empty()) return;
+        try { dst = std::stoi(v); } catch (...) {}
+    };
+    auto getDouble = [&](double& dst, std::initializer_list<const char*> keys) {
+        auto v = retryGetAny(*retry, keys);
+        if (v.empty()) return;
+        try { dst = std::stod(v); } catch (...) {}
+    };
+    auto getBool = [&](int& dst, std::initializer_list<const char*> keys) {
+        auto v = retryGetAny(*retry, keys);
+        if (!v.empty()) dst = manifestFlagTrue(v) ? 1 : 0;
+    };
+    getInt(o.emptyResponseMaxRetries, {"empty_response_max_retries", "max_retries"});
+    getInt(o.emptyResponseInitialBackoffMs,
+           {"empty_response_initial_backoff_ms", "initial_backoff_ms"});
+    getInt(o.emptyResponseMaxBackoffMs,
+           {"empty_response_max_backoff_ms", "max_backoff_ms"});
+    getDouble(o.emptyResponseBackoffMultiplier,
+              {"empty_response_backoff_multiplier", "backoff_multiplier"});
+    getBool(o.retryOnFinishReasonLength, {"retry_on_finish_reason_length"});
+    getBool(o.retryOnFinishReasonContentFilter,
+            {"retry_on_finish_reason_content_filter"});
+    if (auto* reasons = ManifestYaml::find(*retry, "retry_on_finish_reasons")) {
+        o.hasRetryOnFinishReasons = true;
+        o.retryOnFinishReasons.clear();
+        for (auto& c : reasons->children)
+            if (!c.value.empty()) o.retryOnFinishReasons.push_back(c.value);
+    }
+    // Provider transport retry keys (GenericOpenAI HTTP/network loop).
+    getInt(o.providerMaxRetries, {"provider_max_retries", "network_max_retries"});
+    getInt(o.providerInitialBackoffMs,
+           {"provider_initial_backoff_ms", "network_initial_backoff_ms"});
+    getInt(o.providerMaxBackoffMs,
+           {"provider_max_backoff_ms", "network_max_backoff_ms"});
+    getDouble(o.providerBackoffMultiplier,
+              {"provider_backoff_multiplier", "network_backoff_multiplier"});
+}
+
+inline void parseEngineTierNode(const ManifestYaml::Node* node, EngineTierConfig& tier) {
+    if (!node) return;
+    tier.provider = ManifestYaml::get(*node, "provider");
+    tier.model = ManifestYaml::get(*node, "model");
+    if (auto* params = ManifestYaml::find(*node, "parameters")) {
+        auto temp = ManifestYaml::get(*params, "temperature");
+        if (!temp.empty()) {
+            try { tier.temperature = std::stod(temp); tier.hasTemperature = true; } catch (...) {}
+        }
+        auto mt = ManifestYaml::get(*params, "max_tokens");
+        if (!mt.empty()) {
+            try { tier.maxTokens = std::stoi(mt); tier.hasMaxTokens = true; } catch (...) {}
+        }
+    }
+    auto think = ManifestYaml::get(*node, "thinking");
+    if (!think.empty()) {
+        tier.hasThinking = true;
+        tier.thinking = manifestFlagTrue(think);
+    }
+    tier.thinkingLevel = ManifestYaml::get(*node, "thinking_level");
+    if (auto* r = ManifestYaml::find(*node, "retry")) parseRetryOverrideNode(r, tier.retry);
+}
+
 // ── Tool schema (from tool.yml) ──
 struct ToolSchema {
     std::string name;
@@ -447,10 +528,19 @@ class ManifestLoader {
                         cfg.frequencyPenalty = std::stod(fp);
                 }
             }
+            // Per-tier retry override for primary (cognitive_engine.primary.retry).
+            if (primary)
+                parseRetryOverrideNode(ManifestYaml::find(*primary, "retry"),
+                                       cfg.primaryRetry);
+            // Mid-tier engine + final fallback (primary → alt → fallback).
+            if (auto* alt = ManifestYaml::find(*engine, "alt"))
+                parseEngineTierNode(alt, cfg.altTier);
             auto* fallback = ManifestYaml::find(*engine, "fallback");
             if (fallback) {
-                cfg.fallbackProvider = ManifestYaml::get(*fallback, "provider");
-                cfg.fallbackModel = ManifestYaml::get(*fallback, "model");
+                parseEngineTierNode(fallback, cfg.fallbackTier);
+                // Legacy mirrors.
+                cfg.fallbackProvider = cfg.fallbackTier.provider;
+                cfg.fallbackModel = cfg.fallbackTier.model;
             }
             // thinking: true -> require the LLM to emit <thought> before any
             // <action>. Injected into the system prompt at agent-load time.
@@ -863,32 +953,30 @@ class ManifestLoader {
                 retry = ManifestYaml::find(root, "retry");
         }
         if (retry) {
-            std::string maxRetries = ManifestYaml::get(*retry, "empty_response_max_retries");
-            if (!maxRetries.empty())
-                cfg.emptyResponseMaxRetries = std::stoi(maxRetries);
-            std::string initial = ManifestYaml::get(*retry, "empty_response_initial_backoff_ms");
-            if (!initial.empty())
-                cfg.emptyResponseInitialBackoffMs = std::stoi(initial);
-            std::string maxBack = ManifestYaml::get(*retry, "empty_response_max_backoff_ms");
-            if (!maxBack.empty())
-                cfg.emptyResponseMaxBackoffMs = std::stoi(maxBack);
-            std::string mult = ManifestYaml::get(*retry, "empty_response_backoff_multiplier");
-            if (!mult.empty())
-                cfg.emptyResponseBackoffMultiplier = std::stod(mult);
-            std::string lenFlag = ManifestYaml::get(*retry, "retry_on_finish_reason_length");
-            if (!lenFlag.empty())
-                cfg.retryOnFinishReasonLength = promptFlagEnabled(lenFlag);
-            std::string filterFlag =
-                ManifestYaml::get(*retry, "retry_on_finish_reason_content_filter");
-            if (!filterFlag.empty())
-                cfg.retryOnFinishReasonContentFilter = promptFlagEnabled(filterFlag);
-            auto* reasons = ManifestYaml::find(*retry, "retry_on_finish_reasons");
-            if (reasons) {
-                cfg.retryOnFinishReasons.clear();
-                for (auto& c : reasons->children)
-                    if (!c.value.empty())
-                        cfg.retryOnFinishReasons.push_back(c.value);
-            }
+            RetryOverride g;
+            parseRetryOverrideNode(retry, g);
+            if (g.emptyResponseMaxRetries >= 0)
+                cfg.emptyResponseMaxRetries = g.emptyResponseMaxRetries;
+            if (g.emptyResponseInitialBackoffMs >= 0)
+                cfg.emptyResponseInitialBackoffMs = g.emptyResponseInitialBackoffMs;
+            if (g.emptyResponseMaxBackoffMs >= 0)
+                cfg.emptyResponseMaxBackoffMs = g.emptyResponseMaxBackoffMs;
+            if (g.emptyResponseBackoffMultiplier > 0.0)
+                cfg.emptyResponseBackoffMultiplier = g.emptyResponseBackoffMultiplier;
+            if (g.retryOnFinishReasonLength >= 0)
+                cfg.retryOnFinishReasonLength = g.retryOnFinishReasonLength != 0;
+            if (g.retryOnFinishReasonContentFilter >= 0)
+                cfg.retryOnFinishReasonContentFilter =
+                    g.retryOnFinishReasonContentFilter != 0;
+            if (g.hasRetryOnFinishReasons)
+                cfg.retryOnFinishReasons = g.retryOnFinishReasons;
+            if (g.providerMaxRetries >= 0) cfg.providerMaxRetries = g.providerMaxRetries;
+            if (g.providerInitialBackoffMs >= 0)
+                cfg.providerInitialBackoffMs = g.providerInitialBackoffMs;
+            if (g.providerMaxBackoffMs >= 0)
+                cfg.providerMaxBackoffMs = g.providerMaxBackoffMs;
+            if (g.providerBackoffMultiplier > 0.0)
+                cfg.providerBackoffMultiplier = g.providerBackoffMultiplier;
         }
 
         // Manifest directory for resolving relative paths (absolute)

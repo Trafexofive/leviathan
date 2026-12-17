@@ -254,6 +254,13 @@ class GenericOpenAIClient : public ILlmProvider {
     void setRetryCallback(RetryCallback cb) override {
         retryCb_ = cb;
     }
+    void setRetryPolicy(int maxRetries, int initialBackoffMs,
+                        int maxBackoffMs, double multiplier) override {
+        maxRetries_ = std::max(0, std::min(maxRetries, 50));
+        if (initialBackoffMs > 0) retryBaseDelayMs_ = initialBackoffMs;
+        if (maxBackoffMs > 0) retryMaxDelayMs_ = maxBackoffMs;
+        if (multiplier > 0.0) retryMultiplier_ = multiplier;
+    }
     // Manifest-configurable stream stall cutoff (runtime.throttling). 0 = off.
     void setStreamStallTimeoutSec(int sec) override {
         streamStallTimeoutSec_ = sec;
@@ -343,6 +350,9 @@ class GenericOpenAIClient : public ILlmProvider {
     mutable std::unordered_map<std::string, bool> modelTopKSupport_;
     // Transport retries (timeout / recv / 429). Free tiers flake often.
     int maxRetries_ = 6;
+    int retryBaseDelayMs_ = 10000;
+    int retryMaxDelayMs_ = 120000;
+    double retryMultiplier_ = 2.0;
     bool quietLogs_ = false;
     RetryCallback retryCb_;
 

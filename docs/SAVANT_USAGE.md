@@ -36,10 +36,20 @@ cognitive_engine:
     parameters:
       temperature: 1.0
       max_tokens: 65536
+  alt:                                  # optional mid-tier (e.g. free fallback)
+    provider: opencode-go
+    model: subq-savant-1.4-free
+    parameters: { temperature: 1.0, max_tokens: 65536 }
+    retry: { provider_max_retries: 2 }
   fallback:
-    provider: subq
-    model: subq-savant-1.4
+    provider: opencode-go
+    model: iceman-contributor-free
+    parameters: { temperature: 0.35, max_tokens: 16384 }
 ```
+
+Failover order is `primary → alt → fallback`; each tier can override retry
+policy under `cognitive_engine.<tier>.retry` (harness + provider transport
+retries).
 
 The installed config `~/.config/leviathan/config` can also set the default
 provider/model (current local config: `provider=subq`, `model=subq-savant-1.4`).

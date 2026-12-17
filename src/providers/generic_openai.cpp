@@ -1,3 +1,4 @@
+#include <cmath>
 // =============================================================================
 // agent-lib-LEVIATHAN — GenericOpenAI Client Implementation
 // =============================================================================
@@ -61,7 +62,7 @@ static std::string generateOpenCodeSessionId() {
     return buf;
 }
 
-static bool sleepInterruptible(std::chrono::seconds total) {
+static bool sleepInterruptible(std::chrono::milliseconds total) {
     auto deadline = std::chrono::steady_clock::now() + total;
     while (g_running && std::chrono::steady_clock::now() < deadline) {
         auto remaining = deadline - std::chrono::steady_clock::now();
@@ -479,7 +480,11 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
                 (res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR || res == CURLE_PARTIAL_FILE ||
                  res == CURLE_GOT_NOTHING || res == CURLE_OPERATION_TIMEDOUT);
             if (isRetryable && retry < maxRetries_) {
-                int waitSec = std::min((1 << (retry + 1)) * 5, 120);
+                int waitMs = static_cast<int>(std::min<double>(
+                    static_cast<double>(retryBaseDelayMs_) *
+                        std::pow(retryMultiplier_, retry),
+                    static_cast<double>(retryMaxDelayMs_)));
+                if (waitMs < 100) waitMs = 100;
                 // Vet-fix: never print retry info to stderr in interactive sessions.
                 // Surfaces structured retry through the bridge instead; quietly
                 // tolerate it when a non-interactive consumer never installed a
@@ -490,10 +495,10 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
                     rs.attempt = retry + 1;
                     rs.maxAttempts = maxRetries_;
                     rs.curlError = curl_easy_strerror(res);
-                    rs.backoffMs = waitSec * 1000;
+                    rs.backoffMs = waitMs;
                     retryCb_(rs);
                 }
-                if (!sleepInterruptible(std::chrono::seconds(waitSec)))
+                if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
                     throw std::runtime_error("cancelled during retry backoff");
                 continue;
             }
@@ -538,17 +543,21 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
                 (httpCode == 413 && errorBody.find("rate_limit_exceeded") != std::string::npos);
 
             if (isRetryable && retry < maxRetries_) {
-                int waitSec = std::min((1 << (retry + 1)) * 5, 120);
+                int waitMs = static_cast<int>(std::min<double>(
+                    static_cast<double>(retryBaseDelayMs_) *
+                        std::pow(retryMultiplier_, retry),
+                    static_cast<double>(retryMaxDelayMs_)));
+                if (waitMs < 100) waitMs = 100;
                 if (retryCb_) {
                     RetrySignal rs;
                     rs.kind = RetrySignal::Kind::Http;
                     rs.attempt = retry + 1;
                     rs.maxAttempts = maxRetries_;
                     rs.httpStatus = httpCode;
-                    rs.backoffMs = waitSec * 1000;
+                    rs.backoffMs = waitMs;
                     retryCb_(rs);
                 }
-                if (!sleepInterruptible(std::chrono::seconds(waitSec)))
+                if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
                     throw std::runtime_error("cancelled during retry backoff");
                 continue;
             }

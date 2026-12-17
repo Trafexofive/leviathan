@@ -61,6 +61,7 @@ Agent::Agent(AgentConfig cfg, LlmProviderPtr provider)
     provider_->setPresencePenalty(config_.presencePenalty);
     provider_->setFrequencyPenalty(config_.frequencyPenalty);
     provider_->setStreamStallTimeoutSec(config_.streamStallTimeoutSec);
+    applyProviderRetryPolicy(config_.primaryRetry);
 
     for (auto &[k, v] : config_.environment)
         env_[k] = v;
@@ -198,6 +199,8 @@ std::string Agent::prompt(const std::string &input, StreamCallback onToken,
     lastSessionId_ = sessionId;
     fallbackTriedThisTurn_ = false;
     fallbackSwappedThisTurn_ = false;
+    engineTier_ = 0;
+    altTriedThisTurn_ = false;
 
     protocol_.pushExchangeStart();
     // User-turn boundary only. Never from buildSystemPrompt (every generate
@@ -226,12 +229,24 @@ void Agent::requestStop(RunStopKind k) {
 }
 
 void Agent::restorePrimaryIfFallback() {
-    if (!fallbackSwappedThisTurn_ || !fallbackSavedProvider_)
+    if (!fallbackSwappedThisTurn_ || !fallbackSavedProvider_) {
+        engineTier_ = 0;
         return;
+    }
     setProvider(fallbackSavedProvider_, fallbackSavedProviderName_,
                 fallbackSavedModel_);
     fallbackSavedProvider_.reset();
     fallbackSwappedThisTurn_ = false;
+    engineTier_ = 0;
+}
+
+void Agent::applyProviderRetryPolicy(const RetryOverride& ov) {
+    if (!provider_) return;
+    // primaryRetry is the tier override for the primary engine; global
+    // defaults live in config_.provider* fields.
+    EffectiveRetry er = effectiveRetry(config_, ov);
+    provider_->setRetryPolicy(er.providerMaxRetries, er.providerInitialBackoffMs,
+                              er.providerMaxBackoffMs, er.providerMultiplier);
 }
 
 Json::Value Agent::inspectContext(int lastN) const {

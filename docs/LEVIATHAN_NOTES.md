@@ -741,3 +741,25 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   notice on Home.
 - Operator TODO captured: custom dynamic git graph view (reuse Workflows
   view/canvas possible).
+
+## 2026-12-17 19:05 UTC — cognitive_engine.alt + per-tier retry policy; audit fixes
+- **Alt tier**: `cognitive_engine.primary/alt/fallback` now forms a 3-tier
+  failover chain (primary → alt → fallback) with per-tier provider/model,
+  temperature/max_tokens, thinking metadata, and retry overrides. Verified
+  live with local fake ollama (primary 503 → alt success `ALT_OK:good-alt`).
+- **Retry policy**: all 3 tiers accept `retry:` blocks; global `runtime.retry`
+  defaults; harness retries (`empty_response_*`, finish-reason flags) and
+  provider transport retries (`provider_max_retries`, `provider_initial_backoff_ms`,
+  `provider_max_backoff_ms`, `provider_backoff_multiplier`; aliases
+  `network_*`/`max_retries` etc) are overrideable per tier.
+- **Audit fixes folded in**: WS idempotency keyed by (session, request_id);
+  queued prompt origin auto-subscribed; WsSink shared lifetime prevents
+  disconnect/subscriber UAF; queued events delivered to origin socket;
+  AgentInstance shared_ptr lifetimes; DELETE busy returns 409; espeak default
+  voice `en-us`, TTS `--fail` + stale output cleanup + honest status endpoints;
+  clearTranscript clears undo/redo/selection/steer state (fixes /new+/undo
+  cross-session resurrection); tests added.
+- Audit doc landed: `docs/LEVIATHAN_AUDIT_FLASH.md` (10 ranked findings);
+  remaining top followups: `/settings <section>` arg wiring, per-field manifest
+  validation, single-file export fix, Makefile build stamp provenance, docs
+  (`SERVER_MODE.md`) honesty sync, server tests.

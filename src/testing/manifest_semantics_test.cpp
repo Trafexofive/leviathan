@@ -12,6 +12,7 @@
 #include <string>
 
 #include "src/core/agent.hpp"
+#include "src/core/agent_run_helpers.hpp"
 #include "src/economy/compaction.hpp"
 #include "src/manifest/manifest_loader.hpp"
 #include "src/core/sandbox_launcher.hpp"
@@ -569,6 +570,97 @@ void test_coder_trim_and_compaction_window() {
     PASS();
 }
 
+void test_alt_tier_and_per_tier_retry_policy() {
+    TEST("cognitive_engine alt tier + per-tier retry overrides");
+    fs::path root = fs::temp_directory_path() / "leviathan-manifest-semantics-alt";
+    fs::remove_all(root);
+    writeFile(root / "agent.yml", R"YAML(kind: Agent
+name: alt-agent
+version: "3.0"
+cognitive_engine:
+  primary:
+    provider: subq
+    model: subq-savant-1.4
+    parameters:
+      temperature: 1.0
+      max_tokens: 65536
+    thinking: true
+    thinking_level: minimal
+    retry:
+      empty_response_max_retries: 2
+      empty_response_initial_backoff_ms: 400
+      empty_response_max_backoff_ms: 1600
+      empty_response_backoff_multiplier: 1.5
+      retry_on_finish_reason_length: false
+      provider_max_retries: 1
+      provider_initial_backoff_ms: 250
+  alt:
+    provider: opencode-go
+    model: subq-savant-1.4-free
+    parameters:
+      temperature: 0.9
+      max_tokens: 32768
+    thinking: true
+    thinking_level: minimal
+    retry:
+      max_retries: 4
+      initial_backoff_ms: 300
+      provider_max_retries: 2
+      provider_max_backoff_ms: 500
+  fallback:
+    provider: opencode-go
+    model: iceman-contributor-free
+    parameters:
+      temperature: 0.35
+      max_tokens: 16384
+    retry:
+      empty_response_max_retries: 0
+      provider_max_retries: 0
+runtime:
+  retry:
+    provider_max_retries: 5
+    provider_initial_backoff_ms: 900
+)YAML");
+    auto cfg = ManifestLoader::loadAgentConfig((root / "agent.yml").string());
+    CHECK(cfg.provider == "subq" && cfg.model == "subq-savant-1.4", "primary provider");
+    CHECK(cfg.providerMaxRetries == 5 && cfg.providerInitialBackoffMs == 900,
+          "global provider retry defaults");
+    CHECK(cfg.altTier.provider == "opencode-go" &&
+              cfg.altTier.model == "subq-savant-1.4-free",
+          "alt tier provider/model");
+    CHECK(cfg.altTier.hasTemperature && cfg.altTier.temperature == 0.9,
+          "alt temperature");
+    CHECK(cfg.altTier.hasMaxTokens && cfg.altTier.maxTokens == 32768,
+          "alt max_tokens");
+    CHECK(cfg.altTier.hasThinking && cfg.altTier.thinking &&
+              cfg.altTier.thinkingLevel == "minimal",
+          "alt thinking flags");
+    CHECK(cfg.fallbackTier.provider == "opencode-go" &&
+              cfg.fallbackTier.model == "iceman-contributor-free",
+          "fallback tier provider/model");
+    CHECK(cfg.fallbackTier.hasTemperature && cfg.fallbackTier.temperature == 0.35 &&
+              cfg.fallbackTier.maxTokens == 16384,
+          "fallback sampling params");
+    auto rp = effectiveRetry(cfg, cfg.primaryRetry);
+    CHECK(rp.maxRetries == 2 && rp.initialBackoffMs == 400 &&
+              rp.maxBackoffMs == 1600 && rp.multiplier == 1.5,
+          "primary retry override layered on global");
+    CHECK(!rp.retryOnLength, "primary retry_on_length false override");
+    CHECK(rp.providerMaxRetries == 1 &&
+              rp.providerInitialBackoffMs == 250 &&
+              rp.providerMaxBackoffMs == 120000, "primary provider retry override");
+    auto ra = effectiveRetry(cfg, cfg.altTier.retry);
+    CHECK(ra.maxRetries == 4 && ra.initialBackoffMs == 300,
+          "alt retry override aliases");
+    CHECK(ra.providerMaxRetries == 2 && ra.providerMaxBackoffMs == 500 &&
+              ra.providerInitialBackoffMs == 900,
+          "alt provider retry fallback to global initial");
+    auto rf = effectiveRetry(cfg, cfg.fallbackTier.retry);
+    CHECK(rf.maxRetries == 0 && rf.providerMaxRetries == 0,
+          "fallback retry override zero");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -590,6 +682,7 @@ int main() {
     test_compaction_block_and_history_cap_every();
     test_trim_peer_of_compaction();
     test_coder_trim_and_compaction_window();
+    test_alt_tier_and_per_tier_retry_policy();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";

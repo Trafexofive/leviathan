@@ -329,7 +329,11 @@ class Agent {
                                                       : provider_->getMaxTokens());
         if (retryHandler_) provider_->setRetryCallback(retryHandler_);
         if (silenceTerminal_) provider_->setQuietLogs(true);
+        applyProviderRetryPolicy(config_.primaryRetry);
     }
+    // Apply global provider retry defaults layered with a tier override to the
+    // active provider (network/HTTP retry loop).
+    void applyProviderRetryPolicy(const RetryOverride& ov);
     void setModelName(const std::string& modelName) {
         if (modelName.empty() || !provider_) return;
         config_.model = modelName;
@@ -608,6 +612,9 @@ class Agent {
     bool budgetExceeded_ = false;
     bool fallbackTriedThisTurn_ = false;
     bool fallbackSwappedThisTurn_ = false;
+    // 0 = primary, 1 = alt, 2 = fallback. Reset at each top-level prompt.
+    int engineTier_ = 0;
+    bool altTriedThisTurn_ = false;
     LlmProviderPtr fallbackSavedProvider_;
     std::string fallbackSavedProviderName_;
     std::string fallbackSavedModel_;

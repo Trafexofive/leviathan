@@ -43,6 +43,13 @@ class ILlmProvider {
         (void)cb;
     }
 
+    // Provider transport retry policy (HTTP/network). Defaults preserve the
+    // historical GenericOpenAI behavior; manifests can override per engine tier.
+    virtual void setRetryPolicy(int maxRetries, int initialBackoffMs,
+                                int maxBackoffMs, double multiplier) {
+        (void)maxRetries; (void)initialBackoffMs; (void)maxBackoffMs; (void)multiplier;
+    }
+
     // Configuration
     virtual void setModel(const std::string& model) = 0;
     virtual void setTemperature(double t) = 0;

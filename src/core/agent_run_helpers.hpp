@@ -627,6 +627,74 @@ inline TransportClass classifyTransportError(const std::string& msg, RunStopKind
     return TransportClass::Fatal;
 }
 
+// Effective retry policy after layering a tier override on global defaults.
+struct EffectiveRetry {
+    int maxRetries = 8;
+    int initialBackoffMs = 1500;
+    int maxBackoffMs = 45000;
+    double multiplier = 1.8;
+    bool retryOnLength = true;
+    bool retryOnContentFilter = true;
+    std::vector<std::string> finishReasons;
+    int providerMaxRetries = 6;
+    int providerInitialBackoffMs = 10000;
+    int providerMaxBackoffMs = 120000;
+    double providerMultiplier = 2.0;
+};
+
+inline EffectiveRetry effectiveRetry(const AgentConfig& cfg, const RetryOverride& o) {
+    EffectiveRetry e;
+    e.maxRetries = o.emptyResponseMaxRetries >= 0 ? o.emptyResponseMaxRetries
+                                                   : cfg.emptyResponseMaxRetries;
+    e.initialBackoffMs = o.emptyResponseInitialBackoffMs >= 0
+                             ? o.emptyResponseInitialBackoffMs
+                             : cfg.emptyResponseInitialBackoffMs;
+    e.maxBackoffMs = o.emptyResponseMaxBackoffMs >= 0
+                         ? o.emptyResponseMaxBackoffMs
+                         : cfg.emptyResponseMaxBackoffMs;
+    e.multiplier = o.emptyResponseBackoffMultiplier > 0.0
+                       ? o.emptyResponseBackoffMultiplier
+                       : cfg.emptyResponseBackoffMultiplier;
+    e.retryOnLength = o.retryOnFinishReasonLength >= 0
+                          ? (o.retryOnFinishReasonLength != 0)
+                          : cfg.retryOnFinishReasonLength;
+    e.retryOnContentFilter = o.retryOnFinishReasonContentFilter >= 0
+                                 ? (o.retryOnFinishReasonContentFilter != 0)
+                                 : cfg.retryOnFinishReasonContentFilter;
+    e.finishReasons = o.hasRetryOnFinishReasons ? o.retryOnFinishReasons
+                                                : cfg.retryOnFinishReasons;
+    e.providerMaxRetries = o.providerMaxRetries >= 0 ? o.providerMaxRetries
+                                                     : cfg.providerMaxRetries;
+    e.providerInitialBackoffMs = o.providerInitialBackoffMs >= 0
+                                     ? o.providerInitialBackoffMs
+                                     : cfg.providerInitialBackoffMs;
+    e.providerMaxBackoffMs = o.providerMaxBackoffMs >= 0
+                                 ? o.providerMaxBackoffMs
+                                 : cfg.providerMaxBackoffMs;
+    e.providerMultiplier = o.providerBackoffMultiplier > 0.0
+                               ? o.providerBackoffMultiplier
+                               : cfg.providerBackoffMultiplier;
+    if (e.maxRetries < 0) e.maxRetries = 0;
+    if (e.initialBackoffMs < 0) e.initialBackoffMs = 0;
+    if (e.maxBackoffMs < e.initialBackoffMs) e.maxBackoffMs = e.initialBackoffMs;
+    if (e.multiplier <= 0.0) e.multiplier = 1.0;
+    return e;
+}
+
+inline bool shouldRetryEmptyStream(const EffectiveRetry& rt, int attempt,
+                                   int maxAttempts, bool anyContent,
+                                   const std::string& finishReason) {
+    if (attempt + 1 >= maxAttempts) return false;
+    if (!anyContent) return true;
+    if (rt.retryOnLength && finishReason == "length") return true;
+    if (rt.retryOnContentFilter &&
+        (finishReason == "content_filter" || finishReason == "empty"))
+        return true;
+    for (const auto& r : rt.finishReasons)
+        if (finishReason == r) return true;
+    return false;
+}
+
 inline bool shouldRetryEmptyStream(const AgentConfig& cfg, int attempt,
                                    int maxAttempts, bool anyContent,
                                    const std::string& finishReason) {

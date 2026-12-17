@@ -249,6 +249,39 @@ inline CompactionConfig compactionConfigFromTrim(const TrimConfig& t) {
     return c;
 }
 
+// Per-provider retry overrides (all -1 / false = inherit global defaults).
+// Applies to the three cognitive_engine tiers: primary, alt, fallback.
+struct RetryOverride {
+    // Harness-level retries around empty/filtered/truncated/transport streams.
+    int emptyResponseMaxRetries = -1;
+    int emptyResponseInitialBackoffMs = -1;
+    int emptyResponseMaxBackoffMs = -1;
+    double emptyResponseBackoffMultiplier = -1.0;
+    int retryOnFinishReasonLength = -1;       // -1 inherit, 0 false, 1 true
+    int retryOnFinishReasonContentFilter = -1;
+    bool hasRetryOnFinishReasons = false;
+    std::vector<std::string> retryOnFinishReasons;
+    // Provider-level HTTP/network retries (GenericOpenAI transport loop).
+    int providerMaxRetries = -1;
+    int providerInitialBackoffMs = -1;
+    int providerMaxBackoffMs = -1;
+    double providerBackoffMultiplier = -1.0;
+};
+
+// One cognitive engine tier (primary/alt/fallback) as declared in manifest.
+struct EngineTierConfig {
+    std::string provider;
+    std::string model;
+    bool hasTemperature = false;
+    double temperature = 0.7;
+    bool hasMaxTokens = false;
+    int maxTokens = 0;
+    bool hasThinking = false;
+    bool thinking = false;
+    std::string thinkingLevel;
+    RetryOverride retry;
+};
+
 struct AgentConfig {
     std::string name;
     std::string version = "1.0";
@@ -257,6 +290,11 @@ struct AgentConfig {
     // LLM settings
     std::string provider = "deepseek";
     std::string model = "deepseek-chat";
+    // Mid-tier + final failover engines (cognitive_engine.alt / .fallback).
+    EngineTierConfig altTier;
+    EngineTierConfig fallbackTier;
+    RetryOverride primaryRetry;
+    // Legacy mirrors kept in sync for older readers.
     std::string fallbackProvider;
     std::string fallbackModel;
     double temperature = 0.7;
@@ -336,6 +374,13 @@ struct AgentConfig {
     bool retryOnFinishReasonLength = true;       // length-truncated responses
     bool retryOnFinishReasonContentFilter = true;// filtered/empty content
     std::vector<std::string> retryOnFinishReasons; // extra reasons to retry (e.g. "refusal")
+    // Provider transport retry defaults (HTTP 429/5xx, curl network errors).
+    // Overridable globally via runtime.retry.provider_* and per tier into
+    // cognitive_engine.{primary,alt,fallback}.retry.
+    int providerMaxRetries = 6;
+    int providerInitialBackoffMs = 10000;
+    int providerMaxBackoffMs = 120000;
+    double providerBackoffMultiplier = 2.0;
 
     // Paths
     std::string systemPromptPath;
