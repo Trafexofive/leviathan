@@ -4,10 +4,12 @@
 
 #include "src/server/server.hpp"
 #include "src/utils/legacy_migration.hpp"
+#include <csignal>
 #include <iostream>
 #include <string>
 
 int main(int argc, char* argv[]) {
+    std::signal(SIGPIPE, SIG_IGN);
     leviathan::migrateLegacyEnv();
     leviathan::migrateLegacyPaths();
     leviathan::server::ServerConfig cfg;
@@ -32,6 +34,12 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    if (cfg.apiKey.empty() && cfg.host != "127.0.0.1" && cfg.host != "localhost" &&
+        cfg.host != "::1") {
+        std::cerr << "leviathan-server: refusing non-loopback bind (" << cfg.host
+                  << ") without --api-key (use 127.0.0.1 or set a token)\n";
+        return 1;
+    }
     std::cout << "[LEVIATHAN] Starting server on " << cfg.host << ":" << cfg.port << "\n";
     std::cout << "[LEVIATHAN] Endpoints:\n";
     std::cout << "  GET  /health\n";

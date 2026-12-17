@@ -1,6 +1,7 @@
 // src/tools/builtins/exec.cpp — production-grade exec native builtin
 #include "exec.hpp"
 #include "common.hpp"
+#include "src/core/run_control.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -94,6 +95,7 @@ std::string execStreaming(const Json::Value& p,
         };
     }
 
+    spec.shouldStop = []() { return !runIsActive(); };
     return jsonStr(processResultJson(process::run(spec)));
 }
 

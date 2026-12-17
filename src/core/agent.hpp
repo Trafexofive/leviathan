@@ -531,6 +531,9 @@ class Agent {
     std::string userText_;                                // operator context (USER.md)
     std::vector<std::string> contextFeeds_;               // accumulated from <context_feed> tags
     std::map<std::string, std::string> executedActions_;  // dedup: key → cached result JSON string
+    // Serialize action side effects + mutable action results across async
+    // parser futures (recursive: nested agent/workflow paths are separate Agents).
+    std::recursive_mutex actionExecMu_;
     std::map<std::string, tools::Tool> tools_;
     std::set<std::string> feeds_;  // enabled feed names (from manifest import)
     std::set<std::string> disabledBuiltins_;

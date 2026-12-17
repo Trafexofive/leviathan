@@ -125,7 +125,9 @@ Result run(const Spec& spec) {
     while (!childDone) {
         auto now = std::chrono::steady_clock::now();
         result.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
-        if (result.elapsedMs > spec.timeoutMs) {
+        if ((spec.shouldStop && spec.shouldStop()) ||
+            result.elapsedMs > spec.timeoutMs) {
+            const bool stopRequested = spec.shouldStop && spec.shouldStop();
             kill(-pid, SIGTERM);
             usleep(100000);
             if (waitpid(pid, &status, WNOHANG) == 0) {
@@ -137,7 +139,8 @@ Result run(const Spec& spec) {
                     usleep(50000);
                 }
             }
-            result.timedOut = true;
+            if (stopRequested) result.cancelled = true;
+            else result.timedOut = true;
             childDone = true;
             break;
         }

@@ -37,6 +37,8 @@ void signalHandler(int sig) {
 // Command: version
 // ═══════════════════════════════════════════════════════════════════════
 int main(int argc, char* argv[]) {
+    // Child tools that close stdin must surface EPIPE, never kill the harness.
+    signal(SIGPIPE, SIG_IGN);
     leviathan::migrateLegacyEnv();
     leviathan::migrateLegacyPaths();
     // Voice subcommand is parsed standalone: its --out/--voice/--model flags

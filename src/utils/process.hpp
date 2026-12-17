@@ -22,12 +22,15 @@ struct Spec {
     size_t maxStderr = 512 * 1024;
     // Called as output arrives. bool=true means stderr, false means stdout.
     std::function<void(const char* data, size_t size, bool stderrStream)> onOutput;
+    // Cooperative cancellation: when true, stop the child process group.
+    std::function<bool()> shouldStop;
 };
 
 struct Result {
     int exitCode = -1;
     int termSignal = 0;
     bool timedOut = false;
+    bool cancelled = false;
     bool stdoutTruncated = false;
     bool stderrTruncated = false;
     long elapsedMs = 0;

@@ -27,6 +27,10 @@ Json::Value Agent::handleActionExecute(
     AgentContext &ctx, dispatch::ActionDispatcher &d,
     std::string &iterationRuntimeOutput, bool finalizationTurn,
     const protocol::ParsedAction &action) {
+    std::lock_guard<std::recursive_mutex> actionGuard(actionExecMu_);
+    // Async action threads must inherit this Agent's RunControl so tools see
+    // Ctrl-X / per-agent stop instead of only the global kill flag.
+    TlsRunGuard actionTlsGuard(&runControl_);
     // Finalization turn: refuse all side-effecting actions so the
     // model must close with <response final="true">.
     if (finalizationTurn) {
@@ -50,14 +54,17 @@ Json::Value Agent::handleActionExecute(
             expandedAction.content = expandedContent.asString();
     }
 
-    // Dedup by (name + resolved params + resolved content).
-    // Mutating actions must not use or preserve cache: a successful
-    // write invalidates prior reads/tests.
-    bool mutatesState =
-        (expandedAction.type == protocol::ActionType::TOOL &&
-         expandedAction.name == "fs_write");
+    // Dedup only explicit read-only local tools, within the current model
+    // generation (executedActions_ cleared at each iteration start). Any other
+    // action is side-effect capable and invalidates the cache; stale exec/write
+    // results must never be replayed.
+    static const std::unordered_set<std::string> kReadOnlyDedup = {
+        "fs_read", "list", "grep", "tree", "json", "squeezer"};
+    const bool readOnlyDedup =
+        expandedAction.type == protocol::ActionType::TOOL &&
+        kReadOnlyDedup.count(expandedAction.name) != 0;
     std::string key = dispatch::dedupKey(expandedAction);
-    if (!mutatesState) {
+    if (readOnlyDedup) {
         auto it = executedActions_.find(key);
         if (it != executedActions_.end()) {
             Json::Value cached;
@@ -92,11 +99,12 @@ Json::Value Agent::handleActionExecute(
         1000.0;
     result["_elapsed_ms"] = elapsedMs; // metadata for renderer
     actionResults_[expandedAction.id] = expansionResultView(result);
-    if (mutatesState && result.get("success", false).asBool()) {
-        executedActions_.clear();
-    } else if (!mutatesState) {
+    if (readOnlyDedup) {
         executedActions_[key] =
             Json::writeString(Json::StreamWriterBuilder(), result);
+    } else {
+        // Mutating / unknown side-effect tool: drop all cached reads.
+        executedActions_.clear();
     }
 
     // Inject runtime result into cumulative trace and this

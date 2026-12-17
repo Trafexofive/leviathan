@@ -7,6 +7,7 @@
 #include <string>
 
 #include "../../core/types.hpp"
+#include "../../core/run_control.hpp"
 #include "../../utils/process.hpp"
 
 namespace leviathan::tools::builtins {
@@ -78,6 +79,7 @@ inline int runCmd(const std::string& cmd, std::string& output, int timeoutSec = 
     spec.timeoutMs = std::max(1, timeoutSec) * 1000;
     spec.maxStdout = 512 * 1024;
     spec.maxStderr = 256 * 1024;
+    spec.shouldStop = []() { return !runIsActive(); };
     process::Result pr = process::run(spec);
     output = pr.stdoutText + pr.stderrText;
     if (pr.timedOut)
