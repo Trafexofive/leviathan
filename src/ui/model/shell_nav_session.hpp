@@ -573,6 +573,16 @@ inline void ShellModel::clearTranscript() {
     completedResultIds.clear();
     pendingOps = 0;
     selectedBlock = 0;
+    // A cleared/new transcript must not retain edit history or selection
+    // state from the previous session: /undo after /clear or /new used to
+    // resurrect old rows+Agent history under the new session id.
+    blockUndoStack.clear();
+    blockRedoStack.clear();
+    selectedBlocks.clear();
+    blockVisualMode = BlockVisualMode::None;
+    blockVisualAnchor = 0;
+    pendingSteerBuffer.clear();
+    pendingContinue = false;
     markProjFull();
     rebuildViews();
 }

@@ -1197,6 +1197,14 @@ void test_block_operators_ops() {
     std::string refs = model.selectedBlocksRefs();
     check(!refs.empty() && refs.find("\n") != std::string::npos,
           "selectedBlocksRefs emits per-block stable refs");
+    // clear/new session must not resurrect old rows/history via undo.
+    model.selectedBlock = 0;
+    model.selectedBlocks.clear();
+    check(model.moveSelectedBlocksOp(1), "pre-clear edit recorded");
+    model.clearTranscript();
+    check(model.rootRows.empty(), "clearTranscript empties rows");
+    check(!model.undoBlockOp() && model.rootRows.empty(),
+          "undo after clearTranscript is a no-op (no cross-session resurrection)");
 }
 
 int main() {
