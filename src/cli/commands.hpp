@@ -87,6 +87,7 @@ static int cmdList(const CliConfig& cli) {
             {"nvidia", "NVIDIA"},
             {"ollama", "Ollama (local, http://localhost:11434)"},
             {"llamacpp", "llama.cpp (local, http://localhost:8080)"},
+            {"subq", "SubQ Savant 4M / Snap (SUBQ_API_KEY)"},
         };
         // Only show providers the factory actually knows about.
         auto avail = providers::availableProviders();
@@ -177,6 +178,24 @@ static int cmdList(const CliConfig& cli) {
 
     if (cli.listSessionsFlag) {
         return cmdSessions(cli);
+    }
+
+    if (cli.listManifests) {
+        auto entries = catalog::discoverManifests(cli.manifestDir);
+        if (entries.empty()) {
+            std::cout << "(no manifests discovered)\n";
+            return 0;
+        }
+        std::cout << "\033[1mKIND       NAME                 SOURCE      ORIGIN/REL\033[0m\n";
+        for (const auto& e : entries) {
+            std::string rootName = e.manifestsRoot.empty()
+                                       ? std::string()
+                                       : std::filesystem::path(e.manifestsRoot).filename().string();
+            std::cout << std::left << std::setw(11) << e.kind << std::setw(21) << e.name
+                      << std::setw(12) << e.source << rootName << "/" << e.relPath << "\n";
+        }
+        std::cout << "\n" << entries.size() << " manifests\n";
+        return 0;
     }
 
     if (cli.listAgents) {

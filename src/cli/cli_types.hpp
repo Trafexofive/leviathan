@@ -32,6 +32,7 @@ struct CliConfig {
     std::string sessionAgentName;
     bool manifestPickerRequested = false;  // bare -m / --manifest → manager
     bool listAgents = false;               // list --agents
+    bool listManifests = false;            // list --manifests (all kinds + origin)
     int iterations = 0;
     double maxCostUsd = 0.0;  // --max-cost <usd> (0 = unlimited)
     std::string sessionId;

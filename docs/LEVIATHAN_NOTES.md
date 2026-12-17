@@ -693,3 +693,8 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   the dedicated agent manifest page as operator requested.
 - Settings adds VOICE section (live STT/TTS provider/model/voice/key-state
   read-only status; env-driven; links CLI/docs).
+
+## 2026-12-17 11:45 UTC — CLI parity list surface
+- Added `leviathan list --manifests` (all manifest kinds with source/origin/rel
+  path) matching package provenance surface; `list --providers` now includes
+  subq (SubQ Savant 4M / Snap) in the provider legend.

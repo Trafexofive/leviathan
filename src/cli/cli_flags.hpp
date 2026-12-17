@@ -73,6 +73,7 @@ enum class CliFlagId : int {
     ConfigSet = 3041,
     ConfigInit = 3042,
     MaxCost = 3043,
+    ListManifests = 3044,
 };
 
 enum CliScope : uint8_t {
@@ -105,6 +106,7 @@ inline const std::vector<CliFlag>& cliFlags() {
         {CliFlagId::ListTools, "tools", 't', 't', CliArgKind::None, "", "List available tools", ScopeList},
         {CliFlagId::ListAgents, "agents", 0, 1021, CliArgKind::None, "", "List agents under manifests/ with ownership trees", ScopeList},
         {CliFlagId::ListSessions, "sessions", 0, 1020, CliArgKind::None, "", "List sessions", ScopeList},
+        {CliFlagId::ListManifests, "manifests", 0, 1022, CliArgKind::None, "", "List all manifests (kinds, origin, path)", ScopeList},
         {CliFlagId::Provider, "provider", 'P', 'P', CliArgKind::Optional, "[name]", "LLM provider (bare, in list context: list providers)", ScopeGlobal},
         // Global
         {CliFlagId::Config, "config", 'C', 'C', CliArgKind::Required, "<path>", "Config file (default: ~/.config/leviathan/config)", ScopeGlobal},
@@ -169,6 +171,7 @@ inline void applyFlag(CliConfig& cli, CliFlagId id, const char* optarg) {
             break;
         case CliFlagId::ListTools: cli.listTools = true; break;
         case CliFlagId::ListAgents: cli.listAgents = true; break;
+        case CliFlagId::ListManifests: cli.listManifests = true; break;
         case CliFlagId::ListSessions: cli.listSessionsFlag = true; break;
         case CliFlagId::Provider:
             if (optarg) {
