@@ -272,7 +272,9 @@ class WorkflowScene final : public BaseScene {
             if (model_->cmdPalette.open || model_->cmdPalette.closing)
                 components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
             if (model_->helpVisible)
-                chat::drawHelpOverlay(surface, p);
+                chat::drawHelpOverlay(surface, p,
+                    model::manifestSceneHelpRegistry("workflow", false),
+                    "HELP  ·  WORKFLOWS", model::helpOpenElapsed(model_->helpOpenedAtMs));
             return;
         }
 
@@ -319,7 +321,7 @@ class WorkflowScene final : public BaseScene {
             int py = panel.y;
             surface.text({panel.x + 1, py++},
                          inkcell::text::truncate(
-                             "INPUTS \u00b7 j/k move \u00b7 Enter edit \u00b7 i close \u00b7 Enter(run) after close",
+                             "INPUTS",
                              std::max(8, panel.w - 2)),
                          theme::dim());
             for (size_t fi = 0; fi < wfFields_.size() && py < panel.bottom(); ++fi) {
@@ -336,6 +338,10 @@ class WorkflowScene final : public BaseScene {
             if (wfFields_.empty() && py < panel.bottom())
                 surface.text({panel.x + 1, py}, "(no input schema fields)", theme::italic_dim());
         }
+        if (model_->helpVisible)
+            chat::drawHelpOverlay(surface, p,
+                model::manifestSceneHelpRegistry("workflow", true),
+                "HELP  ·  WORKFLOW", model::helpOpenElapsed(model_->helpOpenedAtMs));
 
     }
 

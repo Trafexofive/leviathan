@@ -203,8 +203,10 @@ class ToolScene final : public BaseScene {
         }
         if (event.code == KeyCode::Character && event.ch == '?' && !model_->composer.focused) {
             model_->helpVisible = !model_->helpVisible;
-            if (model_->helpVisible) model_->openModalFocus("help");
-            else model_->closeModalFocus("help");
+            if (model_->helpVisible) {
+                model_->helpOpenedAtMs = model::DashboardState::nowMs();
+                model_->openModalFocus("help");
+            } else model_->closeModalFocus("help");
             return true;
         }
         // d toggles the full description.
@@ -336,7 +338,9 @@ class ToolScene final : public BaseScene {
             if (model_->cmdPalette.open || model_->cmdPalette.closing)
                 components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
             if (model_->helpVisible)
-                chat::drawHelpOverlay(surface, page);
+                chat::drawHelpOverlay(surface, page,
+                    model::manifestSceneHelpRegistry("tool", false),
+                    "HELP  ·  TOOLS", model::helpOpenElapsed(model_->helpOpenedAtMs));
             return;
         }
 
@@ -442,7 +446,10 @@ class ToolScene final : public BaseScene {
                      inkcell::text::truncate(rightId, page.w / 2), theme::footer_dim());
 
 
-        if (model_->helpVisible) drawHelp(surface, left, bottom - 1, page.w);
+        if (model_->helpVisible)
+            chat::drawHelpOverlay(surface, page,
+                model::manifestSceneHelpRegistry("tool", true),
+                "HELP  ·  TOOL", model::helpOpenElapsed(model_->helpOpenedAtMs));
     }
 
    private:

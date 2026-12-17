@@ -156,7 +156,9 @@ class RelicScene final : public BaseScene {
             if (model_->cmdPalette.open || model_->cmdPalette.closing)
                 components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
             if (model_->helpVisible)
-                chat::drawHelpOverlay(surface, p);
+                chat::drawHelpOverlay(surface, p,
+                    model::manifestSceneHelpRegistry("relic", false),
+                    "HELP  ·  RELICS", model::helpOpenElapsed(model_->helpOpenedAtMs));
             return;
         }
         {
@@ -254,18 +256,22 @@ class RelicScene final : public BaseScene {
                     ++probed;
                     if (!e.ok) ++failed;
                 }
-                std::string hint = "j/k endpoint · p probe · P probe all · r reload · m hub";
+                std::string hint;
                 if (probed > 0)
                     hint = "probed " + std::to_string(probed) + "/" +
                            std::to_string(endpoints_.size()) +
-                           (failed ? " · " + std::to_string(failed) + " failed" : " · ok") +
-                           " · " + hint;
-                surface.text({p.x, y}, inkcell::text::truncate(hint, p.w), theme::italic_dim());
+                           (failed ? " · " + std::to_string(failed) + " failed" : " · ok");
+                if (!hint.empty())
+                    surface.text({p.x, y}, inkcell::text::truncate(hint, p.w), theme::italic_dim());
             }
         }
 
         if (model_->cmdPalette.open || model_->cmdPalette.closing)
             components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
+        if (model_->helpVisible)
+            chat::drawHelpOverlay(surface, p,
+                model::manifestSceneHelpRegistry("relic", true),
+                "HELP  ·  RELIC", model::helpOpenElapsed(model_->helpOpenedAtMs));
     }
 
    private:

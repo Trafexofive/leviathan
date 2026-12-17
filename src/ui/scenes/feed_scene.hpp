@@ -121,8 +121,10 @@ class FeedScene final : public BaseScene {
         }
         if (event.code == KeyCode::Character && event.ch == '?') {
             model_->helpVisible = !model_->helpVisible;
-            if (model_->helpVisible) model_->openModalFocus("help");
-            else model_->closeModalFocus("help");
+            if (model_->helpVisible) {
+                model_->helpOpenedAtMs = model::DashboardState::nowMs();
+                model_->openModalFocus("help");
+            } else model_->closeModalFocus("help");
             return true;
         }
         return false;
@@ -138,7 +140,9 @@ class FeedScene final : public BaseScene {
             if (model_->cmdPalette.open || model_->cmdPalette.closing)
                 components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
             if (model_->helpVisible)
-                chat::drawHelpOverlay(surface, p);
+                chat::drawHelpOverlay(surface, p,
+                    model::manifestSceneHelpRegistry("feed", false),
+                    "HELP  ·  FEEDS", model::helpOpenElapsed(model_->helpOpenedAtMs));
             return;
         }
         {
@@ -208,7 +212,9 @@ class FeedScene final : public BaseScene {
         if (model_->cmdPalette.open || model_->cmdPalette.closing)
             components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
         if (model_->helpVisible)
-            chat::drawHelpOverlay(surface, p);
+            chat::drawHelpOverlay(surface, p,
+                model::manifestSceneHelpRegistry("feed", true),
+                "HELP  ·  FEED", model::helpOpenElapsed(model_->helpOpenedAtMs));
     }
 
    private:

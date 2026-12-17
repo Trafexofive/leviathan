@@ -698,3 +698,12 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - Added `leviathan list --manifests` (all manifest kinds with source/origin/rel
   path) matching package provenance surface; `list --providers` now includes
   subq (SubQ Savant 4M / Snap) in the provider legend.
+
+## 2026-12-17 12:05 UTC — help accuracy per manifest scene
+- Added manifestSceneHelpRegistry(kind, detail) + helpOpenElapsed in
+  section_help.hpp: Feed/Relic/Tool/Workflow list+detail scenes now pass their
+  own registry + animated elapsed to drawHelpOverlay (previously generic chat
+  keys; Relic/Workflow detail had no visible help at all).
+- Removed remaining static key legends in Relic detail/Workflow inputs panel;
+  Workflows help lists r/. /Z/[ ] keys; Tool detail uses animated overlay.
+- tests/install pass.
