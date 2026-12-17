@@ -1005,6 +1005,7 @@ struct ShellModel : TimelineStore {
     // Shell escape (!cmd): worker runs exec off-thread; drain() lands the
     // result row + history seed. shellResultReady is the handoff flag.
     std::atomic<bool> shellResultReady{false};
+    std::function<void()> wakeHook;  // runtime wires to bridge.wakeNow()
     std::string shellBusyCmd;
     std::string shellResultCmd;
     std::string shellResultText;

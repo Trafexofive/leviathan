@@ -39,6 +39,15 @@ inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string
     }
     model.shellBusyCmd = cmd;
     model.shellInsertMode = insert;
+    // Consume the bang input immediately so the composer never keeps the
+    // executed command around while the shell worker runs.
+    model.composer.value.clear();
+    model.composer.cursor = 0;
+    model.composer.scroll_row = 0;
+    model.clearTabCompletion();
+    // Keep the tick loop live while the worker runs (notice TTL marks idle
+    // skip); drain clears it when the Log row lands.
+    model.dashboard.flashNotice("shell · running " + cmd, 32000);
 
     // Async: process::run on a worker thread (30s cap). Drain() lands the
     // Log row (+ composer insert for !!) without freezing the TUI.
@@ -63,6 +72,7 @@ inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string
         model.shellResultText = std::move(out);
         model.shellResultOk = pr.success();
         model.shellResultReady.store(true, std::memory_order_release);
+        if (model.wakeHook) model.wakeHook();
     }).detach();
     return true;
 }

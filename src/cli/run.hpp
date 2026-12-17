@@ -47,6 +47,46 @@ static int cmdRun(CliConfig& cli) {
     if (!resolveCliManifest(cli))
         return cli.manifestPickerRequested ? 0 : 1;
 
+    // Bare launch: resolve the CONFIGURED default agent manifest
+    // (settings session.default_agent, env override) before builtin
+    // fallback. Builtin remains the final fallback when unresolvable.
+    const bool wantsResumeNow = cli.continueSession || cli.resumePicker ||
+                                !cli.sessionId.empty() || !cli.forkFrom.empty();
+    if (cli.manifestPath.empty() && !wantsResumeNow && !cli.providerSet &&
+        !cli.providerPickerRequested) {
+        std::string want;
+        if (const char* env = std::getenv("LEVIATHAN_DEFAULT_AGENT"); env && env[0])
+            want = env;
+        if (want.empty()) {
+            std::string sp;
+            if (const char* xdg = std::getenv("XDG_CONFIG_HOME"))
+                sp = std::string(xdg) + "/leviathan/settings.yml";
+            else if (const char* home = std::getenv("HOME"))
+                sp = std::string(home) + "/.config/leviathan/settings.yml";
+            std::ifstream sf(sp);
+            std::string line;
+            while (std::getline(sf, line)) {
+                const std::string key = "session.default_agent:";
+                auto pos = line.find(key);
+                if (pos == std::string::npos) continue;
+                std::string v = line.substr(pos + key.size());
+                auto b = v.find_first_not_of(" \t\"");
+                auto e = v.find_last_not_of(" \t\"");
+                if (b != std::string::npos) want = v.substr(b, e - b + 1);
+                break;
+            }
+        }
+        if (want.empty()) want = "default";
+        if (want != "leviathant-builtin-agent") {
+            std::string err;
+            std::string resolved = catalog::resolveAgent(want, cli.manifestDir, &err);
+            if (!resolved.empty())
+                cli.manifestPath = resolved;
+            else
+                std::cerr << "[default-agent] could not resolve '" << want << "': " << err << " — builtin fallback\n";
+        }
+    }
+
     // ── Interactive picker ──
     // Three cases trigger the picker (only in non-REPL, no-prompt, no-manifest mode):
     //   1. `--provider` bare → pick provider then model
@@ -282,42 +322,6 @@ static int cmdRun(CliConfig& cli) {
     // default named launches boot straight into the agent chat.
     const bool bareLaunchIntent = cli.manifestPath.empty() && cli.prompt.empty() &&
                                   [] { const char* e = std::getenv("LEVIATHAN_BOOT"); return e && std::string(e) == "hub"; }();
-    // Bare launch: resolve the CONFIGURED default agent manifest
-    // (settings session.default_agent, env override) before builtin
-    // fallback. Builtin remains the final fallback when unresolvable.
-    if (cli.manifestPath.empty() && !didResume) {
-        std::string want;
-        if (const char* env = std::getenv("LEVIATHAN_DEFAULT_AGENT"); env && env[0])
-            want = env;
-        if (want.empty()) {
-            std::string sp;
-            if (const char* xdg = std::getenv("XDG_CONFIG_HOME"))
-                sp = std::string(xdg) + "/leviathan/settings.yml";
-            else if (const char* home = std::getenv("HOME"))
-                sp = std::string(home) + "/.config/leviathan/settings.yml";
-            std::ifstream sf(sp);
-            std::string line;
-            while (std::getline(sf, line)) {
-                const std::string key = "session.default_agent:";
-                auto pos = line.find(key);
-                if (pos == std::string::npos) continue;
-                std::string v = line.substr(pos + key.size());
-                auto b = v.find_first_not_of(" \t\"");
-                auto e = v.find_last_not_of(" \t\"");
-                if (b != std::string::npos) want = v.substr(b, e - b + 1);
-                break;
-            }
-        }
-        if (want.empty()) want = "default";
-        if (want != "leviathant-builtin-agent") {
-            std::string err;
-            std::string resolved = catalog::resolveAgent(want, cli.manifestDir, &err);
-            if (!resolved.empty())
-                cli.manifestPath = resolved;
-            else
-                std::cerr << "[default-agent] could not resolve '" << want << "': " << err << " — builtin fallback\n";
-        }
-    }
 
     if (!cli.manifestPath.empty()) {
         acfg = ManifestLoader::loadAgentConfig(cli.manifestPath);

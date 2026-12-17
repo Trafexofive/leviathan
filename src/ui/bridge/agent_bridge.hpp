@@ -64,6 +64,7 @@ class AgentBridge {
     }
 
     int wakeFd() const { return wakeFd_; }
+    void wakeNow() const { wake(); }
 
     void publish(UiEvent event) {
         {

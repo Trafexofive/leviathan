@@ -539,3 +539,16 @@ release is real). Repo: `Trafexofive/leviathan` (competition fork of
 - Added demo/VIDEO_SCRIPT.md + demo/TRANSCRIPT.md real capture commands,
   README/checklist current-state updates; CLI --help lists sessions/manifest/
   voice; docs/VOICE.md; voice abstraction verified offline.
+
+## 2026-12-17 07:05 UTC — TUI tester tickets triage
+- REG-001: provider picker includes subq first + dynamic available list; default
+  agent resolves before picker (bare no-config launch -> subq/subq-savant-1.4
+  chat, verified no picker).
+- REG-002: Tab completion single command now refreshLiveCompletion -> arg menu
+  appears immediately (/debug , /model ).
+- REG-004: ? on empty composer opens help; with text inserts ?.
+- REG-005: !cmd clears composer immediately; runtime tick keeps live during
+  shell worker; added bridge.wakeNow wake hook called by worker -> output Log
+  row lands without another key (verified !echo hi renders $ echo hi/hi).
+- REG-003 cp-all confirmed present in /help list.
+- Tests: test-chat-scene/test-ui-model pass.

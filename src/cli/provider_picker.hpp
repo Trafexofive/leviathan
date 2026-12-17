@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@ static bool endsWith(const std::string& s, const std::string& suffix) {
 static bool interactivePicker(std::string& outProvider, std::string& outModel) {
     // ── Gather providers (unchanged) ──
     static const std::vector<std::pair<std::string, std::string>> providerInfo = {
+        {"subq", "SubQ (Savant 4M · Snap)"},
         {"deepseek", "DeepSeek API"},
         {"openrouter", "OpenRouter"},
         {"xai", "xAI / Grok"},
@@ -44,10 +46,15 @@ static bool interactivePicker(std::string& outProvider, std::string& outModel) {
     };
     auto avail = providers::availableProviders();
     std::vector<std::pair<std::string, std::string>> providers;
+    std::set<std::string> listed;
     for (const auto& [name, desc] : providerInfo) {
-        if (std::find(avail.begin(), avail.end(), name) != avail.end())
+        if (std::find(avail.begin(), avail.end(), name) != avail.end()) {
             providers.push_back({name, desc});
+            listed.insert(name);
+        }
     }
+    for (const auto& name : avail)
+        if (!listed.count(name)) providers.push_back({name, name});
     if (providers.empty()) {
         std::cerr << "No providers available.\n";
         return false;

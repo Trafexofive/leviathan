@@ -153,6 +153,7 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
                                  const std::shared_ptr<ShellModel>& model,
                                  TickHook extra = {}) {
     app.engine().input_poll_ms(16).wake_fd(bridge.wakeFd()).on_wake([]() {});
+    model->wakeHook = [&bridge]() { bridge.wakeNow(); };
     // Frame profiler -> model. Cheap (two stores); no redraw requested.
     app.engine().on_frame_end([model](const inkcell::FrameStats& fs) {
         // LEVIATHAN_FRAME_LOG=/tmp/f.log appends one line per presented frame so
@@ -179,6 +180,11 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
             model->fullFrameRequested = false;
         }
         bool live = model->running || model->routeTicks > 0;
+        // Shell escape worker (!cmd / !!cmd) signals via atomic only — keep
+        // ticking until drain() lands the Log row (otherwise idle-skip parks
+        // and output never appears until the next keypress).
+        if (!model->shellBusyCmd.empty() || model->shellResultReady.load(std::memory_order_acquire))
+            live = true;
         if (model->cmdPalette.active()) live = true;
         if (model->dashboard.noticeExpireAtMs > 0) live = true;
         if (model->dashboard.navAnimating()) live = true;

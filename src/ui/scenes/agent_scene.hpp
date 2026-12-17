@@ -1048,6 +1048,16 @@ class AgentScene final : public BaseScene {
             model_->focusTimeline();
             return true;
         }
+        // Pi-style: ? on an empty composer opens the contextual help sheet;
+        // with text present it inserts a literal ? into the prompt.
+        if (model_->composer.focused && event.code == KeyCode::Character &&
+            event.ch == '?' && !event.ctrl() && !event.alt() &&
+            model_->composer.value.empty()) {
+            model_->helpVisible = true;
+            model_->helpOpenedAtMs = model::DashboardState::nowMs();
+            model_->openModalFocus("help");
+            return true;
+        }
         if (event.code == KeyCode::Tab) {
             if (chat::completeAtPath(*model_, false)) return true;
             completeSlashCommand(/*reverse=*/false);
@@ -3194,6 +3204,9 @@ class AgentScene final : public BaseScene {
             model_->composer.value = pick;
             model_->composer.cursor = static_cast<int>(pick.size());
             model_->clearTabCompletion();
+            // Completing a command to "/cmd " should immediately surface its
+            // arg suggestions (providers/models/history) without another key.
+            refreshLiveCompletion();
             return;
         }
         std::string lcp = chat::commonPrefixOf(matches);
@@ -3208,6 +3221,7 @@ class AgentScene final : public BaseScene {
                 model_->composer.value = pick;
                 model_->composer.cursor = static_cast<int>(pick.size());
                 model_->clearTabCompletion();
+                refreshLiveCompletion();
             } else if (!st2.items.empty()) {
                 applyCompletionItems(st2, 0);
             }

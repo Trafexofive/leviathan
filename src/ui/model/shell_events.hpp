@@ -142,17 +142,17 @@ inline void ShellModel::drain(AgentBridge& bridge) {
         if (shellInsertMode) {
             composer.value = shellResultText;
             composer.cursor = static_cast<int>(composer.value.size());
-        } else if (composer.value.rfind("!", 0) == 0) {
-            // Consume the bang text we ran (chat path); leave newer typing.
-            composer.value.clear();
-            composer.cursor = 0;
-            composer.scroll_row = 0;
         }
+        // Single ! input was already cleared at submit; leave any newer typing.
         // Shell output lands at the bottom — drop the insert-mode viewport to
         // it without touching selectedBlock (nav mode snaps back on focus).
         const bool insertedIntoComposer = shellInsertMode;
         shellBusyCmd.clear();
         shellInsertMode = false;
+        if (dashboard.notice.rfind("shell · running", 0) == 0) {
+            dashboard.notice.clear();
+            dashboard.noticeExpireAtMs = 0;
+        }
         rebuildViews();
         if (!insertedIntoComposer) {
             transcriptView.stick_bottom = true;
