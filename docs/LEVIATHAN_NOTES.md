@@ -975,3 +975,17 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   * `manifest_reload` (aliases hot_reload): validate-first hot reload; strict agent root validation; preserves runtime paths/env; reloads prompts (harness/system/persona/user), config (provider/model/temp/tokens/retries/thinking/runtime), tools from manifest, feeds/relics/subagents, invalidates catalog cache; provider swap attempt with warning; validation/reload failure keeps previous state intact; optional backup snapshot.
 - Manifests added + default/support/harness-analyst imports + no-manifest fallback; harness prompt documents self-modify safety + tools table row; TODO items checked with followups (git integration, UI hooks).
 - Tests: completion-policy 83/83 (module list/write/traversal rejection/invalid YAML untouched/checkpoint/restore/delete archive/entry restore/hot reload/invalid reload preserved), ui-model all passed; manifests validated; install OK.
+
+## 2026-12-18 01:35 UTC — progressive streaming v2 + bench prompt pack
+- Progressive streaming v2: action cards render args as YAML-ish from first
+  streamed byte through close (no partial-YAML→full-JSON jump); partial JSON
+  values use plain style when safe; multi-line strings (commands/patches/content)
+  render as YAML block literals `|` instead of escaped `\n` soup; partial result
+  rows bypass stored-meta stripping so live tool output lines aren't dropped.
+  Classic mode still available (chat.streaming_mode / Settings · CHAT).
+- Bench prompts added under `manifests/prompts/bench/`:
+  `maintainer-redteam.md` (full phased maintainer red-team benchmark) and
+  `cmus-reinvent.md` (clone cmus as clean-room reference, feature matrix,
+  reinvent real music-player TUI on INKCELL, PTY stress/persistence/harness
+  report), plus bench README + prompts index.
+- Tests: ui-model all passed (partial/full YAML/block/multiline), install OK.

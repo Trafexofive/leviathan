@@ -345,11 +345,17 @@ void test_xml_action_rendering() {
     std::string partialJson = "{\"command\":\"make -j4\",\"cwd\":\"/tmp";
     auto prog = ui::formatActionBodyForChat(partialJson, ui::BodyRenderMode::PrettyYaml,
                                             /*progressivePartial=*/true);
-    check(prog.find("command: \"make -j4\"") != std::string::npos &&
+    check(prog.find("command: make -j4") != std::string::npos &&
               prog.find("cwd:") != std::string::npos && prog.find("\n") != std::string::npos,
           "progressive partial JSON args render as YAML-ish lines");
     check(prog.find("{\"command\"") == std::string::npos,
           "progressive partial JSON does not leak raw JSON fragment");
+    std::string fullYaml = ui::formatActionBodyYaml(
+        "{\"command\":\"sleep 1\\nmake -j4\",\"timeout_ms\":5000}");
+    check(fullYaml.find("command: |") != std::string::npos &&
+              fullYaml.find("make -j4") != std::string::npos &&
+              fullYaml.find("\\n") == std::string::npos,
+          "multi-line YAML args use block literal");
     auto classic = ui::formatActionBodyForChat(partialJson, ui::BodyRenderMode::PrettyYaml,
                                                /*progressivePartial=*/false);
     check(classic.find("{\"command\"") != std::string::npos,

@@ -393,12 +393,21 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             }
             renderedBody = std::move(flat);
         }
-        if (row.kind == TimelineKind::Action)
-            renderedBody = formatActionBodyForChat(row.body, actionBodyMode,
-                                                   streamingMode == 1);
-        else if (row.kind == TimelineKind::Result)
-            renderedBody = formatStoredResultBody(row.body, resultBodyMode,
-                                                  streamingMode == 1);
+        if (row.kind == TimelineKind::Action) {
+            // Progressive mode renders args as clean YAML-ish key/value lines
+            // consistently from first streamed byte through close (no partial
+            // YAML → full JSON visual jump). Raw stays raw.
+            BodyRenderMode am = actionBodyMode;
+            if (streamingMode == 1 && am != BodyRenderMode::Raw)
+                am = BodyRenderMode::PrettyYaml;
+            renderedBody = formatActionBodyForChat(row.body, am, streamingMode == 1);
+        } else if (row.kind == TimelineKind::Result) {
+            if (row.partial && streamingMode == 1)
+                renderedBody = formatActionBodyForChat(row.body, resultBodyMode, true);
+            else
+                renderedBody = formatStoredResultBody(row.body, resultBodyMode,
+                                                      streamingMode == 1);
+        }
         int shown = 0;
         int total = 0;
         bool more = false;

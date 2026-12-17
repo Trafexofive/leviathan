@@ -274,17 +274,34 @@ inline void jsonToYaml(const Json::Value& v, std::ostringstream& o, int indent) 
                 }
             } else if (c.isString()) {
                 std::string s = c.asString();
-                bool plain = !s.empty() && s.find_first_of(":#\n\r'\"") == std::string::npos;
-                o << ' ';
-                if (plain) o << s;
-                else {
-                    o << '"';
-                    for (char ch : s) {
-                        if (ch == '"' || ch == '\\') o << '\\';
-                        if (ch == '\n') o << "\\n";
-                        else if (ch != '\r') o << ch;
+                if (s.find('\n') != std::string::npos) {
+                    // Multi-line args/results read dramatically cleaner as a
+                    // YAML block literal than escaped "\n" soup.
+                    o << " |";
+                    std::istringstream lines(s);
+                    std::string ln;
+                    bool any = false;
+                    while (std::getline(lines, ln)) {
+                        if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+                        o << '\n';
+                        pad(indent + 1);
+                        o << ln;
+                        any = true;
                     }
-                    o << '"';
+                    if (!any) { o << '\n'; pad(indent + 1); }
+                } else {
+                    bool plain = !s.empty() && s.find_first_of(":#\n\r'\"") == std::string::npos;
+                    o << ' ';
+                    if (plain) o << s;
+                    else {
+                        o << '"';
+                        for (char ch : s) {
+                            if (ch == '"' || ch == '\\') o << '\\';
+                            if (ch == '\n') o << "\\n";
+                            else if (ch != '\r') o << ch;
+                        }
+                        o << '"';
+                    }
                 }
             } else if (c.isBool()) {
                 o << (c.asBool() ? " true" : " false");
@@ -502,7 +519,10 @@ inline std::string formatPartialJsonArgs(const std::string& body) {
             }
             i = save;
             if (Ctx* cur = top()) {
-                std::string shown = "\"" + val + (closed ? "\"" : "…");
+                bool plain = !val.empty() && val.find_first_of(":#\n\r'\"") == std::string::npos;
+                std::string shown;
+                if (plain) shown = val + (closed ? "" : "…");
+                else shown = "\"" + val + (closed ? "\"" : "…");
                 emitLine(*cur, shown, false);
                 resetPending();
             }
