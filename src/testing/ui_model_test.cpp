@@ -1153,6 +1153,43 @@ void test_sanitize_blocks_binary_and_cleans_response() {
 }
 }  // namespace
 
+void test_block_operators_ops() {
+    std::vector<SessionRecord> records;
+    records.push_back({SessionRecord::USER, "first", "", ""});
+    records.push_back({SessionRecord::AGENT, "second", "", ""});
+    records.push_back({SessionRecord::USER, "third", "", ""});
+    records.push_back({SessionRecord::AGENT, "fourth", "", ""});
+    ShellModel model;
+    model.loadSessionRecords(records);
+    check(model.rootRows.size() == 4, "block ops fixture rows loaded");
+    if (model.rootRows.size() != 4) return;
+    model.selectedBlock = 1;
+    model.blockVisualMode = ShellModel::BlockVisualMode::Range;
+    model.blockVisualAnchor = 1;
+    model.selectedBlock = 2;
+    model.applyBlockVisualAfterMove();
+    check(model.selectedBlocks.size() == 2, "range selection captures two blocks");
+    check(model.deleteSelectedBlocksOp(), "delete selected blocks operation runs");
+    check(model.rootRows.size() == 2, "delete removes selected rows");
+    check(model.undoBlockOp(), "undo delete restores rows");
+    check(model.rootRows.size() == 4, "undo restores row count");
+    check(model.redoBlockOp(), "redo delete re-applies");
+    check(model.rootRows.size() == 2, "redo removes rows again");
+    check(model.undoBlockOp(), "second undo restores again");
+    model.selectedBlock = 0;
+    model.selectedBlocks.clear();
+    check(model.moveSelectedBlocksOp(1), "move selected block down");
+    check(model.rootRows.size() == 4 && model.rootRows[0].title == "second" ||
+              model.rootRows[0].body == "second",
+          "move swaps adjacent block down");
+    check(model.undoBlockOp(), "undo move restores order");
+    model.selectedBlocks.insert(0);
+    model.selectedBlocks.insert(1);
+    std::string refs = model.selectedBlocksRefs();
+    check(!refs.empty() && refs.find("\n") != std::string::npos,
+          "selectedBlocksRefs emits per-block stable refs");
+}
+
 int main() {
     std::cout << "UI model tests\n";
     test_tool_action_result();
@@ -1183,6 +1220,7 @@ int main() {
     test_chat_empty_thoughts_not_rendered();
     test_chat_subagent_result_shows_final_no_auto_enter();
     test_cancel_keeps_user_prompt();
+    test_block_operators_ops();
     test_sanitize_blocks_binary_and_cleans_response();
     std::cout << "\n" << (failures == 0 ? "all passed" : "failures: " + std::to_string(failures)) << "\n";
     return failures == 0 ? 0 : 1;

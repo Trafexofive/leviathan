@@ -455,6 +455,8 @@ class MainScene final : public BaseScene {
     void retitleSelectedSession();
     void exportSelectedSession();
     void deleteSelectedSession();
+    void exportSelectedManifest();
+    void archiveSelectedManifest();
 
     void handle(const inkcell::Action& action) override {
         if (action.is("scroll.up")) model_->dashboard.moveNavigation(-1);

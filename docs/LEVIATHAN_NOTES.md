@@ -484,3 +484,19 @@ release is real). Repo: `Trafexofive/leviathan` (competition fork of
   tickets; manifest-page CRUD UI; server S1; STT/TTS; remaining streaming rails
   (workflow/subagent); field tearing/perf; competition video/X/form/live demo;
   fork nesting draw indent in Sessions; command manifests docs alignment.
+
+## 2026-12-17 06:00 UTC — autonomous sprint slice 1
+- Home empty stage: fills blank NOW area with READY AGENTS (default/deepsearch/
+  brainstormer prod) + recent prompts + try hints; ctx meter uses same
+  provider-known window as chat footer (Savant shows 4.0M not 128k).
+- Block operators unit test (range selection, delete/undo/redo, move/undo,
+  selectedBlocksRefs) added; test-ui-model passes.
+- Chat slash args: rich provider/model/theme/debug/compact/trim/thinking/field/
+  settings/session/copy/export/summarize/ask + manifest-name suggestions with
+  descriptions; arg rows display value only (no repeated /cmd).
+- Manifest page package actions: `e` export selected module to
+  ./exported-manifests/<name> (collision suffix), `d`+`d` archive to
+  <manifestsRoot>/.trash (recoverable; refusal outside writable root; fixed
+  dangling selection after refresh); help updated. Tested export live;
+  archive crash fixed.
+- Verified Relics empty state tailored; tree header shows `tree on/flat`.

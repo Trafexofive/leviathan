@@ -678,4 +678,84 @@ inline void MainScene::deleteSelectedSession() {
 }
 
 
+
+inline std::string manifestModulePathFor(const catalog::ManifestEntry& e) {
+    namespace fs = std::filesystem;
+    fs::path p(e.path);
+    const std::string fn = p.filename().string();
+    if (fn == "agent.yml" || fn == "agent.yaml" || fn == "tool.yml" || fn == "tool.yaml" ||
+        fn == "feed.yml" || fn == "feed.yaml" || fn == "relic.yml" || fn == "relic.yaml" ||
+        fn == "workflow.yml" || fn == "workflow.yaml" || fn == "command.yml" ||
+        fn == "command.yaml" || fn == "SKILL.md")
+        return p.parent_path().string();
+    return p.string();
+}
+
+inline void MainScene::exportSelectedManifest() {
+    namespace fs = std::filesystem;
+    const auto* sel = model_->dashboard.selectedManifest();
+    if (!sel) {
+        model_->dashboard.flashNotice("no manifest selected");
+        return;
+    }
+    std::error_code ec;
+    const fs::path src(manifestModulePathFor(*sel));
+    if (!fs::exists(src, ec)) {
+        model_->dashboard.flashNotice("export failed — module path missing");
+        return;
+    }
+    fs::path base = fs::current_path(ec) / "exported-manifests" /
+                    fs::path(src).filename();
+    fs::path dest = base;
+    int n = 1;
+    while (fs::exists(dest, ec)) dest = base.string() + "-" + std::to_string(n++);
+    fs::create_directories(dest.parent_path(), ec);
+    if (fs::is_directory(src, ec))
+        fs::copy(src, dest, fs::copy_options::recursive, ec);
+    else
+        fs::copy_file(src, dest / src.filename(), ec);
+    if (ec) {
+        model_->dashboard.flashNotice("export failed: " + ec.message());
+        return;
+    }
+    model_->dashboard.flashNotice("exported " + sel->kind + ":" + sel->name + " → " +
+                                  dest.string());
+}
+
+inline void MainScene::archiveSelectedManifest() {
+    namespace fs = std::filesystem;
+    const auto* sel = model_->dashboard.selectedManifest();
+    if (!sel) {
+        model_->dashboard.flashNotice("no manifest selected");
+        return;
+    }
+    std::error_code ec;
+    const fs::path src(manifestModulePathFor(*sel));
+    const fs::path root(sel->manifestsRoot);
+    if (root.empty() || !fs::exists(src, ec) || src.string().rfind(root.string(), 0) != 0) {
+        model_->dashboard.flashNotice("archive refused — not in a writable manifests root");
+        return;
+    }
+    fs::path trashDir = root / ".trash";
+    fs::path dest = trashDir / src.filename();
+    int n = 1;
+    while (fs::exists(dest, ec))
+        dest = trashDir / (src.filename().string() + "-" + std::to_string(n++));
+    fs::create_directories(trashDir, ec);
+    fs::rename(src, dest, ec);
+    if (ec) {
+        model_->dashboard.flashNotice("archive failed: " + ec.message());
+        return;
+    }
+    // Copy identity BEFORE refresh — sel points into dash.manifests and is
+    // invalidated by refreshManifests (dangling pointer crashed the hub).
+    const std::string kind = sel->kind;
+    const std::string name = sel->name;
+    catalog::invalidateManifestCache();
+    model_->dashboard.pendingManifestArchivePath.clear();
+    model_->dashboard.refreshManifests();
+    model_->dashboard.flashNotice("archived " + kind + ":" + name +
+                                  " → .trash (recoverable)");
+}
+
 }  // namespace leviathan::ui::scenes

@@ -213,6 +213,7 @@ struct DashboardState {
     std::string describeSessionId;  // non-empty = description edit active
     std::string describeBuffer;
     std::string pendingDeleteSessionId;  // two-step delete confirmation (d, d)
+    std::string pendingManifestArchivePath;  // two-step archive confirmation (d, d) on manifest pages
     std::string armedAgent;
     std::string armedModel;
 

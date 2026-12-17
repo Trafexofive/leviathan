@@ -569,6 +569,23 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     }
                     return true;
                 }
+                if (dash.section == model::DashboardSection::Manifests ||
+                    dash.section == model::DashboardSection::Tools ||
+                    dash.section == model::DashboardSection::Relics) {
+                    const auto* sel = dash.selectedManifest();
+                    if (!sel) {
+                        dash.flashNotice("no manifest selected");
+                    } else if (dash.pendingManifestArchivePath == sel->path) {
+                        dash.pendingManifestArchivePath.clear();
+                        archiveSelectedManifest();
+                        return true;
+                    } else {
+                        dash.pendingManifestArchivePath = sel->path;
+                        dash.flashNotice("press d again to archive " + sel->name +
+                                         " → .trash (recoverable)", 1800);
+                    }
+                    return true;
+                }
                 return true;
             case 'u':
             case 'U':
@@ -602,6 +619,10 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 // Settings editing is the widget's (Working Directory row).
                 if (dash.section == model::DashboardSection::Sessions)
                     exportSelectedSession();
+                else if (dash.section == model::DashboardSection::Manifests ||
+                         dash.section == model::DashboardSection::Tools ||
+                         dash.section == model::DashboardSection::Relics)
+                    exportSelectedManifest();
                 return true;
             case 'k':  // alias — lowercase k for quick kill on Sessions
             case 'K':

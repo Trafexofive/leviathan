@@ -366,6 +366,9 @@ inline Live liveSnapshot(const Agent* ra) {
     lv.trimOn = c.trim.enabled;
     lv.trimFilter = c.trim.filterEnabled;
     lv.compProfile = c.compaction.profile;
+    // Same precedence as the chat footer: provider-advertised window first
+    // (e.g. SubQ Savant 4M), then explicit manifest trim/compaction overrides.
+    lv.ctxMax = providers::providerKnownContextWindow(c.provider, c.model);
     if (c.trim.modelContextTokens > 0) lv.ctxMax = c.trim.modelContextTokens;
     if (c.compaction.modelContextTokens > lv.ctxMax)
         lv.ctxMax = c.compaction.modelContextTokens;
@@ -825,7 +828,8 @@ inline void drawStagePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) 
             ++y;
         }
         if (lineBudget >= 2) {
-            s.text({x, y}, "arm an agent, then type the first prompt  ·  n new", theme::muted());
+            s.text({x, y}, "arm an agent, then type the first prompt  ·  n new  ·  m agents",
+                   theme::muted());
             ++y;
         }
         int shown = 0;
@@ -840,6 +844,54 @@ inline void drawStagePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) 
                    theme::text());
             ++y;
             if (++shown >= 3) break;
+        }
+        // Fill the empty stage with useful launch context instead of blank rows:
+        // ready agents (prod first), recent prompts (when any), and starting hints.
+        if (y + 1 < bodyBottom) ++y;
+        if (y < bodyBottom && S.d->agents.size() > 0 && (bodyBottom - y) >= 4) {
+            s.text({x, y}, "READY AGENTS", theme::violet_soft());
+            putRight(s, right, y, "m browse all", theme::dim(), x + 14);
+            ++y;
+            int agShown = 0;
+            static const char* kPrefAgents[] = {"default", "deepsearch", "brainstormer"};
+            for (const char* want : kPrefAgents) {
+                if (y >= bodyBottom - 2 || agShown >= 3) break;
+                for (const auto& a : S.d->agents) {
+                    if (a.source == "lab" || a.name != want) continue;
+                    std::string engine = a.provider.empty() && a.model.empty()
+                                             ? std::string()
+                                             : "  ·  " + nonempty(a.provider, "?") + "/" +
+                                                   nonempty(a.model, "?");
+                    s.text({x, y},
+                           inkcell::text::truncate("▸ " + a.name + engine, w),
+                           agShown == 0 ? theme::text() : theme::muted());
+                    ++y;
+                    ++agShown;
+                    break;
+                }
+            }
+        }
+        if (y < bodyBottom && S.m && !S.m->promptHistory.empty()) {
+            s.text({x, y}, "RECENT PROMPTS", theme::violet_soft());
+            ++y;
+            int histShown = 0;
+            for (auto it = S.m->promptHistory.rbegin();
+                 it != S.m->promptHistory.rend() && y < bodyBottom - 1 && histShown < 2;
+                 ++it) {
+                if (it->empty()) continue;
+                s.text({x, y},
+                       inkcell::text::truncate("↩ " + *it, w), theme::muted());
+                ++y;
+                ++histShown;
+            }
+        }
+        if (y < bodyBottom) {
+            s.text({x, y},
+                   inkcell::text::truncate(
+                       "try: audit this repo  ·  plan a workflow  ·  summarize branch  ·  /help",
+                       w),
+                   theme::dim());
+            ++y;
         }
     } else {
         const int promptLines = (lineBudget >= 5) ? std::min(2, lineBudget / 3) : 1;
