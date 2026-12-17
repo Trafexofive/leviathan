@@ -15,14 +15,14 @@ static int g_fail = 0;
 
 int main() {
     std::vector<TimelineRow> live;
-    live.push_back({TimelineKind::User, "you", "what are the triggers?", true, "", "", "", false});
-    live.push_back({TimelineKind::Thought, "thought", "scanning workflow runtime…", true, "", "", "", false});
-    live.push_back({TimelineKind::Action, "agent:discovery #d1", "find triggers", true, "agent", "discovery", "d1", true});
-    live.push_back({TimelineKind::Result, "#d1 discovery", "found 3 triggers", true, "agent", "discovery", "d1", true});
-    live.push_back({TimelineKind::Response, "response", "we have on_start, on_step, on_done", true, "", "", "", false});
+    live.push_back({TimelineKind::User, "you", "what are the triggers?", true, "", "", "", "", "", false, false});
+    live.push_back({TimelineKind::Thought, "thought", "scanning workflow runtime…", true, "", "", "", "", "", false, false});
+    live.push_back({TimelineKind::Action, "agent:discovery #d1", "find triggers", true, "agent", "discovery", "d1", "", "", true, false});
+    live.push_back({TimelineKind::Result, "#d1 discovery", "found 3 triggers", true, "agent", "discovery", "d1", "", "", true, false});
+    live.push_back({TimelineKind::Response, "response", "we have on_start, on_step, on_done", true, "", "", "", "", "", false, false});
     // ephemeral — must be dropped
-    live.push_back({TimelineKind::Stream, "stream", "12 bytes", true, "", "", "", false});
-    live.push_back({TimelineKind::Status, "status", "agent running", true, "", "", "", false});
+    live.push_back({TimelineKind::Stream, "stream", "12 bytes", true, "", "", "", "", "", false, false});
+    live.push_back({TimelineKind::Status, "status", "agent running", true, "", "", "", "", "", false, false});
 
     std::string json = serializeTimeline(live);
     CHECK(!json.empty() && json != "[]", "serialize non-empty");

@@ -104,6 +104,17 @@ inline std::string findHarnessPath(const std::string &fromManifest,
                 std::string exeDir = exe.substr(0, slash);
                 if (auto r = tryRoot(exeDir); !r.empty())
                     return r;
+                // Walk a few ancestors from the binary (build/ -> repo root)
+                // so uninstalled/test binaries launched from any cwd still find
+                // the repo's manifests/harness/.
+                std::string cur = exeDir;
+                for (int i = 0; i < 4; ++i) {
+                    auto up = std::filesystem::path(cur).parent_path();
+                    if (up.empty() || up == cur) break;
+                    cur = up.string();
+                    if (auto r = tryRoot(cur); !r.empty())
+                        return r;
+                }
             }
         }
     } catch (...) {
