@@ -226,6 +226,50 @@ void test_autonomous_refires_past_cap_and_stalls() {
     CHECK(!sawStop, "no THOUGHT_STALL/FINALIZE_ON_STALL stoppage in autonomous mode");
 }
 
+class FailOnceProvider : public ILlmProvider {
+   public:
+    int calls = 0;
+    StreamStats last_;
+    std::string generate(const ChatMessages&) override { return ""; }
+    void generateStream(const ChatMessages&, StreamCallback cb) override {
+        ++calls;
+        last_ = StreamStats{};
+        if (calls == 1) {
+            last_.finishReason = "curl_error";
+            throw std::runtime_error("HTTP 503 transient outage");
+        }
+        last_.anyContent = true;
+        last_.finishReason = "stop";
+        cb("<response final=\"true\">RECOVERED_AFTER_PROVIDER_ERROR</response>", true);
+    }
+    StreamStats lastStreamStats() const override { return last_; }
+    void setModel(const std::string&) override {}
+    void setTemperature(double) override {}
+    void setMaxTokens(int) override {}
+    void setTopP(double) override {}
+    std::string getModel() const override { return "fail-once"; }
+    double getTemperature() const override { return 0.0; }
+    int getMaxTokens() const override { return 256; }
+    std::vector<ModelInfo> listModels() override { return {}; }
+    std::string providerName() const override { return "fail-once"; }
+};
+
+void test_autonomous_continues_after_provider_error() {
+    auto prov = std::make_shared<FailOnceProvider>();
+    AgentConfig cfg = baseCfg("autonomous");
+    cfg.iterationCap = 4;
+    cfg.emptyResponseMaxRetries = 0;
+    Agent agent(cfg, prov);
+    std::string out = agent.prompt("MISSION-X", "", true);
+    CHECK(out.find("RECOVERED_AFTER_PROVIDER_ERROR") != std::string::npos,
+          "autonomous loop recovers after terminal provider error");
+    CHECK(prov->calls >= 2, "provider called again after error (no stoppage)");
+    bool sawRetry = false;
+    for (const auto& h : agent.history())
+        if (h.find("autonomous_retry") != std::string::npos) sawRetry = true;
+    CHECK(sawRetry, "autonomous_retry harness injected on provider error");
+}
+
 int main() {
     std::cout << "completion_policy_test\n";
     test_bare_text_recovers_then_final();
@@ -236,6 +280,7 @@ int main() {
     test_classify_stream_stall();
     test_decide_transport_catch();
     test_autonomous_refires_past_cap_and_stalls();
+    test_autonomous_continues_after_provider_error();
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;
 }

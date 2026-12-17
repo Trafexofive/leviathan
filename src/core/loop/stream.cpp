@@ -308,6 +308,44 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                     }
                 }
 
+                // Autonomous mode: provider/stream failure (including stall
+                // after actions executed) must not end the mission. Do NOT push
+                // a fake final response; inject continuation and let run_loop
+                // process any results and continue the next generation.
+                if (config_.runtimeMode == "autonomous" && runIsActive() &&
+                    dec.action == CatchAction::TerminalFail) {
+                    std::string shortMsg = msg.substr(0, 220);
+                    emit.status("[AUTO-RETRY] provider error — continuing mission · " +
+                                shortMsg);
+                    emit.harness("AUTO_CONTINUE",
+                                 std::string("provider failure (") +
+                                     (retrySuppressedForActions ? "after action executed"
+                                                                : "transport") +
+                                     ") — mission continues: " + shortMsg,
+                                 "runtime");
+                    history_.push_back(
+                        "System: <harness kind=\"autonomous_retry\" "
+                        "code=\"provider_error\" iteration=\"" +
+                        std::to_string(ctx.iteration) + "\">\n" +
+                        "Previous generation failed: " + shortMsg +
+                        ". Progress/actions already executed are preserved. Do not "
+                        "treat partial output as final. Retry/continue the mission with "
+                        "a valid <action> or <response final=\"true\">.\n</harness>");
+                    int waitMs = std::min(2000 * (1 + std::min(attempt, 4)), 10000);
+                    auto deadline = std::chrono::steady_clock::now() +
+                                    std::chrono::milliseconds(waitMs);
+                    while (runIsActive() &&
+                           std::chrono::steady_clock::now() < deadline) {
+                        auto step = std::min(
+                            std::chrono::duration_cast<std::chrono::milliseconds>(
+                                deadline - std::chrono::steady_clock::now()),
+                            std::chrono::milliseconds(100));
+                        if (step.count() > 0) std::this_thread::sleep_for(step);
+                    }
+                    fullResponse.clear();
+                    responseOutput_.clear();
+                    break;
+                }
                 std::ostringstream notice;
                 const bool transient = transportIsRetryable(tc);
                 if (dec.isTimeout) {

@@ -834,3 +834,15 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - **Protocol leniency**: missing/empty action name/id auto-inferred/generated (command->exec; auto_action fallback) instead of protocol_error; self-closing action attrs supported; XML params render cleanly as YAML (fix formatActionBodyYaml gate); streaming partial tag strip.
 - **Input text mode** added for feeds/relics/tools (`input_type: text`, `text_param`), feed/relic schemas surfaced in prompt; docs CANON/harness updated (prefer scalar attrs on `<action>`).
 - Tests: parser 31/31; manifest-catalog 18/18; ui-model all pass (incl evals model tests); pill geometry pass.
+
+## 2026-12-17 22:00 UTC — session substrate-1797536648089 analysis + autonomous provider-error no-stoppage
+- Analyzed session `substrate-1797536648089` (markdown-buddy maintainer run):
+  agent copied/built markdown-buddy; AUTO_CONTINUE fired at iters 21-24; then
+  stream stall at iter 25 triggered terminal provider_error fake-final response
+  and ended the run (operator cancelled at 26). History run1 result was elided
+  10.1KB due 30k compaction trigger (model window ~1M).
+- Fixed stream catch for `runtime.mode=autonomous`: TerminalFail now emits
+  AUTO_CONTINUE + autonomous_retry harness, sleeps bounded backoff, preserves
+  executed results, and returns to loop instead of emit.finish/fake final;
+  explicit final/operator cancel/budget still stop. Added FailOnceProvider test
+  (completion-policy 31/31). Full findings: docs/SESSION_1797536648089_ANALYSIS.md.
