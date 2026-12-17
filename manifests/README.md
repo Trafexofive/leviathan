@@ -5,7 +5,7 @@
 | Tree | Role |
 |------|------|
 | `manifests/` | **PROD / std global registry** — auto-discovered by the hub, name-resolvable |
-| `config/` | **DEV / MVP / experiments** — not auto-hubbed; promote into `manifests/` when battle-tested |
+| `manifests-lab/` | **DEV / MVP / experiments** — opt-in only via `--manifest-dir`, `LEVIATHAN_MANIFEST_DIRS`, or Settings · Extra Manifest Dirs; never auto-hubbed |
 
 Inkcell is a separate terminal primitive kit. Leviathan UI chrome lives in `src/ui/{assets,components}/`.
 
@@ -13,7 +13,7 @@ Inkcell is a separate terminal primitive kit. Leviathan UI chrome lives in `src/
 
 ```
 manifests/
-  agents/           PROD agents (default, coder + specialists, …)
+  agents/           PROD agents (default, brainstormer, deepsearch)
   built-in/tools/   compiled tool manifests
   built-in/feeds/   compiled feed manifests
   workflows/        workflow definitions (renderer landing soon)

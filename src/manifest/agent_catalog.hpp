@@ -176,14 +176,26 @@ inline std::vector<std::pair<std::string, std::string>> manifestsSearchRoots(
     };
 
     // 0. Explicit override FIRST (CLI --manifest-dir, or agent.yml → walk-up).
-    //    requireContent=false so a freshly seeded manifests/ still counts.
-    if (!manifestDirOverride.empty())
-        addManifests(manifestDirOverride, "override", /*requireContent=*/false);
+    //    Multiple roots may be joined with ':'/';' (same syntax as
+    //    LEVIATHAN_MANIFEST_DIRS / config manifest_dirs).
+    if (!manifestDirOverride.empty()) {
+        size_t at = 0;
+        while (at <= manifestDirOverride.size()) {
+            size_t sep = manifestDirOverride.find_first_of(":;", at);
+            std::string item = manifestDirOverride.substr(
+                at, sep == std::string::npos ? std::string::npos : sep - at);
+            if (!item.empty())
+                addManifests(item, "override", /*requireContent=*/false);
+            if (sep == std::string::npos) break;
+            at = sep + 1;
+        }
+    }
 
-    // 1. LEVIATHAN_HOME (+ sibling manifests-lab for non-PROD modules)
+    // 1. LEVIATHAN_HOME main manifests only. manifests-lab / overlays are NOT
+    //    auto-included: operator opts in via --manifest-dir or
+    //    LEVIATHAN_MANIFEST_DIRS / Settings · Extra Manifest Dirs.
     if (const char* ch = std::getenv("LEVIATHAN_HOME")) {
         addManifests(std::string(ch) + "/manifests", "env");
-        addManifests(std::string(ch) + "/manifests-lab", "lab");
         addManifests(ch, "env");
     }
     // 1b. Extra manifest roots (colon-separated, overlay/lab/packages).
@@ -218,7 +230,6 @@ inline std::vector<std::pair<std::string, std::string>> manifestsSearchRoots(
         fs::path cur = fs::current_path(ec);
         for (int i = 0; i < 10 && !ec; ++i) {
             addManifests((cur / "manifests").string(), "project");
-            addManifests((cur / "manifests-lab").string(), "lab");
             // Stop at the nearest repository boundary so an enclosing
             // workspace's manifests/ never bleeds into this project.
             std::error_code gec;
@@ -239,13 +250,11 @@ inline std::vector<std::pair<std::string, std::string>> manifestsSearchRoots(
             addManifests((exe / "manifests").string(), "binary");
             addManifests(exe.string(), "binary");  // walk-up from binary dir
             addManifests((exe / ".." / "share" / "leviathan" / "manifests").string(), "binary");
-            addManifests((exe / ".." / "share" / "leviathan" / "manifests-lab").string(), "lab");
             addManifests((exe / ".." / "share" / "leviathan").string(), "binary");
             // walk a few parents from the binary (repo layouts)
             fs::path cur = exe;
             for (int i = 0; i < 6; ++i) {
                 addManifests((cur / "manifests").string(), "binary");
-                addManifests((cur / "manifests-lab").string(), "lab");
                 if (!cur.has_parent_path() || cur == cur.root_path())
                     break;
                 cur = cur.parent_path();

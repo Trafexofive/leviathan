@@ -616,7 +616,7 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
         p.add_path("MODEL", "engine.manifest_dirs", "Extra Manifest Dirs",
                    m.engineManifestDirs, /*is_dir=*/false)
             .bind(&m.engineManifestDirs)
-            .desc("Colon-separated extra manifests/ roots (lab, packages, overlays); manifests-lab auto-included")
+            .desc("Colon-separated extra manifests/ roots (lab, packages, overlays). Opt-in only; not auto-included")
             .on_change([&m](const inkcell::YamlValue& v) {
                 m.engineManifestDirs = v.as_string();
                 writeEngineConfigKey("manifest_dirs", m.engineManifestDirs);

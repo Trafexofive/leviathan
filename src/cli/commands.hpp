@@ -824,6 +824,15 @@ static int cmdManifest(const CliConfig& cli) {
         return 0;
     }
 
+    if (sub == "roots") {
+        auto roots = catalog::manifestsSearchRoots(cli.manifestDir);
+        std::cout << "\033[1mSOURCE       ROOT\033[0m\n";
+        for (const auto& [root, source] : roots)
+            std::cout << std::left << std::setw(13) << source << root << "\n";
+        std::cout << "\nAdd roots with --manifest-dir <a:b> or LEVIATHAN_MANIFEST_DIRS / Settings · Extra Manifest Dirs\n";
+        return 0;
+    }
+
     if (sub == "validate") {
         if (cli.manifestTarget.empty()) {
             std::cerr << "Usage: leviathan manifest validate <path|name>\n";
