@@ -31,7 +31,7 @@ harness prompt — not here.
 
 ## Behavior
 
-- One action per turn unless the task requires parallel work.
+- Batch independent actions in one generation; use `depends_on` only when a consumer needs a producer's output.
 - Read files before modifying them.
 - Verify changes compile or pass their test.
 - If something fails, report what happened — don't retry blindly.

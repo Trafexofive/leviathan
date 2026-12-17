@@ -193,6 +193,10 @@ Json::Value Agent::applyPatch(const Json::Value& params) {
     Json::Value r(Json::objectValue);
     std::string text = params.get("patch", params.get("patch_text", "").asString()).asString();
     if (text.empty()) {
+        // Raw action body arrives as `input` via the generic text fallback.
+        text = params.get("input", "").asString();
+    }
+    if (text.empty()) {
         r["success"] = false;
         r["error"] = "patch (or patch_text) is required";
         return r;

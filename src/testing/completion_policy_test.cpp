@@ -453,6 +453,12 @@ void test_apply_patch_and_context_yank() {
     auto deleted = agent.applyPatch(dp);
     CHECK(deleted.get("success", false).asBool() && !fs::exists(dir / "a.txt"),
           "apply_patch delete file");
+    Json::Value rawPatch(Json::objectValue);
+    rawPatch["input"] = "*** Begin Patch\n*** Add File: " + (dir / "raw.txt").string() +
+                        "\n+from raw body\n*** End Patch";
+    auto rawRes = agent.applyPatch(rawPatch);
+    CHECK(rawRes.get("success", false).asBool() && fs::exists(dir / "raw.txt"),
+          "apply_patch accepts raw body in input field");
     Json::Value y(Json::objectValue);
     y["source"] = "text";
     y["text"] = "alpha\nbeta\ngamma";

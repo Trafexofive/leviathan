@@ -663,11 +663,9 @@ void Parser::handleAction(const std::string& content,
                   Json::writeString(Json::StreamWriterBuilder(), retained->second),
                   nullptr,
                   {{"id", action->id}}});
-            emit({TokenEvent::ERROR,
-                  "duplicate id replayed: " + action->id +
-                      " (returned retained result; next action needs a new id)",
-                  nullptr,
-                  {{"id", action->id}, {"reason", "duplicate_action_id_replay"}}});
+            // Idempotent replay is a success path; result already emitted above.
+            // Do not raise an ERROR event (UI/error counters stay clean); the
+            // next action simply needs a fresh id.
             return;
         }
         // Auto-suffix a unique id so one collision does not poison the batch.

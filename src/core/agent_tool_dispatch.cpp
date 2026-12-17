@@ -297,6 +297,10 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
         return planTodo(normalized.params);
     }
     if (normalized.name == "apply_patch" || normalized.name == "patch") {
+        if (normalized.params.isObject() && !normalized.params.isMember("patch") &&
+            !normalized.params.isMember("patch_text") && !action.content.empty()) {
+            normalized.params["patch"] = action.content;
+        }
         return applyPatch(normalized.params);
     }
     if (normalized.name == "context_yank" || normalized.name == "yank") {

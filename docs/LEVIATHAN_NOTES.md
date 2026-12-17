@@ -947,3 +947,10 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   ui-model all passed; make install OK.
 - TODO added: new streaming mode (args + tool IN/OUTPUT live streaming) while
   keeping current mode selectable.
+
+## 2026-12-18 00:05 UTC — bench feedback fixes
+- apply_patch raw body accepted (dispatch maps action.content → patch; impl reads `input` fallback); tool.yml documented; test added.
+- duplicate-id replay no longer emits ERROR event (idempotent success path; parser_test updated 31/31).
+- term tool: added `resize` action (w/h/cols/rows → tmux resize-window); fixed name guard; send Enter defaults true with text / false for keys-only; manifest schema/examples updated; verified create/resize/kill live via script.
+- Prompt drift fixed: removed editor notes/contradictory Else from persona/default.md; system/default.md batching rule reconciled with harness.
+- Tests: completion-policy 65/65, parser 31/31; build install next.

@@ -386,12 +386,12 @@ void test_clear_results_keeps_used_ids() {
         r["output"] = "x";
         return r;
     });
-    bool sawDupReplay = false;
+    bool sawDupReplayError = false;
     parser.onEvent([&](const TokenEvent& ev) {
         if (ev.type == TokenEvent::ERROR &&
             ev.metadata.count("reason") &&
             ev.metadata.at("reason") == "duplicate_action_id_replay")
-            sawDupReplay = true;
+            sawDupReplayError = true;
     });
 
     parser.feed(
@@ -408,7 +408,7 @@ void test_clear_results_keeps_used_ids() {
         "<action type=\"tool\" name=\"list\" id=\"same\" mode=\"sync\">{\"path\":\"/tmp\"}</action>",
         true);
     CHECK(execCount == 1, "duplicate id after clearResults must not re-execute");
-    CHECK(sawDupReplay, "duplicate id replay signals duplicate_action_id_replay");
+    CHECK(!sawDupReplayError, "duplicate id replay is not emitted as an ERROR event");
     Json::Value dup = parser.getResult("same");
     CHECK(dup.isObject() && dup.get("success", false).asBool(),
           "replayed duplicate returns the prior successful result");

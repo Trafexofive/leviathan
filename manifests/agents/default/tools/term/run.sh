@@ -33,9 +33,8 @@ if action == "list":
     lines = [ln for ln in r.stdout.splitlines() if ln.startswith("leviathan-term-")]
     emit(True, "\n".join(lines) if lines else "(no leviathan-term sessions)")
 
-if not name or name.count("-") == 0 and action != "create":
-    if not name:
-        emit(False, error="name required for create/send/capture/kill")
+if not name:
+    emit(False, error="name required for create/send/capture/resize/kill")
 if not sess:
     emit(False, error="name required")
 
@@ -63,19 +62,21 @@ elif action == "send":
     if not exists():
         emit(False, error=f"no such session: {sess}")
     text = str(d.get("text", ""))
-    _keys0 = d.get("keys") or []
-    if not text and not _keys0 and not d.get("enter", True):
-        emit(False, error="text required for send")
+    keys = d.get("keys") or []
+    enter = d.get("enter", None)
+    if enter is None:
+        enter = bool(text)  # text -> Enter default true; keys-only -> false
+    if not text and not keys and not enter:
+        emit(False, error="text or keys required for send")
     args = ["send-keys", "-t", sess, "-l", text] if text else ["send-keys", "-t", sess]
     if text:
         r = tmux(*args)
         if r.returncode != 0:
             emit(False, error=f"send-keys failed: {r.stderr.strip()}")
-    if d.get("enter", True):
+    if enter:
         r = tmux("send-keys", "-t", sess, "Enter")
         if r.returncode != 0:
             emit(False, error=f"send Enter failed: {r.stderr.strip()}")
-    keys = d.get("keys") or []
     if isinstance(keys, list):
         for k in keys:
             k = str(k).strip()
@@ -103,6 +104,23 @@ elif action == "capture":
     body = "\n".join(_ls[-lines:])
     emit(True, body, session=sess)
 
+elif action == "resize":
+    if not exists():
+        emit(False, error=f"no such session: {sess}")
+    try:
+        w = int(d.get("w", d.get("cols", 0)) or 0)
+        h = int(d.get("h", d.get("rows", 0)) or 0)
+    except Exception:
+        emit(False, error="w and h must be integers")
+    if w <= 0 or h <= 0:
+        emit(False, error="resize requires positive w and h")
+    w = max(1, min(500, w))
+    h = max(1, min(300, h))
+    r = tmux("resize-window", "-t", sess, "-x", str(w), "-y", str(h))
+    if r.returncode != 0:
+        emit(False, error=f"resize-window failed: {r.stderr.strip()}")
+    emit(True, f"resized {sess} -> {w}x{h}", session=sess)
+
 elif action == "kill":
     if not exists():
         emit(False, error=f"no such session: {sess}")
@@ -112,5 +130,5 @@ elif action == "kill":
     emit(True, f"killed {sess}", session=sess)
 
 else:
-    emit(False, error=f"unknown action: {action!r} (create|send|capture|list|kill)")
+    emit(False, error=f"unknown action: {action!r} (create|send|capture|resize|list|kill)")
 PYEOF

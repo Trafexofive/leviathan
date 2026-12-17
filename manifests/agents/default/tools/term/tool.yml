@@ -1,13 +1,13 @@
 kind: Tool
 name: term
 version: "1.0"
-summary: "Shared tmux terminals: create/send/capture/list/kill named sessions the operator can attach to"
+summary: "Shared tmux terminals: create/send/capture/resize/list/kill named sessions the operator can attach to"
 description: |
   Manage named tmux sessions (leviathan-term-<name>) so agent and operator
   share the same live terminal: an interactive TUI or shell running in the
   session is visible to both (operator: tmux attach -t leviathan-term-<name>).
-  Actions: create (optional initial command), send (keys/text + Enter),
-  capture (bounded pane text), list, kill. All output bounded; errors loud.
+  Actions: create (optional initial command), send (keys/text + Enter when text),
+  capture (bounded pane text), resize (w/h cols/rows), list, kill. All output bounded; errors loud.
 category: terminal
 tags: [tmux, terminal, shared, interactive]
 implementation:
@@ -19,7 +19,7 @@ input_schema:
   properties:
     action:
       type: string
-      enum: [create, send, capture, list, kill]
+      enum: [create, send, capture, resize, list, kill]
       description: "Operation to perform"
     name:
       type: string
@@ -36,8 +36,19 @@ input_schema:
       description: "send: named tmux keys after text (e.g. [C-c], [Escape], [q] without Enter)"
     enter:
       type: boolean
-      description: "send: press Enter after text (default true)"
-      default: true
+      description: "send: press Enter after text (default true with text, false with keys only)"
+    w:
+      type: integer
+      description: "resize: window width in columns"
+    h:
+      type: integer
+      description: "resize: window height in rows"
+    cols:
+      type: integer
+      description: "resize: alias for w"
+    rows:
+      type: integer
+      description: "resize: alias for h"
     lines:
       type: integer
       description: "capture: max lines from the tail (default 60, cap 400)"
@@ -52,6 +63,8 @@ examples:
     params: {action: send, name: demo, text: "echo hello-term"}
   - description: "Read the pane"
     params: {action: capture, name: demo, lines: 40}
+  - description: "Resize the window (clipping/resize tests)"
+    params: {action: resize, name: demo, w: 80, h: 24}
 output_schema:
   type: object
   properties:
