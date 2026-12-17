@@ -570,3 +570,10 @@ release is real). Repo: `Trafexofive/leviathan` (competition fork of
   after commit. Remaining operator-gated work: video recording/screenshots,
   X post + entry form; roadmap: WebSocket actor server, manifest UI deeper CRUD,
   field tearing/perf.
+
+## 2026-12-17 07:35 UTC — verify pass + hub boot regression fix
+- Multi-size tmux sweep (80x24, 100x30, 200x22, 60x40 min notice): found
+  LEVIATHAN_BOOT=hub regression caused by early default-agent resolution
+  filling manifestPath before bareLaunchIntent was captured -> captured flag
+  before default resolution; Home boot restored at all sizes, chat/bare still
+  default subq/subq-savant-1.4. Committed.

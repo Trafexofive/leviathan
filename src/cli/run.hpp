@@ -47,6 +47,12 @@ static int cmdRun(CliConfig& cli) {
     if (!resolveCliManifest(cli))
         return cli.manifestPickerRequested ? 0 : 1;
 
+    // Bare-launch dashboard boot is opt-in via LEVIATHAN_BOOT=hub (QA harness);
+    // default named launches boot straight into the agent chat. Capture BEFORE
+    // default-agent resolution fills cli.manifestPath.
+    const bool bareLaunchIntent = cli.manifestPath.empty() && cli.prompt.empty() &&
+                                  [] { const char* e = std::getenv("LEVIATHAN_BOOT"); return e && std::string(e) == "hub"; }();
+
     // Bare launch: resolve the CONFIGURED default agent manifest
     // (settings session.default_agent, env override) before builtin
     // fallback. Builtin remains the final fallback when unresolvable.
@@ -317,11 +323,6 @@ static int cmdRun(CliConfig& cli) {
             std::cerr << "[resume] could not resolve agent '" << cli.sessionAgentName
                       << "': " << err << "\n";
     }
-
-    // Bare-launch dashboard boot is opt-in via LEVIATHAN_BOOT=hub (QA harness);
-    // default named launches boot straight into the agent chat.
-    const bool bareLaunchIntent = cli.manifestPath.empty() && cli.prompt.empty() &&
-                                  [] { const char* e = std::getenv("LEVIATHAN_BOOT"); return e && std::string(e) == "hub"; }();
 
     if (!cli.manifestPath.empty()) {
         acfg = ManifestLoader::loadAgentConfig(cli.manifestPath);
