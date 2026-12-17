@@ -61,6 +61,7 @@ struct EvalEntry {
     std::string relPath;
     std::string summary;
     std::string status;
+    std::string preview;  // optional rendered detail (cases etc.)
     size_t bytes = 0;
 };
 
@@ -852,7 +853,12 @@ struct DashboardState {
     void loadEvalPreview() {
         evalPreview.clear();
         const auto* e = selectedEval();
-        if (!e || e->path.empty()) return;
+        if (!e) return;
+        if (!e->preview.empty()) {
+            evalPreview = e->preview;
+            return;
+        }
+        if (e->path.empty()) return;
         std::ifstream f(e->path);
         if (!f) return;
         std::string out;
@@ -936,6 +942,25 @@ struct DashboardState {
                         e.relPath = "cases.json";
                         e.summary = c.get("why", "").asString();
                         e.status = "live case";
+                        {
+                            std::ostringstream pv;
+                            pv << "id: " << e.id << "\n";
+                            if (c.isMember("why"))
+                                pv << "why: " << c["why"].asString() << "\n";
+                            if (c.isMember("prompt"))
+                                pv << "prompt: " << c["prompt"].asString() << "\n";
+                            auto emitList = [&](const char* key) {
+                                if (!c.isMember(key) || !c[key].isArray()) return;
+                                pv << key << ":";
+                                for (const auto& v : c[key])
+                                    pv << (v.isString() ? ("\n  - " + v.asString())
+                                                        : ("\n  - " + v.toStyledString()));
+                                pv << "\n";
+                            };
+                            emitList("expect");
+                            emitList("forbid");
+                            e.preview = pv.str();
+                        }
                         std::error_code be;
                         e.bytes = fsx::file_size(casesPath, be);
                         out.push_back(std::move(e));

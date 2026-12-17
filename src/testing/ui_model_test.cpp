@@ -354,8 +354,19 @@ void test_evals_model() {
     check(sawCase, "evals cases.json entries parsed");
     check(sawScript, "eval scripts discovered");
     d.evalIndex = 0;
+    for (int i = 0; i < static_cast<int>(d.evals.size()); ++i) {
+        if (d.evals[static_cast<size_t>(i)].kind == "case" &&
+            d.evals[static_cast<size_t>(i)].id == "plain_reply") {
+            d.evalIndex = i;
+            d.loadEvalPreview();
+            break;
+        }
+    }
+    check(d.evalPreview.find("prompt: Reply with exactly: OK") != std::string::npos,
+          "case preview renders prompt/expect/forbid fields");
+    int before = d.evalIndex;
     d.moveEval(1);
-    check(d.evalIndex == 1 || d.evals.size() <= 1, "eval selection moves");
+    check(d.evalIndex == before + 1 || d.evals.size() <= 1, "eval selection moves");
     check(!d.evalPreview.empty(), "selected eval preview loaded");
 }
 
