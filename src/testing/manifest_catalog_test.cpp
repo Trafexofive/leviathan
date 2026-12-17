@@ -35,22 +35,22 @@ int main() {
     CHECK(all.size() >= 10, "discoverManifests returns a non-trivial PROD set");
 
     int agents = 0, tools = 0;
-    bool hasCoder = false, hasDefault = false, hasBrainstormer = false, hasOrch = false;
+    bool hasCoderLab = false, hasDefault = false, hasBrainstormer = false, hasDeepsearch = false;
     for (const auto& e : all) {
         if (e.kind == "agent") {
             ++agents;
-            if (e.name == "coder") hasCoder = true;
+            if (e.name == "coder" && e.source == "lab") hasCoderLab = true;
             if (e.name == "default") hasDefault = true;
             if (e.name == "brainstormer") hasBrainstormer = true;
-            if (e.name == "std-orchestrator") hasOrch = true;
+            if (e.name == "deepsearch") hasDeepsearch = true;
         }
         if (e.kind == "tool") ++tools;
     }
     CHECK(agents >= 5, "at least 5 agent manifests (including nested)");
     CHECK(tools >= 5, "built-in tools appear in hub");
-    CHECK(hasCoder && hasDefault, "coder + default present");
-    CHECK(hasBrainstormer, "brainstormer restored to PROD");
-    CHECK(hasOrch, "std-orchestrator present in PROD");
+    CHECK(hasDefault && hasBrainstormer && hasDeepsearch,
+          "default + brainstormer + deepsearch present in PROD");
+    CHECK(hasCoderLab, "coder auto-discovered from manifests-lab overlay");
 
     // Empty placeholder dirs must not be the only root when a real tree exists.
     auto roots = manifestsSearchRoots("");
