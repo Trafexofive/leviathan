@@ -893,6 +893,47 @@ inline void drawStagePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) 
                    theme::dim());
             ++y;
         }
+        // Remaining stage rows: registry composition + workflow launch list so
+        // a fresh Home stays a dashboard, not a half-empty well.
+        if (y < bodyBottom && !S.kinds.empty() && (bodyBottom - y) >= 3) {
+            if (y > r.y + 2) ++y;
+            if (y < bodyBottom) {
+                s.text({x, y}, "REGISTRY", theme::violet_soft());
+                putRight(s, right, y, std::to_string(S.allManifests) + " total  ·  " +
+                                              std::to_string(S.labCount) + " lab",
+                         theme::dim(), x + 10);
+                ++y;
+            }
+            if (y < bodyBottom) {
+                std::string line;
+                for (const auto& kv : S.kinds) {
+                    std::string part = kv.first + " " + std::to_string(kv.second);
+                    if (!line.empty() && inkcell::text::display_width(line) +
+                                                inkcell::text::display_width(part) + 3 > w)
+                        break;
+                    if (!line.empty()) line += "  ·  ";
+                    line += part;
+                }
+                s.text({x, y}, inkcell::text::truncate(line, w), theme::muted());
+                ++y;
+            }
+        }
+        if (y + 1 < bodyBottom && (bodyBottom - y) >= 4) {
+            s.text({x, y}, "WORKFLOWS", theme::violet_soft());
+            putRight(s, right, y, "w open  ·  r resume", theme::dim(), x + 11);
+            ++y;
+            int shownWf = 0;
+            for (const auto& m : S.d->manifests) {
+                if (m.kind != "workflow") continue;
+                if (y >= bodyBottom - 1 || shownWf >= 3) break;
+                std::string line = "▸ " + m.name;
+                if (!m.summary.empty())
+                    line += "  ·  " + bodySnippet(m.summary, std::max(12, w - (int)m.name.size() - 8));
+                s.text({x, y}, inkcell::text::truncate(line, w), theme::muted());
+                ++y;
+                ++shownWf;
+            }
+        }
     } else {
         const int promptLines = (lineBudget >= 5) ? std::min(2, lineBudget / 3) : 1;
         if (!S.promptSnip.empty() && lineBudget >= 1) {
