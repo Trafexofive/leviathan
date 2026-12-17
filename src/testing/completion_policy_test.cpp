@@ -198,6 +198,34 @@ void test_decide_transport_catch() {
           "exhausted + fallback already tried → TerminalFail");
 }
 
+void test_autonomous_refires_past_cap_and_stalls() {
+    auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+        "bare thought 1",
+        "bare thought 2",
+        "bare thought 3",
+        "bare thought 4",
+        "<response final=\"true\">mission complete</response>",
+    });
+    AgentConfig cfg = baseCfg("autonomous");
+    cfg.iterationCap = 2;
+    Agent agent(cfg, sp);
+    std::string out = agent.prompt("MISSION-REFIRE-PROMPT", "", true);
+    CHECK(out.find("mission complete") != std::string::npos,
+          "autonomous loop reached explicit final past cap");
+    CHECK(sp->exhausted(), "all generations consumed (no early stop)");
+    bool sawContinue = false, sawMission = false, sawStop = false;
+    for (const auto& h : agent.history()) {
+        if (h.find("autonomous_continue") != std::string::npos) sawContinue = true;
+        if (h.find("MISSION-REFIRE-PROMPT") != std::string::npos) sawMission = true;
+        if (h.find("THOUGHT_STALL") != std::string::npos ||
+            h.find("FINALIZE_ON_STALL") != std::string::npos)
+            sawStop = true;
+    }
+    CHECK(sawContinue, "AUTO_CONTINUE injected on stall/checkpoint");
+    CHECK(sawMission, "original mission prompt refired in continuation");
+    CHECK(!sawStop, "no THOUGHT_STALL/FINALIZE_ON_STALL stoppage in autonomous mode");
+}
+
 int main() {
     std::cout << "completion_policy_test\n";
     test_bare_text_recovers_then_final();
@@ -207,6 +235,7 @@ int main() {
     test_nonfinal_response_body_salvaged();
     test_classify_stream_stall();
     test_decide_transport_catch();
+    test_autonomous_refires_past_cap_and_stalls();
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;
 }

@@ -102,19 +102,52 @@ std::string Agent::runLoop(AgentContext &ctx) {
     // Completion policy is resolved in run_loop_state.hpp so the rule is
     // readable without reading the loop body.
     const runloop::CompletionPolicy compPolicy = runloop::resolveCompletionPolicy(config_);
-
+    const bool autonomous = (config_.runtimeMode == "autonomous");
+    std::string missionPrompt = ctx.userInput;
+    if (missionPrompt.empty()) {
+        for (const auto& h : history_) {
+            if (h.rfind("User: ", 0) == 0) {
+                std::string m = h.substr(6);
+                if (!m.empty() && m[0] != '[') { missionPrompt = m; break; }
+            }
+        }
+    }
 
     runloop::State state;  // recovery / finalization bookkeeping (see header)
 
 
     const runloop::Limits limits = runloop::Limits::from(config_);
     const int workCap = limits.workCap;
+    int cycleEnd = workCap;  // autonomous mode treats max_iterations as a checkpoint
 
 
 
 
     TurnEmitter emit{history_, protocol_, ctx.onToken, ctx.iteration,
                      workCap, config_.thinkingLevel, runEpochStart};
+
+    // Autonomous continuation: never stop on a stall/checkpoint; refire the
+    // original mission with an explicit protocol reminder and keep working.
+    auto injectAutonomousContinue = [&](const std::string& code,
+                                        const std::string& reason,
+                                        int iteration) {
+        std::ostringstream tag;
+        tag << "<harness kind=\"autonomous_continue\" code=\"" << code
+            << "\" iteration=\"" << iteration << "\">\n"
+            << "The mission is NOT finished. Autonomous mode never stops on a "
+               "bare-text/thought-only stall or an iteration checkpoint.\n"
+            << "Refire the original mission and continue immediately:\n"
+            << "<mission>\n" << missionPrompt << "\n</mission>\n"
+            << "Protocol requirement: emit real <action type=\"tool\" name=\"...\" "
+               "id=\"unique\">...</action> calls (JSON body OR "
+               "<parameter name=\"key\">value</parameter> tags), never narrate "
+               "tool calls as plain text. Emit <response final=\"true\"> only "
+               "when the entire mission is complete.\n"
+            << "</harness>";
+        history_.push_back("System: " + tag.str());
+        emit.harness("AUTO_CONTINUE", reason + " · " + code, "runtime");
+        if (ctx.onToken) ctx.onToken("", false);
+    };
 
     // Work turns 1..workCap, then at most one FINALIZATION turn (tools
     // disabled) so the model always gets an honest last chance to emit
@@ -167,7 +200,19 @@ std::string Agent::runLoop(AgentContext &ctx) {
             break;
         }
 
-        if (!state.finalizationTurn && ctx.iteration > workCap) {
+        if (autonomous && ctx.iteration > cycleEnd) {
+            // max_iterations is a per-cycle checkpoint in autonomous mode, not
+            // a terminal stop: inject a continuation/replan and keep tools on.
+            while (ctx.iteration > cycleEnd) cycleEnd += workCap;
+            state.incompleteNoted = false;
+            emit.harness("AUTO_CONTINUE",
+                         "iteration checkpoint (" + std::to_string(workCap) +
+                             ") reached — continuing autonomous mission with tools enabled",
+                         "runtime");
+            injectAutonomousContinue("iteration_checkpoint",
+                                     "max_iterations checkpoint reached — mission continues",
+                                     ctx.iteration);
+        } else if (!autonomous && !state.finalizationTurn && ctx.iteration > workCap) {
             // Exhausted work budget without a final response → dedicated
             // finalization turn (does not consume another "work" slot).
             state.finalizationTurn = true;
@@ -229,16 +274,27 @@ std::string Agent::runLoop(AgentContext &ctx) {
         }
 
         // Soft warning on last WORK turn (tools still allowed).
-        if (!state.finalizationTurn && ctx.iteration == workCap) {
-            msgs.push_back(ChatMessage::user(
-                "<harness note=\"limit_warning\" limit=\"max_iterations=" +
-                std::to_string(workCap) + "\">\n"
-                "This is work iteration " + std::to_string(workCap) + "/" +
-                std::to_string(workCap) +
-                ". After this turn the runtime will force a FINALIZATION "
-                "turn with tools disabled. Prefer <response final=\"true\"> "
-                "now if you have enough evidence; otherwise finish critical "
-                "tools quickly.\n</harness>"));
+        if (!state.finalizationTurn && ctx.iteration == (autonomous ? cycleEnd : workCap)) {
+            if (autonomous) {
+                msgs.push_back(ChatMessage::user(
+                    "<harness note=\"autonomous_checkpoint\" iteration=\"" +
+                    std::to_string(ctx.iteration) + "\" cap=\"" +
+                    std::to_string(workCap) + "\">\n"
+                    "Iteration checkpoint reached. Autonomous mode continues with tools "
+                    "enabled; re-evaluate progress and keep executing the mission. "
+                    "Do not stop until the mission is complete or <response final=\"true\"> "
+                    "is genuinely ready.\n</harness>"));
+            } else {
+                msgs.push_back(ChatMessage::user(
+                    "<harness note=\"limit_warning\" limit=\"max_iterations=" +
+                    std::to_string(workCap) + "\">\n"
+                    "This is work iteration " + std::to_string(workCap) + "/" +
+                    std::to_string(workCap) +
+                    ". After this turn the runtime will force a FINALIZATION "
+                    "turn with tools disabled. Prefer <response final=\"true\"> "
+                    "now if you have enough evidence; otherwise finish critical "
+                    "tools quickly.\n</harness>"));
+            }
         }
         // Hard finalization prompt — no tools, must close.
         if (state.finalizationTurn) {
@@ -456,6 +512,17 @@ std::string Agent::runLoop(AgentContext &ctx) {
             // Either the upstream returned no content, or the model emitted
             // bare/non-protocol text (or a non-final <response>). Recover
             // per runtime.mode / completion_policy — never silently finish.
+            if (!streamStats.anyContent && autonomous) {
+                emit.status("[AUTO-RETRY] empty response — continuing autonomous mission");
+                history_.push_back(
+                    "System: <harness kind=\"autonomous_retry\" code=\"empty_response\">\n"
+                    "Empty upstream response. The mission is not finished; continue the "
+                    "next generation with a valid <action> or final <response>.\n</harness>");
+                for (int i = 0; i < 15 && g_running; ++i)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                if (!g_running) break;
+                continue;
+            }
             if (!streamStats.anyContent) {
                 std::string detail;
                 if (!streamStats.finishReason.empty())
@@ -496,6 +563,18 @@ std::string Agent::runLoop(AgentContext &ctx) {
                 // gen still stalls. Do NOT stall THIS gen — next must emit
                 // <action> with imported names.
                 state.incompleteNoted = true;
+            } else if (autonomous) {
+                // Autonomous mode never turns a thought-only/bare-text close
+                // into a stop or early promoted "final". Refire mission and
+                // keep looping until explicit <response final="true">.
+                if (!state.incompleteNoted)
+                    steerIncompleteGeneration(ctx, iterationRawOutput, workCap,
+                                              state.incompleteNoted,
+                                              state.lastSalvage);
+                state.incompleteNoted = true;
+                injectAutonomousContinue("stalled_without_final",
+                                         "generation had no action and no final response",
+                                         ctx.iteration);
             } else if (state.incompleteNoted && !state.finalizationTurn &&
                        ctx.iteration < workCap) {
                 // Promote policy: a model that has already done the work but

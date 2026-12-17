@@ -6,21 +6,38 @@ category: agent
 tags: [agent, launchable, prod]
 
 
+  # primary:
+  #   provider: subq
+  #   model: subq-savant-1.4
+  #   parameters:
+  #     temperature: 1.0
+  #     max_tokens: 65536
+  #   thinking: true # enables provider test-time compute / reasoning tokens
+  #   thinking_level: minimal
+
 cognitive_engine:
   primary:
-    provider: subq
-    model: subq-savant-1.4
+    provider: opencode-go
+    model: deepseek-v4.1-flash 
+    parameters:
+      temperature: 0.8
+      max_tokens: 65536
+    thinking: true # enables provider test-time compute / reasoning tokens
+    thinking_level: minimal
+  alt:
+    provider: opencode-go 
+    model: subq-savant-1.4-free
     parameters:
       temperature: 1.0
       max_tokens: 65536
     thinking: true # enables provider test-time compute / reasoning tokens
     thinking_level: minimal
   fallback:
-    provider: subq
-    model: subq-savant-1.4
+    provider: opencode-go
+    model: iceman-contributor-free
     parameters:
-      temperature: 1.0
-      max_tokens: 32768
+      temperature: 0.35
+      max_tokens: 16384
 
 context:
   harness: ../../harness/default.md
@@ -61,7 +78,7 @@ runtime:
   max_iterations: 100
   # Money cap in USD; 0 = unlimited. Configurable live via --max-cost / config / Settings.
   max_cost_usd: 0
-  mode: normal
+  mode: autonomous
   # Free-tier fallback may thought-close; promote salvages a final answer.
   completion_policy: promote
 
