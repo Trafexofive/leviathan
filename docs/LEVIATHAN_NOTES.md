@@ -552,3 +552,21 @@ release is real). Repo: `Trafexofive/leviathan` (competition fork of
   row lands without another key (verified !echo hi renders $ echo hi/hi).
 - REG-003 cp-all confirmed present in /help list.
 - Tests: test-chat-scene/test-ui-model pass.
+
+## 2026-12-17 07:20 UTC — final autonomous verification sweep
+- TUI fixes live-verified: no-config bare launch boots default `subq/subq-savant-1.4`
+  chat (no picker); `?` empty composer opens animated help; `!echo hi` clears
+  composer at submit and output Log row lands without extra key via
+  bridge wake hook; `/debug` Tab arg menu refresh.
+- TUI_KEYBINDS.md rewritten for current LEVIATHAN hub/chat/select/settings/CLI
+  (old MK3/cortex binds doc replaced).
+- Tests green: test-ui-model, test-chat-scene, test-footer, test-parser,
+  test-protocol, test-compaction, test-context, test-cli-precedence,
+  test-prompt-history, test-manifest-catalog (updated PROD/lab split),
+  test-session (harness lookup ancestor walk fix), test-ui-timeline.
+- Offline competition evals pass (snap_smoke/context_smoke/efficiency);
+  voice HTTP path verified against local mock STT/TTS endpoint (no cloud quota).
+- Installed binary deployed via make install at latest slice. Working tree clean
+  after commit. Remaining operator-gated work: video recording/screenshots,
+  X post + entry form; roadmap: WebSocket actor server, manifest UI deeper CRUD,
+  field tearing/perf.
