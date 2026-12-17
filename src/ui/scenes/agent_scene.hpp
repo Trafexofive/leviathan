@@ -68,6 +68,59 @@ class AgentScene final : public BaseScene {
 
     void on_tick(inkcell::Tick t) override {
         BaseScene::on_tick(t);
+        if (model_->contextAnalyzeReady.exchange(false, std::memory_order_acquire)) {
+            std::vector<std::string> lines;
+            std::string raw = model_->contextAnalyzeText;
+            Json::Value root;
+            Json::CharReaderBuilder rb;
+            std::string errs;
+            std::istringstream ss(raw);
+            if (Json::parseFromStream(rb, ss, &root, &errs) && root.isObject()) {
+                if (root.isMember("success") && !root["success"].asBool()) {
+                    lines.push_back("failed: " + root.get("error", "unknown").asString());
+                } else {
+                    lines.push_back("mode      " + root.get("mode", "?").asString());
+                    if (root.isMember("stats") && root["stats"].isObject()) {
+                        const auto& st = root["stats"];
+                        lines.push_back("context   " + st.get("bytes", 0).asString() + "B · " +
+                                        st.get("lines", 0).asString() + " lines · ~" +
+                                        st.get("approx_tokens", 0).asString() + " tok" +
+                                        (st.get("truncated", false).asBool() ? " · truncated" : ""));
+                    }
+                    if (root.isMember("snap") && root["snap"].isObject()) {
+                        const auto& sn = root["snap"];
+                        lines.push_back("snap      " + sn.get("model", "subq-snap").asString());
+                        if (sn.isMember("answers") && sn["answers"].isObject()) {
+                            for (const auto& k : sn["answers"].getMemberNames()) {
+                                const auto& a = sn["answers"][k];
+                                if (a.isObject() && a.isMember("noul"))
+                                    lines.push_back("  " + k + ": " + std::to_string(a["noul"].asDouble()));
+                                else if (a.isObject() && a.isMember("choice"))
+                                    lines.push_back("  " + k + ": " + a["choice"].asString());
+                                else if (a.isObject() && a.isMember("score"))
+                                    lines.push_back("  " + k + ": " + a["score"].asString());
+                            }
+                        }
+                    }
+                    if (root.isMember("llm") && root["llm"].isObject()) {
+                        lines.push_back("llm       " + root["llm"].get("model", "?").asString());
+                        std::string analysis = root["llm"].get("analysis", "").asString();
+                        std::istringstream as(analysis);
+                        std::string ln;
+                        int n = 0;
+                        while (std::getline(as, ln) && n < 16) { lines.push_back("  " + ln); ++n; }
+                    }
+                    if (root.isMember("warnings") && root["warnings"].isArray())
+                        for (const auto& w : root["warnings"])
+                            lines.push_back("warn      " + w.asString());
+                }
+            } else {
+                lines.push_back(raw.substr(0, 600));
+            }
+            model_->appendNotice("context analyze", lines);
+            model_->dashboard.flashNotice("context analyze done");
+            if (!model_->running && t.clock) t.clock->mark();
+        }
         if (!model_->running) return;
         if (!model_->atRoot()) {
             model_->refreshNested();
@@ -2408,52 +2461,116 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 carg.erase(carg.begin());
             while (!carg.empty() && std::isspace(static_cast<unsigned char>(carg.back())))
                 carg.pop_back();
+            auto writeContextDump = [&]() -> std::string {
+                if (!slashAg) return {};
+                Json::Value d(Json::objectValue);
+                std::string sid = model_->activeSessionId.empty()
+                                      ? std::string("current")
+                                      : model_->activeSessionId;
+                const auto& c = slashAg->config();
+                d["session_id"] = model_->activeSessionId;
+                d["agent"] = c.name;
+                d["provider"] = c.provider;
+                d["model"] = c.model;
+                d["runtime_mode"] = c.runtimeMode;
+                d["thinking_level"] = c.thinkingLevel;
+                d["manifest_path"] = c.manifestPath;
+                d["estimated_prompt_tokens"] = slashAg->estimatedPromptTokens();
+                d["session_tokens"] = static_cast<Json::Int64>(slashAg->sessionTotalTokens());
+                d["cost_usd"] = slashAg->sessionCostUsd();
+                Json::Value hist(Json::arrayValue);
+                for (const auto& h : slashAg->history()) hist.append(h);
+                d["history"] = hist;
+                Json::Value prompts(Json::arrayValue);
+                for (const auto& pp : slashAg->iterationPrompts()) prompts.append(pp);
+                d["iteration_prompts"] = prompts;
+                Json::Value outs(Json::arrayValue);
+                for (const auto& oo : slashAg->iterationOutputs()) outs.append(oo);
+                d["iteration_outputs"] = outs;
+                d["raw_llm_output"] = slashAg->rawLlOutput();
+                d["response_output"] = slashAg->responseOutput();
+                d["thought_output"] = slashAg->thoughtOutput();
+                d["protocol_events"] = static_cast<Json::Int64>(slashAg->protocolEvents().size());
+                std::string path = "/tmp/leviathan-context-" + sid + ".json";
+                std::ofstream of(path, std::ios::trunc);
+                if (!of) return {};
+                Json::StreamWriterBuilder w;
+                w["indentation"] = "  ";
+                of << Json::writeString(w, d);
+                of.close();
+                return path;
+            };
+            if (carg.rfind("analyze", 0) == 0) {
+                if (!slashAg) {
+                    noticeLines("context", {"no live agent"});
+                } else {
+                    std::string rest = carg.substr(7);
+                    while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())))
+                        rest.erase(rest.begin());
+                    std::string mode = "both";
+                    auto sp = rest.find(' ');
+                    std::string first = sp == std::string::npos ? rest : rest.substr(0, sp);
+                    if (first == "snap" || first == "llm" || first == "both" || first == "offline") {
+                        mode = first;
+                        rest = sp == std::string::npos ? std::string() : rest.substr(sp + 1);
+                    }
+                    std::string path = writeContextDump();
+                    std::string script = catalog::findShared(
+                        "tools/context_analyze/probe_analyze.py",
+                        model_->activeManifestPath);
+                    if (path.empty()) {
+                        noticeLines("context", {"analyze failed: cannot write context dump"});
+                    } else if (script.empty()) {
+                        noticeLines("context", {"analyze failed: tools/context_analyze/probe_analyze.py not found"});
+                    } else {
+                        std::string task;
+                        for (const auto& h : slashAg->history()) {
+                            if (h.rfind("User: ", 0) == 0) { task = h.substr(6); break; }
+                        }
+                        if (task.size() > 1200) task = task.substr(0, 1200);
+                        Json::Value p(Json::objectValue);
+                        p["context_file"] = path;
+                        p["task"] = task.empty() ? std::string("audit current context") : task;
+                        p["question"] = rest;
+                        p["mode"] = mode;
+                        std::string params = Json::writeString(Json::StreamWriterBuilder(), p);
+                        model_->dashboard.flashNotice("context analyze · running (" + mode + ")…", 60000);
+                        std::thread([m = model_, script, params]() {
+                            process::Spec spec;
+                            spec.argv = {"python3", script, params};
+                            spec.timeoutMs = 120000;
+                            spec.maxStdout = 256 * 1024;
+                            spec.maxStderr = 64 * 1024;
+                            process::Result pr = process::run(spec);
+                            std::string out = pr.stdoutText;
+                            if (out.empty() && !pr.stderrText.empty()) out = pr.stderrText;
+                            m->contextAnalyzeText = std::move(out);
+                            m->contextAnalyzeOk = pr.success();
+                            m->contextAnalyzeReady.store(true, std::memory_order_release);
+                            if (m->wakeHook) m->wakeHook();
+                        }).detach();
+                        noticeLines("context", {
+                            "analyze started · mode=" + mode + " · " + path,
+                            "result will arrive as a context analyze notice",
+                        });
+                    }
+                }
+                model_->rebuildViews();
+                return true;
+            }
             if (carg.rfind("dump", 0) == 0) {
                 if (!slashAg) {
                     noticeLines("context", {"no live agent"});
                 } else {
-                    Json::Value d(Json::objectValue);
-                    std::string sid = model_->activeSessionId.empty()
-                                          ? std::string("current")
-                                          : model_->activeSessionId;
-                    const auto& c = slashAg->config();
-                    d["session_id"] = model_->activeSessionId;
-                    d["agent"] = c.name;
-                    d["provider"] = c.provider;
-                    d["model"] = c.model;
-                    d["runtime_mode"] = c.runtimeMode;
-                    d["thinking_level"] = c.thinkingLevel;
-                    d["manifest_path"] = c.manifestPath;
-                    d["estimated_prompt_tokens"] = slashAg->estimatedPromptTokens();
-                    d["session_tokens"] = static_cast<Json::Int64>(slashAg->sessionTotalTokens());
-                    d["cost_usd"] = slashAg->sessionCostUsd();
-                    Json::Value hist(Json::arrayValue);
-                    for (const auto& h : slashAg->history()) hist.append(h);
-                    d["history"] = hist;
-                    Json::Value prompts(Json::arrayValue);
-                    for (const auto& pp : slashAg->iterationPrompts()) prompts.append(pp);
-                    d["iteration_prompts"] = prompts;
-                    Json::Value outs(Json::arrayValue);
-                    for (const auto& oo : slashAg->iterationOutputs()) outs.append(oo);
-                    d["iteration_outputs"] = outs;
-                    d["raw_llm_output"] = slashAg->rawLlOutput();
-                    d["response_output"] = slashAg->responseOutput();
-                    d["thought_output"] = slashAg->thoughtOutput();
-                    d["protocol_events"] = static_cast<Json::Int64>(slashAg->protocolEvents().size());
-                    std::string path = "/tmp/leviathan-context-" + sid + ".json";
-                    std::ofstream of(path, std::ios::trunc);
-                    if (!of) {
+                    std::string path = writeContextDump();
+                    if (path.empty()) {
                         noticeLines("context", {"dump failed: cannot write " + path});
                     } else {
-                        Json::StreamWriterBuilder w;
-                        w["indentation"] = "  ";
-                        of << Json::writeString(w, d);
-                        size_t bytes = static_cast<size_t>(of.tellp());
-                        of.close();
+                        size_t bytes = 0;
+                        { std::ifstream f(path, std::ios::ate); bytes = f ? static_cast<size_t>(f.tellg()) : 0; }
                         noticeLines("context", {
                             "dumped → " + path + " (" + std::to_string(bytes) + "B)",
-                            "analyze: call tool context_analyze with context_file=" + path +
-                                " task=\"...\" mode=both",
+                            "analyze: /context analyze [both|snap|llm|offline] [question]",
                         });
                     }
                 }
@@ -3314,6 +3431,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         } else if (cmd == "/context") {
             addArg("show", "show window, trim/compact state, tokens", "arg");
             addArg("dump", "export raw context JSON to /tmp", "arg");
+            addArg("analyze", "analyze context: offline + Snap + LLM (optional question)", "arg");
         } else if (cmd == "/settings") {
             for (const char* s : {"LOOK", "CHAT", "CONTEXT", "MODEL", "SESSION", "OVERLAYS",
                                   "VOICE", "STYLE", "KEYS", "DEV", "ACTIONS"})
