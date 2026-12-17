@@ -492,9 +492,42 @@ void LeviathanServer::setupRoutes() {
                     continue;
                 }
                 auto* inst = instPtr->get();
-                if (inst->busy.exchange(true)) {
-                    sendErr("session_busy", "session already has a running turn");
-                    continue;
+                bool startNow = false;
+                int queuePos = 0;
+                if (!inst->busy.exchange(true)) {
+                    startNow = true;
+                    inst->wsRunning.store(true);
+                } else {
+                    bool wsOwnsTurn = false;
+                    {
+                        std::lock_guard<std::mutex> wl(inst->wsMtx);
+                        if (!inst->busy.load()) {
+                            // Previous worker just finished; claim the turn.
+                            inst->busy.store(true);
+                            inst->wsRunning.store(true);
+                            startNow = true;
+                        } else {
+                            wsOwnsTurn = inst->wsRunning.load();
+                            if (wsOwnsTurn) {
+                                if (inst->wsQueue.size() >= 8) {
+                                    queuePos = -1;  // queue full
+                                } else {
+                                    inst->wsQueue.push_back({prompt, turn});
+                                    queuePos = static_cast<int>(inst->wsQueue.size());
+                                }
+                            }
+                        }
+                    }
+                    if (!startNow) {
+                        if (!wsOwnsTurn) {
+                            sendErr("session_busy", "session has a non-WS running turn");
+                            continue;
+                        }
+                        if (queuePos < 0) {
+                            sendErr("queue_full", "session prompt queue is full (cap 8)");
+                            continue;
+                        }
+                    }
                 }
                 Json::Value ack;
                 ack["v"] = 1;
@@ -503,7 +536,9 @@ void LeviathanServer::setupRoutes() {
                 ack["session"] = sid;
                 ack["turn_id"] = turn;
                 ack["accepted"] = true;
-                ack["queued"] = false;
+                const bool queued = !startNow;
+                ack["queued"] = queued;
+                if (queued) ack["position"] = queuePos;
                 const std::string ackStr = Json::writeString(Json::StreamWriterBuilder(), ack);
                 if (!reqId.empty()) {
                     std::lock_guard<std::mutex> il(wsIdempMtx_);
@@ -511,77 +546,94 @@ void LeviathanServer::setupRoutes() {
                     wsIdemp_[reqId] = ackStr;
                 }
                 ws.send(ackStr);
-                // Async turn worker: WS read loop stays responsive for
-                // steer/cancel/ping/attach while the turn streams; send() is
-                // internally write-mutex protected. Handler joins workers
-                // before returning so `ws` outlives every sender.
+                if (queued) continue;
                 uint64_t originSubId = 0;
                 {
                     auto sit = mySubs.find(sid);
                     if (sit != mySubs.end()) originSubId = sit->second;
                 }
+                // Async WS turn worker. Drains queued prompts sequentially;
+                // read loop stays responsive for steer/cancel/ping/attach.
                 workers.emplace_back([this, agent, inst, sid, turn, prompt, originSubId, &ws]() {
-                    auto emit = [&](const char* kind, const Json::Value& data) {
-                        uint64_t seq;
+                    std::string curPrompt = prompt;
+                    std::string curTurn = turn;
+                    bool initial = true;
+                    while (true) {
+                        auto emit = [&](const char* kind, const Json::Value& data) {
+                            uint64_t seq;
+                            {
+                                std::lock_guard<std::mutex> wl(inst->wsMtx);
+                                seq = ++inst->wsSeq;
+                            }
+                            Json::Value env;
+                            env["v"] = 1;
+                            env["type"] = "event";
+                            env["session"] = sid;
+                            env["seq"] = static_cast<Json::UInt64>(seq);
+                            env["turn"] = curTurn;
+                            env["ts"] = static_cast<Json::Int64>(
+                                std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::system_clock::now().time_since_epoch()).count());
+                            env["kind"] = kind;
+                            env["data"] = data;
+                            const std::string line =
+                                Json::writeString(Json::StreamWriterBuilder(), env);
+                            {
+                                std::lock_guard<std::mutex> wl(inst->wsMtx);
+                                inst->wsLog.push_back(line);
+                                if (inst->wsLog.size() > 256) inst->wsLog.pop_front();
+                            }
+                            if (initial && originSubId != 0)
+                                broadcastWsEvent(sid, line, originSubId);
+                            else
+                                broadcastWsEvent(sid, line, 0);
+                            if (initial) ws.send(line);
+                        };
+                        Json::Value started;
+                        started["text"] = curPrompt;
+                        started["chan"] = "prompt";
+                        emit("turn_started", started);
+                        std::string full;
+                        try {
+                            agent->prompt(curPrompt, [&](const std::string& tok, bool isFinal) {
+                                if (isFinal || tok.empty()) return;
+                                full += tok;
+                                Json::Value td;
+                                td["text"] = tok;
+                                td["chan"] = "content";
+                                emit("token", td);
+                            });
+                        } catch (const std::exception& e) {
+                            Json::Value ed;
+                            ed["error"] = e.what();
+                            emit("error", ed);
+                        }
+                        Json::Value fd;
+                        fd["reason"] = "stop";
+                        fd["response"] = full;
+                        fd["usage"] = Json::Value(Json::objectValue);
+                        fd["usage"]["total_tokens"] =
+                            static_cast<Json::Int64>(agent->sessionTotalTokens());
+                        emit("turn_finished", fd);
+                        // Pop next queued WS prompt, or release the session.
+                        QueuedWsTurn next;
+                        bool hasNext = false;
                         {
                             std::lock_guard<std::mutex> wl(inst->wsMtx);
-                            seq = ++inst->wsSeq;
+                            if (!inst->wsQueue.empty()) {
+                                next = std::move(inst->wsQueue.front());
+                                inst->wsQueue.pop_front();
+                                hasNext = true;
+                            } else {
+                                inst->busy.store(false);
+                                inst->wsRunning.store(false);
+                            }
                         }
-                        Json::Value env;
-                        env["v"] = 1;
-                        env["type"] = "event";
-                        env["session"] = sid;
-                        env["seq"] = static_cast<Json::UInt64>(seq);
-                        env["turn"] = turn;
-                        env["ts"] = static_cast<Json::Int64>(
-                            std::chrono::duration_cast<std::chrono::milliseconds>(
-                                std::chrono::system_clock::now().time_since_epoch()).count());
-                        env["kind"] = kind;
-                        env["data"] = data;
-                        const std::string line =
-                            Json::writeString(Json::StreamWriterBuilder(), env);
-                        {
-                            std::lock_guard<std::mutex> wl(inst->wsMtx);
-                            inst->wsLog.push_back(line);
-                            if (inst->wsLog.size() > 256) inst->wsLog.pop_front();
-                        }
-                        // Fan-out: origin socket always receives; other
-                        // attached sockets get the same seq-framed line.
-                        if (originSubId != 0)
-                            broadcastWsEvent(sid, line, originSubId);
-                        else
-                            broadcastWsEvent(sid, line, 0);
-                        ws.send(line);
-                    };
-                    Json::Value started;
-                    started["text"] = prompt;
-                    started["chan"] = "prompt";
-                    emit("turn_started", started);
-                    std::string full;
-                    try {
-                        agent->prompt(prompt, [&](const std::string& tok, bool isFinal) {
-                            if (isFinal || tok.empty()) return;
-                            full += tok;
-                            Json::Value td;
-                            td["text"] = tok;
-                            td["chan"] = "content";
-                            emit("token", td);
-                        });
-                    } catch (const std::exception& e) {
-                        Json::Value ed;
-                        ed["error"] = e.what();
-                        emit("error", ed);
-                        inst->busy = false;
-                        return;
+                        if (!hasNext) break;
+                        curPrompt = std::move(next.text);
+                        curTurn = std::move(next.turn);
+                        initial = false;
                     }
-                    Json::Value fd;
-                    fd["reason"] = "stop";
-                    fd["response"] = full;
-                    fd["usage"] = Json::Value(Json::objectValue);
-                    fd["usage"]["total_tokens"] =
-                        static_cast<Json::Int64>(agent->sessionTotalTokens());
-                    emit("turn_finished", fd);
-                    inst->busy = false;
                 });
                 continue;
             }

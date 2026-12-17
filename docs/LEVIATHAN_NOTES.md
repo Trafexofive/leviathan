@@ -631,3 +631,14 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - Build/install clean; local handshake/attach/detach/steer/cancel tests still
   pass (fan-out live events not exercised with real inference). Remaining:
   busy prompt queue, snapshot events, peer federation.
+
+## 2026-12-17 09:10 UTC — WS bounded prompt queue + verified stream/fanout
+- WS prompt queue cap 8 per session; busy WS turns queue and ack `{queued:true,
+  position}`, worker drains queue sequentially emitting per-turn seq events;
+  non-WS busy session returns session_busy; queue_full error at cap.
+- Verified end-to-end against local fake OpenAI endpoint (ollama provider at
+  127.0.0.1:11434, no API quota): WS prompt streamed turn_started/token/
+  turn_finished; second prompt queued and drained (2 starts/2 fins); second
+  attached client received all 6 fan-out events; idempotent request_id resend
+  returned same turn_id without rerun; detach + delete clean.
+- Remaining server: snapshot events, REST prompt queue parity, peer federation.

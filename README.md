@@ -317,9 +317,10 @@ See [`evals/README.md`](evals/README.md) for full commands/sample outputs and
   Minimal `/ws/v1` WebSocket endpoint is live: `hello`/`welcome`, `ping`/`pong`,
   `attach` with `since` replay from bounded per-session `seq` event ring,
   `detach`, async `prompt` worker (`ack`/`turn_started`/`token`/`turn_finished`)
-  with `request_id` idempotent ack replay, concurrent `steer`/`cancel`, and
-  live fan-out to other sockets attached to the same session.
-  Not yet: prompt queues when busy, full snapshot events, peer federation
+  with `request_id` idempotent ack replay, concurrent `steer`/`cancel`, live
+  fan-out to other sockets attached to the same session, and a bounded prompt
+  queue (cap 8) drained sequentially.
+  Not yet: full snapshot events, REST prompt queue parity, peer federation
   (docs/SERVER_MODE.md S2/S3).
 - **Chat block operators** — Esc/timeline selection: `x` delete block(s), `J/K`
   move, `u/U` undo/redo, `Y` yank stable refs, `/ask --refs`, plus `v`/`V`

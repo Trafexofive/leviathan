@@ -19,6 +19,11 @@
 
 namespace leviathan::server {
 
+struct QueuedWsTurn {
+    std::string text;
+    std::string turn;
+};
+
 struct ServerConfig {
     std::string host = "0.0.0.0";
     int port = 8080;
@@ -62,6 +67,8 @@ class LeviathanServer {
         std::mutex wsMtx;
         uint64_t wsSeq = 0;
         std::deque<std::string> wsLog;
+        std::deque<QueuedWsTurn> wsQueue;   // bounded WS prompt queue
+        std::atomic<bool> wsRunning{false}; // a WS worker drains wsQueue
     };
 
     std::map<std::string, std::unique_ptr<AgentInstance>> agents_;
