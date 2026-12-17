@@ -243,6 +243,18 @@ void LeviathanServer::setupRoutes() {
             if (sessionInst && sessionInst->agent)
                 agent = sessionInst->agent.get();
         }
+        if (sessionInst) {
+            if (sessionInst->busy.exchange(true)) {
+                res.status = 429;
+                res.set_content("{\"error\":\"session busy\"}", "application/json");
+                return;
+            }
+        }
+        struct BusyReset {
+            std::shared_ptr<AgentInstance> inst;
+            bool active = false;
+            ~BusyReset() { if (active && inst) inst->busy.store(false); }
+        } busyReset{sessionInst, sessionInst != nullptr};
         if (!agent) {
             auto prov = providers::createProvider(provider, model);
             if (!prov) {
@@ -894,6 +906,12 @@ std::shared_ptr<LeviathanServer::AgentInstance> LeviathanServer::getInstance(con
 // ═══════════════════════════════════════════════════════════════════════
 
 void LeviathanServer::start() {
+    if (cfg_.apiKey.empty() && cfg_.host != "127.0.0.1" && cfg_.host != "localhost" &&
+        cfg_.host != "::1") {
+        std::cerr << "[LEVIATHAN] refusing non-loopback bind without API key\n";
+        running_ = false;
+        return;
+    }
     running_ = true;
     std::cout << "[LEVIATHAN] Server listening on " << cfg_.host << ":" << cfg_.port << "\n";
     svr_.listen(cfg_.host.c_str(), cfg_.port);

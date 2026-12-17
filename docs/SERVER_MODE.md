@@ -1,6 +1,18 @@
 # Server mode — multi-client / multi-node session runtime (S0 contract)
 
-- **Status:** design agreed 2026-12-16; S1 REST subset live 2026-12-17 (health/self/sessions CRUD/prompt/stream/cancel aliases, auth + token, folded serve) + minimal `/ws/v1` WebSocket endpoint live (hello/welcome, ping/pong, attach+since replay from bounded per-session event ring, detach, async prompt worker streaming ack/turn_started/token/turn_finished seq envelopes while the read loop handles concurrent steer [queueSteer] / cancel [requestStop], request_id idempotent ack replay, busy/delete guards). Multi-subscriber live fan-out landed (attach registers per-session subscriber; emit broadcasts seq-framed events to attached sockets, excluding origin duplicate). Bounded WS prompt queue (cap 8) drains sequentially per session; idempotent request_id ack replay; verified live prompt streaming, queue drain, fan-out, idempotent resend against a local fake OpenAI endpoint. Remaining: full snapshot events, REST prompt queue parity, peer federation.
+- **Status (2026-12-17):** S1 partial live. Implemented and manually verified:
+  `/ws/v1` (hello/welcome, ping/pong, attach+since replay from bounded ring,
+  detach, async prompt worker streaming ack/turn_started/token/turn_finished,
+  steer/cancel, bounded per-session queue cap 8, session-scoped request_id
+  idempotency, multi-subscriber fan-out, WsSink disconnect-safe sends) and
+  REST subset: `GET /health`, `GET /api/v1/self`, sessions CRUD,
+  `POST /api/v1/sessions/:id/prompt|stream|cancel`, legacy agents aliases,
+  OpenAI-compat `/v1/chat/completions`, auth token + non-loopback refusal.
+  **Not yet implemented (design only):** REST `/steer`, `/events?since=`,
+  async REST prompt `{accepted,turn_id,queued}`/`wait=true`, full snapshot
+  events, queue/seq fields in session listing, peer federation S2/S3.
+  Automated server/WS test suite still pending (manual fake-endpoint tests
+  only). See §REST truth table below.
 - **Scope:** `leviathan serve` (folded into the main binary), `src/server/`,
   `src/net/` (new), session runtime actor layer
 - **Not this:** peer resource brokering (S2), registry/discovery (S3) — designed
@@ -118,17 +130,18 @@ Kinds (minimum S1): `snapshot`, `token`, `action`, `result`, `status`,
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/health` | liveness (no auth): `{status, version, commit, uptime_s}` |
-| GET | `/api/v1/self` | capability manifest (`node`, `methods`, `providers`, `models`, `agents`, `tools`, `limits`, `version`) — prefixed now for S2 handshake |
-| GET | `/api/v1/sessions` | list sessions (id/name/turn state/queue/seq head) |
-| POST | `/api/v1/sessions` | create session `{name?, provider?, model?, manifest?, context_mode?}` → id |
-| GET | `/api/v1/sessions/:id` | metadata + queue + turn state |
-| DELETE | `/api/v1/sessions/:id` | delete/close (archive semantics same as CLI) |
-| POST | `/api/v1/sessions/:id/prompt` | submit turn `{text, request_id?, mode?, wait?}` — default returns `{accepted, turn_id, queued}`; `wait=true` blocks up to client timeout |
-| POST | `/api/v1/sessions/:id/steer` | `{turn?, text}` |
-| POST | `/api/v1/sessions/:id/cancel` | `{turn?}` |
-| GET | `/api/v1/sessions/:id/events?since=<seq>` | SSE replay+live (scripts/curl/REST clients) |
-| GET | `/api/v1/agents` (compat) | map onto sessions: create/list/delete |
+| GET | `/health` | **LIVE:** `{status, version}` only (no commit/uptime yet) |
+| GET | `/api/v1/self` | **LIVE (partial):** `node, version, uptime_s, methods, providers, limits, auth`; `models/agents/tools` not yet exposed |
+| GET | `/api/v1/sessions` | **LIVE (partial):** id/name/busy/provider/model; no turn/queue/seq fields yet |
+| POST | `/api/v1/sessions` | **LIVE:** `{name?, provider?, model?, temperature?, max_tokens?}` → id |
+| GET | `/api/v1/sessions/:id` | **LIVE:** id/name/busy/provider/model |
+| DELETE | `/api/v1/sessions/:id` | **LIVE:** 200 deleted; 404 missing; 409 busy |
+| POST | `/api/v1/sessions/:id/prompt` | **LIVE (sync):** `{prompt|text, session_id?}` → `{response}`; busy → 429 |
+| POST | `/api/v1/sessions/:id/stream` | **LIVE:** SSE token/done |
+| POST | `/api/v1/sessions/:id/cancel` | **LIVE:** requestStop → `{status:"cancelled"}` |
+| POST | `/api/v1/sessions/:id/steer` | **PLANNED (WS only today)** |
+| GET | `/api/v1/sessions/:id/events?since=` | **PLANNED (WS attach replay only today)** |
+| GET | `/api/v1/agents` (compat) | **LIVE:** session aliases (create/list/delete); busy delete returns 404 on legacy alias |
 | POST | `/v1/chat/completions` | OpenAI-compatible; `{model, messages, stream}` → stateless ephemeral session per request unless `X-Session-Id`/`session_name` given; provider chosen by factory (`model` → provider or explicit `X-Provider`); streaming SSE chunk shape; usage from real provider stats; no hardcoded `openai-default`/deepseek. |
 
 Existing legacy `/api/v1/agents/:id/prompt|stream` stays until clients move; the
