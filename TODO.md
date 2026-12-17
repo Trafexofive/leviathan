@@ -118,3 +118,13 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
 - [ ] **Custom git graph view** — the agent uses git; display a digestible,
       dynamic graph to the user (likely reuse the Workflows view/canvas if it
       becomes good enough; branches/commits/working tree/action activity).
+
+- [ ] **Sessions page yank session reference** (operator 2026-12-17 19:06):
+      yank current session ref/id directly from Sessions page (e.g. `y`) for
+      pasting into chat/commands; plus session refs usable in prompt/context.
+- [ ] **Agent loop audit remediation** — see docs/AGENT_RUNTIME_AUDIT.md:
+      P0s: SIGPIPE ignore, streamed finalResponseSeen_, sandbox normalization/
+      realpath/aliases/argv, workflow parallel_race detached UAF, server
+      shared_ptr/locking; P1s: waitForActions cancellation, retry reset wiping
+      protocol/idempotency, async action races, dedup scoping, stoi guards,
+      flush EOF. Add tests per finding.

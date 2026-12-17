@@ -124,7 +124,7 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
             addHelp(reg, "THIS VIEW", "d", "Archive", "d then d again: move module to .trash");
             break;
         case DashboardSection::Settings:
-            addHelp(reg, "THIS VIEW", "j/k", "Sections", "walk LOOK/CHAT/CONTEXT/MODEL/STYLE/KEYS/...");
+            addHelp(reg, "THIS VIEW", "j/k", "Sections", "walk LOOK/CHAT/CONTEXT/MODEL/SESSION/OVERLAYS/VOICE/STYLE/KEYS/DEV/ACTIONS");
             addHelp(reg, "THIS VIEW", "l/Enter", "Enter rows", "move into the value list");
             addHelp(reg, "THIS VIEW", "h", "Back", "return to the section list");
             addHelp(reg, "THIS VIEW", "/", "Search", "filter settings");

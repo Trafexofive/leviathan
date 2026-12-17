@@ -171,7 +171,7 @@ refs including selected blocks.
 
 | Key | Action |
 |---|---|
-| `j/k` | Move sections (`LOOK CHAT CONTEXT MODEL SESSION OVERLAYS STYLE KEYS DEV ACTIONS`) |
+| `j/k` | Move sections (`LOOK CHAT CONTEXT MODEL SESSION OVERLAYS VOICE STYLE KEYS DEV ACTIONS`) |
 | `l/Enter` | Enter value rows |
 | `h` | Back to section list |
 | `Enter` / `Space` | Toggle bool / advance enum / open path edit |

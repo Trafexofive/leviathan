@@ -22,6 +22,7 @@
 #include "src/ui/chat/composer_extras.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/model/ui_prefs.hpp"
+#include "src/ui/model/settings_page_model.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 
 namespace leviathan::ui::scenes {
@@ -2942,6 +2943,36 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             }
         }
         if (result.settingsCommand) {
+            std::string want = result.settingsArg;
+            // trim + uppercase
+            while (!want.empty() && std::isspace(static_cast<unsigned char>(want.front())))
+                want.erase(want.begin());
+            while (!want.empty() && std::isspace(static_cast<unsigned char>(want.back())))
+                want.pop_back();
+            for (char& c : want)
+                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            if (!want.empty()) {
+                // Rebuild the page so section_cursor_ starts at LOOK, then walk
+                // to the requested section (SettingsPage owns its cursor).
+                model_->settingsPage = inkcell::widgets::SettingsPage();
+                model::initSettingsPage(model_->settingsPage, *model_);
+                model_->settingsPageReady = true;
+                static const char* kOrder[] = {"LOOK", "CHAT", "CONTEXT", "MODEL",
+                                               "SESSION", "OVERLAYS", "VOICE", "STYLE",
+                                               "KEYS", "DEV", "ACTIONS"};
+                int idx = -1;
+                for (int i = 0; i < static_cast<int>(sizeof(kOrder) / sizeof(kOrder[0])); ++i)
+                    if (want == kOrder[i]) { idx = i; break; }
+                if (idx < 0) {
+                    noticeLines("settings", {std::string("unknown section: ") + want,
+                                             "sections: LOOK CHAT CONTEXT MODEL SESSION OVERLAYS VOICE STYLE KEYS DEV ACTIONS"});
+                } else {
+                    for (int i = 0; i < idx; ++i) {
+                        inkcell::KeyEvent ev(inkcell::KeyCode::Character, 'j');
+                        model_->settingsPage.on_key(ev);
+                    }
+                }
+            }
             model_->dashboard.select(model::DashboardSection::Settings);
             model_->requestRoute(PendingRoute::Main);
         }
@@ -3219,7 +3250,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 addArg(v, std::string("field ") + v, "field");
         } else if (cmd == "/settings") {
             for (const char* s : {"LOOK", "CHAT", "CONTEXT", "MODEL", "SESSION", "OVERLAYS",
-                                  "STYLE", "KEYS", "DEV", "ACTIONS"})
+                                  "VOICE", "STYLE", "KEYS", "DEV", "ACTIONS"})
                 addArg(s, std::string("open ") + s + " section", "section");
         } else if (cmd == "/session" || cmd == "/copy" || cmd == "/export" ||
                    cmd == "/summarize" || cmd == "/ask") {
