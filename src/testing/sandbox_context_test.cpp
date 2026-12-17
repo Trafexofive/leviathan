@@ -156,6 +156,32 @@ void test_fs_read_inside_workspace_allowed() {
     PASS();
 }
 
+void test_sandbox_aliases_relative_argv_symlink() {
+    TEST("sandbox: relative traversal, aliases, argv, shell meta, symlink");
+    sandbox::SandboxPolicy p = sandbox::makeHarnessSandbox(g_workspace.string());
+    CHECK(!p.validate("fs_read", R"({"path":"../../etc/passwd"})").empty(),
+          "relative traversal must be rejected");
+    CHECK(!p.validate("cat", R"({"path":"/etc/passwd"})").empty(),
+          "fs_read alias must be sandboxed");
+    CHECK(!p.validate("simple_fs_write", (std::string(R"({"path":")") +
+                  (g_outside / "x.txt").string() + R"("})")).empty(),
+          "simple_fs_write alias must be sandboxed");
+    CHECK(!p.validate("exec", R"({"argv":["/bin/sh","-c","id"]})").empty(),
+          "exec argv program must be whitelist-checked");
+    CHECK(!p.validate("exec", R"({"command":"ls; rm -rf /"})").empty(),
+          "shell metacharacters rejected under whitelist");
+    std::error_code ec;
+    fs::create_symlink(g_outside / "escape.txt", g_workspace / "link", ec);
+    if (!ec) {
+        CHECK(!p.validate("read", R"({"path":"link"})").empty(),
+              "symlink inside workspace escaping outside must be rejected");
+    }
+    CHECK(p.validate("read", (std::string(R"({"path":")") +
+                  (g_workspace / "ok.txt").string() + R"("})")).empty(),
+          "canonical in-workspace read via alias still allowed");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -176,6 +202,7 @@ int main() {
     test_SB07_context_pin_inside_workspace_allowed();
     test_SB07_context_unpin_not_blocked();
     test_fs_read_inside_workspace_allowed();
+    test_sandbox_aliases_relative_argv_symlink();
 
     fs::remove_all(g_tmpDir);
 

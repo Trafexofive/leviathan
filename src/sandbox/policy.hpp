@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -37,9 +38,10 @@ struct SandboxPolicy {
 
     // ── Validate a tool call before execution ────────────────────────
     // Returns "" if allowed, or an error message string if blocked.
-    std::string validate(const std::string& toolName, const std::string& paramsJson) const {
+    std::string validate(const std::string& rawToolName, const std::string& paramsJson) const {
         if (!enabled)
             return "";
+        const std::string toolName = canonicalToolName(rawToolName);
 
         if (toolName == "exec") {
             if (allowedCommands.empty()) {
@@ -47,7 +49,22 @@ struct SandboxPolicy {
             }
             if (!commandAllowedAll()) {
                 std::string cmd = extractCommand(paramsJson);
+                std::string argv0 = extractArgvProgram(paramsJson);
+                if (cmd.empty() && argv0.empty()) {
+                    return "sandbox: exec requires command or argv under whitelist";
+                }
+                if (!argv0.empty()) {
+                    std::string prog = programName(argv0);
+                    if (!isCommandAllowed(prog, argv0)) {
+                        return "sandbox: exec argv '" + prog + "' not in whitelist";
+                    }
+                }
                 if (!cmd.empty()) {
+                    // Reject shell chaining/substitution when a whitelist is active:
+                    // otherwise `ls; rm -rf x` passes because ls is whitelisted.
+                    if (containsShellMeta(cmd)) {
+                        return "sandbox: exec shell metacharacters not allowed under whitelist";
+                    }
                     std::string prog = programName(cmd);
                     if (!isCommandAllowed(prog, cmd)) {
                         return "sandbox: exec '" + prog + "' not in whitelist";
@@ -114,9 +131,10 @@ struct SandboxPolicy {
 
     // Rewrite guest bind paths → host paths in tool params JSON (process mode).
     // Docker/chroot already present the guest path natively via mounts.
-    std::string rewritePath(const std::string& toolName, const std::string& paramsJson) const {
+    std::string rewritePath(const std::string& rawToolName, const std::string& paramsJson) const {
         if (!enabled || binds.empty())
             return paramsJson;
+        const std::string toolName = canonicalToolName(rawToolName);
 
         if (toolName != "fs_read" && toolName != "fs_write" && toolName != "list" &&
             toolName != "grep" && toolName != "context_pin" && toolName != "context_peek" &&
@@ -238,20 +256,19 @@ struct SandboxPolicy {
     }
 
     bool isUnderReadOnlyBind(const std::string& path) const {
-        fs::path cand = fs::path(path).lexically_normal();
+        auto forms = pathForms(path);
         // Also check resolved host form
-        fs::path hostForm = fs::path(resolveToHost(path)).lexically_normal();
+        forms.push_back(canonicalOrLexical(fs::path(resolveToHost(path))));
 
         for (const auto& b : binds) {
             if (!b.readOnly)
                 continue;
-            if (!b.guest.empty() && pathEqualsOrUnder(cand, fs::path(b.guest).lexically_normal()))
-                return true;
-            if (!b.host.empty() &&
-                pathEqualsOrUnder(hostForm, fs::path(b.host).lexically_normal()))
-                return true;
-            if (!b.host.empty() && pathEqualsOrUnder(cand, fs::path(b.host).lexically_normal()))
-                return true;
+            fs::path g = canonicalOrLexical(fs::path(b.guest));
+            fs::path h = canonicalOrLexical(fs::path(b.host));
+            for (const auto& cand : forms) {
+                if (!b.guest.empty() && pathEqualsOrUnder(cand, g)) return true;
+                if (!b.host.empty() && pathEqualsOrUnder(cand, h)) return true;
+            }
         }
         return false;
     }
@@ -260,22 +277,52 @@ struct SandboxPolicy {
         if (path.empty())
             return true;
 
-        // Relative paths stay within CWD/workspace by convention.
-        if (path[0] != '/')
-            return true;
-
-        fs::path cand = fs::path(path).lexically_normal();
-        fs::path hostForm = fs::path(resolveToHost(path)).lexically_normal();
+        // Resolve relative paths and symlinks before checking roots: lexical
+        // '..' or a workspace symlink to /etc must not escape the capability.
+        std::vector<fs::path> candidates = pathForms(path);
+        candidates.push_back(canonicalOrLexical(fs::path(resolveToHost(path))));
 
         auto roots = collectRoots();
         for (const auto& rootStr : roots) {
             if (rootStr.empty())
                 continue;
-            fs::path root = fs::path(rootStr).lexically_normal();
-            if (pathEqualsOrUnder(cand, root) || pathEqualsOrUnder(hostForm, root))
-                return true;
+            fs::path root = canonicalOrLexical(fs::path(rootStr));
+            for (const auto& cand : candidates) {
+                if (pathEqualsOrUnder(cand, root))
+                    return true;
+            }
         }
         return false;
+    }
+
+    static fs::path canonicalOrLexical(const fs::path& p) {
+        if (p.empty()) return p;
+        std::error_code ec;
+        fs::path c = fs::weakly_canonical(p, ec);
+        if (!ec && !c.empty()) return c;
+        return p.lexically_normal();
+    }
+
+    // Candidate forms for a path: lexical, canonical, relative resolved against
+    // cwd and workspace. All must be considered so relative escapes and
+    // symlinks cannot pass by matching only one representation.
+    std::vector<fs::path> pathForms(const std::string& path) const {
+        std::vector<fs::path> out;
+        auto add = [&](const fs::path& p) {
+            if (p.empty()) return;
+            // Canonical only: a lexical workspace/link must not pass when the
+            // symlink resolves outside the workspace.
+            out.push_back(canonicalOrLexical(fs::absolute(p)));
+        };
+        fs::path p(path);
+        if (p.is_relative()) {
+            std::error_code ec;
+            add(fs::current_path(ec) / p);
+            if (!workspace.empty()) add(fs::path(workspace) / p);
+        } else {
+            add(p);
+        }
+        return out;
     }
 
     std::vector<std::string> collectRoots() const {
@@ -325,6 +372,30 @@ struct SandboxPolicy {
                 return false;
         }
         return true;
+    }
+
+    static std::string canonicalToolName(const std::string& name) {
+        static const std::map<std::string, std::string> kAliases = {
+            {"execute", "exec"}, {"cmd", "exec"}, {"run", "exec"},
+            {"search", "grep"}, {"find", "grep"}, {"read", "fs_read"},
+            {"cat", "fs_read"}, {"write", "fs_write"}, {"save", "fs_write"},
+            {"simple_fs_write", "fs_write"}, {"simple_fs_read", "fs_read"},
+            {"fetch", "web_fetch"}, {"curl", "web_fetch"}, {"http", "web_fetch"},
+            {"pin", "context_pin"}, {"peek", "context_peek"},
+            {"unpin", "context_unpin"}, {"squeeze", "squeezer"},
+            {"signatures", "squeezer"}, {"fmap", "squeezer"}, {"dirtree", "tree"},
+        };
+        auto it = kAliases.find(name);
+        return it == kAliases.end() ? name : it->second;
+    }
+
+    static bool containsShellMeta(const std::string& cmd) {
+        // Conservative: block command chaining/substitution/redirection under a
+        // whitelist. Single quoted/dequoted args with spaces are fine.
+        return cmd.find(';') != std::string::npos || cmd.find('|') != std::string::npos ||
+               cmd.find('&') != std::string::npos || cmd.find('`') != std::string::npos ||
+               cmd.find("$(") != std::string::npos || cmd.find('\n') != std::string::npos ||
+               cmd.find('>') != std::string::npos || cmd.find('<') != std::string::npos;
     }
 
     static std::string jsonStringField(const std::string& json, const std::string& field) {
@@ -412,6 +483,26 @@ struct SandboxPolicy {
         if (!cmd.empty())
             return cmd;
         return jsonStringField(json, "cmd");
+    }
+
+    static std::string extractArgvProgram(const std::string& json) {
+        auto pos = json.find("\"argv\"");
+        if (pos == std::string::npos) return "";
+        auto lb = json.find('[', pos);
+        if (lb == std::string::npos) return "";
+        auto q = json.find('"', lb);
+        if (q == std::string::npos) return "";
+        ++q;
+        std::string out;
+        bool esc = false;
+        for (size_t i = q; i < json.size(); ++i) {
+            char c = json[i];
+            if (esc) { out.push_back(c); esc = false; }
+            else if (c == '\\') esc = true;
+            else if (c == '"') break;
+            else out.push_back(c);
+        }
+        return out;
     }
 
     static std::string programName(const std::string& cmd) {
