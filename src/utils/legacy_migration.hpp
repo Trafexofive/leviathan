@@ -71,7 +71,13 @@ inline void migrateLegacyEnv() {
         if (cur && cur[0]) continue;
         std::string old = std::string("CORTEX_") + (kNames[i] + 10);  // skip "LEVIATHAN_"
         const char* v = std::getenv(old.c_str());
-        if (v && v[0]) setenv(kNames[i], v, 0);
+        if (v && v[0]) {
+            // The pre-release repo (`agent-lib-cpp`) is dead; never let a
+            // stale CORTEX_HOME point the active binary at its old manifests.
+            const std::string s(v);
+            if (s.find("agent-lib-cpp") != std::string::npos) continue;
+            setenv(kNames[i], v, 0);
+        }
     }
 }
 

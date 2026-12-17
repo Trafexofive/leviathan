@@ -1,7 +1,7 @@
 kind: Agent
 name: default
 version: "3.0"
-summary: Primary general agent — free-tier primary, full tool surface, scout/worker sub-agents
+summary: Primary general agent — SubQ Savant 4M primary, full tool surface, scout/worker sub-agents
 category: agent
 tags: [agent, launchable, prod]
 
@@ -59,6 +59,8 @@ import:
 runtime:
   # Seatbelt — 1800 was a silent compute furnace in the footer (i 1/1800).
   max_iterations: 100
+  # Money cap in USD; 0 = unlimited. Configurable live via --max-cost / config / Settings.
+  max_cost_usd: 0
   mode: normal
   # Free-tier fallback may thought-close; promote salvages a final answer.
   completion_policy: promote

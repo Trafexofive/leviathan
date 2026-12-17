@@ -1,11 +1,11 @@
 kind: Agent
-name: coder
+name: generalist
 version: "1.0.0"
-summary: Design-owner daily driver — architecture, taste, intent; delegates implementation to coder-worker.
+summary: Generalist daily driver — full-surface worker for mixed research, coding, and ops tasks.
 description: |
-  Parent coding module. Holds design/architecture inclinations and product judgment.
-  Does not thrash the tree: implementation writes go through coder-worker.
-  Sensors/gates live under the worker; you brief, constrain, accept or reject.
+  General-purpose lab agent for broad tasks where specialization is not needed.
+  Uses the full tool surface; promote/trim into a dedicated agent when a task
+  pattern stabilizes (coding → coder, TUI QA → qa/tui-operator).
 category: agent
 tags: [agent, launchable, prod, coding, design, architecture, daily-driver]
 

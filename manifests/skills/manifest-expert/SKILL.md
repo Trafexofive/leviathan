@@ -1,7 +1,7 @@
 ---
 name: manifest-expert
 description: >
-  Full-stack Manifest Expert for Leviathan-Prime LEVIATHAN / agent-lib-cpp: YAML manifests
+  Full-stack Manifest Expert for LEVIATHAN: YAML manifests
   (Agent/Tool/Feed/Relic/Workflow), portable modules, sandbox, compaction, import
   graph — PLUS meta-prompt / harness engineering (prompt assembly stack, CANON
   protocol, harness tiers, persona vs system vs import.files, prompt_building,
@@ -33,7 +33,7 @@ If you only write `agent.yml` and dump a chatbot persona into `persona.agent`,
 you shipped a demo. If you only tune the harness and ignore imports/sandbox,
 you shipped a fragile specialist. **Do both.**
 
-**Repo:** `/home/mlamkadm/repos/active/agent-lib-cpp`  
+**Repo:** `/home/mlamkadm/repos/active/substrate/projects/leviathan`  
 **Skill source of truth:** `manifests/skills/manifest-expert/SKILL.md`  
 **Promote to:** `.pi/skills/manifest-expert/` · `~/.pi/agent/skills/manifest-expert/`
 

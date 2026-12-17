@@ -31,7 +31,7 @@ not random examples.
 | Install | `PREFIX` default `$HOME/.local` |
 | License | MIT |
 | Origin | Extracted from `sbtui`; treat `sbtui` as historical alias |
-| Leviathan consumer | `~/repos/active/agent-lib-cpp` via `INKCELL_ROOT ?= ../inkcell` |
+| Leviathan consumer | `~/repos/active/substrate/projects/leviathan` via `INKCELL_ROOT ?= ../inkcell` |
 | Canon docs | `LLM_DOCS.md` (agent), `README.md`, `docs/ARCHITECTURE.md`, `docs/COOKBOOK.md` |
 
 ---
@@ -59,7 +59,7 @@ terminal bytes
 4. **Header-heavy library.** Almost everything is headers; `src/` is `key.cpp` + `terminal_posix.cpp`.
 5. **Snapshot-first examples.** Defaults must not hang CI; `--live` is opt-in.
 6. **Leviathan chrome stays in Leviathan.** Reusable TUI chrome for LEVIATHAN lives in
-   `agent-lib-cpp/src/ui/{assets,components,layout,theme,gfx}` — do **not** upstream
+   `projects/leviathan/src/ui/{assets,components,layout,theme,gfx}` — do **not** upstream
    Leviathan-specific hub/palette/field-raster into inkcell unless generalized twice.
 
 ---
@@ -103,7 +103,7 @@ inkcell/
 | Key decode bugs | `src/key.cpp` + `tests/test_input.cpp` |
 | Diff renderer / SGR | `renderer.hpp`, `ansi.hpp`, `style.hpp` |
 | Snapshots | `scripts/export-previews.sh`, `make diff` / `approve` |
-| Leviathan integration | `agent-lib-cpp` only — link `libinkcell.a` |
+| Leviathan integration | `leviathan` only — link `libinkcell.a` |
 
 ---
 
@@ -180,7 +180,7 @@ Metadata only (title, category, description, default_key, tags). Not the executo
 - **TweenFloat / animation**: frame-driven interpolation helpers.
 - **CellShader**: `apply_shader(Surface, Rect, fn, frame, time)` — per-cell transform.
   This is inkcell’s shader. Leviathan LEVIATHAN also has a separate **field-raster** half-block
-  system under `agent-lib-cpp/src/ui/gfx/` — do not confuse the two.
+  system under `projects/leviathan/src/ui/gfx/` — do not confuse the two.
 
 ### Canvas package
 Document/controller/renderer for pan-zoom infinite surfaces (`examples/infinite_canvas_demo`).
@@ -211,7 +211,7 @@ make clean
 ### Leviathan rebuild after inkcell header changes
 ```bash
 cd ~/repos/active/inkcell && make lib
-cd ~/repos/active/agent-lib-cpp
+cd ~/repos/active/substrate/projects/leviathan
 # Makefile header deps are weak — force:
 rm -f leviathan build/main.o build/testing/*.o
 make leviathan test-chat-scene
@@ -319,7 +319,7 @@ Shared abstraction needs **two real call sites** + tests before entering core.
 - Profile before cleverness; prefer less put/fill churn
 
 ### E. Leviathan feature that needs a primitive
-1. Implement Leviathan-local first (`agent-lib-cpp/src/ui/...`)
+1. Implement Leviathan-local first (`projects/leviathan/src/ui/...`)
 2. If truly generic (second consumer), extract to inkcell with tests + example
 3. Bump inkcell, rebuild Leviathan against new lib
 
@@ -363,7 +363,7 @@ Inkcell commits Leviathan depends on recently:
 | Belongs in core? | only if domain-free and second use exists |
 | Visual change? | snapshots/diff/approve |
 | Ctrl-J broken? | `src/key.cpp` first |
-| Leviathan-only chrome? | stay in `agent-lib-cpp/src/ui` |
+| Leviathan-only chrome? | stay in `projects/leviathan/src/ui` |
 
 ---
 

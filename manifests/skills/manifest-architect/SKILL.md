@@ -25,7 +25,7 @@ an annotated skeleton and a clean handoff.
 | `manifest-schemas` | Exact keys when filling skeletons |
 | `harness-tuner` | Protocol compliance after PE exists |
 
-**Repo:** `/home/mlamkadm/repos/active/agent-lib-cpp`  
+**Repo:** `/home/mlamkadm/repos/active/substrate/projects/leviathan`  
 **Source of truth:** `manifests/skills/manifest-architect/SKILL.md`
 
 ---

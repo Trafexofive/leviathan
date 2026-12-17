@@ -1,7 +1,7 @@
 ---
 name: manifest-schemas
 description: >
-  Leviathan-Prime LEVIATHAN / agent-lib-cpp manifest schema encyclopedia. Activate when
+  LEVIATHAN manifest schema encyclopedia. Activate when
   you need exact YAML keys, kind shapes, import resolution rules, module tree
   layout, builtin catalogs, or field→runtime maps for Agent, Tool, Feed, Relic,
   or Workflow manifests. Triggers: "manifest schema", "agent.yml keys",
@@ -18,7 +18,7 @@ description: >
 `manifest-expert`. Protocol law → `docs/protocol/CANON.md`. Compliance grind →
 `harness-tuner`.
 
-**Repo:** `/home/mlamkadm/repos/active/agent-lib-cpp`  
+**Repo:** `/home/mlamkadm/repos/active/substrate/projects/leviathan`  
 **Docs index:** `docs/manifests/`  
 **Loader:** `src/core/manifest_loader.hpp` · **types:** `src/core/types.hpp`
 

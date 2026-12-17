@@ -434,6 +434,44 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             m.footerDensity = s == "Compact" ? 1 : s == "Expanded" ? 2 : 0;
             save(v);
         });
+    p.add_enum("CHAT", "chat.pad_x", "Horizontal Padding",
+               {"None", "Tight", "Cozy", "Roomy", "Wide"}, [] {
+                   static const char* names[] = {"None", "Tight", "Cozy", "Roomy", "Wide"};
+                   int i = std::max(0, std::min(4, uiPrefShadow().chatPadX));
+                   return std::string(names[i]);
+               }())
+        .desc("Chat content padding left/right (field stays full-bleed; 0..4 cells)")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            int val = s == "Tight" ? 1 : s == "Cozy" ? 2 : s == "Roomy" ? 3
+                      : s == "Wide" ? 4 : 0;
+            uiPrefShadow().chatPadX = val;
+            persistUiPrefs();
+        });
+    p.add_enum("CHAT", "chat.pad_y", "Vertical Padding",
+               {"None", "Tight", "Cozy", "Roomy"}, [] {
+                   static const char* names[] = {"None", "Tight", "Cozy", "Roomy"};
+                   int i = std::max(0, std::min(3, uiPrefShadow().chatPadY));
+                   return std::string(names[i]);
+               }())
+        .desc("Chat content padding top/bottom (field stays full-bleed; 0..3 cells)")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            int val = s == "Tight" ? 1 : s == "Cozy" ? 2 : s == "Roomy" ? 3 : 0;
+            uiPrefShadow().chatPadY = val;
+            persistUiPrefs();
+        });
+    p.add_enum("CHAT", "chat.prompt_history_scope", "Prompt History",
+               {"Per-CWD", "Global"},
+               uiPrefShadow().promptHistoryScope == 1 ? std::string("Global")
+                                                      : std::string("Per-CWD"))
+        .desc("Prompt history persistence: per working directory (default) or global")
+        .on_change([](const inkcell::YamlValue& v) {
+            const int scope = v.as_string() == "Global" ? 1 : 0;
+            uiPrefShadow().promptHistoryScope = scope;
+            chat::setPromptHistoryScope(scope);
+            persistUiPrefs();
+        });
     p.add_bool("CHAT", "chat.live_follow", "Live Follow", m.autoFollowLive)
         .bind(&m.autoFollowLive)
         .desc("Stick to the streaming tail while a turn is live")
@@ -488,6 +526,50 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                           " / cap " + std::to_string(ShellModel::kRootRowCap);
                })
         .desc("Rows kept in the live transcript view (oldest trimmed first)");
+
+    // Live module toggles (modularity: operator can flip runtime modules
+    // without editing the manifest; manifest/config remains persistence SoT).
+    p.add_bool("CONTEXT", "ctx.trim_enabled", "Trim Enabled",
+               m.rootAgent ? m.rootAgent->config().trim.enabled : false)
+        .desc("Live toggle: tail window trim module on the running agent")
+        .on_change([&m](const inkcell::YamlValue& v) {
+            if (m.rootAgent) m.rootAgent->setTrimEnabled(v.as_bool());
+        });
+    p.add_bool("CONTEXT", "ctx.trim_filter", "Trim Filter",
+               m.rootAgent ? m.rootAgent->config().trim.filterEnabled : false)
+        .desc("Live toggle: rule-filter trim (drops thoughts/old actions before tail)")
+        .on_change([&m](const inkcell::YamlValue& v) {
+            if (m.rootAgent) m.rootAgent->setTrimFilterEnabled(v.as_bool());
+        });
+    p.add_enum("CONTEXT", "ctx.trim_tail", "Trim Tail Cap",
+               {"200", "500", "750", "1000", "1700", "2400", "4000"}, [&m]() {
+                   const int cap = m.rootAgent ? m.rootAgent->config().trim.tailCap : 1700;
+                   for (int v : {200, 500, 750, 1000, 1700, 2400, 4000})
+                       if (cap == v) return std::to_string(v);
+                   return std::string("1700");
+               }())
+        .desc("Live toggle: tail lines kept by trim (agent.yml trim.tail.cap)")
+        .on_change([&m](const inkcell::YamlValue& v) {
+            if (!m.rootAgent) return;
+            try { m.rootAgent->setTrimTailCap(std::stoi(v.as_string())); } catch (...) {}
+        });
+    p.add_bool("CONTEXT", "ctx.compaction_enabled", "Compaction Enabled",
+               m.rootAgent ? m.rootAgent->config().compaction.enabled : false)
+        .desc("Live toggle: compaction module on the running agent")
+        .on_change([&m](const inkcell::YamlValue& v) {
+            if (m.rootAgent) m.rootAgent->setCompactionEnabled(v.as_bool());
+        });
+    p.add_enum("CONTEXT", "ctx.compaction_profile", "Compaction Profile",
+               {"none", "archive_first", "light", "balanced", "aggressive"}, [&m]() {
+                   if (!m.rootAgent) return std::string("none");
+                   const auto& c = m.rootAgent->config().compaction;
+                   if (!c.enabled) return std::string("none");
+                   return c.profile.empty() ? std::string("archive_first") : c.profile;
+               }())
+        .desc("Live toggle: compaction profile (none disables compaction)")
+        .on_change([&m](const inkcell::YamlValue& v) {
+            if (m.rootAgent) m.rootAgent->setCompactionProfile(v.as_string());
+        });
 
     // ══════════════════════════════════════════════════════════ MODEL ══
     // Config-file tier (~/.config/leviathan/config). Precedence
@@ -590,6 +672,43 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             .desc("Metered spend this session against the money cap");
     }
 
+    // Live model-generation knobs (agent setters; manifest/config owns
+    // durable values — same as /thinking /max-tokens /temperature).
+    p.add_enum("MODEL", "model.thinking", "Thinking Level",
+               {"off", "minimal", "low", "medium", "high"}, [&m]() {
+                   if (!m.rootAgent || m.rootAgent->config().thinkingLevel.empty())
+                       return std::string("off");
+                   return m.rootAgent->config().thinkingLevel;
+               }())
+        .desc("Live reasoning-budget hint (agent.yml thinking_level; off = none)")
+        .on_change([&m](const inkcell::YamlValue& v) {
+            if (m.rootAgent) m.rootAgent->setThinkingLevel(v.as_string());
+        });
+    p.add_enum("MODEL", "model.max_tokens", "Max Output Tokens",
+               {"provider default", "4096", "8192", "16384", "32768", "65536", "131072"},
+               [&m]() {
+                   if (!m.rootAgent || m.rootAgent->config().maxTokens <= 0)
+                       return std::string("provider default");
+                   return std::to_string(m.rootAgent->config().maxTokens);
+               }())
+        .desc("Live max_tokens override (provider default = 0)")
+        .on_change([&m](const inkcell::YamlValue& v) {
+            if (!m.rootAgent) return;
+            if (v.as_string() == "provider default") { m.rootAgent->setMaxTokens(0); return; }
+            try { m.rootAgent->setMaxTokens(std::stoi(v.as_string())); } catch (...) {}
+        });
+    p.add_enum("MODEL", "model.temperature", "Temperature",
+               {"0.0", "0.2", "0.4", "0.6", "0.7", "0.8", "1.0", "1.2"}, [&m]() {
+                   if (!m.rootAgent) return std::string("0.7");
+                   char b[16];
+                   std::snprintf(b, sizeof(b), "%.1f", m.rootAgent->config().temperature);
+                   return std::string(b);
+               }())
+        .desc("Live sampling temperature (SubQ Savant enforces 1.0 upstream)")
+        .on_change([&m](const inkcell::YamlValue& v) {
+            if (!m.rootAgent) return;
+            try { m.rootAgent->setTemperature(std::stod(v.as_string())); } catch (...) {}
+        });
     // ════════════════════════════════════════════════════════ SESSION ══
     p.add_path("SESSION", "session.cwd", "Working Directory", m.sessionCwd)
         .bind(&m.sessionCwd)

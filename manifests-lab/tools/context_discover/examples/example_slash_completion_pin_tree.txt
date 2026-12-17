@@ -2,7 +2,7 @@
 # cmd: python3 tools/discovery/subq_discover.py --task "fix slash completion arg parsing" --path . --offline --format tree
 
 PIN TREE — fix slash completion arg parsing
-root: /home/mlamkadm/repos/active/agent-lib-cpp | mode: offline | model: heuristic-v1
+root: /home/mlamkadm/repos/active/substrate/projects/leviathan | mode: offline | model: heuristic-v1
 selected 20 / 80 evaluated (870 scanned) | ~90,760 tokens | 363,012 bytes | budget: unlimited
 
 |-- src/

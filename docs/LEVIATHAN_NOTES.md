@@ -642,3 +642,36 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   attached client received all 6 fan-out events; idempotent request_id resend
   returned same turn_id without rerun; detach + delete clean.
 - Remaining server: snapshot events, REST prompt queue parity, peer federation.
+
+## 2026-12-17 09:50 UTC — operator "reread prompts" follow-up: padding/history scope/naming/plans
+- Chat customization: added CHAT settings Horizontal Padding (None/Tight/Cozy/
+  Roomy/Wide = 0..4 cells) + Vertical Padding (0..3); applied via
+  chat::chatContentFrame around transcript/prompt/footer/menu while field stays
+  full-bleed; persisted ui.json chat_pad_x/y. Verified isolated padded chat.
+- Prompt history configurable: Settings CHAT → Prompt History Per-CWD/Global;
+  prompt_history.hpp scope flag + global.txt path; persisted
+  prompt_history_scope; default per-CWD unchanged; recursive documented only in
+  docs/PROMPT_HISTORY.md.
+- Money cap: documented runtime.max_cost_usd in agent schema + added explicit
+  runtime.max_cost_usd: 0 to default agent (loader/config/Settings/CLI already
+  bound; verified dry-run).
+- Old naming cleanup: moved stale mk3_tui_app.hpp/cortex_theme.hpp/
+  include/cortex/cortex-mk3.h to docs/_archive/legacy_naming; scrubbed
+  cortex-mk3/CORTEX MK3 from active docs (excluded archive/decisions/notes);
+  only legacy_migration.hpp keeps compat refs.
+- Plans restored as docs: IDLE_SCREEN_PLAN.md (plan only per operator),
+  HOME_OVERHAUL_PLAN.md; docs/PROMPT_HISTORY.md added.
+- test-ui-model/test-chat-scene/test-footer pass; binary installed.
+
+## 2026-12-17 10:15 UTC — prompt reread: modules in Settings + manifest cleanup
+- Settings volume/modularity: CONTEXT now exposes live Trim Enabled / Trim Filter /
+  Trim Tail Cap / Compaction Enabled / Compaction Profile toggles (Agent setters);
+  MODEL exposes live Thinking Level / Max Output Tokens / Temperature. Persistence
+  remains agent.yml/config; rows note live semantics.
+- Manifest hygiene: fixed duplicate `generalist` manifest (was name: coder /
+  coder description); default summary updated to SubQ Savant primary; stale
+  agent-lib-cpp paths scrubbed from manifests/skills + context_discover example.
+- Legacy env hardening: migrateLegacyEnv ignores stale CORTEX_HOME values
+  pointing at dead agent-lib-cpp repo; clean/stale env dry-runs resolve active
+  project harness. All agent manifests dry-run clean.
+- Installed; tests pass.
