@@ -1,7 +1,15 @@
 # LEVIATHAN
 
-**A C++17, inkcell-native agent harness built for SubQ Savant's 4M-token context
-window, with SubQ Snap as the pin-set decision layer.**
+**A context-first agent harness for long-running coding work — C++17, inkcell-native,
+built for SubQ Savant's 4M-token context window with SubQ Snap as the pin-set decision layer.**
+
+LEVIATHAN is a C++17 agent runtime and terminal interface built around a simple
+goal: give an agent enough durable context to do real work. It keeps tool
+results, sub-agent work, session history and operator-visible reasoning inside a
+controlled protocol loop instead of relying on a chat wrapper. The provider
+layer is replaceable, agents/tools/workflows are loaded from YAML manifests,
+and runtime behavior is configurable per agent — useful today and more capable
+as model context windows grow.
 
 LEVIATHAN keeps a whole repository, a full agent session lifetime, or a document
 corpus in view instead of designing around eviction: the default agent runs
@@ -14,7 +22,40 @@ deterministically when Snap is unavailable.
 Built as **LEVIATHAN** — the author's C++17 inkcell-native agent harness
 (continued from the earlier `agent-lib-cpp` codebase), carrying the runtime
 source plus the competition entry package (docs, offline evals, demo scripts,
-submission checklist).
+submission checklist). A public hackathon is a proof context for the harness,
+not its architecture or identity.
+
+## What it provides
+
+- **Contained agent loop** — structured XML protocol, runtime-owned tool
+  results (model cannot forge `<result>`), explicit turn completion, bounded
+  iteration, retry/completion policies, live steering and cooperative cancel.
+- **Multi-provider support** — OpenAI-compatible backends, SubQ Savant/Snap,
+  local models and hosted providers through a shared `ILlmProvider` interface
+  and provider factory.
+- **Tools and sub-agents** — shell/filesystem/search/context tools, feeds,
+  delegated manifests, async partial tool-result streaming, sandbox policy.
+- **Manifest-driven configuration** — providers, models, prompts, tools,
+  sub-agents, workflows, limits, money cap, sandbox and context behavior in YAML
+  with multi-root PROD/lab discovery, package import/export/archive and a
+  structured agent-config editor.
+- **Configurable context policy** — trim/compaction toggles, profiles,
+  triggers/cooldowns, pin/unpin/peek, archive-first elision, ctx:// refs; or a
+  contextmax profile that disables both for uncompacted 4M-token sessions.
+- **Persistent sessions** — resumable sessions, fork lineage (`forked_from`),
+  nested sub-agent tree, per-CWD or global prompt history, ui_prefs, exports.
+- **Terminal interface** — full-bleed inkcell hub (Home/Sessions/Manifests/
+  Tools/Relics/Workflows/Feeds/Settings) + chat instrument (streaming/compact/
+  alt views, block operators, stacked slash/arg completion, animated contextual
+  help) and a responsive Home solver across sizes/aspects.
+- **Operator controls** — `/doctor`, `/stats`, `/cost`, `/budget`, `/context`,
+  `/compact`, `/trim`, `/pin`, `/peek`, `/refs`, `/new`, `/undo`, `/redo`,
+  `/expand`, `/ask --refs`, `/voice`, `/debug`, settings with live runtime
+  module toggles, CLI `sessions`/`manifest`/`voice`/`serve`.
+- **Server mode S1** — folded `leviathan serve` with REST `/api/v1/self`,
+  sessions CRUD/prompt/stream/cancel, OpenAI-compatible `/v1/chat/completions`,
+  bearer/`X-Api-Key` auth, plus `/ws/v1` (hello/welcome, attach+since replay,
+  async prompt worker, bounded queue, steer/cancel, idempotency, fan-out).
 
 > **Competition:** [The Contextmaxxing Competition](https://subq.ai/contextmax)
 > · rules: <https://subq.ai/contextmax/rules> · deadline **Fri 2026-12-18 23:59 PT**
@@ -278,6 +319,25 @@ See [`evals/README.md`](evals/README.md) for full commands/sample outputs and
 [`demo/TRANSCRIPT.md`](demo/TRANSCRIPT.md) for an honest offline demo transcript.
 
 ---
+
+## Protocol model
+
+The XML protocol keeps model-visible history explicit; the runtime owns `<result>` blocks:
+
+```xml
+<thought>Reasoning and planning.</thought>
+<action type="tool" name="list" id="a1" mode="sync">
+  {"path":"src","max_entries":30}
+</action>
+<result id="a1" ok="true" ms="1.2" bytes="400">
+  Full runtime result.
+</result>
+<response final="true">Operator-facing answer.</response>
+```
+
+Sessions, archives and dump tooling keep completed work inspectable, while
+operators choose whether each kind of history is kept whole, trimmed or
+summarized. The protocol authority is [`docs/protocol/CANON.md`](docs/protocol/CANON.md).
 
 ## Architecture highlights
 
