@@ -1,0 +1,21 @@
+kind: Tool
+name: manifest_reload
+version: "1.0"
+summary: "Validate + hot-reload your own manifest module (config, prompts, tools, feeds, relics, subagents)"
+description: |
+  Built-in hot reload: validates the active agent.yml first (invalid manifest
+  keeps previous live state untouched), reloads prompts (harness/system/persona/
+  user), imports (tools/feeds/relics/subagents), provider model parameters
+  (provider swap attempt + warning), clears manifest catalog cache. Optional
+  backup=true creates a full VCS checkpoint before reload. Reports tools count,
+  subagents, model/provider, thinking_level, iteration cap, reloaded sections.
+category: manifest
+tags: [manifest, reload, hot-reload, live, agent, config]
+state: stable
+input_schema:
+  type: object
+  properties:
+    backup: {type: boolean, default: false, description: "VCS checkpoint before reload"}
+output_schema:
+  type: object
+  required: [success]

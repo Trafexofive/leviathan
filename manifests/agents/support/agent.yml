@@ -48,6 +48,9 @@ import:
     - artifact
     - context_peek
     - context_yank
+    - manifest_self
+    - manifest_vcs
+    - manifest_reload
     - context_pin
     - context_unpin
     - plan_todo

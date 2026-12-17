@@ -280,6 +280,9 @@ class Agent {
     Json::Value planTodo(const Json::Value& params);
     Json::Value applyPatch(const Json::Value& params);
     Json::Value contextYank(const Json::Value& params);
+    Json::Value manifestSelf(const Json::Value& params);
+    Json::Value manifestVcs(const Json::Value& params);
+    Json::Value manifestReload(const Json::Value& params);
     std::string renderPlanXml() const;
     void tickContextCycles();                // called at end of each iteration
     Json::Value contextSnapshot() const;     // for debugging / introspection

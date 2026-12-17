@@ -1201,7 +1201,8 @@ class ManifestLoader {
             "context_pin", "context_peek", "context_unpin", "ask_tool",
             "context_status", "context_compact", "plan_todo",
             "exec_output", "exec_kill", "exec_sessions", "apply_patch",
-            "context_yank", "yank",
+            "context_yank", "yank", "manifest_self", "manifest_vcs",
+            "manifest_reload", "hot_reload",
         };
         std::vector<ToolSchema> schemas;
         tools::registerDefaults();

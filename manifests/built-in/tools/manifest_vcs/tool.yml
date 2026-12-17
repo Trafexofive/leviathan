@@ -1,0 +1,28 @@
+kind: Tool
+name: manifest_vcs
+version: "1.0"
+summary: "Version control / disaster recovery for your own manifest module (checkpoint/log/status/restore)"
+description: |
+  Local version control straight from the harness for the active agent's own
+  manifest module. Every manifest_self mutation records a blob entry under
+  .manifest-vcs/entries/<id> (files changed + pre-change blobs). `checkpoint`
+  saves a full module snapshot; `restore <id>` auto-checkpoints current state
+  before rolling back snapshot or pre-mutation entry; extra files are moved to
+  .trash/pre-restore-<checkpoint>/ (never hard-deleted). `status` + `log`
+  show files, snapshots, entries.
+category: manifest
+tags: [manifest, vcs, checkpoint, restore, rollback, disaster-recovery]
+state: stable
+input_schema:
+  type: object
+  properties:
+    action:
+      type: string
+      enum: [status, checkpoint, snapshot, log, history, restore, rollback]
+      default: status
+    id: {type: string, description: "snapshot or entry id for restore"}
+    snapshot: {type: string, description: "restore alias for id"}
+    label: {type: string, description: "checkpoint label"}
+output_schema:
+  type: object
+  required: [success]

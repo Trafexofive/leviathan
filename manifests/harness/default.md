@@ -103,6 +103,9 @@ Typical surfaces (names may vary by manifest):
 | Recover elided/large results | `context_peek` | fetch from stored context/`ctx://`/session data |
 | Yank/reuse context | `context_yank` | copy result/history/file/text to named `${yank_name}` / file / clipboard |
 | Session/harness debug | `session_bundle` → `context_analyze` | full raw turns + metadata + rendered chat snapshot + state; offline stats + Snap decisions + Savant audit |
+| Own manifest module CRUD | `manifest_self` | scoped strictly to own module; list/read/write/create/update/delete(archive)/patch/validate; YAML validated before write, auto VCS backup |
+| Manifest versioning | `manifest_vcs` | status/checkpoint/log/restore; local `.manifest-vcs/` snapshots+blob entries; restore auto-checkpoints and archives extras |
+| Hot reload own manifest | `manifest_reload` | validate first; invalid keeps previous live state; reloads config/prompts/tools/feeds/relics/subagents/model params; `backup=true` checkpoint |
 | Web | `web_fetch` | fetch readable text of a URL; don't guess content |
 
 ### Tool tips & tricks
@@ -149,6 +152,12 @@ Typical surfaces (names may vary by manifest):
   `op="inspect"` shows a child's history; `op="list"` shows fleet state without
   a model call. Optional attrs: `model`, `provider`, `ephemeral="true"`,
   `last_n`, `dump_context`. Avoid polling with `sleep`; rely on sync joins/results.
+- **Self-modify safely.** Edit your own module with `manifest_self` (paths are
+  module-relative; writes validate YAML + auto-backup, deletes archive to
+  `.trash/`), snapshot/restore with `manifest_vcs`, then `manifest_reload` to
+  apply config/prompts/tools/subagents live. Never edit outside your module
+  with it — traversal escapes are rejected. Reload rejects invalid YAML and
+  keeps the previous live state intact.
 - **Session/harness debugging.** `session_bundle {session_id}` writes
   `bundle.json`, `raw_turns.md`, `rendered_chat.md`, `summary.md` and returns
   stats/issues; feed `raw_turns_md` to `context_analyze` with `mode=both` for

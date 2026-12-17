@@ -6,24 +6,24 @@ category: agent
 tags: [agent, launchable, prod]
 
 
-  # primary:
-  #   provider: subq
-  #   model: subq-savant-1.4
-  #   parameters:
-  #     temperature: 1.0
-  #     max_tokens: 65536
-  #   thinking: true # enables provider test-time compute / reasoning tokens
-  #   thinking_level: minimal
 
 cognitive_engine:
   primary:
-    provider: opencode-go
-    model: deepseek-v4.1-flash 
+    provider: subq
+    model: subq-savant-1.4
     parameters:
-      temperature: 0.8
+      temperature: 1.0
       max_tokens: 65536
     thinking: true # enables provider test-time compute / reasoning tokens
-    thinking_level: minimal
+    thinking_level: medium
+  # primary:
+  #   provider: opencode-go
+  #   model: deepseek-v4.1-flash 
+  #   parameters:
+  #     temperature: 0.8
+  #     max_tokens: 65536
+  #   thinking: true # enables provider test-time compute / reasoning tokens
+  #   thinking_level: minimal
   alt:
     provider: opencode-go 
     model: subq-savant-1.4-free
@@ -64,6 +64,9 @@ import:
     - ask_tool
     - context_peek
     - context_yank
+    - manifest_self
+    - manifest_vcs
+    - manifest_reload
     - context_pin
     - context_unpin
     - context_compact

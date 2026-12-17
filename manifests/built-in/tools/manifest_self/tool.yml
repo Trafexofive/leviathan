@@ -1,0 +1,35 @@
+kind: Tool
+name: manifest_self
+version: "1.0"
+summary: "CRUD your own manifest module safely (list/read/write/delete/patch/validate, auto VCS backup)"
+description: |
+  First-class self-manifest editing scoped strictly to the active agent's own
+  module directory (agent.yml, tools/, workflows/, prompts, scripts). Paths are
+  relative; traversal/symlink escapes rejected. Writes validate YAML/agent.yml
+  before landing, backup every mutation into .manifest-vcs/ (disaster recovery),
+  atomic tmp+rename. Delete archives to .trash/ (never hard-deletes; refuses
+  deleting active agent.yml). Patch supports *** Add/Update/Delete File hunks
+  with scope validation + rollback on failure.
+category: manifest
+tags: [manifest, self, crud, reload, module, safety, vcs]
+state: stable
+input_schema:
+  type: object
+  properties:
+    action:
+      type: string
+      enum: [list, read, write, create, update, delete, patch, validate]
+      description: "Operation on own manifest module"
+    path: {type: string, description: "Module-relative file path"}
+    content: {type: string, description: "write/create/update: full file content"}
+    patch: {type: string, description: "patch: Add/Update/Delete File hunks"}
+    patch_text: {type: string, description: "patch alias"}
+    start: {type: integer, description: "read: 1-based start line"}
+    end: {type: integer, description: "read: 1-based end line"}
+    dry_run: {type: boolean, default: false}
+    create_only: {type: boolean, default: false}
+    recursive: {type: boolean, default: true, description: "list: recurse"}
+    reason: {type: string, description: "VCS backup reason"}
+output_schema:
+  type: object
+  required: [success]

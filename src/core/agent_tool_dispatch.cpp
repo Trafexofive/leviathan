@@ -306,6 +306,15 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
     if (normalized.name == "context_yank" || normalized.name == "yank") {
         return contextYank(normalized.params);
     }
+    if (normalized.name == "manifest_self" || normalized.name == "self_manifest") {
+        return manifestSelf(normalized.params);
+    }
+    if (normalized.name == "manifest_vcs" || normalized.name == "manifest_version") {
+        return manifestVcs(normalized.params);
+    }
+    if (normalized.name == "manifest_reload" || normalized.name == "hot_reload") {
+        return manifestReload(normalized.params);
+    }
 
     // ── Relic dispatch ──
     if (normalized.type == protocol::ActionType::RELIC) {

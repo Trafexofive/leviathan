@@ -129,7 +129,7 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       protocol/idempotency, async action races, dedup scoping, stoi guards,
       flush EOF. Add tests per finding.
 
-- [ ] **Built-in self-manifest CRUD tools** (operator 2026-12-17 22:50):
+- [x] **Built-in self-manifest CRUD tools** (operator 2026-12-17 22:50) — v1 shipped: `manifest_self` (list/read/write/delete→trash/patch/validate, module-scoped, path traversal rejected, YAML/agent validate, atomic write, auto VCS backup), `manifest_vcs` (status/checkpoint/log/restore snapshots+entries), `manifest_reload` (validate-first hot reload config/prompts/tools/feeds/relics/subagents/model; invalid keeps previous state; optional backup). Followups: git-backed commit/branch UI, configurable scope/allow-lists, ManifestConfig UI hooks. Original ask:
       give agents first-class builtins to CRUD their OWN manifest module
       (agent.yml, tools/workflows/feeds/relics/agents, prompts/harness/persona,
       module-local files) — not just global path edits. Configurable/safe:
@@ -140,8 +140,8 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       tools/agents/catalog) without restarting the process; report what
       reloaded/failed and keep previous state on validation failure.
 
-- [ ] **Built-in manifest version control / disaster recovery** (operator
-      2026-12-17 22:50): let the harness version-control manifest modules
+- [x] **Built-in manifest version control / disaster recovery** (operator
+      2026-12-17 22:50) — v1 shipped via `manifest_vcs` + automatic pre-mutation `.manifest-vcs` entries and snapshot restore; followups: git integration/commit/branch. Original ask: let the harness version-control manifest modules
       straight from tools to prevent data loss/catastrophe. Automatic
       checkpoint/snapshot before mutations, human-readable history/diff, and
       safe restore/rollback; optional git-backed commit/status/branch/restore

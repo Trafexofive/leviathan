@@ -967,3 +967,11 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   through projection/result formatter.
 - Tests: ui-model all passed (progressive partial JSON, classic raw preserved,
   streaming/live headers). Install OK.
+
+## 2026-12-18 01:05 UTC — self-manifest CRUD + reload/hot-reload + local VCS
+- New builtins (Agent special tools):
+  * `manifest_self`: list/read/write/create/update/delete(archive to .trash, refuses active agent.yml)/patch/validate scoped strictly to active module dir (relative paths, traversal/symlink escape rejected); YAML & active agent.yml validated before write (strict root checks); atomic tmp+rename; automatic `.manifest-vcs/entries/<id>` blob before mutation; patch rewrites paths to module-absolute, validates scope, backups touched files and rolls back on failure.
+  * `manifest_vcs`: status/checkpoint/snapshot/log/history/restore/rollback over module-local `.manifest-vcs/` (full snapshots + entries); restore auto-checkpoints current state and moves extra files to `.trash/pre-restore-<id>/` (never hard delete); entry restore reinstates deleted/changed files or archives newly added ones.
+  * `manifest_reload` (aliases hot_reload): validate-first hot reload; strict agent root validation; preserves runtime paths/env; reloads prompts (harness/system/persona/user), config (provider/model/temp/tokens/retries/thinking/runtime), tools from manifest, feeds/relics/subagents, invalidates catalog cache; provider swap attempt with warning; validation/reload failure keeps previous state intact; optional backup snapshot.
+- Manifests added + default/support/harness-analyst imports + no-manifest fallback; harness prompt documents self-modify safety + tools table row; TODO items checked with followups (git integration, UI hooks).
+- Tests: completion-policy 83/83 (module list/write/traversal rejection/invalid YAML untouched/checkpoint/restore/delete archive/entry restore/hot reload/invalid reload preserved), ui-model all passed; manifests validated; install OK.

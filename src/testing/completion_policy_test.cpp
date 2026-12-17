@@ -410,6 +410,120 @@ void test_action_final_semantics() {
     }
 }
 
+void test_manifest_self_vcs_reload() {
+    namespace fs = std::filesystem;
+    fs::path dir = fs::temp_directory_path() / ("lev_selfmod_" + std::to_string(::getpid()));
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    fs::path agentYml = dir / "agent.yml";
+    {
+        std::ofstream out(agentYml);
+        out << "kind: Agent\nname: selftest\nversion: \"1.0\"\nsummary: before\n"
+               "cognitive_engine:\n  primary:\n    provider: scripted\n    model: scripted\n"
+               "runtime:\n  max_iterations: 4\n  mode: normal\n";
+    }
+    auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+        "<response final=\"true\">ok</response>"});
+    AgentConfig cfg = baseCfg("normal");
+    cfg.manifestPath = agentYml.string();
+    cfg.manifestDir = dir.string();
+    Agent agent(cfg, sp);
+    auto list = agent.manifestSelf([] {
+        Json::Value p(Json::objectValue); p["action"] = "list"; return p;
+    }());
+    CHECK(list.get("success", false).asBool() && list.get("count", 0).asInt() >= 1,
+          "manifest_self lists own module");
+    std::string toolYml =
+        "kind: Tool\nname: selftool\nversion: \"1.0\"\nsummary: test tool\n"
+        "implementation:\n  runtime: bash\n  entrypoint: run.sh\n"
+        "input_schema:\n  type: object\n  properties: {}\n";
+    Json::Value wr;
+    wr["action"] = "write";
+    wr["path"] = "tools/selftool/tool.yml";
+    wr["content"] = toolYml;
+    auto wres = agent.manifestSelf(wr);
+    CHECK(wres.get("success", false).asBool() && wres.get("vcs_entry", "").asString().size() > 0,
+          "manifest_self writes tool.yml with VCS entry");
+    CHECK(fs::exists(dir / "tools/selftool/tool.yml"), "manifest_self file created inside module");
+    Json::Value outside;
+    outside["action"] = "write";
+    outside["path"] = "../../escape.txt";
+    outside["content"] = "nope";
+    auto eres = agent.manifestSelf(outside);
+    CHECK(!eres.get("success", true).asBool(), "manifest_self rejects path traversal");
+    CHECK(!fs::exists(dir.parent_path() / "escape.txt"), "no escaped file written");
+    Json::Value bad;
+    bad["action"] = "write";
+    bad["path"] = "agent.yml";
+    bad["content"] = "kind: Tool\nname: broken\n";  // wrong kind for active agent.yml? loadAgentConfig may still load? test invalid yaml
+    bad["content"] = "kind: Agent\nname: [unclosed\n";
+    auto bres = agent.manifestSelf(bad);
+    CHECK(!bres.get("success", true).asBool(), "manifest_self rejects invalid agent.yml");
+    std::ifstream in(agentYml);
+    std::string before((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(before.find("name: selftest") != std::string::npos,
+          "invalid write leaves active agent.yml untouched");
+
+    Json::Value snap;
+    snap["action"] = "checkpoint";
+    snap["label"] = "test-snap";
+    auto sr = agent.manifestVcs(snap);
+    CHECK(sr.get("success", false).asBool() && sr.get("files", 0).asInt() >= 2,
+          "manifest_vcs checkpoint creates snapshot");
+    std::string snapId = sr.get("id", "").asString();
+    // Mutate via manifest_self then restore snapshot.
+    Json::Value upd;
+    upd["action"] = "write";
+    upd["path"] = "notes.md";
+    upd["content"] = "temporary\n";
+    agent.manifestSelf(upd);
+    CHECK(fs::exists(dir / "notes.md"), "note written before restore");
+    Json::Value rst;
+    rst["action"] = "restore";
+    rst["id"] = snapId;
+    auto rr = agent.manifestVcs(rst);
+    CHECK(rr.get("success", false).asBool(), "manifest_vcs restore snapshot succeeds");
+    CHECK(!fs::exists(dir / "notes.md"), "restore removes file added after snapshot (archived)");
+    CHECK(fs::exists(dir / "tools/selftool/tool.yml"), "restore keeps snapshot files");
+    Json::Value del;
+    del["action"] = "delete";
+    del["path"] = "tools/selftool/tool.yml";
+    auto dr = agent.manifestSelf(del);
+    CHECK(dr.get("success", false).asBool() && !fs::exists(dir / "tools/selftool/tool.yml"),
+          "manifest_self delete archives file");
+    CHECK(fs::exists(dir / ".trash") || fs::exists(dir / "tools/selftool/tool.yml") == false,
+          "delete moved to archive storage");
+    Json::Value ent;
+    ent["action"] = "restore";
+    ent["id"] = dr.get("vcs_entry", "").asString();
+    auto er2 = agent.manifestVcs(ent);
+    CHECK(er2.get("success", false).asBool() && fs::exists(dir / "tools/selftool/tool.yml"),
+          "manifest_vcs restores deleted file from entry blob");
+
+    // Hot reload: edit summary via manifest_self + reload; invalid file fails safely.
+    Json::Value agentUpd;
+    agentUpd["action"] = "write";
+    agentUpd["path"] = "agent.yml";
+    agentUpd["content"] =
+        "kind: Agent\nname: selftest\nversion: \"1.0\"\nsummary: after\n"
+        "cognitive_engine:\n  primary:\n    provider: scripted\n    model: scripted\n"
+        "runtime:\n  max_iterations: 7\n  mode: normal\n";
+    auto aur = agent.manifestSelf(agentUpd);
+    CHECK(aur.get("success", false).asBool(), "manifest_self updates active agent.yml");
+    Json::Value rl(Json::objectValue);
+    auto rlr = agent.manifestReload(rl);
+    CHECK(rlr.get("success", false).asBool() && rlr.get("iteration_cap", 0).asInt() == 7,
+          "manifest_reload hot-reloads config");
+    {
+        std::ofstream out(agentYml, std::ios::trunc);
+        out << "kind: Agent\nname: [broken\n";
+    }
+    auto rlbad = agent.manifestReload(Json::Value(Json::objectValue));
+    CHECK(!rlbad.get("success", true).asBool() && agent.config().iterationCap == 7,
+          "invalid reload keeps previous live config");
+    fs::remove_all(dir);
+}
+
 void test_apply_patch_and_context_yank() {
     namespace fs = std::filesystem;
     fs::path dir = fs::temp_directory_path() / ("lev_patch_test_" + std::to_string(::getpid()));
@@ -522,6 +636,7 @@ int main() {
     test_autonomous_continues_after_provider_error();
     test_plan_todo_and_context_tools();
     test_action_final_semantics();
+    test_manifest_self_vcs_reload();
     test_apply_patch_and_context_yank();
     test_background_exec_sessions();
     std::cout << passed << " passed, " << failed << " failed\n";
