@@ -621,6 +621,283 @@ struct ShellModel : TimelineStore {
         return out;
     }
 
+    // ── Block operators (elite context editing) ─────────────────────
+    // Delete / move selected blocks with undo/redo. UI timeline rows are
+    // edited directly (persisted via ui_timeline); matching semantic rows
+    // (User / Agent response / System result) also edit Agent history_ so
+    // future prompts see the removed/reordered context.
+    struct BlockOpSnapshot {
+        std::deque<TimelineRow> rootRows;
+        std::deque<TimelineRow> nestedRows;
+        std::set<int> selectedBlocks;
+        int selectedBlock = 0;
+        std::vector<std::string> history;
+        bool historyValid = false;
+    };
+    std::vector<BlockOpSnapshot> blockUndoStack;
+    std::vector<BlockOpSnapshot> blockRedoStack;
+
+    static std::string blockOpSnippet(const std::string& s, size_t n = 64) {
+        std::string o;
+        for (char c : s) {
+            if (o.size() >= n) break;
+            if (c == '\n' || c == '\r' || c == '\t') {
+                if (o.empty() || o.back() != ' ') o += ' ';
+            } else {
+                o += c;
+            }
+        }
+        while (!o.empty() && o.back() == ' ') o.pop_back();
+        return o;
+    }
+    static std::string blockOpKindName(const TimelineRow& r) {
+        switch (r.kind) {
+            case TimelineKind::User: return "user";
+            case TimelineKind::Thought: return "thought";
+            case TimelineKind::Action: return "action";
+            case TimelineKind::Result: return "result";
+            case TimelineKind::Response: return "response";
+            case TimelineKind::Final: return "final";
+            case TimelineKind::Error: return "error";
+            case TimelineKind::Status: return "status";
+            case TimelineKind::Stream: return "stream";
+            case TimelineKind::Log: return "log";
+            case TimelineKind::Ledger: return "ledger";
+        }
+        return "block";
+    }
+    // Best-effort row -> Agent history line mapping (used for delete/move).
+    // Returns history line indices aligned with row vector; -1 = unmapped.
+    static std::vector<int> mapRowsToHistory(const std::vector<TimelineRow>& rows,
+                                             const std::vector<std::string>& hist) {
+        std::vector<int> map(rows.size(), -1);
+        std::set<int> used;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const auto& r = rows[i];
+            if (r.kind == TimelineKind::User) {
+                const std::string needle = blockOpSnippet(r.body, 48);
+                if (needle.empty()) continue;
+                for (size_t h = 0; h < hist.size(); ++h) {
+                    if (used.count(static_cast<int>(h))) continue;
+                    if ((hist[h].rfind("User: ", 0) == 0 ||
+                         hist[h].rfind("Parent(", 0) == 0) &&
+                        hist[h].find(needle) != std::string::npos) {
+                        map[i] = static_cast<int>(h);
+                        used.insert(static_cast<int>(h));
+                        break;
+                    }
+                }
+            } else if (r.kind == TimelineKind::Result) {
+                if (r.actionId.empty()) continue;
+                for (size_t h = 0; h < hist.size(); ++h) {
+                    if (used.count(static_cast<int>(h))) continue;
+                    if (hist[h].rfind("System: ", 0) == 0 &&
+                        hist[h].find("\"" + r.actionId + "\"") != std::string::npos) {
+                        map[i] = static_cast<int>(h);
+                        used.insert(static_cast<int>(h));
+                        break;
+                    }
+                }
+            } else if (r.kind == TimelineKind::Response || r.kind == TimelineKind::Final) {
+                const std::string needle = blockOpSnippet(r.body, 48);
+                if (needle.empty()) continue;
+                for (size_t h = 0; h < hist.size(); ++h) {
+                    if (used.count(static_cast<int>(h))) continue;
+                    if (hist[h].rfind("Agent: ", 0) == 0 &&
+                        hist[h].find(needle) != std::string::npos) {
+                        map[i] = static_cast<int>(h);
+                        used.insert(static_cast<int>(h));
+                        break;
+                    }
+                }
+            }
+        }
+        return map;
+    }
+    std::vector<int> blockOpTargetRowIndices() const {
+        const auto& rows = activeRows();
+        std::vector<int> out;
+        auto addBlock = [&](int b) {
+            if (b < 0 || b >= static_cast<int>(blockRowIndex.size())) return;
+            int ri = blockRowIndex[static_cast<size_t>(b)];
+            if (ri >= 0 && ri < static_cast<int>(rows.size()) &&
+                std::find(out.begin(), out.end(), ri) == out.end())
+                out.push_back(ri);
+        };
+        if (!selectedBlocks.empty()) {
+            for (int b : selectedBlocks) addBlock(b);
+        } else {
+            addBlock(selectedBlock);
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+    BlockOpSnapshot makeBlockOpSnapshot() const {
+        BlockOpSnapshot s;
+        s.rootRows = rootRows;
+        s.nestedRows = nestedRows;
+        s.selectedBlocks = selectedBlocks;
+        s.selectedBlock = selectedBlock;
+        if (rootAgent) {
+            s.history = rootAgent->history();
+            s.historyValid = true;
+        }
+        return s;
+    }
+    int blockRowToBlockIndex(int rowIdx) const {
+        for (int b = 0; b < static_cast<int>(blockRowIndex.size()); ++b)
+            if (blockRowIndex[static_cast<size_t>(b)] == rowIdx) return b;
+        return -1;
+    }
+    void recordBlockOpSnapshot() {
+        blockUndoStack.push_back(makeBlockOpSnapshot());
+        if (blockUndoStack.size() > 64) blockUndoStack.erase(blockUndoStack.begin());
+        blockRedoStack.clear();
+    }
+    void persistBlockOpIfPossible() {
+        markProjFull();
+        rebuildViews();
+        if (!activeSessionId.empty()) persistUiTimeline();
+    }
+    bool deleteSelectedBlocksOp() {
+        if (running) return false;
+        auto& rows = atRoot() ? rootRows : nestedRows;
+        auto targets = blockOpTargetRowIndices();
+        if (targets.empty()) return false;
+        recordBlockOpSnapshot();
+        std::vector<TimelineRow> rowCopy(rows.begin(), rows.end());
+        std::vector<int> hmap = rootAgent ? mapRowsToHistory(rowCopy, rootAgent->history())
+                                          : std::vector<int>();
+        std::set<int> histDrop;
+        for (int ri : targets)
+            if (ri >= 0 && ri < static_cast<int>(hmap.size()) && hmap[ri] >= 0)
+                histDrop.insert(hmap[ri]);
+        if (rootAgent && !histDrop.empty()) {
+            std::vector<std::string> hist = rootAgent->history();
+            for (auto it = histDrop.rbegin(); it != histDrop.rend(); ++it)
+                if (*it >= 0 && *it < static_cast<int>(hist.size()))
+                    hist.erase(hist.begin() + *it);
+            rootAgent->replaceHistory(std::move(hist));
+        }
+        for (auto it = targets.rbegin(); it != targets.rend(); ++it)
+            if (*it >= 0 && *it < static_cast<int>(rows.size()))
+                rows.erase(rows.begin() + *it);
+        selectedBlocks.clear();
+        selectedBlock = 0;
+        persistBlockOpIfPossible();
+        return true;
+    }
+    bool moveSelectedBlocksOp(int delta) {
+        if (running || delta == 0) return false;
+        auto& rows = atRoot() ? rootRows : nestedRows;
+        auto targets = blockOpTargetRowIndices();
+        if (targets.empty()) return false;
+        if (delta > 0) std::reverse(targets.begin(), targets.end());
+        // Validate that at least one target can move in direction.
+        bool any = false;
+        for (int ri : targets) {
+            int dst = ri + delta;
+            if (dst >= 0 && dst < static_cast<int>(rows.size()) &&
+                std::find(targets.begin(), targets.end(), dst) == targets.end())
+                any = true;
+        }
+        if (!any) return false;
+        recordBlockOpSnapshot();
+        std::vector<TimelineRow> rowCopy(rows.begin(), rows.end());
+        std::vector<int> hmap = rootAgent ? mapRowsToHistory(rowCopy, rootAgent->history())
+                                          : std::vector<int>();
+        std::vector<std::string> hist = rootAgent ? rootAgent->history()
+                                                  : std::vector<std::string>();
+        std::set<int> moved;
+        for (int ri : targets) {
+            if (ri < 0 || ri >= static_cast<int>(rows.size())) continue;
+            int dst = ri + delta;
+            if (dst < 0 || dst >= static_cast<int>(rows.size())) continue;
+            if (std::find(targets.begin(), targets.end(), dst) != targets.end()) continue;
+            if (ri >= 0 && ri < static_cast<int>(hmap.size()) &&
+                dst >= 0 && dst < static_cast<int>(hmap.size()) &&
+                hmap[ri] >= 0 && hmap[dst] >= 0 && hmap[ri] < (int)hist.size() &&
+                hmap[dst] < (int)hist.size())
+                std::swap(hist[static_cast<size_t>(hmap[ri])],
+                          hist[static_cast<size_t>(hmap[dst])]);
+            std::swap(rows[static_cast<size_t>(ri)], rows[static_cast<size_t>(dst)]);
+            moved.insert(dst);
+        }
+        if (rootAgent && !hist.empty()) rootAgent->replaceHistory(std::move(hist));
+        selectedBlocks.clear();
+        persistBlockOpIfPossible();
+        // Reselect moved rows after projection rebuild.
+        for (int ri : moved) {
+            int b = blockRowToBlockIndex(ri);
+            if (b >= 0) {
+                selectedBlocks.insert(b);
+                selectedBlock = b;
+            }
+        }
+        if (selectedBlock < 0) selectedBlock = 0;
+        markProjFull();
+        rebuildViews();
+        return true;
+    }
+    bool undoBlockOp() {
+        if (blockUndoStack.empty()) return false;
+        blockRedoStack.push_back(makeBlockOpSnapshot());
+        auto snap = std::move(blockUndoStack.back());
+        blockUndoStack.pop_back();
+        rootRows = std::move(snap.rootRows);
+        nestedRows = std::move(snap.nestedRows);
+        selectedBlocks = std::move(snap.selectedBlocks);
+        selectedBlock = snap.selectedBlock;
+        if (snap.historyValid && rootAgent) rootAgent->replaceHistory(std::move(snap.history));
+        persistBlockOpIfPossible();
+        return true;
+    }
+    bool redoBlockOp() {
+        if (blockRedoStack.empty()) return false;
+        blockUndoStack.push_back(makeBlockOpSnapshot());
+        auto snap = std::move(blockRedoStack.back());
+        blockRedoStack.pop_back();
+        rootRows = std::move(snap.rootRows);
+        nestedRows = std::move(snap.nestedRows);
+        selectedBlocks = std::move(snap.selectedBlocks);
+        selectedBlock = snap.selectedBlock;
+        if (snap.historyValid && rootAgent) rootAgent->replaceHistory(std::move(snap.history));
+        persistBlockOpIfPossible();
+        return true;
+    }
+    // Reference-oriented view of selected blocks: stable textual refs
+    // (ctx:// addresses when present + block kind/index/action refs + snippet).
+    std::string selectedBlocksRefs(bool includeSnippets = true) const {
+        const auto& rows = activeRows();
+        std::vector<int> targets = blockOpTargetRowIndices();
+        std::string out;
+        for (int ri : targets) {
+            if (ri < 0 || ri >= static_cast<int>(rows.size())) continue;
+            const auto& r = rows[static_cast<size_t>(ri)];
+            int b = blockRowToBlockIndex(ri);
+            std::string line = "[block b" + std::to_string(b < 0 ? ri : b) + " " +
+                               blockOpKindName(r);
+            if (!r.actionName.empty()) line += " " + r.actionName;
+            if (!r.actionId.empty()) line += " #" + r.actionId;
+            line += "]";
+            if (includeSnippets) {
+                std::string sn = blockOpSnippet(r.body.empty() ? r.title : r.body, 72);
+                if (!sn.empty()) line += " " + sn;
+            }
+            if (!out.empty()) out += "\n";
+            out += line;
+            // Preserve any explicit ctx:// addresses embedded in the block.
+            std::string hay = r.title + "\n" + r.body;
+            size_t at = 0;
+            while ((at = hay.find("ctx://", at)) != std::string::npos) {
+                size_t e = hay.find_first_of(" \t\r\n\"'`,;)]}", at);
+                out += "\n  ref " + hay.substr(at, e == std::string::npos ? std::string::npos : e - at);
+                at += 6;
+            }
+        }
+        return out;
+    }
+
     // Pipe text into the composer (append) and focus it.
     void pipeTextToComposer(const std::string& text) {
         if (text.empty()) return;

@@ -1,54 +1,376 @@
 # LEVIATHAN
 
-**The uncompacted agent harness for [SubQ Savant](https://subq.ai).**
+**A C++17, inkcell-native agent harness built for SubQ Savant's 4M-token context
+window, with SubQ Snap as the pin-set decision layer.**
 
-A context-native agent runtime where a whole repository, an entire agent
-session, or a document corpus stays in **one 4M-token request** — no chunking,
-no retrieval, no summarization — and **SubQ Snap** (the decision model) steers
-the runtime's gates, routing and loop detection instead of hard-coded
-heuristics.
+LEVIATHAN keeps a whole repository, a full agent session lifetime, or a document
+corpus in view instead of designing around eviction: the default agent runs
+`subq-savant-1.4` (4M tokens), a contextmax manifest disables trim/compaction,
+and files are pinned into `<pinned_context>` via `context_pin`. SubQ Snap
+(`subq-snap-1.3`, `POST /v1/systemone`) powers `context_discover`, which decides
+which files to pin for a task using typed `noul` probabilities and falls back
+deterministically when Snap is unavailable.
 
-Built on **CORTEX MK3** (`cortex-mk3`) — a C++17 agent runtime with an XML
-containment protocol, tools, sub-agents, sessions and the inkcell TUI. This
-repository is the competition fork of
-[`Trafexofive/agent-lib-cpp`](https://github.com/Trafexofive/agent-lib-cpp): the
-harness source plus the entry package (thesis, scenarios, evals, demos,
-submission).
+Built as **LEVIATHAN** — the author's C++17 inkcell-native agent harness
+(continued from the earlier `agent-lib-cpp` codebase), carrying the runtime
+source plus the competition entry package (docs, offline evals, demo scripts,
+submission checklist).
 
-> **Status:** competition build (2026-12-15) for
-> [The Contextmaxxing Competition](https://subq.ai/contextmax) — deadline
-> **Fri 2026-12-18 23:59 PT** (Sat 2026-12-19 08:59 UTC+1).
-> The harness is working; the SubQ integration, evals and demo numbers land on
-> this branch as they are produced (see [`docs/PLAN.md`](docs/PLAN.md)).
+> **Competition:** [The Contextmaxxing Competition](https://subq.ai/contextmax)
+> · rules: <https://subq.ai/contextmax/rules> · deadline **Fri 2026-12-18 23:59 PT**
+> (**2026-12-19 07:59 UTC**). Prizes: $20k Grand, $5k Best Coding Application,
+> $5k Best Document Intelligence, $5k Best Agent Workflow, $5k Most Viral.
+> Judging: use of long context, technical execution, usefulness, originality.
+> Verified binary snapshot: `leviathan v3.1.0`, build `Dec 17 2026 04:38:48`,
+> commit `9f931a2`.
 
 ---
 
 ## How this project uses SubQ Savant (required by the contest)
 
-The *core long-context work* runs on Savant in one request per task:
+**Savant is the runtime's long-context model, not a side call.**
 
-| Where | Model | What goes in the one request | Why it has to be 4M |
-|---|---|---|---|
-| **Repo X-Ray** | `subq-savant-1.4` | The entire repository snapshot (all source files, pinned commit) | Exhaustive cross-file questions: every entrypoint/auth path, every unguarded route, "prove no other occurrence". Retrieval selects top-k and cannot prove absence. |
-| **The Uncompacted Agent** | `subq-savant-1.4` | The full agent lifetime: harness, prompts, every `<action>`/`<result>` pair at full body, every thought | Forensic recall of exact early-turn evidence after hundreds of tool calls. Summaries/compaction destroy exact strings and the original reasoning trail. |
-| **Contradiction Finder** | `subq-savant-1.4` | Hundreds of documents (one corpus, one request) | Cross-document contradictions require seeing both statements at once; chunk-then-retrieve destroys the linkage. |
+| Surface | Implementation (verified in source/binary) |
+|---|---|
+| Provider | `subq` provider in `src/providers/generic_openai.hpp` (`subqConfig()`): base URL `https://api.subq.ai/v1`, key env `SUBQ_API_KEY`, default model `subq-savant-1.4` |
+| 4M context | `knownContextWindow()` returns `4,000,000` for `subq-savant-1.4` / `-latest` / `-free`; the footer context meter uses it |
+| Default agent | `manifests/agents/default/agent.yml` primary + fallback = `subq` / `subq-savant-1.4`, `max_tokens: 65536` |
+| Savant rules | request body always sends `temperature: 1.0`; `top_k` is disabled for SubQ; `reasoning_effort` defaults to `high` |
+| Streaming | SSE streaming requests set `stream_options.include_usage: true` for SubQ; provisional action bodies and live partial tool results stream into the TUI |
+| Usage | parses `prompt_tokens`, `completion_tokens`, `prompt_tokens_details.cached_tokens`; `/cost` and `/context` show tokens/cached/spend |
+| Retry | retryable HTTP/network errors (429, 5xx, rate-limit 413 body) use exponential backoff capped at 120 s |
+| Contextmax profile | `evals/contextmax-agent/agent.yml` disables `trim` and `compaction` so the full session lifetime stays in the request; validate with `--dry-run` |
+| Pinning | `context_pin` injects a full file under `<pinned_context>` until `context_unpin` (64 KB/entry; `force: true` override); `context_peek` is ephemeral with cycle eviction |
+| Snap integration | `manifests-lab/tools/context_discover/` calls `subq-snap-1.3` (`POST /v1/systemone`) with one typed `noul` question per candidate (`pin_f{i}`), state = task + manifest + excerpt; emits a pin tree with priority/probability/token estimate/budget/order; offline heuristic fallback |
 
-Integration facts:
+**Why the 4M window matters here:** this repository scans to 885 text files,
+~5.43 MB, **~1.36M tokens by the discovery tool's `bytes/4` estimate** — it fits
+in one Savant request with room for reasoning output. The contextmax profile
+does not evacuate history; pinning adds full files as durable workspace context;
+the discovery tool prunes a task to a ~60k-token pin set (a ~95% estimate
+reduction) without chunking the session. Token figures are byte/4 estimates,
+not tokenizer-exact, and are labelled as estimates throughout.
 
-- **Base URL:** `https://api.subq.ai/v1` (OpenAI-compatible Chat Completions and Responses).
-- **Model:** `subq-savant-1.4` — 4M-token context, text + images in, text out, always reasons.
-- **Prompt caching:** append-only context assembly with a stable prefix and a per-session `prompt_cache_key` so every next turn reuses the cached prefix (`usage.prompt_tokens_details.cached_tokens`).
-- **Constraints honored by the harness:** Savant samples at temperature `1` only (we omit `temperature`), reasoning effort `low|high|max` (never `none`), structured outputs via `response_format: json_schema`, large static inputs via inline base64 or the Files API.
-- Other models are used only for non-long-context side work; Savant does the long-context work.
+### SubQ Snap (decision model)
 
-### SubQ Snap (the runtime's decision layer)
+`context_discover` — a standalone Python 3 stdlib tool wired as a LEVIATHAN
+manifest tool (`manifests-lab/tools/context_discover/tool.yml`) — asks Snap
+which candidate files should be pinned for a task. It returns probabilities and
+priorities, supports a `--budget-tokens` cap, and falls back to deterministic
+heuristics (`mode: offline-fallback`, `fallback_reason` recorded) if Snap errors.
+`--strict-live` turns failures into exit code 3. The Snap client handles
+`noul` / `choice` / `score` typed responses, 429/5xx backoff + jitter, fail-fast
+4xx, and resolves `SUBQ_API_KEY` from env or `~/.config/zsh/secrets.zsh` without
+executing it or logging it.
 
-`subq-snap-1.3` — the 384K-context decision model at `POST /v1/systemone` —
-answers typed questions with probabilities (`noul` yes/no, `choice`, `score`).
-The harness uses it as a cheap reflex layer inside the agent loop: turn gate
-(finalize vs continue), loop/stall detection, tool approval gates, sub-agent
-dispatch/routing, and eval judging. Every decision is logged with its
-probability and confidence. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+> **Current state, stated plainly:** Savant provider/streaming/usage/contextmax
+> configuration and the Python Snap discovery layer are implemented and verified
+> offline. Wiring Snap gates (turn gate / loop-stall / approval / dispatch) into
+> the C++ agent loop, sending a `prompt_cache_key`/session header for cache-prefix
+> reuse, and a first-class `context: contextmax` manifest keyword are roadmap —
+> not claimed as working. See [`docs/SAVANT_USAGE.md`](docs/SAVANT_USAGE.md).
+
+---
+
+## Why it fits Contextmaxxing
+
+Agent harnesses designed for 100K–200K windows assume scarcity: retrieve top-k,
+summarize, trim, elide. A 4M window changes the failure mode from *fitting the
+context* to *engineering the agent around an uncompacted context*:
+
+- **Global questions retrieval cannot prove:** exhaustive route/auth maps,
+  "prove no other occurrence", change-impact slices, cross-file invariants.
+- **Uncompacted forensic memory:** with trim/compaction disabled, every thought,
+  action, and full tool-result body remains in the session and request; exact
+  early-turn evidence is not replaced by a summary.
+- **Pin-set engineering under a budget:** discovery ranks the working set,
+  emits a directory tree and pin order, and lets the operator stay under a token
+  budget while keeping the full-flavor files available.
+- **Auditable decisions:** Snap returns typed probabilities, not free-form text;
+  discovery records `selected_by: snap|heuristic`, priorities, and fallback
+  reasons. Offline mode reproduces the same pin tree without a network call.
+
+Non-claims: this is not "RAG is dead" for corpora larger than 4M tokens, and the
+runtime still offers trim/compaction for cheap short sessions — the default
+agent manifest keeps them enabled by design. Contextmax is a configuration
+profile plus pinning today.
+
+---
+
+## Quickstart
+
+### Build / install (from source)
+
+```bash
+# requires a sibling inkcell checkout (../inkcell or INKCELL_ROOT)
+make -j"$(nproc)" install
+# → ~/.local/bin/leviathan (plus leviathan-server if built)
+```
+
+The installed binary used for the verification excerpts below is
+`~/.local/bin/leviathan`. The CMake-free Makefile also defines test targets
+(`make test-parser test-ui-model test-chat-scene test-compaction test-context
+test-protocol …`) and `make eval` / `make eval-compaction` for live provider
+evals (not run as part of this offline verification).
+
+### Configure SubQ
+
+```bash
+export SUBQ_API_KEY=...          # or keep it in ~/.config/zsh/secrets.zsh
+leviathan config set provider subq
+leviathan config set model subq-savant-1.4
+# current local config: provider=subq, model=subq-savant-1.4
+```
+
+Config lives in `~/.config/leviathan/config`. The SubQ key is only read from the
+environment (or the discovery tool parses `~/.config/zsh/secrets.zsh` without
+executing it); never commit keys.
+
+### Run
+
+```bash
+# interactive inkcell TUI (hub + chat)
+leviathan
+leviathan -m default                       # agent under manifests/agents/
+leviathan --manifest evals/contextmax-agent/agent.yml   # trim/compaction off
+
+# headless one-shot
+leviathan --provider subq --model subq-savant-1.4 \
+  --no-session --ephemeral --no-ansi run -p "explain this repo"
+
+# validate config without calling the model
+leviathan --provider subq --model subq-savant-1.4 --dry-run run -p "ping"
+leviathan --manifest evals/contextmax-agent/agent.yml --dry-run run -p "ping"
+```
+
+### Pin-set discovery (offline or live Snap)
+
+```bash
+# deterministic offline heuristics (no network, no key)
+python3 manifests-lab/tools/context_discover/subq_discover.py \
+  --task "fix slash completion arg parsing" --path . --offline --format tree
+
+# budget-constrained flat list
+python3 manifests-lab/tools/context_discover/subq_discover.py \
+  --task "fix slash completion arg parsing" --path . --offline \
+  --budget-tokens 60000 --format list
+
+# live SubQ Snap decision (subq-snap-1.3)
+python3 manifests-lab/tools/context_discover/subq_discover.py \
+  --task "fix slash completion arg parsing" --path . --live --format json
+
+# manifest-tool mode (JSON in / JSON out)
+echo '{"task":"fix slash completion arg parsing","path":".","offline":true,"budget_tokens":60000}' \
+  | python3 manifests-lab/tools/context_discover/subq_discover.py
+```
+
+Then pin the returned `ordered` paths inside a session with `context_pin`
+(`/pin` is the text/block pin command; the tool is `context_pin` with
+`{"path": "..."}`), or wire `context_discover` into a manifest tool import as in
+`evals/contextmax-agent/agent.yml`.
+
+---
+
+## Proven usage (real command output excerpts)
+
+All excerpts below were produced by running the installed binary / Python tools
+offline in this repo; they are not fabricated model outputs. Re-run after edits
+— numbers are repo-state dependent.
+
+### 1. Binary + SubQ model listing
+
+```text
+$ leviathan version
+leviathan v3.1.0
+  Build: Dec 17 2026 04:38:48
+  Commit: 9f931a2
+  Standard: C++17
+  Protocol: LEVIATHAN Agent Protocol v3
+
+$ leviathan list --models subq
+Models for subq:
+  subq-savant-1.4 (SubQ Savant 1.4) — 4M ctx
+  subq-savant-latest (SubQ Savant Latest) — 4M ctx
+  ...
+```
+
+### 2. Validated configs (no live call)
+
+```text
+$ leviathan --provider subq --model subq-savant-1.4 --dry-run run -p "test connectivity"
+[dry-run] Validating configuration...
+  provider: subq
+  model:    subq-savant-1.4
+  ✓ Provider resolved
+  ✓ Harness prompt: manifests/harness/default.md
+  ✓ System prompt: manifests/system/default.md
+  ✓ Persona prompt: manifests/persona/default.md
+  sandbox:  off
+  ✓ Configuration valid. Use without --dry-run to execute.
+
+$ leviathan --manifest evals/contextmax-agent/agent.yml --dry-run run -p "contextmax dry run"
+[dry-run] Validating configuration...
+  provider: subq
+  model:    subq-savant-1.4
+  ✓ Provider resolved
+  ✓ Manifest: .../evals/contextmax-agent/agent.yml
+  ✓ Configuration valid. Use without --dry-run to execute.
+```
+
+### 3. Discovery pin tree (offline heuristics)
+
+```text
+$ python3 manifests-lab/tools/context_discover/subq_discover.py \
+    --task "fix slash completion arg parsing" --path . --offline --format tree
+PIN TREE — fix slash completion arg parsing
+root: .../leviathan | mode: offline | model: heuristic-v1
+selected 24 / 80 evaluated (885 scanned) | ~102,734 tokens | 410,906 bytes | budget: unlimited
+
+|-- src/
+|   |-- ui/
+|   |   |-- chat/
+|   |   |   |-- chat_command_catalog.hpp  [HIGH p=0.90] ~6,823 tok · 26.7KB — matched task terms: slash, completion, arg, parsing, co-located (same directory as related file)
+...
+Recommended pin order (budget: unlimited):
+   1. [HIGH  ] src/ui/chat/chat_command_catalog.hpp (~6,823 tok, cumulative ~6,823)
+   2. [HIGH  ] src/protocol/parser.cpp (~16,029 tok, cumulative ~22,852)
+...
+Total pin estimate: ~102,734 tokens (410,906 bytes, 24 files)
+```
+
+### 4. Offline efficiency eval (pin set vs naive full repo)
+
+```text
+$ python3 evals/contextmax_efficiency.py
+CONTEXTMAXXING EFFICIENCY EVAL (offline, deterministic)
+full repo scan: 885 text files | 5,425,529 bytes | ~1,356,736 tokens
+| Task | Budget | Files (pin/all) | Pin ~tokens | Reduction | Factor | Fits | Term coverage | Dropped |
+| fix slash completion arg parsing | 60,000 | 12/885 | ~59,983 | 95.58% | 22.62x | yes | 4/4 | 12 |
+| add a new inference provider row | 60,000 | 12/885 | ~41,730 | 96.92% | 32.51x | yes | 3/3 | 0 |
+| document manifest lab root discovery | 60,000 | 57/885 | ~59,971 | 95.58% | 22.62x | yes | 5/5 | 23 |
+```
+
+### 5. Offline verification gate
+
+```text
+$ python3 -m unittest discover -s manifests-lab/tools/context_discover -v
+...
+Ran 14 tests in 0.511s
+OK
+
+$ python3 evals/context_smoke.py
+LEVIATHAN OFFLINE CONTEXT / SAVANT SMOKE (no network, no keys)
+ok    leviathan binary found — /home/mlamkadm/.local/bin/leviathan
+ok    --dry-run validates contextmax manifest (trim/compaction off) — exit=0
+ok    streaming requests include usage for subq
+ok    cached_tokens parsed from usage
+...
+CONTEXT SMOKE PASS
+
+$ python3 evals/snap_smoke.py
+SUBQ SNAP OFFLINE SMOKE (codec + discovery mock, no network)
+ok    mock Snap discovery runs in live mode — mode=live
+ok    Snap failure falls back offline — mode=offline-fallback
+...
+SNAP SMOKE PASS
+```
+
+See [`evals/README.md`](evals/README.md) for full commands/sample outputs and
+[`demo/TRANSCRIPT.md`](demo/TRANSCRIPT.md) for an honest offline demo transcript.
+
+---
+
+## Architecture highlights
+
+- **inkcell TUI (`src/ui/`)** — hub (home / sessions / manifests / tools /
+  relics / settings) + chat instrument with live footer (context pressure bar,
+  turn/iter/tool/stream/history counters, cost/token state), Ctrl-O body views
+  (stream → compact → canvas), contextual help and settings pages.
+- **XML containment protocol** — model emits `<thought>`, `<action>`,
+  `<response final="true">`; runtime injects `<result>`; model never forges
+  results. Session history on disk stays full-body; UI truncation is paint-only.
+- **Streaming** — provider SSE streaming; provisional action body streaming and
+  live partial tool results upsert into the timeline, then the final result
+  replaces the partial event.
+- **Context economy & pinning** — trim/compaction profiles (archive-first
+  recoverable elision with `ctx://` + `context_peek`), `/trim`, `/compact`,
+  `/context`, `/cost`, `/budget`, and `context_pin` / `context_peek` /
+  `context_unpin` tools plus `/pin` / `/unpin` / `/peek` / `/refs` commands.
+- **Commands & manifests** — builtin slash commands + declarative command
+  manifests (`manifests/commands/{plan,review,commit-msg}/command.yml`, schema in
+  [`docs/COMMANDS.md`](docs/COMMANDS.md)); agents, harness tiers, tools, personas,
+  prompts, workflows, feeds, relics.
+- **Multi-root prod/lab policy** — `manifests/` is production-only (default,
+  brainstormer, deepsearch agents); experimental/unpolished modules live in
+  `manifests-lab/` (coder, generalist, inkcell-builder, live-lab, qa, tui-operator,
+  `tools/context_discover`, staged modules). Both roots are discovered
+  automatically; extra overlays via `LEVIATHAN_MANIFEST_DIRS` or config
+  `manifest_dirs`; entries display their `origin` (`prod` vs `lab`).
+- **Sessions** — JSON sessions under `~/.leviathan/`, `/fork` deep-copy with
+  `forked_from`, `/tree` renders fork + sub-agent parent nesting, `/session`,
+  per-workspace prompt history, persisted UI preferences.
+- **Server mode (honest status)** — a REST HTTP server source exists
+  (`src/server/`, `server_main.cpp`: `/health`, agents CRUD/prompt/stream,
+  OpenAI-compatible `/v1/chat/completions`, bearer auth), built as the separate
+  `leviathan-server` binary via `make`. The `leviathan serve` subcommand does
+  **not** start a server; it prints a pointer to `leviathan-server` and exits 1.
+  Multi-client WebSocket session actors / multi-node peer mode are not shipped.
+
+---
+
+## Evals & demo
+
+| Path | What |
+|---|---|
+| [`evals/contextmax_efficiency.py`](evals/contextmax_efficiency.py) | deterministic offline full-repo vs discovery pin-set token/file/coverage estimate |
+| [`evals/snap_smoke.py`](evals/snap_smoke.py) | offline Snap codec (`noul`/`choice`/`score`) + mocked live discovery + fallback test |
+| [`evals/context_smoke.py`](evals/context_smoke.py) | offline binary/source/manifest/protocol/discovery/unit-test gate |
+| [`evals/contextmax-agent/agent.yml`](evals/contextmax-agent/agent.yml) | contextmax manifest fixture: SubQ Savant primary, trim/compaction disabled |
+| [`evals/README.md`](evals/README.md) | commands + sample outputs; existing live eval harness notes (`scripts/eval.sh`, `scripts/eval_compaction.sh`) |
+| [`demo/VIDEO_SCRIPT.md`](demo/VIDEO_SCRIPT.md) | 2-minute video storyboard with exact steps/timings for the operator to record |
+| [`demo/TRANSCRIPT.md`](demo/TRANSCRIPT.md) | real offline transcript (no fabricated live model output) |
+| [`docs/SAVANT_USAGE.md`](docs/SAVANT_USAGE.md) | precise Savant + Snap usage, parameter rules, rate limits, implemented vs planned |
+| [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md) | entry form fields, X post, video/repo checks, evidence paths, gaps/owners |
+| [`docs/X_POST.md`](docs/X_POST.md) | X post drafts (main 258 chars; weighted 242 on X) + char-count snippet |
+
+**Not yet measured:** live Savant 1M–4M one-request runs, retrieval top-k
+baseline comparisons, uncompacted vs compacted forensic scores, and live Snap
+gate transcripts. The docs label these as roadmap/pending; do not cite results
+that do not exist under `runs/`.
+
+---
+
+## Competition links
+
+- Contest: **The Contextmaxxing Competition** — <https://subq.ai/contextmax>
+- Official rules: <https://subq.ai/contextmax/rules>
+- SubQ docs: <https://docs.subq.ai> · console API keys: <https://console.subq.ai/api-keys>
+- Working brief: [`docs/COMPETITION.md`](docs/COMPETITION.md)
+- Submission checklist: [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md)
+
+Entry requires: public repo with README explaining Savant use + X post (repo
+link, demo video or screenshots, `@subquadratic`, `#BuiltWithSavant` `#contest`)
++ entry form.
+
+---
+
+## Limitations & roadmap
+
+- No `context: contextmax` manifest keyword yet — use the disable-trim/compaction
+  configuration profile (`evals/contextmax-agent/agent.yml`); default agent
+  still trims/compacts at 30k tokens.
+- No `prompt_cache_key` / `x-session-id` header yet; cached tokens are parsed if
+  the provider returns them.
+- Snap gates are not wired into the C++ agent loop; Snap is integrated through
+  the Python discovery tool (manifest tool + CLI).
+- `thinking_level` is a prompt hint; API `reasoning_effort` defaults to `high`
+  for SubQ (not mapped from manifest yet).
+- SubQ pricing row is absent from `src/core/cost.hpp`; tokens/cached are tracked
+  and SubQ is currently free, so `/cost` shows `$0`.
+- No automatic whole-repo prompt packing yet: use discovery + pinning/attach.
+- Server mode is a separate REST binary; no WebSocket actor runtime yet.
+- `/tree` renders fork/subagent relationships; full interactive branch switching
+  is a follow-up.
 
 ---
 
@@ -56,185 +378,27 @@ probability and confidence. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 | Path | What |
 |---|---|
-| `src/` | `cortex-mk3` runtime: core agent loop, XML protocol parser, providers, tools, feeds, sessions, inkcell UI, CLI |
-| `manifests/` | Agents, harness tiers, tools, system/persona prompts |
-| `Makefile`, `main.cpp`, `server_main.cpp` | Build system and entrypoints |
-| `docs/protocol/CANON.md` | MK3 Agent Protocol authority |
-| [`docs/COMPETITION.md`](docs/COMPETITION.md) | Rules, prizes, judging, exact checklist |
-| [`docs/THESIS.md`](docs/THESIS.md) | Contextmaxxing thesis and inverted invariants |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Savant + Snap integration surfaces in the harness |
-| [`docs/DEMOS.md`](docs/DEMOS.md) | Flagship demonstrations (repo x-ray, uncompacted agent, contradiction finder, Snap control plane) |
-| [`docs/EVALS.md`](docs/EVALS.md) | Evaluation protocol and baselines |
-| [`docs/PLAN.md`](docs/PLAN.md) | 72-hour execution plan |
-| [`docs/RESEARCH.md`](docs/RESEARCH.md) | SubQ API facts (models, limits, params, caching) |
-| [`docs/SUBMISSION.md`](docs/SUBMISSION.md) | Entry form answers + checklist |
-| [`docs/LAUNCH_POST.md`](docs/LAUNCH_POST.md) | X and LinkedIn drafts |
-| [`docs/CONTEXTMAXXING.md`](docs/CONTEXTMAXXING.md) | Harness work items for this track |
-| [`evals/`](evals/README.md) · [`scripts/`](scripts/README.md) · [`demo/`](demo/README.md) · [`assets/`](assets/README.md) | Scenarios, runners, captures (scaffold) |
-
-The rest of this README documents the harness itself.
+| `src/` | runtime: agent loop, XML protocol parser, providers, tools, feeds, sessions, server, inkcell UI, CLI |
+| `manifests/` | production manifests: agents (default, brainstormer, deepsearch), harness, system, persona, tools, commands |
+| `manifests-lab/` | experimental/lab modules + `tools/context_discover` (SubQ Snap pin-set discovery) |
+| `evals/` | offline eval scripts, contextmax manifest fixture, live eval cases |
+| `demo/` | 2-min video script + honest offline transcript |
+| `docs/` | competition brief, Savant usage, submission checklist, X post, commands, protocol, continuity |
+| `scripts/` | live eval runners (`eval.sh`, `eval_compaction.sh`), QA scripts |
+| `tests/` | protocol fixtures, integration/harness tests, real-scenario runner |
+| `Makefile`, `main.cpp`, `server_main.cpp` | build system + CLI/server entrypoints |
 
 ---
-
-## CORTEX MK3 — what it is
-
-**Production agent runtime + inkcell-native TUI.**
-XML protocol harness, multi-provider LLM backends, sandboxed tools, sub-agents,
-sessions — daily-driven as `cortex-mk3`.
-
-| | |
-|--|--|
-| **Binary** | `cortex-mk3` (CLI + experimental/inkcell TUI) |
-| **Protocol** | MK3 Agent Protocol v3 — [`docs/protocol/CANON.md`](docs/protocol/CANON.md) |
-| **UI** | inkcell App (`src/ui/`) — hub + chat instrument |
-| **Version** | v3.1.x (`cortex-mk3 version`) |
-
-CORTEX is a **containment harness for LLMs**, not a chat wrapper:
-
-1. **Protocol** — model emits `<action>` / `<thought>` / `<response final="true">`; runtime injects `<result>`. Bare prose does not finish a turn.
-2. **Tools & sub-agents** — exec, fs, grep, list, tree, ask_tool, `wait`/`join`, delegated agents (`type="agent"`).
-3. **inkcell TUI** — hub (home / sessions / manifests / tools / settings) + chat with live footer instrument, Ctrl-O body views (stream · compact · canvas).
-4. **Sessions & dumps** — JSON sessions under `~/.cortex/`; dev dumps for autopsy when `CORTEX_DEV_MODE=1` or Settings → dev mode / `/export-dump`.
-
-Product UI lives in **`src/ui/`** (inkcell). Legacy `src/tui` is oracle-only (`--tui legacy` if present).
-
-### Quick start (harness)
-
-```bash
-# build + install (user bin)
-make -j"$(nproc)" install
-# → ~/.local/bin/cortex-mk3
-
-# interactive TUI (default inkcell / experimental)
-cortex-mk3
-cortex-mk3 -m default                    # agent under manifests/agents/
-cortex-mk3 --provider opencode-go --model deepseek-v4-flash
-
-# headless one-shot (for scripts / dumps)
-CORTEX_DEV_MODE=1 cortex-mk3 --ephemeral --no-session \
-  --provider opencode-go --model deepseek-v4-flash \
-  run -p 'list path=. max_entries=20'
-# dumps → ~/.cortex/dev/<session>/  (history.md iterations.md protocol.md raw.md)
-```
-
-**Providers:** deepseek · openrouter · xai / x-ai · openai-codex · groq · zen · opencode / opencode-go · together · fireworks · nvidia · ollama · ollama-cloud · llamacpp · …
-
-Keys via env (`DEEPSEEK_API_KEY`, `OPENCODE_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_API_KEY`, …) or pi auth store (`~/.pi/agent/auth.json` for xAI OAuth).
-
-> SubQ provider row (`subq-savant-1.4` / `subq-snap-1.3`) is the work in progress
-> of [`docs/PLAN.md`](docs/PLAN.md) Phase 1.
-
-### Layout
-
-```
-src/
-  core/         Agent loop, prompts, manifests, session dump, sub-agents
-  protocol/     Streaming XML parser
-  providers/    OpenAI-compatible clients (DeepSeek, OpenRouter, xAI, OpenCode, …)
-  tools/        Built-ins (exec, list, grep, fs_*, sleep, ask_tool, …)
-  feeds/        Context feeds
-  session/      Persistence
-  ui/           inkcell product (app · scenes · chat · model · theme · gfx)
-  cli/          Flags, run, serve, completions
-
-manifests/
-  agents/       Launchable agents (default, coder, …)
-  harness/      Protocol harness text (CANON projection)
-  tools/        Script tools (e.g. tree)
-  system/ persona/
-
-docs/
-  protocol/CANON.md
-  CONTINUITY/           session checkpoints for long grinds
-  AUDITS/REPORTS/       dump autopsies
-  tui-qol/              chat/footer design notes
-```
-
-### Protocol (short)
-
-Authority: **[`docs/protocol/CANON.md`](docs/protocol/CANON.md)**.
-
-```xml
-<thought>…</thought>
-<action type="tool" name="list" id="a1" mode="sync">{"path":"src","max_entries":30}</action>
-<!-- runtime --><result id="a1" ok="true" ms="1.2" bytes="400">…full body…</result>
-<response final="true">…operator-facing answer…</response>
-```
-
-| Rule | |
-|------|--|
-| Final | only `<response final="true">` |
-| Results | runtime-only; model never forges `<result>` |
-| History SoT | tool/sub-agent bodies stay **full** in history (UI may truncate paint) |
-| Sub-agents | prefer `mode="sync"`; hollow `{}` agent bodies are rejected |
-| Join | `wait` / `join` tool — not `sleep` as await |
-
-### TUI cheatsheet
-
-| | |
-|--|--|
-| **Hub** | `m` dashboard · section keys on home · Enter launch |
-| **Chat** | Enter send · S-Enter newline · Esc composer↔timeline |
-| **Cancel** | Ctrl-C stop turn (then quit if idle) |
-| **Views** | **Ctrl-O** stream → compact → canvas |
-| **Footer pane** | Ctrl-F live · sess · eng |
-| **Dev dumps** | Settings → DEV MODE, or `CORTEX_DEV_MODE=1` |
-
-Footer (live): RUNNING badge · NOW line · context pressure bar · turn/iter/tools/stream/hist · last/open · panes.
-
-### Build / test / install
-
-```bash
-make -j"$(nproc)"              # cortex-mk3
-make install                   # ~/.local/bin/cortex-mk3 (+ leviathan → cortex-mk3 link)
-make test-parser test-ui-model test-chat-scene
-make test-protocol             # fixture suite when available
-```
-
-`leviathan` is the MK4 alias for the runtime binary; the full identifier rename
-lands after the contest (see [`docs/decisions/0003-rebrand-leviathan.md`](docs/decisions/0003-rebrand-leviathan.md)).
-
-inkcell is a sibling checkout (`../inkcell` or `INKCELL_ROOT`).
-
-### Continuity & dumps
-
-Long sessions leave checkpoints under `docs/CONTINUITY/`.
-Operator dump autopsies: `docs/AUDITS/REPORTS/`.
-
-```bash
-# after a headless turn with CORTEX_DEV_MODE=1
-ls -td ~/.cortex/dev/*/ | head -1
-# history.md · iterations.md · protocol.md · raw.md
-```
-
-### Status
-
-Active branch work targets a **daily-driver** harness: honest protocol export,
-full result SoT in history, inkcell chat instrument, sub-agent join, and the
-contextmax/Snap track described above. See [`TODO.md`](TODO.md) for the live
-backlog and `docs/CONTINUITY/*-checkpoint.md` for open ROI.
-
----
-
-## Competition
-
-- Contest: **The Contextmaxxing Competition** — <https://subq.ai/contextmax>
-- Official rules: <https://subq.ai/contextmax/rules>
-- Prizes: $20,000 Grand Prize · $5,000 Best Coding Application · $5,000 Best
-  Document Intelligence · $5,000 Best Agent Workflow · $5,000 Most Viral
-- Judging: use of long context · technical execution · usefulness · originality
-- Entry needs: public repo with a README explaining Savant use + an X post
-  (repo link, demo, `@subquadratic`, `#BuiltWithSavant #contest`) + the entry form.
 
 ## License & credits
 
 Repository contents: [MIT](LICENSE).
 
-CORTEX MK3 (`cortex-mk3`) is the author's own C++17 agent runtime
-([`Trafexofive/agent-lib-cpp`](https://github.com/Trafexofive/agent-lib-cpp));
-this repository is its competition fork. SubQ Savant and SubQ Snap are
+LEVIATHAN is the author's own C++17 agent runtime; earlier it lived at
+`Trafexofive/agent-lib-cpp` and this repository is its active release home. SubQ Savant and SubQ Snap are
 third-party models provided by Subquadratic (<https://subq.ai>). Other
-third-party dependencies are credited in the build files.
+third-party dependencies are credited in the build files. ASCII protocol from
+`docs/protocol/CANON.md` remains the protocol authority.
 
 ```
 GODSPEED

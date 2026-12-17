@@ -810,11 +810,11 @@ class AgentScene final : public BaseScene {
                 model_->transcriptView.scroll_by(1);
                 return true;
             }
-            if (event.code == KeyCode::Character && (event.ch == 'k' || event.ch == 'K')) {
+            if (event.code == KeyCode::Character && event.ch == 'k' && !event.ctrl()) {
                 model_->selectDelta(-1);
                 return true;
             }
-            if (event.code == KeyCode::Character && (event.ch == 'j' || event.ch == 'J')) {
+            if (event.code == KeyCode::Character && event.ch == 'j' && !event.ctrl()) {
                 model_->selectDelta(1);
                 return true;
             }
@@ -856,23 +856,80 @@ class AgentScene final : public BaseScene {
                 model_->selectDelta(4);
                 return true;
             }
-            // y → yank selected block body (clipboard / fallback file)
+            // y → yank selected block body; Y → yank block REFERENCES
+            // (stable block/action/ctx:// refs to paste into a prompt).
             if (event.code == KeyCode::Character && (event.ch == 'y' || event.ch == 'Y') &&
                 !event.ctrl()) {
-                std::string body = model_->selectedBlocksText();
+                const bool refs = (event.ch == 'Y');
+                std::string body = refs ? model_->selectedBlocksRefs()
+                                        : model_->selectedBlocksText();
                 chat::Notification n;
                 n.id = "yank";
                 n.source = "yank";
                 n.lifetimeMs = metrics::kNoticeMediumMs;
                 if (body.empty()) {
                     n.severity = "info";
-                    n.title = "nothing to yank";
+                    n.title = refs ? "nothing to reference" : "nothing to yank";
                 } else {
                     auto copied = chat::copyText(body, "/tmp/leviathan-yank.txt");
                     n.severity = copied.copied ? "info" : "warn";
                     n.title = copied.copied
-                                  ? ("yanked " + std::to_string(body.size()) + "B")
+                                  ? ((refs ? "yanked refs " : "yanked ") +
+                                     std::to_string(body.size()) + "B")
                                   : ("yank → " + copied.destination);
+                }
+                model_->notificationStack.push(std::move(n));
+                return true;
+            }
+            // Block operators: x delete · J/K move down/up · u undo · U redo
+            if (event.code == KeyCode::Character && !event.ctrl() &&
+                (event.ch == 'x' || event.ch == 'J' || event.ch == 'K' ||
+                 event.ch == 'u' || event.ch == 'U')) {
+                chat::Notification n;
+                n.id = "blockop";
+                n.source = "chat";
+                n.lifetimeMs = metrics::kNoticeMediumMs;
+                if (event.ch == 'x') {
+                    const size_t count = model_->blockOpTargetRowIndices().size();
+                    if (model_->deleteSelectedBlocksOp()) {
+                        n.severity = "info";
+                        n.title = "deleted " + std::to_string(count) + " block(s) · u undo";
+                    } else if (model_->running) {
+                        n.severity = "warn";
+                        n.title = "block op · turn live (stop first)";
+                    } else {
+                        n.severity = "warn";
+                        n.title = "no block selected";
+                    }
+                } else if (event.ch == 'J' || event.ch == 'K') {
+                    const int dir = event.ch == 'J' ? 1 : -1;
+                    if (model_->moveSelectedBlocksOp(dir)) {
+                        n.severity = "info";
+                        n.title = dir > 0 ? "moved block(s) down · u undo"
+                                          : "moved block(s) up · u undo";
+                    } else if (model_->running) {
+                        n.severity = "warn";
+                        n.title = "block op · turn live (stop first)";
+                    } else {
+                        n.severity = "warn";
+                        n.title = "cannot move further";
+                    }
+                } else if (event.ch == 'u') {
+                    if (model_->undoBlockOp()) {
+                        n.severity = "info";
+                        n.title = "undo block op";
+                    } else {
+                        n.severity = "info";
+                        n.title = "nothing to undo";
+                    }
+                } else {
+                    if (model_->redoBlockOp()) {
+                        n.severity = "info";
+                        n.title = "redo block op";
+                    } else {
+                        n.severity = "info";
+                        n.title = "nothing to redo";
+                    }
                 }
                 model_->notificationStack.push(std::move(n));
                 return true;
@@ -889,7 +946,7 @@ class AgentScene final : public BaseScene {
                 n.title = model_->selectedBlocks.empty()
                               ? std::string("selection cleared")
                               : (std::to_string(model_->selectedBlocks.size()) +
-                                 " block(s) selected - p pipe, a ask, y yank");
+                                 " block(s) selected - p pipe, a ask, y/Y yank body/refs, x delete, J/K move");
                 model_->notificationStack.push(std::move(n));
                 return true;
             }
@@ -969,10 +1026,6 @@ class AgentScene final : public BaseScene {
             }
             if (event.code == KeyCode::Character && event.ch == 'g') {
                 model_->refreshNested();
-                return true;
-            }
-            if (event.code == KeyCode::Character && event.ch == 'u') {
-                model_->transcriptView.scroll_by(-std::max(1, model_->transcriptView.viewport_h / 2));
                 return true;
             }
             if (event.code == KeyCode::Character && event.ch == 'd') {
@@ -2346,6 +2399,10 @@ class AgentScene final : public BaseScene {
         }
         if (result.listRefs) {
             std::set<std::string> refs;
+            if (!model_->selectedBlocks.empty() || model_->selectedBlock >= 0) {
+                std::string selected = model_->selectedBlocksRefs();
+                if (!selected.empty()) refs.insert(selected);
+            }
             auto harvest = [&](const std::string& s) {
                 size_t at = 0;
                 while ((at = s.find("ctx://", at)) != std::string::npos) {
@@ -2454,9 +2511,21 @@ class AgentScene final : public BaseScene {
             }
         }
         if (result.askSubmit) {
-            std::string ctxText = model_->pendingAskContext;
-            if (ctxText.empty()) ctxText = model_->selectedBlocksText();
             std::string q = result.askArg;
+            bool refsOnly = false;
+            if (q.rfind("--refs", 0) == 0) {
+                refsOnly = true;
+                q = chat::trimCommandText(q.substr(6));
+            } else if (q.rfind("refs ", 0) == 0) {
+                refsOnly = true;
+                q = chat::trimCommandText(q.substr(5));
+            }
+            std::string ctxText;
+            if (refsOnly) ctxText = model_->selectedBlocksRefs();
+            else {
+                ctxText = model_->pendingAskContext;
+                if (ctxText.empty()) ctxText = model_->selectedBlocksText();
+            }
             if (q.empty() && ctxText.empty()) {
                 noticeLines("ask", {"usage: /ask <question>  (select blocks with v/V to attach context)"});
             } else {
@@ -3178,6 +3247,11 @@ class AgentScene final : public BaseScene {
         addBlockHelp(reg, "g/G", "Ends", "first / last block");
         addBlockHelp(reg, "z", row->collapsed ? "Expand" : "Collapse", "toggle block body collapse");
         addBlockHelp(reg, "y", "Yank", "copy selected block(s) text");
+        addBlockHelp(reg, "Y", "Yank refs", "copy stable block/action/ctx:// references");
+        addBlockHelp(reg, "x", "Delete", "delete selected block(s) (u undo)");
+        addBlockHelp(reg, "J/K", "Move", "move selected block(s) down / up (u undo)");
+        addBlockHelp(reg, "u/U", "Undo/Redo", "undo / redo block operator edits");
+        addBlockHelp(reg, "a", "Ask", "ask with selection; /ask --refs for references");
         addBlockHelp(reg, "p", "Pipe", "stage selected block(s) into composer");
         addBlockHelp(reg, "a", "Ask", "ask with selected block(s) as context");
         addBlockHelp(reg, "Space", "Pick", "toggle block in multi-selection");

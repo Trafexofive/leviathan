@@ -1,0 +1,66 @@
+kind: Agent
+name: contextmax-eval
+version: "1.0"
+summary: Contextmax configuration — SubQ Savant 4M primary, trim and compaction disabled, full-fidelity history
+category: agent
+tags: [eval, fixture, contextmax]
+
+cognitive_engine:
+  primary:
+    provider: subq
+    model: subq-savant-1.4
+    parameters:
+      temperature: 1.0
+      max_tokens: 65536
+    thinking: true
+    thinking_level: high
+  fallback:
+    provider: subq
+    model: subq-savant-1.4
+    parameters:
+      temperature: 1.0
+      max_tokens: 32768
+
+context:
+  harness: ../../manifests/harness/default.md
+  system: ../../manifests/system/default.md
+  persona: ../../manifests/persona/default.md
+
+import:
+  tools:
+    - exec
+    - grep
+    - list
+    - fs_read
+    - fs_write
+    - json
+    - sleep
+    - squeezer
+    - artifact
+    - ask_tool
+    - context_peek
+    - context_pin
+    - context_unpin
+    - ../../manifests/tools/tree/tool.yml
+    - ../../manifests/tools/squeezer/tool.yml
+    - ../../manifests-lab/tools/context_discover/tool.yml
+  agents: []
+  feeds: []
+  skills: []
+  env: []
+
+runtime:
+  max_iterations: 100
+  mode: normal
+  completion_policy: promote
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+      return_schemas: false
+      usage_examples: true
+  # Contextmax: keep the whole lifetime in context. Both passes are explicitly
+  # disabled; pin files to add durable workspace context on top of history.
+  trim:
+    enabled: false
+  compaction:
+    enabled: false

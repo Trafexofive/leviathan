@@ -157,6 +157,8 @@ class Agent {
     // Full multi-prompt transcript for this agent instance (User/Parent/Agent/System).
     // Survives across prompt() calls so sub-agent continuity is inspectable.
     const std::vector<std::string>& history() const { return history_; }
+    // Block-operator history editing (undo/redo snapshots, delete/move).
+    void replaceHistory(std::vector<std::string> h) { history_ = std::move(h); }
 
     // Vet-fix: pre-seed history_ with a user prompt so the next saveSession
     // call lands at least one record. submitComposer invokes this so a TUI
