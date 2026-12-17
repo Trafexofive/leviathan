@@ -2,28 +2,36 @@
 
 Started 2026-12-16. Keep this file current: every operator steer lands in the
 ledger below; decisions and verified facts live here so context resets don't
-lose them. **Harness name: LEVIATHAN** (drop the `leviathan` / `leviathan` proto names;
-release is real). Repo: `Trafexofive/leviathan` (competition fork of
-`agent-lib-cpp`); daily harness dev continues in `agent-lib-cpp`.
+lose them. **Harness name: LEVIATHAN** (drop the legacy proto names; release is
+real). Active repo: `/home/mlamkadm/repos/active/substrate/projects/leviathan`
+(`Trafexofive/leviathan`); `agent-lib-cpp` is dead (operator 2026-12-17).
+Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
+
+> **LIVE STATUS 2026-12-17 07:40 UTC:** all TUI/test slices below landed and
+> are deployed (see appended log entries at file bottom for per-slice evidence).
+> Top table is the original intake snapshot; authoritative current state is the
+> appended dated log. Open work: operator records video/X/form; roadmap =
+> WebSocket actor server, field tearing/perf optimization, deeper manifest CRUD
+> UI, branch-level session tree, harness/system prompt tuning with operator.
 
 ## Workstreams (priority order, operator steers can reorder anytime)
 
 | # | Track | State |
 |---|---|---|
-| 1 | **Chat page finalization** — visual, feel, streaming, seamlessness, navigation, QOL, ergonomics | active; footer/dock redesign landing |
-| 2 | **Shader / field lag + speed** — UI/animations FPS generally good; field got laggy and "lost" (chat settings still shows active) | open, investigate now |
-| 3 | **Manifest page cycling (Ctrl-J/K)** — keybind overlap stops cycling | open, fix |
-| 4 | **Manifest pages** — Workflows/Tools/Relics/Feeds UI/UX/QOL/features/animations | backlog |
-| 5 | **Prompt box + history/context tree** — model after pi agent heuristics | backlog |
+| 1 | **Chat page finalization** — visual, feel, streaming, seamlessness, navigation, QOL, ergonomics | largely landed (full-bleed field, pi prompt box, block ops, slash/arg UX, streaming); further polish ongoing |
+| 2 | **Shader / field lag + speed** — field restored/visible; tearing + main-page perf remain open | optimizer/backlog |
+| 3 | **Manifest page cycling (Ctrl-J/K)** | fixed; full ring Chat→Workflows→Tools→Relics→Feeds verified |
+| 4 | **Manifest pages** — shared chrome, tree default on/header, deterministic groups, empty states, export/import/archive, package CLI, filters/statefulness | v1 landed; animations/deeper CRUD evolve |
+| 5 | **Prompt box + history/context tree** — per-CWD history, drafts, paste, slash/arg completion, fork/subagent tree nesting | v1 landed; pi branch switching open |
 | 6 | **Harness/system prompt tuning** — operator heavily involved; compliance issues seen live | active collaboration |
-| 7 | **Server mode** — multi-client/multi-node session runtime (S0 doc done) | S0 ✅ · S1 next |
-| 8 | **Manifest module packages** — import/export, registry CRUD (plan §12 exists) | backlog |
-| 9 | **STT + TTS free-provider abstractions** | backlog |
-| 10 | **CLI parity** — CLI as important as TUI; must access most harness capability | backlog |
-| 11 | **LEVIATHAN rename** — drop leviathan proto name everywhere | partial (repo renamed; `leviathan` alias installed) |
+| 7 | **Server mode** — multi-client/multi-node session runtime | S0 ✅ · S1 REST subset live (self/sessions/prompt/stream/cancel/auth); WS actor transport + queue/replay next |
+| 8 | **Manifest module packages** — import/export, registry CRUD | CLI list/validate/import/export/fork/disable/enable/archive + hub e/i/d,d + docs/PACKAGE_MANAGEMENT.md; inline YAML CRUD next |
+| 9 | **STT + TTS free-provider abstractions** | landed: src/voice/voice.hpp, CLI voice + /voice, docs/VOICE.md (HTTP verified via local mock; command/espeak offline) |
+| 10 | **CLI parity** — sessions rename/describe/fork/tree/rm/export, manifest pkg mgr, voice, serve folded into main binary, help updated | active |
+| 11 | **LEVIATHAN rename** — binary/namespace/files/env/paths/docs; legacy CORTEX env/path migration | mostly done; active docs scrubbed |
 | 12 | **Code health** — clean, modularize, organize as we go; inkcell can get agents too | continuous |
 | 13 | **Use the harness + free opencode-go sub-agents** — expose issues → TICKETS; improve/create manifests (QA, TUI-QA, …) | continuous |
-| 14 | **Competition (SubQ Contextmaxxing)** — deadline 2026-12-18 23:59 PT / 2026-12-19 07:59 UTC | scaffold pushed; integration pending |
+| 14 | **Competition (SubQ Contextmaxxing)** — deadline 2026-12-18 23:59 PT / 2026-12-19 07:59 UTC | README/docs/evals/demo script+transcript complete; operator records video, posts X, submits form |
 | 15 | **Conflicting-signal audit** — questions pending with operator | findings below |
 
 ## Operator steer ledger (2026-12-15 → 2026-12-16, don't drop any)
