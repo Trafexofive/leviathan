@@ -54,9 +54,15 @@ inline Json::Value dispatchRelic(const protocol::ParsedAction& action) {
         err["error"] = "Unknown relic: " + action.name;
         return err;
     }
+    auto* rel = reg.find(action.name);
+    const bool textInput = rel && rel->inputType() == "text";
     Json::Value relicParams = action.params;
+    if (!action.content.empty() && textInput) {
+        std::string tp = rel->textParam().empty() ? std::string("input") : rel->textParam();
+        if (!relicParams.isMember(tp)) relicParams[tp] = action.content;
+    }
     std::string endpoint = relicParams.get("endpoint", action.name).asString();
-    if (endpoint == action.name && !action.content.empty()) {
+    if (!textInput && endpoint == action.name && !action.content.empty()) {
         endpoint = action.content;
     }
     if (relicParams.isMember("body") && relicParams["body"].isObject())
@@ -169,14 +175,53 @@ inline Json::Value dispatchFeed(const protocol::ParsedAction& action) {
             return err;
         }
 
-        Json::Value result = engine.callFeedTool(feedName, toolName, action.params);
+        Json::Value toolParams = action.params;
+        if (!action.content.empty() &&
+            engine.feedToolInputType(feedName, toolName) == "text") {
+            std::string tp = engine.feedToolTextParam(feedName, toolName);
+            if (tp.empty()) tp = "input";
+            if (!toolParams.isMember(tp)) toolParams[tp] = action.content;
+        }
+        Json::Value result = engine.callFeedTool(feedName, toolName, toolParams);
         result["feed"] = feedName;
         result["tool"] = toolName;
         return result;
     }
 
     // Poll path: name = "<feed>" (existing behavior)
-    // Pass action params to feed script as FEED_PARAMS env var
+    // Pass action params to feed script as FEED_PARAMS env var.
+    if (!action.content.empty() && engine.feedInputType(action.name) == "text" &&
+        action.params.empty()) {
+        std::string tp = engine.feedTextParam(action.name);
+        if (!tp.empty()) {
+            Json::Value tpParams(Json::objectValue);
+            tpParams[tp] = action.content;
+            std::string pj;
+            Json::StreamWriterBuilder w;
+            w["indentation"] = "";
+            pj = Json::writeString(w, tpParams);
+            setenv("FEED_PARAMS", pj.c_str(), 1);
+            auto fr = engine.pollOne(action.name, true);
+            Json::Value result;
+            result["success"] = fr.ok;
+            if (fr.ok) {
+                if (!fr.json.empty()) {
+                    Json::Value parsed;
+                    Json::CharReaderBuilder r;
+                    std::string errs;
+                    std::istringstream ss(fr.json);
+                    if (Json::parseFromStream(r, ss, &parsed, &errs))
+                        result["data"] = parsed;
+                    else
+                        result["data"] = fr.json;
+                }
+                result["summary"] = fr.summary;
+            } else {
+                result["error"] = fr.summary;
+            }
+            return result;
+        }
+    }
     std::string paramsJson;
     if (!action.params.isNull() && !action.params.empty()) {
         Json::StreamWriterBuilder w;

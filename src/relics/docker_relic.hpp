@@ -46,6 +46,10 @@ class DockerManagedRelic : public Relic {
     }
     std::string inputSchema() const override { return def_.inputSchema; }
     std::string outputSchema() const override { return def_.outputSchema; }
+    std::string inputType() const override {
+        return def_.inputType.empty() ? std::string("json") : def_.inputType;
+    }
+    std::string textParam() const override { return def_.textParam; }
 
     bool isHealthy() const override {
         std::string healthUrl =

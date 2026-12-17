@@ -884,6 +884,44 @@ void test_xml_parameter_tags() {
     PASS();
 }
 
+void test_self_closing_action_attrs() {
+    TEST("self-closing action with scalar attrs executes");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<action type=\"tool\" name=\"tree\" id=\"a1\" path=\".\" "
+                "max_depth=\"3\" gitignore=\"true\"/>", true);
+    CHECK(h.actions.size() == 1, "self-closing action executed");
+    CHECK(h.actions[0].params["path"].asString() == ".", "path attr");
+    CHECK(h.actions[0].params["max_depth"].isInt() &&
+              h.actions[0].params["max_depth"].asInt() == 3, "int attr coerced");
+    CHECK(h.actions[0].params["gitignore"].isBool() &&
+              h.actions[0].params["gitignore"].asBool(), "bool attr coerced");
+    PASS();
+}
+
+void test_missing_action_name_is_lenient() {
+    TEST("missing name/id auto-filled instead of protocol_error");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<action type=\"tool\"><command>echo hi</command></action>"
+                "<action type=\"tool\"><path>/tmp/x</path></action>", true);
+    CHECK(h.actions.size() == 2, "both actions executed exactly once");
+    CHECK(h.actions[0].name == "exec", "missing name inferred exec from command");
+    CHECK(!h.actions[0].id.empty(), "missing id auto-generated");
+    CHECK(!h.actions[1].name.empty(), "missing name gets generated fallback");
+    CHECK(h.actions[1].name.rfind("__auto_action_", 0) == 0,
+          "fallback name is generated, not protocol error");
+    bool protoErr = false;
+    for (const auto& ev : h.events)
+        if (ev.type == TokenEvent::ERROR &&
+            ev.metadata.count("reason") && ev.metadata.at("reason") == "invalid_json_body")
+            protoErr = true;
+    CHECK(!protoErr, "missing name does not emit invalid_json_body protocol_error");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -919,6 +957,8 @@ int main() {
     test_malformed_timeout_attr_no_throw();
     test_flush_truncated_response_and_action();
     test_xml_parameter_tags();
+    test_self_closing_action_attrs();
+    test_missing_action_name_is_lenient();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";

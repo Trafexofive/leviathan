@@ -38,10 +38,12 @@ Runtime injects (do not emit):
 | `id` | Unique for the entire run (all generations) |
 | `mode` | `sync` (default) \| `async` \| `fire_and_forget` |
 | `depends_on` | Producer ids; `mode="sync"` only |
-| other attrs | Scalar params |
+| other attrs | Scalar params (preferred for simple args: `path="."`, `max_depth="3"`, `gitignore="true"`, `cwd="/tmp"`…) |
 
 Body:
-- `tool` / most surfaces: JSON object. If body starts with `{` or `[`, it must parse or the action fails (`protocol_error`).
+- Prefer putting **all simple scalar args as XML attributes on the `<action>` opening tag**; keep the body small for nested/large values only.
+- `tool` / structured surfaces: JSON object. XML also accepted: `<parameter name="k">v</parameter>`, legacy `<param name="k">v</param>`, or natural tags `<command>…</command>`, `<cwd>…</cwd>`, `<path>…</path>`, `<recursive>true</recursive>`.
+- Text input types (`input_type: text` on tool/feed/relic): raw body is the input (`text_param`, default `input`); no JSON/YAML wrapper needed.
 - `agent`: plain-text instruction.
 
 ## Steer (operator mid-turn guidance)

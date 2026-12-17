@@ -38,6 +38,8 @@ struct ManifestFeedTool {
     std::string buildOutput;
     std::string inputSchema;   // optional JSON schema
     std::string outputSchema;
+    std::string inputType = "json";  // json | text (text = raw action body)
+    std::string textParam;           // field receiving text body (default input)
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -275,6 +277,9 @@ class FeedEngine {
             yamlSchemaToString(ManifestYaml::find(root, "input_schema"));
         std::string feedOutputSchema =
             yamlSchemaToString(ManifestYaml::find(root, "output_schema"));
+        std::string feedInputType =
+            ManifestYaml::get(root, "input_type", "json");
+        std::string feedTextParam = ManifestYaml::get(root, "text_param", "");
 
         // Parse the optional `tools:` block. Manifest-declared feed tools are
         // stored separately and are NOT advertised to the model until a runtime
@@ -297,6 +302,8 @@ class FeedEngine {
                     yamlSchemaToString(ManifestYaml::find(entry, "input_schema"));
                 tool.outputSchema =
                     yamlSchemaToString(ManifestYaml::find(entry, "output_schema"));
+                tool.inputType = ManifestYaml::get(entry, "input_type", feedInputType);
+                tool.textParam = ManifestYaml::get(entry, "text_param", feedTextParam);
                 tool.runtime = ManifestYaml::get(entry, "runtime", runtime);
                 tool.entrypoint = ManifestYaml::get(entry, "entrypoint");
                 if (auto* buildNode = ManifestYaml::find(entry, "build")) {
@@ -312,6 +319,8 @@ class FeedEngine {
         mr.name = name;
         if (!feedInputSchema.empty()) feedInputSchemas_[name] = feedInputSchema;
         if (!feedOutputSchema.empty()) feedOutputSchemas_[name] = feedOutputSchema;
+        if (!feedInputType.empty()) feedInputTypes_[name] = feedInputType;
+        if (!feedTextParam.empty()) feedTextParams_[name] = feedTextParam;
 
         // Record any manifest-declared tools on the engine so callers can
         // retrieve them later (e.g. for prompt wiring + runtime binding).
@@ -497,6 +506,24 @@ class FeedEngine {
         auto it = feedOutputSchemas_.find(name);
         return it == feedOutputSchemas_.end() ? std::string() : it->second;
     }
+    std::string feedInputType(const std::string& name) const {
+        auto it = feedInputTypes_.find(name);
+        return it == feedInputTypes_.end() ? std::string("json") : it->second;
+    }
+    std::string feedTextParam(const std::string& name) const {
+        auto it = feedTextParams_.find(name);
+        return it == feedTextParams_.end() ? std::string() : it->second;
+    }
+    std::string feedToolInputType(const std::string& feed, const std::string& tool) const {
+        for (const auto& t : feedManifestTools(feed))
+            if (t.name == tool) return t.inputType.empty() ? std::string("json") : t.inputType;
+        return "json";
+    }
+    std::string feedToolTextParam(const std::string& feed, const std::string& tool) const {
+        for (const auto& t : feedManifestTools(feed))
+            if (t.name == tool) return t.textParam;
+        return {};
+    }
 
     std::vector<ManifestFeedTool> feedManifestTools(const std::string& name) const {
         auto it = manifestFeedTools_.find(name);
@@ -510,6 +537,8 @@ class FeedEngine {
     std::map<std::string, std::vector<ManifestFeedTool>> manifestFeedTools_;
     std::map<std::string, std::string> feedInputSchemas_;
     std::map<std::string, std::string> feedOutputSchemas_;
+    std::map<std::string, std::string> feedInputTypes_;
+    std::map<std::string, std::string> feedTextParams_;
     std::thread refreshThread_;
 
     // ── Script execution helpers (kept for manifest loading) ──

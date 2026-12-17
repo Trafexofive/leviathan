@@ -39,6 +39,8 @@ struct DockerRelicDef {
     std::vector<std::string> endpoints;
     std::string inputSchema;
     std::string outputSchema;
+    std::string inputType = "json";
+    std::string textParam;
 };
 
 // ── Dispatch result ──
@@ -81,6 +83,8 @@ class DockerRelicDispatcher {
         def.healthPath = ManifestYaml::get(root, "health_path", "/health");
         def.inputSchema = yamlSchemaToString(ManifestYaml::find(root, "input_schema"));
         def.outputSchema = yamlSchemaToString(ManifestYaml::find(root, "output_schema"));
+        def.inputType = ManifestYaml::get(root, "input_type", "json");
+        def.textParam = ManifestYaml::get(root, "text_param", "");
         if (auto* eps = ManifestYaml::find(root, "endpoints")) {
             def.endpoints.clear();
             for (const auto& c : eps->children)

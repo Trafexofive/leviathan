@@ -227,3 +227,25 @@ What the harness must **not** do:
 ---
 
 *Canon freezes the contract. Code and harness obey. The Great Work continues.*
+
+## Action input forms (revised)
+
+The protocol accepts three interchangeable input shapes; **prefer attributes**
+for simple scalars so bodies stay small:
+
+1. **Opening-tag attributes** (preferred scalars):
+   `<action type="tool" name="tree" id="t1" path="." max_depth="3" gitignore="true"/>`
+   Non-reserved XML attributes become scalar params (bool/int/float/string).
+2. **Structured body**:
+   - JSON object: `{"path":".","max_depth":3}`
+   - XML parameters: `<parameter name="command">ls -la</parameter>`, legacy
+     `<param name="command">…</param>`, or natural tags
+     `<command>ls -la</command><cwd>/tmp</cwd><recursive>true</recursive>`
+3. **Text-only body** (`input_type: text` on tool/feed/relic, or agent):
+   raw body text is the input; optional `text_param` names the field
+   (default `input`). Used by `response`, agent instructions, text tools,
+   and text-mode feed/relic actions without any JSON/YAML wrapper.
+
+Feeds and relics declare the same `input_schema` / `output_schema` blocks as
+tools (plus `input_type` / `text_param`); schemas are surfaced in prompt
+`<feeds>`/`<relics>` and used for UI/validation.

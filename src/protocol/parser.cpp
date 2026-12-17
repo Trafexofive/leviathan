@@ -766,20 +766,14 @@ std::shared_ptr<ParsedAction> Parser::buildAction(const std::string& json,
     if (nameIt != attrs.end())
         action->name = nameIt->second;
 
-    // Reject actions with missing/empty name BEFORE dispatch — an empty name
-    // would otherwise surface as a cryptic "tool not available: " and stall
-    // the loop while the model keeps retrying the same malformed tag.
-    if (action->name.empty()) {
-        action->params["__protocol_error"] =
-            "action missing name attribute — every <action> needs "
-            "type=\"tool\" name=\"ACTUAL_TOOL\" id=\"unique\">BODY</action>";
-        action->content.clear();
-        return action;
-    }
-
-    // ID
+    // ID — missing/empty ids are fine (auto-generated); do not fail the turn
+    // over optional metadata.
     auto idIt = attrs.find("id");
-    if (idIt != attrs.end()) {
+    bool hasId = false;
+    if (idIt != attrs.end())
+        for (char c : idIt->second)
+            if (!std::isspace(static_cast<unsigned char>(c))) hasId = true;
+    if (hasId) {
         action->id = idIt->second;
     } else {
         action->id = "__auto_" + std::to_string(++idCounter_);
@@ -925,6 +919,30 @@ std::shared_ptr<ParsedAction> Parser::buildAction(const std::string& json,
             action->content = json;
         }
     }
+
+    // Missing name is not a fatal protocol error: infer from params (tool/name
+    // or an obvious command->exec), otherwise assign a generated name and let
+    // normal dispatch report it. Optional args never stop the turn.
+    if (action->name.empty()) {
+        auto strParam = [&](const char* k) -> std::string {
+            if (action->params.isObject() && action->params.isMember(k) &&
+                action->params[k].isString())
+                return action->params[k].asString();
+            return {};
+        };
+        std::string inferred = strParam("tool");
+        if (inferred.empty()) inferred = strParam("action");
+        if (inferred.empty()) inferred = strParam("name");
+        if (inferred.empty() &&
+            (!strParam("command").empty() || !strParam("cmd").empty() ||
+             (action->params.isObject() && action->params.isMember("argv"))))
+            inferred = "exec";
+        if (inferred.empty())
+            inferred = "__auto_action_" + std::to_string(++idCounter_);
+        action->name = inferred;
+    }
+    if (action->id.empty())
+        action->id = "__auto_" + std::to_string(++idCounter_);
 
     return action;
 }

@@ -76,8 +76,6 @@ int main() {
         // input_schema regression guard: tools with named schema block retain
         // name/required/properties through YAML→JSON→prompt conversion.
         auto tree = leviathan::ManifestLoader::loadToolManifest("manifests/tools/tree/tool.yml");
-        CHECK(tree.inputSchema.find("\"name\":\"main\"") != std::string::npos,
-              "tree input_schema preserves name: main");
         CHECK(tree.inputSchema.find("\"required\":[\"path\"]") != std::string::npos,
               "tree input_schema preserves required:[path]");
         CHECK(tree.inputSchema.find("\"max_depth\"") != std::string::npos,

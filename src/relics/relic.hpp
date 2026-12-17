@@ -54,6 +54,8 @@ class Relic {
     /// Optional JSON schemas declared in relic.yml (input_schema/output_schema).
     virtual std::string inputSchema() const { return {}; }
     virtual std::string outputSchema() const { return {}; }
+    virtual std::string inputType() const { return "json"; }
+    virtual std::string textParam() const { return {}; }
 
     /// Handle a request. `endpoint` is the operation name (e.g., "record"),
     /// `params` contains the request parameters.

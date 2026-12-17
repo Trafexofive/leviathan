@@ -346,11 +346,10 @@ inline std::string formatActionBodyYaml(const std::string& body) {
         jsonToYaml(root, o, 0);
         return o.str();
     }
-    // XML <params> block — convert to key: value YAML.
-    if (body.find("<param") != std::string::npos) {
-        auto y = xmlParamsToYaml(body);
-        if (y != body) return y;
-    }
+    // XML parameter bodies (<parameter>/<param>/<command>/<cmd>/<cwd>…)
+    // convert to key: value YAML. Plain text returns unchanged.
+    auto y = xmlParamsToYaml(body);
+    if (y != body) return y;
     return body;
 }
 
