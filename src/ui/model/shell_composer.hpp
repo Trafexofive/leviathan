@@ -70,6 +70,7 @@ inline bool ShellModel::submitComposer() {
         Agent* cur = currentAgent();
         if (cur) cur->queueSteer(text);
         else if (rootAgent) rootAgent->queueSteer(text);
+        pushPromptHistory(text);  // steers are recallable like any prompt
         {
             TimelineRow row;
             row.kind = TimelineKind::User;
@@ -106,6 +107,9 @@ inline bool ShellModel::submitComposer() {
             if (!pendingSteerBuffer.empty()) pendingSteerBuffer += "\n\n";
             pendingSteerBuffer += text;
         }
+        // Mid-run follow-ups must land in history too, or Up/Down during a
+        // live turn can never recall what was just typed.
+        pushPromptHistory(text);
         // Render the follow-up as a visible YOU block (with queued marker row)
         // instead of a status-only steer row that looked swallowed.
         pushRow({TimelineKind::User, "you", text, true});

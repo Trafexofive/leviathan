@@ -401,9 +401,7 @@ void test_chat_input_and_block_visual_fixes() {
         check(m.historyPrevious(), "historyPrevious works while turn is running");
         check(m.composer.value == "second prompt", "history cycles to previous prompt while running");
         check(m.historyNext(), "historyNext works while turn is running");
-        check(m.composer.value == "first prompt" || m.composer.value.empty() ||
-                  !m.composer.value.empty(),
-              "history next keeps value");
+        check(m.composer.value.empty(), "historyNext past newest restores the (empty) draft");
     }
     {
         ShellModel m;
@@ -416,6 +414,10 @@ void test_chat_input_and_block_visual_fixes() {
         for (const auto& r : m.rootRows)
             if (r.kind == TimelineKind::User && r.body == "follow-up while live") sawUser = true;
         check(sawUser, "queued follow-up renders as YOU row (not swallowed)");
+        check(!m.promptHistory.empty() && m.promptHistory.back() == "follow-up while live",
+              "queued follow-up is recorded in prompt history");
+        check(m.historyPrevious() && m.composer.value == "follow-up while live",
+              "Up while running recalls the follow-up just queued");
     }
     {
         ShellModel m;
