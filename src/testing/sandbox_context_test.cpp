@@ -22,6 +22,8 @@
 #include "src/protocol/parser.hpp"
 #include "src/providers/factory.hpp"
 #include "src/sandbox/policy.hpp"
+#include "src/sandbox/bwrap.hpp"
+#include "src/utils/process.hpp"
 
 using namespace leviathan;
 namespace fs = std::filesystem;
@@ -206,6 +208,50 @@ static void test_jsoncpp_policy_and_unknown_tools() {
     PASS();
 }
 
+static void test_bwrap_process_confinement() {
+    TEST("process-mode bwrap confinement: workspace rw, root ro, private /tmp");
+    if (!sandbox::bwrapUsable()) {
+        PASS();  // environment lacks usable user namespaces/bwrap; policy-only fallback
+        return;
+    }
+    fs::remove_all(g_workspace / "bwrap.txt");
+    fs::remove_all(g_outside / "bwrap-bad.txt");
+    sandbox::SandboxPolicy p;
+    p.enabled = true;
+    p.allowBwrap = true;
+    p.workspace = g_workspace;
+    p.network = "none";
+    Json::Value params(Json::objectValue);
+    params["command"] = std::string("echo inside > bwrap.txt; touch '") + g_outside.string() +
+                        "/bwrap-bad.txt' 2>/dev/null && echo ESCAPED || echo blocked; "
+                        "touch /tmp/inside-tmp && echo tmpok";
+    Json::Value wrapped = sandbox::wrapExecParams(params, p);
+    CHECK(wrapped["command"].asString().find("bwrap") != std::string::npos,
+          "wrapExecParams prefixes bwrap");
+    CHECK(wrapped["command"].asString().find("--unshare-net") != std::string::npos,
+          "network none adds --unshare-net");
+    process::Spec spec;
+    spec.shell = true;
+    spec.command = wrapped["command"].asString();
+    spec.cwd = g_workspace.string();
+    spec.timeoutMs = 8000;
+    auto r = process::run(spec);
+    CHECK(r.stdoutText.find("blocked") != std::string::npos,
+          "root is read-only: outside workspace write blocked");
+    CHECK(r.stdoutText.find("tmpok") != std::string::npos, "private /tmp writable");
+    CHECK(fs::exists(g_workspace / "bwrap.txt"), "workspace write persisted on host");
+    CHECK(!fs::exists(g_outside / "bwrap-bad.txt"), "no escape write outside workspace");
+    // argv form wraps too
+    Json::Value a(Json::objectValue);
+    a["argv"] = Json::Value(Json::arrayValue);
+    a["argv"].append("/bin/echo");
+    a["argv"].append("argv-ok");
+    Json::Value aw = sandbox::wrapExecParams(a, p);
+    CHECK(aw["argv"].isArray() && aw["argv"][0].asString() == "bwrap",
+          "argv form prefixes bwrap");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -228,6 +274,7 @@ int main() {
     test_fs_read_inside_workspace_allowed();
     test_sandbox_aliases_relative_argv_symlink();
     test_jsoncpp_policy_and_unknown_tools();
+    test_bwrap_process_confinement();
 
     fs::remove_all(g_tmpDir);
 

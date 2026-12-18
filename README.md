@@ -43,7 +43,9 @@ not its architecture or identity.
   (`manifest_self`), local manifest VCS/disaster recovery (`manifest_vcs`), and
   validate-first hot reload (`manifest_reload`); feeds, delegated manifests,
   `session_bundle`/`context_analyze` + `harness-analyst` 4M audit agent, async
-  partial tool-result streaming, sandbox policy.
+  partial tool-result streaming, sandbox policy + process-mode bubblewrap OS
+  confinement for exec (ro root, rw workspace/allowed binds, private /tmp,
+  optional network namespace).
 - **Manifest-driven configuration** — providers, models, prompts, tools,
   sub-agents, workflows, limits, money cap, sandbox and context behavior in YAML
   with multi-root PROD/lab discovery, package import/export/archive and a

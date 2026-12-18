@@ -1475,3 +1475,16 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   live truth status: agent_scene keeps the status hint (doesn't hide behind stale
   result) and chat_footer displays it; retry attempt/backoff and failover ring
   transitions are visible in the footer strip. chat-scene/footer pass.
+
+## 2026-12-18 11:55 UTC — Process-mode OS confinement via bubblewrap
+- New `src/sandbox/bwrap.hpp`: `bwrapUsable()` probe (cached), `wrapExecParams()`
+  for validated exec calls under `sandbox.mode: process` + `allowBwrap` policy.
+- Namespace layout: ro-bind `/ /`, fresh `/dev` + private `/tmp` FIRST, rw (or
+  ro when sandbox.readonly) workspace/allowed_paths/binds, `--unshare-pid`,
+  `--die-with-parent`, `--unshare-net` when network=none. Command-string and
+  argv forms both wrapped; validation/whitelist + path rewrite still run first.
+  Falls back policy-only if bwrap/user namespaces unavailable (never breaks).
+- `SandboxPolicy.allowBwrap` set for process mode in makePolicyFromConfig.
+  Tests added to sandbox-context-test (9/9): workspace writes persist, outside
+  root writes blocked (ro root), private /tmp writable, unshare-net flag, argv
+  form; full `make all-tests` PASS. Installed.

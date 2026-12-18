@@ -81,7 +81,7 @@ Reports: `/tmp/eval2-{pages-debug,streaming-render,server-sandbox,sessions-cli}.
 | EVAL2-SERVER-008/009 | P2 | FIXED/DOC | unique chatcmpl id implemented (`chatcmpl-lev-<ms>-<seq>`); SSE chunked implemented; TLS/rate-limit remains local-first docs/reverse-proxy accepted. |
 | EVAL2-SANDBOX-001 | P1 | FIXED | Policy params parsed with jsoncpp (parseJsonObject; string/bool/argv/rewrite); malformed JSON fails closed; tests added. Residual deep nested rewrite/TOCTOU noted. |
 | EVAL2-SANDBOX-006 | P1 | PARTIAL/FIXED | Generic unknown/script tool validation for path keys + URL host keys + non-string path fail-closed; tests. Residual guest-bind rewriting for script tools + TOCTOU. |
-| EVAL2-SANDBOX-002/007/008 | P0/P1 | OPEN/DOC | Process mode guardrails only; readonly only fs_write; network split/net_policy gaps; VM pending operator; docs refreshed. |
+| EVAL2-SANDBOX-002/007/008 | P0/P1 | PARTIAL/FIXED | Process-mode exec now OS-confined via bubblewrap when usable: ro /, rw workspace/allowed/binds, private /tmp, unshare-pid, die-with-parent, network=none → --unshare-net; argv+shell wrapped after policy validate/rewrite; policy-only fallback. Tests 9/9. Residual: host fs_* tools still policy-only, readonly fs_write only (exec read-only cmds), docker daemon root. |
 | EVAL2-SANDBOX-003/004/005 | P1/P2 | PARTIAL/FIXED | Docker hardened flags + temp cleanup (audit S11/S19 refreshed); chroot warnings present; yank/patch path checks fixed for reported cases but manual parse/TOCTOU residual. |
 
 ## Sessions / CLI

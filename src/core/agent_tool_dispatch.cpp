@@ -14,6 +14,7 @@
 #include "agent.hpp"
 #include "dispatch.hpp"
 #include "../manifest/manifest_loader.hpp"
+#include "../sandbox/bwrap.hpp"
 
 namespace leviathan {
 
@@ -240,6 +241,14 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
                 normalized.params = rewrittenParams;
             }
         }
+    }
+
+    // Process-mode OS confinement: wrap validated exec calls in bubblewrap
+    // when usable (ro root, rw workspace/allowed/binds, private /tmp, net=none
+    // unshared, die-with-parent). Falls back to policy-only if unavailable.
+    if (normalized.name == "exec" && sandboxPolicy_.enabled &&
+        sandboxPolicy_.allowBwrap) {
+        normalized.params = sandbox::wrapExecParams(normalized.params, sandboxPolicy_);
     }
 
     // Manifest opt-in gate: tool implementations may exist in the backend

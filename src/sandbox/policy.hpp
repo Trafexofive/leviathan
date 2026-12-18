@@ -27,6 +27,7 @@ namespace fs = std::filesystem;
 struct SandboxPolicy {
     bool enabled = false;
     bool readOnly = false;  // global: no fs_write at all
+    bool allowBwrap = false;  // process mode: wrap exec in bubblewrap when usable
     std::string workspace;  // primary allowed root (CWD / container workdir)
     std::string network = "out";  // none | out | full (informational for process)
 
@@ -577,6 +578,7 @@ inline SandboxPolicy makePolicyFromConfig(const AgentConfig& cfg, const std::str
 
     p.enabled = true;
     p.readOnly = cfg.sandboxReadonly;
+    p.allowBwrap = (cfg.sandboxMode.empty() || cfg.sandboxMode == "process");
     p.workspace = workspacePath;
     p.network = cfg.sandboxNetwork.empty() ? "out" : cfg.sandboxNetwork;
     p.binds = cfg.sandboxBinds;
