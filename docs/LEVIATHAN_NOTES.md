@@ -1428,3 +1428,14 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   health counts `N up / N down` from relicHealth cache). Workflows page gets
   action strip + richer empty state (`Add manifests/workflows/... then R reload`).
   Help sheet remains authoritative; no static legend overlay. Build/install/tests.
+
+## 2026-12-18 14:45 UTC — real-time SSE streaming (SERVER-005 fixed)
+- server.cpp: SseStream queue (mutex/cv, 4MB queued cap, 8MB response cap,
+  abort/finish) + installSseProvider using httplib chunked content provider;
+  doPrompt SSE and /v1/chat/completions stream now run Agent.prompt on detached
+  worker pushing tokens immediately, resource releaser aborts + requestStop on
+  disconnect, busy reset by worker (ephemeral converted shared_ptr for stream;
+  session shared_ptr captured). No whole-response res.body buffering.
+- Verified with local mock OpenAI SSE on 11434 + leviathan-server 18201:
+  POST /v1/chat/completions stream=true → HTTP chunked 200, 8 token events
+  arriving ~0.35s apart over 2.14s, full response assembled, PASS. Installed.

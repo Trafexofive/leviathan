@@ -76,9 +76,9 @@ Reports: `/tmp/eval2-{pages-debug,streaming-render,server-sandbox,sessions-cli}.
 | EVAL2-SERVER-001 | P2 | FIXED | Wildcard CORS `*` ignored unless `LEVIATHAN_CORS_ALLOW_WILDCARD=1`; warning logged; smoke env includes `*` and evil origin still 403. |
 | EVAL2-SERVER-002 | P2 | VERIFIED | serve precheck already returns 1 before banner on non-loopback without token. |
 | EVAL2-SERVER-003/004/007 | P1/P2 | VERIFIED/FIXED | Constant-time auth, busy claim atomic, body/frame caps smoke PASS. |
-| EVAL2-SERVER-005 | P1 | OPEN | SSE/OpenAI responses buffered in-memory (not chunked); memory cap/replace with provider. |
+| EVAL2-SERVER-005 | P1 | FIXED | SSE + OpenAI-compat streams now use SseStream queue + httplib chunked content provider (real-time chunks, 4MB queue cap, 8MB fullResponse cap); disconnect aborts + requestStop; verified local mock streaming test: 8 token events arriving ~0.35s apart over 2.14s, PASS. |
 | EVAL2-SERVER-006 | P1 | OPEN | WS disconnect doesn't cancel running prompt workers; add cancel token on disconnect. |
-| EVAL2-SERVER-008/009 | P2 | ACCEPTED/DOC | constant chatcmpl id + no TLS/rate-limit; local-first docs/reverse-proxy note; unique id fix backlog. |
+| EVAL2-SERVER-008/009 | P2 | FIXED/DOC | unique chatcmpl id implemented (`chatcmpl-lev-<ms>-<seq>`); SSE chunked implemented; TLS/rate-limit remains local-first docs/reverse-proxy accepted. |
 | EVAL2-SANDBOX-001 | P1 | FIXED | Policy params parsed with jsoncpp (parseJsonObject; string/bool/argv/rewrite); malformed JSON fails closed; tests added. Residual deep nested rewrite/TOCTOU noted. |
 | EVAL2-SANDBOX-006 | P1 | PARTIAL/FIXED | Generic unknown/script tool validation for path keys + URL host keys + non-string path fail-closed; tests. Residual guest-bind rewriting for script tools + TOCTOU. |
 | EVAL2-SANDBOX-002/007/008 | P0/P1 | OPEN/DOC | Process mode guardrails only; readonly only fs_write; network split/net_policy gaps; VM pending operator; docs refreshed. |

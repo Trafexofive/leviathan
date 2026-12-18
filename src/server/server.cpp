@@ -9,8 +9,12 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
+#include <deque>
+#include <functional>
 #include <iostream>
+#include <mutex>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -49,6 +53,105 @@ std::vector<std::string> splitOrigins(const std::string& raw) {
     }
     if (!cur.empty()) out.push_back(cur);
     return out;
+}
+
+// Real-time SSE pump: agent prompt runs on a detached worker, tokens are
+// queued as SSE frames and consumed by httplib's chunked content provider
+// (no whole-response buffering). Disconnect aborts/requestStops the turn.
+class SseStream {
+   public:
+    void push(std::string s) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (aborted_ || done_) return;
+        constexpr size_t kMaxQueuedBytes = 4 * 1024 * 1024;
+        if (queuedBytes_ + s.size() > kMaxQueuedBytes) {
+            ++dropped_;
+            return;
+        }
+        queuedBytes_ += s.size();
+        q_.push_back(std::move(s));
+        cv_.notify_all();
+    }
+    void finish() {
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            done_ = true;
+        }
+        cv_.notify_all();
+    }
+    void abort() {
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            aborted_ = true;
+            q_.clear();
+            queuedBytes_ = 0;
+        }
+        cv_.notify_all();
+    }
+    bool aborted() const {
+        std::lock_guard<std::mutex> lk(mu_);
+        return aborted_;
+    }
+    // Blocks until a chunk is available or the stream ends. Returns false at
+    // end/abort; finished=true marks normal end.
+    bool next(std::string& out, bool& finished) {
+        std::unique_lock<std::mutex> lk(mu_);
+        cv_.wait(lk, [&] { return aborted_ || !q_.empty() || done_; });
+        if (aborted_) {
+            finished = false;
+            return false;
+        }
+        if (q_.empty()) {
+            finished = done_;
+            return false;
+        }
+        out = std::move(q_.front());
+        q_.pop_front();
+        queuedBytes_ -= out.size();
+        finished = false;
+        return true;
+    }
+    size_t dropped() const {
+        std::lock_guard<std::mutex> lk(mu_);
+        return dropped_;
+    }
+
+   private:
+    mutable std::mutex mu_;
+    std::condition_variable cv_;
+    std::deque<std::string> q_;
+    size_t queuedBytes_ = 0;
+    size_t dropped_ = 0;
+    bool done_ = false;
+    bool aborted_ = false;
+};
+
+using SsePtr = std::shared_ptr<SseStream>;
+
+void installSseProvider(httplib::Response& res, const SsePtr& ch,
+                        std::function<void()> onAbort = {}) {
+    res.set_chunked_content_provider(
+        "text/event-stream",
+        [ch](size_t /*offset*/, httplib::DataSink& sink) -> bool {
+            for (;;) {
+                std::string chunk;
+                bool finished = false;
+                if (!ch->next(chunk, finished)) {
+                    return finished;  // true=normal end, false=aborted
+                }
+                if (!sink.write(chunk.data(), chunk.size())) {
+                    ch->abort();
+                    return false;  // client disconnected
+                }
+            }
+        },
+        [ch, onAbort](bool success) {
+            if (!success || ch->aborted()) {
+                ch->abort();
+                if (onAbort) onAbort();
+            }
+            ch->finish();
+        });
 }
 
 }  // namespace
@@ -237,31 +340,50 @@ void LeviathanServer::setupRoutes() {
         }
         try {
             if (stream) {
-                res.set_header("Content-Type", "text/event-stream");
+                auto ch = std::make_shared<SseStream>();
                 res.set_header("Cache-Control", "no-cache");
                 res.set_header("Connection", "keep-alive");
-                std::string fullResponse;
-                std::mutex bodyMu;
-                auto appendSse = [&](const std::string& line) {
-                    std::lock_guard<std::mutex> lk(bodyMu);
-                    res.body += line;
-                };
-                agent->prompt(
-                    prompt,
-                    [&](const std::string& token, bool isFinal) {
-                        if (isFinal) return;
-                        fullResponse += token;
-                        Json::Value ev;
-                        ev["type"] = "token";
-                        ev["content"] = token;
-                        appendSse("data: " +
-                                  Json::writeString(Json::StreamWriterBuilder(), ev) + "\n\n");
-                    },
-                    sessionId);
-                Json::Value done;
-                done["type"] = "done";
-                done["response"] = fullResponse;
-                appendSse("data: " + Json::writeString(Json::StreamWriterBuilder(), done) + "\n\n");
+                // Disconnect/abort cancels the turn (requestStop); normal
+                // completion lets the worker finish and reset busy.
+                installSseProvider(res, ch, [inst, agent]() {
+                    if (agent) agent->requestStop(RunStopKind::Operator);
+                });
+                std::thread([this, ch, inst, agent, prompt, sessionId]() {
+                    std::string fullResponse;
+                    try {
+                        agent->prompt(
+                            prompt,
+                            [&](const std::string& token, bool isFinal) {
+                                if (isFinal || ch->aborted()) return;
+                                if (fullResponse.size() < 8 * 1024 * 1024)
+                                    fullResponse += token;
+                                Json::Value ev;
+                                ev["type"] = "token";
+                                ev["content"] = token;
+                                ch->push("data: " +
+                                         Json::writeString(Json::StreamWriterBuilder(), ev) +
+                                         "\n\n");
+                            },
+                            sessionId);
+                        if (!ch->aborted()) {
+                            Json::Value done;
+                            done["type"] = "done";
+                            done["response"] = fullResponse;
+                            ch->push("data: " +
+                                     Json::writeString(Json::StreamWriterBuilder(), done) + "\n\n");
+                        }
+                    } catch (const std::exception& e) {
+                        if (!ch->aborted()) {
+                            Json::Value ev;
+                            ev["error"] = e.what();
+                            ch->push("data: " +
+                                     Json::writeString(Json::StreamWriterBuilder(), ev) + "\n\n");
+                        }
+                    }
+                    ch->finish();
+                    if (inst) inst->busy.store(false);
+                }).detach();
+                return;
             } else {
                 std::string result = agent->prompt(prompt, sessionId);
                 Json::Value resp;
@@ -390,6 +512,7 @@ void LeviathanServer::setupRoutes() {
             std::shared_ptr<AgentInstance> inst;
             bool active = false;
             ~BusyReset() { if (active && inst) inst->busy.store(false); }
+            void disarm() { active = false; }
         } busyReset{sessionInst, sessionInst != nullptr};
         if (!agent) {
             auto prov = providers::createProvider(provider, model);
@@ -406,33 +529,54 @@ void LeviathanServer::setupRoutes() {
             agent = ephemeral.get();
         }
         if (stream) {
-            res.set_header("Content-Type", "text/event-stream");
+            // Keep both ephemeral and session agents alive for the detached
+            // worker + response releaser; convert ownership before spawning.
+            std::shared_ptr<Agent> keepAgent =
+                ephemeral ? std::shared_ptr<Agent>(ephemeral.release())
+                          : std::shared_ptr<Agent>(agent, [](Agent*) {});
+            auto keepInst = sessionInst;
+            if (keepInst) busyReset.disarm();  // worker resets busy at end
+            auto ch = std::make_shared<SseStream>();
             res.set_header("Cache-Control", "no-cache");
+            res.set_header("Connection", "keep-alive");
+            installSseProvider(res, ch, [keepInst, keepAgent]() {
+                if (keepAgent) keepAgent->requestStop(RunStopKind::Operator);
+            });
             int64_t firstTs = std::chrono::duration_cast<std::chrono::seconds>(
                                   std::chrono::system_clock::now().time_since_epoch())
                                   .count();
-            std::mutex bodyMu;
-            auto appendSse = [&](const std::string& s) {
-                std::lock_guard<std::mutex> lk(bodyMu);
-                res.body += s;
-            };
-            agent->prompt(prompt, [&](const std::string& token, bool isFinal) {
-                if (isFinal) return;
-                Json::Value chunk;
-                chunk["id"] = reqId;
-                chunk["object"] = "chat.completion.chunk";
-                chunk["created"] = static_cast<Json::Int64>(firstTs);
-                chunk["model"] = model;
-                Json::Value choice;
-                choice["index"] = 0;
-                Json::Value delta;
-                delta["content"] = token;
-                choice["delta"] = delta;
-                choice["finish_reason"] = Json::Value::null;
-                chunk["choices"].append(choice);
-                appendSse("data: " + Json::writeString(Json::StreamWriterBuilder(), chunk) + "\n\n");
-            });
-            appendSse("data: [DONE]\n\n");
+            std::thread([ch, keepInst, keepAgent, prompt, reqId, model, firstTs]() {
+                try {
+                    keepAgent->prompt(prompt, [&](const std::string& token, bool isFinal) {
+                        if (isFinal || ch->aborted()) return;
+                        Json::Value chunk;
+                        chunk["id"] = reqId;
+                        chunk["object"] = "chat.completion.chunk";
+                        chunk["created"] = static_cast<Json::Int64>(firstTs);
+                        chunk["model"] = model;
+                        Json::Value choice;
+                        choice["index"] = 0;
+                        Json::Value delta;
+                        delta["content"] = token;
+                        choice["delta"] = delta;
+                        choice["finish_reason"] = Json::Value::null;
+                        chunk["choices"].append(choice);
+                        ch->push("data: " +
+                                 Json::writeString(Json::StreamWriterBuilder(), chunk) + "\n\n");
+                    });
+                    if (!ch->aborted()) ch->push("data: [DONE]\n\n");
+                } catch (const std::exception& e) {
+                    if (!ch->aborted()) {
+                        Json::Value err;
+                        err["error"] = e.what();
+                        ch->push("data: " +
+                                 Json::writeString(Json::StreamWriterBuilder(), err) + "\n\n");
+                    }
+                }
+                ch->finish();
+                if (keepInst) keepInst->busy.store(false);
+            }).detach();
+            return;
         } else {
             std::string result = agent->prompt(prompt);
             Json::Value resp;
