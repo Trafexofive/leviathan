@@ -1406,3 +1406,10 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   settings persisted to ui.json; Settings·PALETTE rows; ui-view tests pass.
 - Server OpenAI chatcmpl id unique; server_security_smoke PASS; docs/TUI_KEYBINDS
   updated. Build/install done.
+
+## 2026-12-18 13:05 UTC — all-tests green + palette default category
+- Full `make all-tests` suite PASS (ui-smoke, chat-scene, ui-model, session-controller,
+  session, parser, protocol, context, policy, sandbox etc).
+- Palette extra: Default Category filter (All/NAV/ACTION/CHAT/PROMPT/SLASH/SYSTEM)
+  persisted ui.json + Settings·PALETTE; refilter scopes empty-query source through
+  group; test verifies NAV shows only NAV command. Docs updated.

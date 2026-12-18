@@ -626,6 +626,18 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             uiPrefShadow().paletteCaseSensitive = v.as_bool();
             persistUiPrefs();
         });
+    p.add_enum("PALETTE", "palette.group", "Default Category",
+               {"All", "NAV", "ACTION", "CHAT", "PROMPT", "SLASH", "SYSTEM"},
+               [] {
+                   const auto& g = uiPrefShadow().paletteGroup;
+                   return g.empty() ? std::string("All") : g;
+               }())
+        .desc("Filter palette to one command group by default (empty query)")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().paletteGroup = s == "All" ? std::string() : s;
+            persistUiPrefs();
+        });
     p.add_enum("PALETTE", "palette.backdrop", "Palette Backdrop",
                {"Plasma", "Dark", "Minimal"},
                uiPrefShadow().paletteBackdrop == 1 ? std::string("Dark")

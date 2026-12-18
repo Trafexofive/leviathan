@@ -211,23 +211,31 @@ struct CmdPalette {
 
     void refilter() {
         filtered.clear();
-        const bool caseSensitive = uiPrefShadow().paletteCaseSensitive;
+        const auto& prefs = uiPrefShadow();
+        const std::string& groupFilter = prefs.paletteGroup;
+        std::vector<const CmdItem*> source;
+        source.reserve(all.size());
+        for (const auto& it : all)
+            if (groupFilter.empty() || it.group == groupFilter) source.push_back(&it);
+        if (source.empty()) return;
+        const bool caseSensitive = prefs.paletteCaseSensitive;
         std::string q = query;
         if (!caseSensitive)
             for (char& c : q) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         const int matchMode = uiPrefShadow().paletteMatchMode;  // 0 fuzzy 1 prefix 2 substring
         if (q.empty()) {
-            filtered = all;
+            for (const auto* it : source) filtered.push_back(*it);
         } else if (matchMode != 0) {
             // Prefix / substring modes: preserve registry group order and
             // label-first ranking (no fuzzy subsequence noise).
             struct Scored2 { const CmdItem* it; int group; int score; };
             std::map<std::string, int> groupRank;
-            for (auto& it : all)
-                if (!groupRank.count(it.group))
-                    groupRank[it.group] = static_cast<int>(groupRank.size());
+            for (const auto* itp : source)
+                if (!groupRank.count(itp->group))
+                    groupRank[itp->group] = static_cast<int>(groupRank.size());
             std::vector<Scored2> scored;
-            for (const auto& it : all) {
+            for (const auto* itp : source) {
+                const CmdItem& it = *itp;
                 auto lower = [caseSensitive](std::string v) {
                     if (caseSensitive) return v;
                     for (char& c : v)
@@ -265,16 +273,17 @@ struct CmdPalette {
             // (rank = first appearance in registry) so group headers in
             // draw stay contiguous.
             std::map<std::string, int> groupRank;
-            for (auto& it : all)
-                if (!groupRank.count(it.group))
-                    groupRank[it.group] = static_cast<int>(groupRank.size());
+            for (const auto* itp : source)
+                if (!groupRank.count(itp->group))
+                    groupRank[itp->group] = static_cast<int>(groupRank.size());
             struct Scored {
                 const CmdItem* it;
                 int group;
                 int score;
             };
             std::vector<Scored> scored;
-            for (const auto& it : all) {
+            for (const auto* itp : source) {
+                const CmdItem& it = *itp;
                 std::string label = it.label;
                 std::string hay = it.label + " " + it.hint + " " + it.id + " " + it.group;
                 if (!caseSensitive) {

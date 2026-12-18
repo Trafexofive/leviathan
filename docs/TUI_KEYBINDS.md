@@ -206,6 +206,7 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
 - Match Mode Fuzzy / Prefix / Substring
 - Toggles: Group Headers, Key Hints, Descriptions, Detail Strip, History Hint, Animations, Match Highlight, Case Sensitive
 - Backdrop: Plasma field · Dark · Minimal (keep frame + veil)
+- Default Category: All / NAV / ACTION / CHAT / PROMPT / SLASH / SYSTEM (empty-query scope)
 
 ## Alt chat view (Ctrl-O cycles Stream → Compact → Alt → Agent Debug)
 

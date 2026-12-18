@@ -669,6 +669,13 @@ void test_command_palette_customization() {
     check(allRowsText(sMin).find("COMMANDS") != std::string::npos,
           "palette Minimal backdrop renders palette");
     pp.paletteBackdrop = 0;
+    // Default category filter: NAV only from chat palette.
+    pp.paletteGroup = "NAV";
+    components::CmdPalette palGroup;
+    palGroup.show(components::chatCommands());
+    check(palGroup.filtered.size() == 1 && palGroup.filtered[0].group == "NAV",
+          "palette default category filter restricts to NAV group");
+    pp.paletteGroup.clear();
 
     pp.paletteWidthPct = w0; pp.paletteHeightPct = h0; pp.paletteMaxRows = rows0;
     pp.paletteDensity = dens0; pp.paletteMatchMode = match0;
