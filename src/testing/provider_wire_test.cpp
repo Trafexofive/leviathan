@@ -148,6 +148,14 @@ class FakeServer {
 // ---- wire helpers ---------------------------------------------------------
 static const char* kSseHdr =
     "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+static const char* kChunkedHdr =
+    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: "
+    "chunked\r\nConnection: close\r\n\r\n";
+static std::string chunked(const std::string& b) {
+    char n[32];
+    std::snprintf(n, sizeof n, "%zx\r\n", b.size());
+    return std::string(n) + b + "\r\n";
+}
 static std::string sse(const std::string& json) { return "data: " + json + "\n\n"; }
 static std::string delta(const std::string& content, const char* finish = nullptr) {
     std::string j = "{\"choices\":[{\"delta\":{\"content\":\"" + content + "\"},\"finish_reason\":" +
@@ -240,6 +248,16 @@ int main() {
                 c.send(kSseHdr);
                 c.send(delta("ok", "stop") + "data: [DONE]\n\n");
             }
+        } else if (p == "/replay") {
+            // Attempt 1 delivers two chunks then truncates the chunked body
+            // (CURLE_PARTIAL_FILE). Attempt 2 would be a full, valid stream.
+            c.send(kChunkedHdr);
+            c.send(chunked(delta("Hello ")) + chunked(delta("world ")));
+            if (c.attempt > 1) c.send(chunked(delta("!", "stop")) + "0\r\n\r\n");
+        } else if (p == "/dropfirst") {  // zero bytes delivered, then recovers
+            if (c.attempt == 1) return;  // close with no response: GOT_NOTHING
+            c.send(kSseHdr);
+            c.send(delta("ok", "stop") + "data: [DONE]\n\n");
         } else if (p == "/anth") {
             c.send(kSseHdr);
             c.send(anthEvent("message_start",
@@ -293,6 +311,23 @@ int main() {
         CHECK(r.exc.empty(), "429: recovered");
         CHECK(r.tokens == "ok", "429: tokens once");
         CHECK(srv.bodies("/r429").size() == 2, "429: exactly two requests");
+    }
+
+    // --- P0 (audit 2.1): never replay into the live callback after bytes were
+    // delivered. The caller (harness) knows about executed actions; the
+    // provider must surface a transient error instead of re-streaming.
+    {
+        Result r = run(mk(srv, "x", "/replay"));
+        CHECK(r.tokens == "Hello world ", "replay: bytes delivered exactly once, got '" + r.tokens + "'");
+        CHECK(r.exc.find("CURL error") != std::string::npos,
+              "replay: transient transport error surfaces, got '" + r.exc + "'");
+        CHECK(srv.bodies("/replay").size() == 1, "replay: not re-POSTed");
+    }
+    // Zero bytes delivered: provider-level retry is still safe and kept.
+    {
+        Result r = run(mk(srv, "x", "/dropfirst"));
+        CHECK(r.exc.empty() && r.tokens == "ok", "dropfirst: retried when nothing was delivered");
+        CHECK(srv.bodies("/dropfirst").size() == 2, "dropfirst: two requests");
     }
 
     // --- request body shape

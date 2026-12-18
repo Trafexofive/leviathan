@@ -474,7 +474,19 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             throw std::runtime_error("Failed to initialize CURL");
 
         std::string responseBuffer;
-        StreamCtx ctx{cb,
+        // Track whether any real payload reached the consumer. A retry after
+        // that point would re-stream into a live parser (duplicate text and
+        // duplicate executed actions), so it is only safe while this is false.
+        // Empty heartbeat calls (cb("", false)) do not count.
+        bool delivered = false;
+        StreamCallback guardedCb = cb;
+        if (cb) {
+            guardedCb = [&delivered, cb](const std::string& tok, bool isFinal) {
+                if (!tok.empty() || isFinal) delivered = true;
+                cb(tok, isFinal);
+            };
+        }
+        StreamCtx ctx{guardedCb,
                       {},
                       {},
                       config_.apiMode == "openai-codex-responses",
@@ -571,7 +583,10 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             bool isRetryable =
                 (res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR || res == CURLE_PARTIAL_FILE ||
                  res == CURLE_GOT_NOTHING || res == CURLE_OPERATION_TIMEDOUT);
-            if (isRetryable && retry < maxRetries_) {
+            // Mid-stream failure after bytes reached the consumer: surface it
+            // ("CURL error: ..." is classified transient by the harness, which
+            // knows whether an action already ran) instead of replaying.
+            if (isRetryable && retry < maxRetries_ && !delivered) {
                 int waitMs = static_cast<int>(std::min<double>(
                     static_cast<double>(retryBaseDelayMs_) *
                         std::pow(retryMultiplier_, retry),
@@ -634,7 +649,7 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
                 (httpCode == 429) || httpCode == 502 || httpCode == 503 || httpCode == 504 ||
                 (httpCode == 413 && errorBody.find("rate_limit_exceeded") != std::string::npos);
 
-            if (isRetryable && retry < maxRetries_) {
+            if (isRetryable && retry < maxRetries_ && !delivered) {
                 int waitMs = static_cast<int>(std::min<double>(
                     static_cast<double>(retryBaseDelayMs_) *
                         std::pow(retryMultiplier_, retry),
