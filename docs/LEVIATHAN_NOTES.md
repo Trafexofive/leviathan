@@ -1609,3 +1609,11 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   events (action type/name/id, result ok/ERR/tool/id, thought/status/response)
   with omitted count; exposes runtime execution/parsing trace live. Build/
   install OK; chat-scene pass.
+
+## 2026-12-18 20:15 UTC — Ask refs block operator
+- `A` (uppercase) on chat timeline stages selected blocks as stable
+  block/action/ctx references into `/ask` (mirrors `Y` yank refs; `a` stages
+  block text). Help entries + selection notice updated. Build/install OK;
+  chat-scene pass.
+- Started cmus-reinvent benchmark process in background (`cmus-reinvent-bench`)
+  using contextmax-eval manifest; log /tmp/cmus-reinvent-bench.log.

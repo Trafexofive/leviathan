@@ -237,3 +237,7 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
 - `Ctrl-G`, chat `/git`, or palette → Git Graph — read-only repository view: working tree,
   HEAD, branches, recent commit graph, stashes/remotes.
 - `j/k` scroll · `PgUp/PgDn` page · `g/G` top/bottom · `r` refresh · `y` yank report · `Esc`/`q`/`Ctrl-G` close.
+
+### Block operator: ask refs
+- `A` stages selected block(s) as stable block/action/ctx:// references into
+  `/ask` (like `Y` yank refs; `a` stages block text).

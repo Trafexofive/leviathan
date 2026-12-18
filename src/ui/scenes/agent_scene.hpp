@@ -1163,7 +1163,7 @@ class AgentScene final : public BaseScene {
                 n.title = model_->selectedBlocks.empty()
                               ? std::string("selection cleared")
                               : (std::to_string(model_->selectedBlocks.size()) +
-                                 " block(s) selected - p pipe, a ask, y/Y yank body/refs, x delete, J/K move");
+                                 " block(s) selected - p pipe, a/A ask text/refs, y/Y yank body/refs, x delete, J/K move");
                 model_->notificationStack.push(std::move(n));
                 return true;
             }
@@ -1201,15 +1201,19 @@ class AgentScene final : public BaseScene {
                 }
                 return true;
             }
-            if (event.code == KeyCode::Character && event.ch == 'a' && !event.ctrl() &&
-                !event.shift()) {
-                std::string body = model_->selectedBlocksText();
+            if (event.code == KeyCode::Character &&
+                (event.ch == 'a' || event.ch == 'A') && !event.ctrl()) {
+                const bool refs = (event.ch == 'A');
+                std::string body = refs ? model_->selectedBlocksRefs()
+                                        : model_->selectedBlocksText();
                 if (!body.empty()) {
                     model_->pendingAskContext = body;
                     model_->selectedBlocks.clear();
-                    model_->composer.value = "/ask ";
+                    model_->composer.value = refs ? "/ask " : "/ask ";
                     model_->composer.cursor = 5;
                     model_->focusComposer();
+                    model_->dashboard.flashNotice(
+                        refs ? "ask staging · block references" : "ask staging · block text");
                 }
                 return true;
             }
@@ -4001,6 +4005,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 add("F", "Fork", "fork active session (deep copy; same as /fork)");
                 add("p", "Pipe", "stage selected block(s) into composer");
                 add("a", "Ask", "ask with selected block(s) as context");
+                add("A", "Ask refs", "ask with stable block/action/ctx references");
                 add("Space", "Pick", "toggle block in multi-selection");
                 add("v", "Visual pick", "toggle-as-you-move selection");
                 add("V", "Visual range", "grab contiguous block range");
@@ -4054,7 +4059,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         addBlockHelp(reg, "x", "Delete", "delete selected block(s) (u undo)");
         addBlockHelp(reg, "J/K", "Move", "move selected block(s) down / up (u undo)");
         addBlockHelp(reg, "u/U", "Undo/Redo", "undo / redo block operator edits");
-        addBlockHelp(reg, "a", "Ask", "ask with selection; /ask --refs for references");
+        addBlockHelp(reg, "a", "Ask", "ask with selection text");
+        addBlockHelp(reg, "A", "Ask refs", "ask with stable block/action/ctx references");
         addBlockHelp(reg, "p", "Pipe", "stage selected block(s) into composer");
         addBlockHelp(reg, "a", "Ask", "ask with selected block(s) as context");
         addBlockHelp(reg, "Space", "Pick", "toggle block in multi-selection");
