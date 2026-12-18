@@ -1,0 +1,336 @@
+// Characterization tests for GenericOpenAIClient against an in-process fake
+// HTTP/SSE server on 127.0.0.1 (ephemeral port). No real API is ever called and
+// no real credential is ever read: HOME is pointed at an empty dir and the
+// provider env vars are unset before any client is built.
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "src/providers/generic_openai.hpp"
+
+using namespace leviathan;
+using namespace leviathan::providers;
+
+static int g_failures = 0;
+#define CHECK(cond, msg)                                                       \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            std::cerr << "FAIL: " << (msg) << "  [" #cond "] line " << __LINE__ \
+                      << "\n";                                                 \
+            ++g_failures;                                                      \
+        }                                                                      \
+    } while (0)
+
+// ---------------------------------------------------------------------------
+// Fake server: one thread per connection, handler picks the reply by path.
+// ---------------------------------------------------------------------------
+struct Conn {
+    int fd;
+    int attempt;              // 1-based count of requests seen on this path
+    std::string body;         // request body
+    std::string path;
+    bool send(const std::string& s) const {
+        size_t off = 0;
+        while (off < s.size()) {
+            ssize_t n = ::send(fd, s.data() + off, s.size() - off, MSG_NOSIGNAL);
+            if (n <= 0) return false;
+            off += (size_t)n;
+        }
+        return true;
+    }
+    // Send in pieces so the client sees separate recv() calls.
+    void sendSplit(const std::string& s, size_t piece) const {
+        for (size_t i = 0; i < s.size(); i += piece) {
+            if (!send(s.substr(i, piece))) return;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+};
+
+class FakeServer {
+   public:
+    using Handler = std::function<void(Conn&)>;
+    explicit FakeServer(Handler h) : handler_(std::move(h)) {
+        lfd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+        int one = 1;
+        setsockopt(lfd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        a.sin_port = 0;
+        if (bind(lfd_, (sockaddr*)&a, sizeof a) != 0 || listen(lfd_, 16) != 0) {
+            std::cerr << "fake server bind failed\n";
+            std::exit(2);
+        }
+        socklen_t len = sizeof a;
+        getsockname(lfd_, (sockaddr*)&a, &len);
+        port_ = ntohs(a.sin_port);
+        th_ = std::thread([this] { loop(); });
+    }
+    ~FakeServer() {
+        stop_ = true;
+        ::shutdown(lfd_, SHUT_RDWR);
+        ::close(lfd_);
+        th_.join();
+        for (auto& t : workers_) t.join();
+    }
+    std::string url() const { return "http://127.0.0.1:" + std::to_string(port_); }
+    std::vector<std::string> bodies(const std::string& path) {
+        std::lock_guard<std::mutex> l(mu_);
+        return bodies_[path];
+    }
+
+   private:
+    void loop() {
+        while (!stop_) {
+            int c = ::accept(lfd_, nullptr, nullptr);
+            if (c < 0) break;
+            int one = 1;
+            setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+            workers_.emplace_back([this, c] { serve(c); });
+        }
+    }
+    void serve(int fd) {
+        std::string data;
+        char buf[8192];
+        while (data.find("\r\n\r\n") == std::string::npos) {
+            ssize_t n = ::recv(fd, buf, sizeof buf, 0);
+            if (n <= 0) { ::close(fd); return; }
+            data.append(buf, (size_t)n);
+        }
+        size_t he = data.find("\r\n\r\n");
+        std::string head = data.substr(0, he);
+        std::string body = data.substr(he + 4);
+        size_t cl = 0;
+        size_t p = head.find("Content-Length:");
+        if (p == std::string::npos) p = head.find("content-length:");
+        if (p != std::string::npos) cl = (size_t)std::stoul(head.substr(p + 15));
+        while (body.size() < cl) {
+            ssize_t n = ::recv(fd, buf, sizeof buf, 0);
+            if (n <= 0) break;
+            body.append(buf, (size_t)n);
+        }
+        size_t sp1 = head.find(' '), sp2 = head.find(' ', sp1 + 1);
+        Conn c{fd, 0, body, head.substr(sp1 + 1, sp2 - sp1 - 1)};
+        {
+            std::lock_guard<std::mutex> l(mu_);
+            c.attempt = ++counts_[c.path];
+            bodies_[c.path].push_back(body);
+        }
+        handler_(c);
+        ::shutdown(fd, SHUT_RDWR);
+        ::close(fd);
+    }
+    Handler handler_;
+    int lfd_ = -1;
+    int port_ = 0;
+    std::atomic<bool> stop_{false};
+    std::thread th_;
+    std::vector<std::thread> workers_;
+    std::mutex mu_;
+    std::map<std::string, int> counts_;
+    std::map<std::string, std::vector<std::string>> bodies_;
+};
+
+// ---- wire helpers ---------------------------------------------------------
+static const char* kSseHdr =
+    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+static std::string sse(const std::string& json) { return "data: " + json + "\n\n"; }
+static std::string delta(const std::string& content, const char* finish = nullptr) {
+    std::string j = "{\"choices\":[{\"delta\":{\"content\":\"" + content + "\"},\"finish_reason\":" +
+                    (finish ? "\"" + std::string(finish) + "\"" : "null") + "}]}";
+    return sse(j);
+}
+static std::string anthEvent(const std::string& type, const std::string& json) {
+    return "event: " + type + "\ndata: " + json + "\n\n";
+}
+
+// ---- client helpers ---------------------------------------------------------
+struct Result {
+    std::string tokens, thoughts, exc;
+    int finals = 0;
+    ILlmProvider::StreamStats stats;
+};
+
+static OpenAIProviderConfig mk(const FakeServer& s, const std::string& name,
+                               const std::string& path,
+                               const std::string& mode = "chat-completions") {
+    OpenAIProviderConfig c;
+    c.name = name;
+    c.baseUrl = s.url();
+    c.chatEndpoint = path;
+    c.apiMode = mode;
+    c.defaultApiKeyFallback = "test-key";
+    c.defaultModel = "m";
+    return c;
+}
+
+static Result run(const OpenAIProviderConfig& cfg, int retries = 2,
+                  std::function<void(GenericOpenAIClient&)> tweak = nullptr) {
+    GenericOpenAIClient p(cfg);
+    p.setRetryPolicy(retries, 100, 200, 1.0);
+    if (tweak) tweak(p);
+    Result r;
+    try {
+        p.generateStream({ChatMessage::user("hi")}, [&](const std::string& t, bool f) {
+            if (!t.empty() && t[0] == '\x01')
+                r.thoughts += t.substr(1);
+            else
+                r.tokens += t;
+            if (f) ++r.finals;
+        });
+    } catch (const std::exception& e) {
+        r.exc = e.what();
+    }
+    r.stats = p.lastStreamStats();
+    return r;
+}
+
+static const std::string kGolden =
+    delta("Hel") + delta("lo, ") + delta("world", "stop") +
+    sse("{\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":5,"
+        "\"total_tokens\":105,\"prompt_tokens_details\":{\"cached_tokens\":40}}}") +
+    "data: [DONE]\n\n";
+
+int main() {
+    // Never touch real credentials.
+    setenv("HOME", "/nonexistent-leviathan-test-home", 1);
+    for (const char* v : {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "DEEPSEEK_API_KEY",
+                          "OPENAI_API_KEY", "OPENCODE_GO_API_KEY", "XAI_API_KEY"})
+        unsetenv(v);
+
+    FakeServer srv([](Conn& c) {
+        const std::string& p = c.path;
+        if (p == "/golden") {
+            c.send(kSseHdr);
+            c.send(kGolden);
+        } else if (p == "/golden1") {  // one byte per recv
+            c.send(kSseHdr);
+            c.sendSplit(kGolden, 1);
+        } else if (p == "/golden7") {
+            c.send(kSseHdr);
+            c.sendSplit(kGolden, 7);
+        } else if (p == "/crlf") {
+            std::string g;
+            for (char ch : kGolden) g += (ch == '\n') ? std::string("\r\n") : std::string(1, ch);
+            c.send(kSseHdr);
+            c.send(g);
+        } else if (p == "/e400") {
+            std::string e = "{\"error\":{\"message\":\"bad model\"}}";
+            c.send("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: " +
+                   std::to_string(e.size()) + "\r\nConnection: close\r\n\r\n" + e);
+        } else if (p == "/r429") {  // 429 first, then success
+            if (c.attempt == 1) {
+                c.send("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: "
+                       "close\r\n\r\n");
+            } else {
+                c.send(kSseHdr);
+                c.send(delta("ok", "stop") + "data: [DONE]\n\n");
+            }
+        } else if (p == "/anth") {
+            c.send(kSseHdr);
+            c.send(anthEvent("message_start",
+                             "{\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":"
+                             "12,\"output_tokens\":1}}}") +
+                   anthEvent("content_block_delta",
+                             "{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\","
+                             "\"text\":\"ok\"}}") +
+                   anthEvent("message_delta",
+                             "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},"
+                             "\"usage\":{\"output_tokens\":9}}") +
+                   anthEvent("message_stop", "{\"type\":\"message_stop\"}"));
+        } else if (p == "/codex") {
+            c.send(kSseHdr);
+            c.send(sse("{\"type\":\"response.output_text.delta\",\"delta\":\"hey\"}") +
+                   sse("{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\","
+                       "\"usage\":{\"input_tokens\":7,\"output_tokens\":3,\"total_tokens\":10}}}"));
+        } else {
+            c.send("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+    });
+
+    // --- OpenAI chat: framing + usage, regardless of how the bytes are split
+    for (const char* path : {"/golden", "/golden1", "/golden7", "/crlf"}) {
+        Result r = run(mk(srv, "x", path));
+        std::string tag = path;
+        CHECK(r.exc.empty(), tag + ": no exception");
+        CHECK(r.tokens == "Hello, world", tag + ": tokens");
+        CHECK(r.stats.anyContent, tag + ": anyContent");
+        CHECK(r.stats.finishReason == "stop", tag + ": finish_reason");
+        CHECK(r.stats.promptTokens == 100 && r.stats.completionTokens == 5 &&
+                  r.stats.totalTokens == 105,
+              tag + ": usage");
+        CHECK(r.stats.cachedTokens == 40, tag + ": cached_tokens");
+        CHECK(r.finals >= 1, tag + ": isFinal delivered");
+    }
+
+    // --- non-retryable HTTP error: typed message, one request only
+    {
+        Result r = run(mk(srv, "x", "/e400"));
+        CHECK(r.exc.find("HTTP 400") != std::string::npos, "400: exception names status");
+        CHECK(r.exc.find("bad model") != std::string::npos, "400: exception carries body");
+        CHECK(r.stats.httpStatus == 400, "400: httpStatus");
+        CHECK(r.stats.finishReason == "http_400", "400: finishReason");
+        CHECK(srv.bodies("/e400").size() == 1, "400: not retried");
+    }
+
+    // --- retryable 429 before any byte: retried, then succeeds
+    {
+        Result r = run(mk(srv, "x", "/r429"));
+        CHECK(r.exc.empty(), "429: recovered");
+        CHECK(r.tokens == "ok", "429: tokens once");
+        CHECK(srv.bodies("/r429").size() == 2, "429: exactly two requests");
+    }
+
+    // --- request body shape
+    {
+        run(mk(srv, "x", "/golden"));
+        auto b = srv.bodies("/golden");
+        CHECK(!b.empty() && b[0].find("\"stream\":true") != std::string::npos, "body: stream true");
+        CHECK(!b.empty() && b[0].find("\"model\":\"m\"") != std::string::npos, "body: model");
+    }
+
+    // --- Anthropic Messages dialect
+    {
+        Result r = run(mk(srv, "anthropic", "/anth", "anthropic-messages"));
+        CHECK(r.exc.empty(), "anthropic: no exception");
+        CHECK(r.tokens == "ok", "anthropic: tokens");
+        CHECK(r.stats.finishReason == "end_turn", "anthropic: stop reason");
+        CHECK(r.stats.promptTokens == 12 && r.stats.completionTokens == 9,
+              "anthropic: usage");
+        CHECK(r.finals == 1, "anthropic: one final");
+    }
+
+    // --- Codex Responses dialect
+    {
+        auto cfg = mk(srv, "openai-codex", "/codex", "openai-codex-responses");
+        // account id is read from a JWT; supply an unsigned one with the claim.
+        // header.payload.sig, payload = {"https://api.openai.com/auth":{"chatgpt_account_id":"acct"}}
+        cfg.defaultApiKeyFallback =
+            "e30.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdCJ9fQ.s";
+        Result r = run(cfg);
+        CHECK(r.exc.empty(), "codex: no exception (" + r.exc + ")");
+        CHECK(r.tokens == "hey", "codex: tokens");
+        CHECK(r.stats.promptTokens == 7 && r.stats.completionTokens == 3, "codex: usage");
+    }
+
+    if (g_failures) {
+        std::cerr << g_failures << " check(s) failed\n";
+        return 1;
+    }
+    std::cout << "provider-wire-test: all checks passed\n";
+    return 0;
+}

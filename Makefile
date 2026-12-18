@@ -673,6 +673,15 @@ $(PROVIDER_MODEL_INFO_TEST_BIN): $(PROVIDER_MODEL_INFO_TEST_SRC) $(BUILD_DIR)/sr
 test-provider-model-info: $(PROVIDER_MODEL_INFO_TEST_BIN)
 	@./$(PROVIDER_MODEL_INFO_TEST_BIN)
 
+# Provider wire tests: GenericOpenAIClient vs in-process fake SSE server
+PROVIDER_WIRE_TEST_SRC = src/testing/provider_wire_test.cpp
+PROVIDER_WIRE_TEST_BIN = $(BUILD_DIR)/provider-wire-test
+$(PROVIDER_WIRE_TEST_BIN): $(PROVIDER_WIRE_TEST_SRC) $(BUILD_DIR)/src/providers/generic_openai.o src/providers/generic_openai.hpp src/core/provider.hpp
+	$(CXX) $(CXXFLAGS) $(PROVIDER_WIRE_TEST_SRC) $(BUILD_DIR)/src/providers/generic_openai.o -o $@ $(LDFLAGS)
+
+test-provider-wire: $(PROVIDER_WIRE_TEST_BIN)
+	@./$(PROVIDER_WIRE_TEST_BIN)
+
 # ── ScriptedProvider — test-only queue-driven ILlmProvider fake ──────────────
 # Enabler for the sub-agent test phase: lets a test script the exact protocol
 # responses the parent and child agents emit, so we can drive real
@@ -801,7 +810,7 @@ dev: clean all
 	@$(MAKE) -s test-protocol 2>/dev/null | tail -3
 	@echo "✓ dev build complete"
 
-all-tests: test-yaml test-manifest-classifier test-autoload test-context test-session test-parser test-protocol test-workflows test-feeds test-policy ui-smoke
+all-tests: test-yaml test-manifest-classifier test-autoload test-context test-session test-parser test-protocol test-workflows test-feeds test-policy test-provider-wire ui-smoke
 	@echo "✓ all tests passed"
 
 # ── Sub-agent delegation test ──
