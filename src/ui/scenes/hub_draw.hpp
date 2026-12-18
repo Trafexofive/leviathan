@@ -2589,9 +2589,25 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
         if (m.kind == "workflow") {
             name += selected ? "  ↵ page" : "  ▷";
             detail::ScopedProbe probe("workflows.page");
-    auto live = model_->workflowRun.snapshot();
+            auto live = model_->workflowRun.snapshot();
             if (live.live && (live.path == m.path || live.name == m.name))
                 name += "  ●";
+        } else if (m.kind == "tool") {
+            if (!m.runtime.empty()) name += "  · " + m.runtime;
+            if (selected) name += "  ↵ open";
+        } else if (m.kind == "feed") {
+            if (!m.runtime.empty()) name += "  · " + m.runtime;
+            else if (!m.entrypoint.empty()) name += "  · " + m.entrypoint;
+            if (selected) name += "  ↵ open";
+        } else if (m.kind == "relic") {
+            auto hit = dash.relicHealth.find(m.name);
+            std::string dot = hit == dash.relicHealth.end()
+                                  ? std::string("○")
+                                  : (hit->second ? std::string("●") : std::string("✗"));
+            name += "  " + dot;
+            if (!m.endpoints.empty())
+                name += " " + std::to_string(m.endpoints.size()) + "ep";
+            if (selected) name += "  ↵ open";
         }
         int nameCol = rowX + 8 + indent;
         int nameBudget = rowW - 10 - indent;

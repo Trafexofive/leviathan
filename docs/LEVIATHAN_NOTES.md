@@ -1591,3 +1591,9 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
 - Tool/Feed/Relic/Workflow detail cards now render catalog extraMeta rows and a
   first description line (deduped tool path so description appears once), in
   addition to tags/owned count/debug action parity. Build/install OK; chat-scene pass.
+
+## 2026-12-18 19:30 UTC — Per-type manifest rows status
+- Manifest rows now carry kind-specific inline status: tool runtime + selected
+  `↵ open`; feed runtime/entrypoint + `↵ open`; relic health dot (●/✗/○) +
+  endpoint count + `↵ open` (workflows retain page/live dot; agents launch).
+  chat-scene tests pass; installed.
