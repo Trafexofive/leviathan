@@ -57,7 +57,8 @@ not its architecture or identity.
   Tools/Relics/Feeds/Workflows/Evals/Settings) + chat instrument (progressive/
   classic snapshot streaming modes; **Alt Session Observatory** with block
   timeline, rich tool INPUT/OUTPUT inspector + scrolling, live context/cost/
-  activity telemetry; Agent Debug page; customizable command palette (Settings·PALETTE) for width/height/rows/density/match/backdrop/hints/animation;
+  activity telemetry; Agent Debug page; customizable command palette
+  (Settings·PALETTE: width/height/rows/density/match/backdrop/hints/animation);
   block operators; stacked slash/arg completion; animated contextual help).
   Evals page browses cases/scenarios/results/scripts/docs with kind filters,
   tinted scrollable preview and yank/refresh keys.
