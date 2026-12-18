@@ -199,6 +199,67 @@ void test_failover_ring_rotation() {
     CHECK(!canRotateEngineTier(2, true, true, false, false), "ring cannot rotate from fallback");
 }
 
+void test_failover_ring_integration() {
+    // End-to-end through streamUntilSettled/runLoop: primary fails, alt fails,
+    // primary revisit fails, alt sticky fails, fallback succeeds. Also checks
+    // a broken tier is skipped instead of wedging the ring.
+    class FailingProvider : public ScriptedProvider {
+       public:
+        explicit FailingProvider(std::string label) : label_(std::move(label)) {}
+        std::string generate(const ChatMessages&) override {
+            throw std::runtime_error("stream stall: no bytes for 45s");
+        }
+        void generateStream(const ChatMessages&, StreamCallback) override {
+            throw std::runtime_error("stream stall: no bytes for 45s");
+        }
+        std::string providerName() const override { return label_; }
+       private:
+        std::string label_;
+    };
+    auto runRing = [&](bool brokenAlt) {
+        AgentConfig cfg = baseCfg("normal");
+        cfg.emptyResponseMaxRetries = 0;
+        cfg.altTier.provider = brokenAlt ? "bad-alt" : "alt-prov";
+        cfg.altTier.model = "alt-model";
+        cfg.altTier.retry.emptyResponseMaxRetries = 0;
+        cfg.fallbackTier.provider = "fb-prov";
+        cfg.fallbackTier.model = "fb-model";
+        cfg.fallbackTier.retry.emptyResponseMaxRetries = 0;
+        auto primary = std::make_shared<FailingProvider>("primary");
+        Agent agent(cfg, primary);
+        std::vector<std::string> requested;
+        agent.setFailoverProviderFactory(
+            [&, brokenAlt](const std::string& p, const std::string&) -> LlmProviderPtr {
+                requested.push_back(p);
+                if (p == "bad-alt") return nullptr;
+                if (p == "fb-prov")
+                    return std::make_shared<ScriptedProvider>(std::deque<std::string>{
+                        "<response final=\"true\">FALLBACK_OK</response>"});
+                if (p == "alt-prov") return std::make_shared<FailingProvider>("alt");
+                if (p == cfg.provider) return std::make_shared<FailingProvider>("primary2");
+                return nullptr;
+            });
+        std::string out = agent.prompt("go", "", true);
+        return std::pair<std::string, std::vector<std::string>>(out, requested);
+    };
+    {
+        auto [out, req] = runRing(false);
+        CHECK(out.find("FALLBACK_OK") != std::string::npos,
+              "integration: full failover ring ends on fallback success");
+        const std::vector<std::string> want = {
+            "alt-prov", "scripted", "alt-prov", "fb-prov"};
+        CHECK(req == want,
+              "integration: ring order alt → primary revisit → sticky alt → fallback");
+    }
+    {
+        auto [out, req] = runRing(true);
+        CHECK(out.find("FALLBACK_OK") != std::string::npos,
+              "integration: broken alt tier skipped, fallback succeeds");
+        CHECK(!req.empty() && req.front() == "bad-alt" && req.back() == "fb-prov",
+              "integration: broken alt requested then skipped to fallback");
+    }
+}
+
 void test_decide_transport_catch() {
     using SK = RunStopKind;
     auto d = decideTransportCatch(TransportClass::HardExternal, SK::ExternalSignal,
@@ -702,6 +763,7 @@ int main() {
     test_nonfinal_response_body_salvaged();
     test_classify_stream_stall();
     test_failover_ring_rotation();
+    test_failover_ring_integration();
     test_decide_transport_catch();
     test_autonomous_refires_past_cap_and_stalls();
     test_autonomous_continues_after_provider_error();

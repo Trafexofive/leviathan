@@ -200,7 +200,7 @@ std::string Agent::runLoop(AgentContext &ctx) {
                                                   : &config_.fallbackTier;
         if (t->provider.empty() || t->model.empty()) return false;
         try {
-            auto np = providers::createProvider(t->provider, t->model);
+            auto np = makeFailoverProvider(t->provider, t->model);
             if (!np) return false;
             if (!fallbackSwappedThisTurn_) {
                 fallbackSavedProvider_ = provider_;

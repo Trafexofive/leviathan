@@ -19,7 +19,7 @@ OPEN (backlog). Round 2 eval fleet launched after this triage.
 | FAILOVER-001 | P1 | FIXED | Broken/unconstructable tier wedged autonomous loop. Stream failover branch now skips broken tiers locally (`altBroken/fbBroken/primaryBroken`), loops ring transitions, emits FAILOVER_ERROR for each skipped tier, advances until usable tier or TerminalFail→AUTO_CONTINUE. |
 | FAILOVER-002 | P1 | FIXED | Primary sampling leaked into alt/fallback omitting overrides. Capture fresh provider defaults, then apply tier-owned temp/max_tokens; primary revisit re-applies primary policy/temp/max. |
 | FAILOVER-003 | P2 | FIXED-DOC | Stale 2-tier `decideTransportCatch` contract; comment now defines `hasFallback` as “further ring transition available”; stream re-derives exact ring target. |
-| FAILOVER-004 | P2 | OPEN | No full e2e/mock provider integration test across the 5-step ring. Pure state tests + completion-policy 97/97 cover helpers; add scripted/fake-server multi-provider loop test next. |
+| FAILOVER-004 | P2 | FIXED | Added `setFailoverProviderFactory` test seam + scripted end-to-end stream/runLoop test across primary→alt→primary revisit→sticky alt→fallback; also caught and fixed primary revisit targeting mutated `config_.provider` (must use saved original primary names). Broken-tier skip e2e covered. completion-policy 101/101. |
 | FAILOVER-005 | P2 | FIXED | Autonomous TerminalFail on no-next-tier left dead current tier. Any non-primary/swapped dead-end now resets ring to primary + emits FAILOVER_RING_RESET before AUTO_CONTINUE. |
 
 ## Manifest / context / ask_tool (EVAL-MANIFEST)

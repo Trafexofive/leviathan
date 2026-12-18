@@ -278,8 +278,17 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                         const EngineTierConfig* tier = nullptr;
                         if (cand == 0) {
                             if (primaryBroken) continue;
-                            pName = config_.provider;
-                            mName = config_.model;
+                            // config_.provider/model were hot-swapped to the
+                            // current tier; primary revisit must target the
+                            // original saved primary identity.
+                            pName = (fallbackSwappedThisTurn_ &&
+                                     !fallbackSavedProviderName_.empty())
+                                        ? fallbackSavedProviderName_
+                                        : config_.provider;
+                            mName = (fallbackSwappedThisTurn_ &&
+                                     !fallbackSavedModel_.empty())
+                                        ? fallbackSavedModel_
+                                        : config_.model;
                             label = "PRIMARY";
                         } else if (cand == 1) {
                             if (altBroken) continue;
@@ -300,7 +309,7 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                             else fbBroken = true;
                             continue;
                         }
-                        auto fb = providers::createProvider(pName, mName);
+                        auto fb = makeFailoverProvider(pName, mName);
                         if (!fb) {
                             emit.harness("FAILOVER_ERROR",
                                          "could not construct failover provider " + pName +

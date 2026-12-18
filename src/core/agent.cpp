@@ -5,6 +5,7 @@
 // =============================================================================
 
 #include "agent.hpp"
+#include "../providers/factory.hpp"
 #include "agent_xml.hpp"
 #include "agent_run_helpers.hpp"
 #include "agent_harness.hpp"
@@ -228,6 +229,12 @@ void Agent::requestStop(RunStopKind k) {
         if (kptr)
             kptr->requestStop(k);
     }
+}
+
+LlmProviderPtr Agent::makeFailoverProvider(const std::string& provider,
+                                            const std::string& model) {
+    if (failoverProviderFactory_) return failoverProviderFactory_(provider, model);
+    return providers::createProvider(provider, model);
 }
 
 void Agent::restorePrimaryIfFallback() {

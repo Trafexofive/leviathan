@@ -339,6 +339,16 @@ class Agent {
                                 const std::string& sessionId = "") const;
     int estimatedPromptTokens() const;
 
+    // Test seam: override failover tier provider construction (alt/fallback/
+    // primary-revisit) so scripted end-to-end tests can exercise the ring.
+    using FailoverProviderFactory =
+        std::function<LlmProviderPtr(const std::string&, const std::string&)>;
+    void setFailoverProviderFactory(FailoverProviderFactory f) {
+        failoverProviderFactory_ = std::move(f);
+    }
+    LlmProviderPtr makeFailoverProvider(const std::string& provider,
+                                        const std::string& model);
+
     // Hot-swap cognitive engine (slash /model). Keeps history/tools/session.
     void setProvider(LlmProviderPtr p, std::string providerName, std::string modelName) {
         if (!p) return;
@@ -650,6 +660,7 @@ class Agent {
     // primary -> alt -> primary revisit -> alt sticky -> fallback.
     bool primaryRevisitUsed_ = false;
     bool altStickyPhase_ = false;
+    FailoverProviderFactory failoverProviderFactory_;
     LlmProviderPtr fallbackSavedProvider_;
     std::string fallbackSavedProviderName_;
     std::string fallbackSavedModel_;

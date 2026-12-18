@@ -1255,3 +1255,9 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   mentions undo; ui-model test passes. Eval ticket consolidation written
   `docs/EVAL_TICKETS_20261218.md` (all 4 reports, statuses). Round-2 eval fleet
   launching for pages/debug, sessions/CLI, server/sandbox while continuing.
+
+- Failover integration test added (`setFailoverProviderFactory` seam; FailingProvider +
+  ScriptedProvider mapping): verifies ring order alt → primary revisit → sticky alt →
+  fallback, fallback success, and broken alt tier skipped to fallback. Caught real bug:
+  setProvider mutates config_.provider/model, so primary revisit was targeting the alt
+  provider; fixed with saved fallbackSavedProviderName_/Model_. completion-policy 101/101.
