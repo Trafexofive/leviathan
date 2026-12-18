@@ -1631,3 +1631,10 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   when not in cache.
 - `I` on Tool/Relic/Feed/Workflow detail pages opens this debug view; per-scene
   help registries updated. Build/install OK; chat-scene pass.
+
+## 2026-12-18 21:00 UTC — Ring backspace navigation (kind list → chat)
+- On Tool/Relic/Feed/Workflow kind lists in the Ctrl-J/K page ring, Backspace
+  now returns to the Chat page instead of the hub (Esc/m still go to hub).
+  Combined with detail Backspace → kind list, the ring supports
+  Chat → kind list → detail → Backspace → kind list → Backspace → Chat.
+  Build/install OK; chat-scene pass.

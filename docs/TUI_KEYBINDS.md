@@ -245,3 +245,8 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
 ### Dedicated manifest pages (Tool / Relic / Feed / Workflow)
 - `I` on a detail page opens the shared manifest debug overlay for that file
   (identity, validation, module inventory, ownership, local VCS); Esc closes.
+
+### Page ring navigation (Ctrl-J/K)
+- Chat → Workflows → Tools → Relics → Feeds → Chat.
+- `Enter` on kind list opens item detail; `Backspace` in detail returns to kind
+  list; `Backspace` on kind list returns to Chat; `Esc`/`m` return to hub.

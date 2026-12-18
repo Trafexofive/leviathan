@@ -69,7 +69,13 @@ class FeedScene final : public BaseScene {
         if (model_->pageKindList) {
             const auto& items = model_->kindPageItems("feed");
             const int n = static_cast<int>(items.size());
-            if (event.code == KeyCode::Escape || event.code == KeyCode::Backspace ||
+            if (event.code == KeyCode::Backspace) {
+                // Backspace walks the ring backward: kind list → chat page.
+                model_->pageKindList = false;
+                model_->requestRoute(PendingRoute::Agent);
+                return true;
+            }
+            if (event.code == KeyCode::Escape ||
                 (event.code == KeyCode::Character && (event.ch == 'm' || event.ch == 'M'))) {
                 model_->pageKindList = false;
                 model_->requestRoute(PendingRoute::Main);
