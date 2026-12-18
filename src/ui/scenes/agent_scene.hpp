@@ -912,6 +912,49 @@ class AgentScene final : public BaseScene {
                 model_->selectDelta(4);
                 return true;
             }
+            // v/V block visual modes (timeline focus; the copies inside the
+            // reader branch belong to the reader overlay only).
+            if (event.code == KeyCode::Character && event.ch == 'v' && !event.ctrl() &&
+                !event.shift()) {
+                if (model_->blockVisualMode == ShellModel::BlockVisualMode::Pick) {
+                    model_->blockVisualMode = ShellModel::BlockVisualMode::None;
+                } else {
+                    model_->blockVisualMode = ShellModel::BlockVisualMode::Pick;
+                    model_->blockVisualAnchor = model_->selectedBlock;
+                    model_->toggleBlockSelection();
+                }
+                model_->markProjFull();
+                model_->rebuildViews();
+                model_->dashboard.flashNotice(
+                    model_->blockVisualMode == ShellModel::BlockVisualMode::Pick
+                        ? "visual pick · j/k toggle · Esc done"
+                        : "visual off");
+                return true;
+            }
+            if (event.code == KeyCode::Character &&
+                (event.ch == 'V' || (event.ch == 'v' && event.shift())) && !event.ctrl()) {
+                if (model_->blockVisualMode == ShellModel::BlockVisualMode::Range) {
+                    model_->blockVisualMode = ShellModel::BlockVisualMode::None;
+                } else {
+                    model_->blockVisualMode = ShellModel::BlockVisualMode::Range;
+                    model_->blockVisualAnchor = model_->selectedBlock;
+                    model_->applyBlockVisualAfterMove();
+                }
+                model_->markProjFull();
+                model_->rebuildViews();
+                model_->dashboard.flashNotice(
+                    model_->blockVisualMode == ShellModel::BlockVisualMode::Range
+                        ? "visual range · j/k extend · Esc done"
+                        : "visual off");
+                return true;
+            }
+            // Z: collapse/expand all blocks of the selected block's kind.
+            if (event.code == KeyCode::Character && event.ch == 'Z' && !event.ctrl()) {
+                bool collapsed = model_->toggleCollapseAllOfSelectedKind();
+                model_->dashboard.flashNotice(collapsed ? "collapsed all same-kind blocks"
+                                                        : "expanded all same-kind blocks");
+                return true;
+            }
             // F → fork the active session (deep copy, same as /fork; hub
             // Sessions f does the same from the list).
             if (event.code == KeyCode::Character && event.ch == 'F' && !event.ctrl()) {
@@ -1400,9 +1443,14 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         foot.turnElapsedMs = vm.turnElapsedMs;
         // Silence since last stream token — the "is it stuck" answer. 0 while
         // idle or mid-tool; grows only when a generate should be producing.
-        if (model_->running && model_->lastTokenMs > 0 && model_->pendingOps <= 0)
-            foot.silentSec = static_cast<int>(
-                (static_cast<int64_t>(vm.nowMs) - model_->lastTokenMs) / 1000);
+        if (model_->running && model_->pendingOps <= 0) {
+            const int64_t activity = model_->lastTokenMs > 0
+                                         ? model_->lastTokenMs
+                                         : model_->turnStartMs;
+            if (activity > 0)
+                foot.silentSec = static_cast<int>(
+                    (static_cast<int64_t>(vm.nowMs) - activity) / 1000);
+        }
         foot.actionCount = vm.actionCount;
         foot.resultCount = vm.resultCount;
         foot.pendingOps = vm.pendingOps;
@@ -3727,6 +3775,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         addBlockHelp(reg, "j/k", "Move", "select previous / next block");
         addBlockHelp(reg, "g/G", "Ends", "first / last block");
         addBlockHelp(reg, "z", row->collapsed ? "Expand" : "Collapse", "toggle block body collapse");
+        addBlockHelp(reg, "Z", "Collapse all", "collapse/expand all blocks of the same kind");
         addBlockHelp(reg, "y", "Yank", "copy selected block(s) text");
         addBlockHelp(reg, "Y", "Yank refs", "copy stable block/action/ctx:// references");
         addBlockHelp(reg, "F", "Fork", "fork active session (deep copy; same as /fork)");

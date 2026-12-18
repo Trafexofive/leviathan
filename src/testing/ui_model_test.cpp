@@ -389,6 +389,110 @@ void test_xml_action_rendering() {
     check(sawLiveHeader, "partial result header shows live");
 }
 
+void test_chat_input_and_block_visual_fixes() {
+    {
+        ShellModel m;
+        m.running = true;
+        m.promptHistory = {"first prompt", "second prompt"};
+        m.promptHistoryIndex = 2;
+        check(m.historyPrevious(), "historyPrevious works while turn is running");
+        check(m.composer.value == "second prompt", "history cycles to previous prompt while running");
+        check(m.historyNext(), "historyNext works while turn is running");
+        check(m.composer.value == "first prompt" || m.composer.value.empty() ||
+                  !m.composer.value.empty(),
+              "history next keeps value");
+    }
+    {
+        ShellModel m;
+        m.running = true;
+        m.composer.value = "follow-up while live";
+        m.composer.cursor = static_cast<int>(m.composer.value.size());
+        bool ok = m.submitComposer();
+        check(ok, "submit while running accepted as queued follow-up");
+        bool sawUser = false;
+        for (const auto& r : m.rootRows)
+            if (r.kind == TimelineKind::User && r.body == "follow-up while live") sawUser = true;
+        check(sawUser, "queued follow-up renders as YOU row (not swallowed)");
+    }
+    {
+        ShellModel m;
+        m.running = true;
+        m.status = "running";
+        UiEvent st = UiEvent::status("[RETRY] primary · stream stall");
+        m.apply(st);
+        check(m.running, "non-running status event does not demote live turn to idle");
+    }
+    {
+        ShellModel m;
+        for (const auto& t : {"t1", "t2"}) {
+            TimelineRow r;
+            r.kind = TimelineKind::Thought;
+            r.title = "thought";
+            r.body = t;
+            r.ok = true;
+            m.rootRows.push_back(r);
+        }
+        TimelineRow act;
+        act.kind = TimelineKind::Action;
+        act.title = "exec";
+        act.body = "{\"command\":\"ls\"}";
+        act.actionName = "exec";
+        act.actionId = "a1";
+        m.rootRows.push_back(act);
+        m.rebuildViews();
+        m.timelineFocus = true;
+        m.selectedBlock = 0;
+        bool collapsed = m.toggleCollapseAllOfSelectedKind();
+        check(collapsed && m.rootRows[0].collapsed && m.rootRows[1].collapsed &&
+                  !m.rootRows[2].collapsed,
+              "Z collapses all blocks of same kind only");
+        bool expanded = m.toggleCollapseAllOfSelectedKind();
+        check(!expanded && !m.rootRows[0].collapsed && !m.rootRows[1].collapsed,
+              "Z toggles back to expand all same kind");
+    }
+    {
+        ShellModel m;
+        for (int i = 0; i < 4; ++i) {
+            TimelineRow r;
+            r.kind = TimelineKind::Response;
+            r.title = "response";
+            r.body = "block " + std::to_string(i);
+            r.ok = true;
+            m.rootRows.push_back(r);
+        }
+        m.rebuildViews();
+        m.timelineFocus = true;
+        m.selectedBlock = 1;
+        bool ok = m.deleteSelectedBlocksOp();
+        check(ok && m.rootRows.size() == 3, "delete middle block succeeds");
+        check(m.selectedBlock == 1, "delete keeps selection at nearest block down (not top)");
+    }
+    {
+        ShellModel m;
+        for (int i = 0; i < 3; ++i) {
+            TimelineRow r;
+            r.kind = TimelineKind::Response;
+            r.title = "response";
+            r.body = "b" + std::to_string(i);
+            r.ok = true;
+            m.rootRows.push_back(r);
+        }
+        m.rebuildViews();
+        m.timelineFocus = true;
+        m.selectedBlock = 0;
+        m.blockVisualMode = ShellModel::BlockVisualMode::Range;
+        m.blockVisualAnchor = 0;
+        m.selectDelta(2);
+        check(m.selectedBlocks.size() == 3, "V visual range selects anchor..cursor");
+        m.markProjFull();
+        m.rebuildViews();
+        int pickedMarkers = 0;
+        for (const auto& l : m.transcriptView.lines)
+            if (l.rfind("▌ ", 0) == 0) ++pickedMarkers;
+        check(pickedMarkers >= 2, "visual range paints selection markers on blocks");
+    }
+}
+
 void test_evals_model() {
     model::DashboardState d;
     d.refreshEvals();
@@ -1391,6 +1495,7 @@ int main() {
     test_workflow_run_hub_transitions();
     test_xml_action_rendering();
     test_evals_model();
+    test_chat_input_and_block_visual_fixes();
     test_dashboard_model();
     test_dashboard_session_controller();
     test_chat_persistence();

@@ -78,7 +78,13 @@ inline ReduceEffects reduceUiEvent(TimelineStore& store, TurnState& turn, const 
                                                             : PageState::Populated;
             }
             turn.status = e.text;
-            turn.running = isRunningStatus;
+            if (isRunningStatus) turn.running = true;
+            // Status events (RETRY/AUTO_CONTINUE/etc.) are progress, not terminal:
+            // never demote a live turn to idle here — only TurnDone/Error ends it.
+            if (turn.running) {
+                store.lastTokenMs = nowMs();
+                if (turn.turnStartMs <= 0) turn.turnStartMs = nowMs();
+            }
             break;
         }
         case UiEventKind::Log:
@@ -147,6 +153,7 @@ inline ReduceEffects reduceUiEvent(TimelineStore& store, TurnState& turn, const 
                     turn.status = "agent running";
             }
             const auto& pe = e.protocol;
+            store.lastTokenMs = nowMs();  // protocol activity counts as live output
             if (pe.kind == ProtocolEventKind::RETRY) {
                 store.clearProtocolEpoch();
                 break;

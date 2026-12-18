@@ -45,8 +45,13 @@ void Agent::publishCleanThought(ProtocolStreamState &st, const std::string &rawA
         });
         st.thoughtEventIdx = static_cast<size_t>(-1);
     };
-    if (protocol::looksLikeSymbolDump(st.thoughtRawBuf) ||
-        protocol::isThoughtNoise(st.thoughtRawBuf)) {
+    const bool hadPublished = st.thoughtEventIdx != static_cast<size_t>(-1);
+    // Once a thought is displayed, NEVER erase/slurp it because a later chunk
+    // crosses a heuristic threshold (symbol/plan/density). Only a generation
+    // that starts as pure noise is dropped.
+    if (!hadPublished &&
+        (protocol::looksLikeSymbolDump(st.thoughtRawBuf) ||
+         protocol::isThoughtNoise(st.thoughtRawBuf))) {
         dropThoughtAt();
         st.thoughtDroppedAsNoise = true;
         st.thoughtRawBuf.clear();
@@ -54,9 +59,18 @@ void Agent::publishCleanThought(ProtocolStreamState &st, const std::string &rawA
         return;
     }
 
-    std::string cleaned = protocol::stripProtocolNoise(st.thoughtRawBuf);
+    // Thought bodies arrive already extracted by the parser (or as provider
+    // reasoning). Keep the raw stream rather than repeatedly stripping protocol
+    // markup from the middle — that visibly slurped code/examples mid-thought.
+    std::string cleaned = st.thoughtRawBuf;
+    {
+        size_t a = cleaned.find_first_not_of(" \t\r\n");
+        size_t b = cleaned.find_last_not_of(" \t\r\n");
+        cleaned = (a == std::string::npos) ? std::string()
+                                           : cleaned.substr(a, b - a + 1);
+    }
     if (cleaned.empty()) {
-        dropThoughtAt();
+        if (!hadPublished) dropThoughtAt();
         return;
     }
     constexpr size_t kThoughtPubCap = 64 * 1024;

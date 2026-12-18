@@ -148,7 +148,9 @@ inline std::string stripSelectionMarker(const std::string& line) {
     size_t first = line.find_first_not_of(' ');
     std::string value = first == std::string::npos ? std::string() : line.substr(first);
     const std::string selected = "› ";
+    const std::string picked = "▌ ";
     if (value.rfind(selected, 0) == 0) value.erase(0, selected.size());
+    else if (value.rfind(picked, 0) == 0) value.erase(0, picked.size());
     return value;
 }
 

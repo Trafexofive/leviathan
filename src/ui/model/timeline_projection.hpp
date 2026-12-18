@@ -334,7 +334,9 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             label = row.title.empty() ? "NOTICE" : row.title;
             break;
     }
-    transcriptView.lines.push_back(std::string(selected ? "› " : "  ") + label);
+    const bool multiSel = selectedBlocks.count(focusIdx) > 0;
+    transcriptView.lines.push_back(
+        std::string(selected ? "› " : (multiSel ? "▌ " : "  ")) + label);
     {
         if (row.collapsed) {
             transcriptView.lines.push_back("    ▸ collapsed · za to expand");

@@ -1084,3 +1084,33 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - Added `F Fork` rows to both chat block/timeline help registries + TUI_KEYBINDS.
   Existing `/fork` slash and Sessions `f` remain. test-chat-scene all passed;
   install OK.
+
+## 2026-12-18 04:45 UTC — chat interaction fixes (history/follow-up/thoughts/stall/V/V-line/Z/delete) + golden-bits Snap
+- History: `historyPrevious`/`historyNext` no longer blocked while turn is
+  running (ShellModel).
+- Follow-up submit while live: renders a visible YOU row + `⟹ queued follow-up`
+  status (root & nested) instead of status-only steer row; prevents swallowed
+  follow-up perception.
+- Live state: non-running Status events (RETRY/AUTO_CONTINUE/etc) no longer
+  demote `turn.running` to idle; status/protocol activity updates lastTokenMs;
+  footer silence fallback uses turnStartMs; footer stall honesty preserved.
+- Thoughts: publishCleanThought no longer strips/drops/slurps an already
+  published thought when later chunks trip noise heuristics; only pure-noise
+  first chunks drop; raw thought text preserved.
+- Block visual modes: timeline-focus `v` pick / `V` range were accidentally
+  trapped inside block-reader branch -> moved to timeline focus; selectedBlocks
+  now paint `▌ ` markers (classification/selection handling updated);
+  `v/V` toggle notices. `Z` collapses/expands all blocks of selected kind (+help,
+  remove stale selectedBlock=0 jumps).
+- Delete block selection now nearest block down (prefer next; else last) instead
+  of top; tests added.
+- Tests: ui-model all passed (history while running, queued follow-up YOU row,
+  RETRY status keeps running, Z collapse same kind, delete nearest down, V range +
+  markers), chat-scene/footer/protocol-noise/parser/protocol all pass.
+- SubQ Snap golden-bits pass (pre-compaction state file
+  /tmp/golden_bits_20261218_0430.md): sufficient 0.998, contradictory 0.150,
+  quality 3.27/4, next_focus continue 0.920 (confidence 0.89) -> continue shipping.
+- New operator asks captured: follow-up swallowed (fixed above), V/V-line (fixed),
+  thought slurp/frozen state (fixed heuristics; verify live), UI `▀` field-space
+  slop open, sessions archiving TODO, ask_tool S0-S5 TODO, debug /continue on
+  session substrate-1797560849269-0001.

@@ -20,7 +20,7 @@ inline void ShellModel::appendNotice(const std::string& title, const std::vector
 }
 
 inline bool ShellModel::historyPrevious() {
-    if (promptHistory.empty() || running) return false;
+    if (promptHistory.empty()) return false;
     if (promptHistoryIndex >= static_cast<int>(promptHistory.size())) {
         promptHistoryDraft = composer.value;
         promptHistoryIndex = static_cast<int>(promptHistory.size());
@@ -33,7 +33,7 @@ inline bool ShellModel::historyPrevious() {
 }
 
 inline bool ShellModel::historyNext() {
-    if (promptHistory.empty() || running) return false;
+    if (promptHistory.empty()) return false;
     if (promptHistoryIndex >= static_cast<int>(promptHistory.size())) return false;
     ++promptHistoryIndex;
     composer.value = promptHistoryIndex == static_cast<int>(promptHistory.size())
@@ -72,10 +72,17 @@ inline bool ShellModel::submitComposer() {
         else if (rootAgent) rootAgent->queueSteer(text);
         {
             TimelineRow row;
-            row.kind = TimelineKind::Status;
-            row.title = "steer";
-            row.body = "⟹ " + text;
+            row.kind = TimelineKind::User;
+            row.title = "you";
+            row.body = text;
+            row.ok = true;
             nestedRows.push_back(std::move(row));
+            TimelineRow st;
+            st.kind = TimelineKind::Status;
+            st.title = "steer";
+            st.body = "⟹ queued follow-up · injects next step";
+            st.ok = true;
+            nestedRows.push_back(std::move(st));
         }
         composer.value.clear();
         composer.cursor = 0;
@@ -99,7 +106,10 @@ inline bool ShellModel::submitComposer() {
             if (!pendingSteerBuffer.empty()) pendingSteerBuffer += "\n\n";
             pendingSteerBuffer += text;
         }
-        pushRow({TimelineKind::Status, "steer", "⟹ " + text, true});
+        // Render the follow-up as a visible YOU block (with queued marker row)
+        // instead of a status-only steer row that looked swallowed.
+        pushRow({TimelineKind::User, "you", text, true});
+        pushRow({TimelineKind::Status, "steer", "⟹ queued follow-up · injects next step", true});
         composer.value.clear();
         composer.cursor = 0;
         composer.scroll_row = 0;
@@ -108,7 +118,7 @@ inline bool ShellModel::submitComposer() {
         n.id = "steer";
         n.source = "steer";
         n.severity = "info";
-        n.title = "steered · injects next step";
+        n.title = "queued follow-up · injects next step";
         n.lifetimeMs = 2200;
         notificationStack.push(std::move(n));
         return true;

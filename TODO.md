@@ -186,3 +186,14 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       dir), hide archived from default list, provide an archived filter/view,
       restore and export actions, confirmation safety, no hard delete by default.
       Add help/keys + ui-model/session tests.
+
+- [ ] **ask_tool contract + tests remediation** (from session
+      substrate-1797560849269-0001 critique, 2026-12-18): S0 schema truth
+      (`timeout_sec` in input_schema, legacy aliases documented, `title`
+      required vs default resolved); S1 unify dispatch result shape across all
+      paths incl exception path via askResult, single success derivation, comment
+      headless early-return; S2 tests for cancel/timeout/partial results/
+      multi_choice/choice/type_confirm/secret/empty-answer + key-set invariant;
+      S3 timeout audit (TUI/stdin) + `DialogState.timed_out` paint; S4 prompt
+      worked example + partial-results-on-timeout rule, consolidate wording;
+      S5 empty-answer `count`/`answered` semantics.

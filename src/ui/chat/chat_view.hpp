@@ -595,9 +595,12 @@ inline int countTranscriptLineSpan(const std::string& original, int width, bool&
     std::string content = original.substr(indentSize);
     int available = std::max(1, width - static_cast<int>(indentSize));
     const std::string selectionPrefix = "› ";
+    const std::string pickedPrefix = "▌ ";
     std::string semanticProbe = content.rfind(selectionPrefix, 0) == 0
                                     ? content.substr(selectionPrefix.size())
-                                    : content;
+                                    : (content.rfind(pickedPrefix, 0) == 0
+                                           ? content.substr(pickedPrefix.size())
+                                           : content);
     bool semanticHeader = semanticProbe.rfind("YOU", 0) == 0 ||
                           (!agentName.empty() && semanticProbe.rfind(agentName, 0) == 0) ||
                           semanticProbe.rfind("LEVIATHAN", 0) == 0 ||
@@ -660,9 +663,12 @@ inline void wrapTranscriptRange(const std::vector<std::string>& source, size_t b
         std::string content = original.substr(indentSize);
         int available = std::max(1, width - static_cast<int>(indentSize));
         const std::string selectionPrefix = "› ";
+        const std::string pickedPrefix = "▌ ";
         std::string semanticProbe = content.rfind(selectionPrefix, 0) == 0
                                         ? content.substr(selectionPrefix.size())
-                                        : content;
+                                        : (content.rfind(pickedPrefix, 0) == 0
+                                               ? content.substr(pickedPrefix.size())
+                                               : content);
         bool semanticHeader = semanticProbe.rfind("YOU", 0) == 0 ||
                               (!agentName.empty() && semanticProbe.rfind(agentName, 0) == 0) ||
                               semanticProbe.rfind("LEVIATHAN", 0) == 0 ||
@@ -735,7 +741,7 @@ inline void buildBlockMetadata(const std::vector<std::string>& lines,
         bool header = line.rfind("    ", 0) != 0;
         if (header) {
             currentKind = classifyChatBlock(line, agentName);
-            currentSelected = line.rfind("› ", 0) == 0;
+            currentSelected = line.rfind("› ", 0) == 0 || line.rfind("▌ ", 0) == 0;
         }
         kinds[i] = static_cast<uint8_t>(currentKind);
         headers[i] = header;
@@ -1069,7 +1075,8 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
                 auto style = blockLineStyle(kind, header, line, selected, m.nowMs);
                 surface.fill({body.x, firstY + y, blockWidth, 1}, " ", fillSt);
                 std::string paint = line;
-                if (selected && paint.rfind("› ", 0) == 0) paint = "  " + paint.substr(4);
+                if (selected && (paint.rfind("› ", 0) == 0 || paint.rfind("▌ ", 0) == 0))
+                    paint = "  " + paint.substr(4);
                 auto rail = blockRailStyle(kind, header, selected, m.nowMs);
                 surface.text({body.x, firstY + y},
                              blockRailGlyph(kind, header, selected), rail);
@@ -1124,7 +1131,8 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
             int blockWidth = std::max(1, body.w - (total > body.h ? 1 : 0));
             surface.fill({body.x, firstY + y, blockWidth, 1}, " ", fillSt);
             std::string paint = line;
-            if (selected && paint.rfind("› ", 0) == 0) paint = "  " + paint.substr(4);
+            if (selected && (paint.rfind("› ", 0) == 0 || paint.rfind("▌ ", 0) == 0))
+                paint = "  " + paint.substr(4);
             auto rail = blockRailStyle(kind, header, selected, m.nowMs);
             surface.text({body.x, firstY + y},
                          blockRailGlyph(kind, header, selected), rail);

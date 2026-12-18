@@ -789,9 +789,47 @@ struct ShellModel : TimelineStore {
             if (*it >= 0 && *it < static_cast<int>(rows.size()))
                 rows.erase(rows.begin() + *it);
         selectedBlocks.clear();
-        selectedBlock = 0;
+        // Keep cursor at the nearest block from the deletion point (prefer the
+        // next block down, else the last remaining block) instead of jumping to
+        // the top of the transcript.
+        const int anchorRow = targets.empty() ? 0 : targets.front();
         persistBlockOpIfPossible();
+        if (blockRowIndex.empty()) {
+            selectedBlock = 0;
+        } else {
+            int best = -1;
+            for (int b = 0; b < static_cast<int>(blockRowIndex.size()); ++b) {
+                if (blockRowIndex[static_cast<size_t>(b)] >= anchorRow) {
+                    best = b;
+                    break;
+                }
+            }
+            if (best < 0) best = static_cast<int>(blockRowIndex.size()) - 1;
+            selectedBlock = best;
+            markProjFull();
+            rebuildViews();
+        }
         return true;
+    }
+    bool toggleCollapseAllOfSelectedKind() {
+        const TimelineRow* sel = selectedRow();
+        if (!sel) return false;
+        const TimelineKind kind = sel->kind;
+        auto& rows = atRoot() ? rootRows : nestedRows;
+        bool any = false, anyExpanded = false;
+        for (const auto& r : rows) {
+            if (r.kind != kind) continue;
+            any = true;
+            if (!r.collapsed) anyExpanded = true;
+        }
+        if (!any) return false;
+        const bool collapse = anyExpanded;
+        for (auto& r : rows)
+            if (r.kind == kind) r.collapsed = collapse;
+        markProjFull();
+        rebuildViews();
+        if (!activeSessionId.empty()) persistUiTimeline();
+        return collapse;
     }
     bool moveSelectedBlocksOp(int delta) {
         if (running || delta == 0) return false;
