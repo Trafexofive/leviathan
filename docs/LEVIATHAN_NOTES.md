@@ -1660,3 +1660,10 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   bounded-reaps the leader; new sandbox-context test spawns a grandchild
   (`sleep 30 & echo $! ...; wait`) with 250ms timeout and verifies the grandchild
   is dead (ESRCH). sandbox-context 10/10; installed.
+
+
+## 2026-12-18 21:45 UTC — Bench follow-up: eval manifest background tools
+- cmus bench harness critique: background exec note suggested exec_output but
+  contextmax-eval manifest did not import it. Added exec_output/exec_kill/
+  exec_sessions to evals/contextmax-agent/agent.yml imports so background builds
+  can be polled/controlled in eval runs.

@@ -29,6 +29,9 @@ context:
 import:
   tools:
     - exec
+    - exec_output
+    - exec_kill
+    - exec_sessions
     - grep
     - list
     - fs_read
