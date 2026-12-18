@@ -169,6 +169,7 @@ struct ShellModel : TimelineStore {
     int agentDebugMaxScroll = 0;
     int altInspectorScroll = 0;
     int altInspectorMaxScroll = 0;
+    int altBlockFilter = 0;  // 0 all · 1 you · 2 thought · 3 action · 4 result · 5 reply · 6 status
     static constexpr int kMaxBodyLines = 50;
     // tokenBytes/actionCount/resultCount/pendingOps live in TimelineStore
     int wakeCount = 0;

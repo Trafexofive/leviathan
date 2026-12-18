@@ -1462,3 +1462,10 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   + dedicated empty state; sectionName/help registry/palette nav entry/README
   hub list; ui-model tests updated to 9-slot order. Feeds kind now has a real
   dedicated hub page (was only kind facet + active-agent ring). Full all-tests PASS.
+
+## 2026-12-18 17:10 UTC — Alt view block-kind filters + filtered navigation
+- Alt Observatory: `f` cycles block filter (all/you/thought/action/result/reply/
+  status); BLOCKS header shows `filter <kind> (n/m)`; j/k moves only within
+  filtered blocks; inspector/timeline use filtered selection; empty filter
+  falls back to all to avoid void. Tests ui-view filter action/result + INPUT;
+  all pass. Build/install.

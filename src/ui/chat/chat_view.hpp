@@ -81,6 +81,7 @@ struct ChatSurfaceModel {
     int altInspectorScroll = 0;
     int* altInspectorScrollWriteback = nullptr;
     int* altInspectorMaxScrollWriteback = nullptr;
+    int altBlockFilter = 0;
     int markdownBackend = 0;  // 0 legacy · 1 md4c · 2 plain
     // Field underlay (Settings · CHAT field_bg + LOOK field controls).
     bool fieldEnabled = true;
@@ -1571,6 +1572,33 @@ inline std::string altKindLabel(const TimelineRow& r) {
     return "block";
 }
 
+inline const char* altBlockFilterName(int f) {
+    switch (f) {
+        case 1: return "you";
+        case 2: return "thought";
+        case 3: return "action";
+        case 4: return "result";
+        case 5: return "reply";
+        case 6: return "status";
+        default: return "all";
+    }
+}
+
+inline bool altRowMatchesFilter(const TimelineRow& r, int f) {
+    switch (f) {
+        case 1: return r.kind == TimelineKind::User;
+        case 2: return r.kind == TimelineKind::Thought;
+        case 3: return r.kind == TimelineKind::Action;
+        case 4: return r.kind == TimelineKind::Result;
+        case 5:
+            return r.kind == TimelineKind::Response || r.kind == TimelineKind::Final;
+        case 6:
+            return r.kind == TimelineKind::Status || r.kind == TimelineKind::Error ||
+                   r.kind == TimelineKind::Log || r.kind == TimelineKind::Ledger;
+        default: return true;
+    }
+}
+
 // Ambitious Alt chat view (Ctrl-O): Session Observatory — block timeline +
 // rich selected-block inspector (always shows tool INPUT + OUTPUT) + live
 // session telemetry/activity bars. Responsive: wide = three zones,
@@ -1591,11 +1619,31 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
     std::vector<int> focusIdx;
     if (m.timelineRows)
         filterTimelineIdx(*m.timelineRows, m.showThoughts, m.showRaw, focusIdx);
-    const int totalBlocks = static_cast<int>(focusIdx.size());
-    int selBlock = totalBlocks > 0 ? std::max(0, std::min(m.selectedRow, totalBlocks - 1)) : -1;
+    const int allBlocks = static_cast<int>(focusIdx.size());
+    // Kind filter (f cycles): visible subset of focusIdx block positions.
+    std::vector<int> visibleBlocks;
+    visibleBlocks.reserve(focusIdx.size());
+    for (int bi = 0; bi < allBlocks; ++bi) {
+        if (!m.timelineRows) break;
+        const auto& rr = (*m.timelineRows)[static_cast<size_t>(focusIdx[static_cast<size_t>(bi)])];
+        if (altRowMatchesFilter(rr, m.altBlockFilter)) visibleBlocks.push_back(bi);
+    }
+    if (visibleBlocks.empty() && allBlocks > 0) {
+        // No matching blocks in this filter: show all rather than a void.
+        for (int bi = 0; bi < allBlocks; ++bi) visibleBlocks.push_back(bi);
+    }
+    const int totalBlocks = static_cast<int>(visibleBlocks.size());
+    int selBlock = -1;
+    if (totalBlocks > 0) {
+        int pos = 0;
+        for (int i = 0; i < totalBlocks; ++i)
+            if (visibleBlocks[static_cast<size_t>(i)] == m.selectedRow) { pos = i; break; }
+        selBlock = pos;
+    }
     const TimelineRow* sel = nullptr;
     if (m.timelineRows && selBlock >= 0)
-        sel = &(*m.timelineRows)[static_cast<size_t>(focusIdx[static_cast<size_t>(selBlock)])];
+        sel = &(*m.timelineRows)[static_cast<size_t>(
+            focusIdx[static_cast<size_t>(visibleBlocks[static_cast<size_t>(selBlock)])])];
 
     // Find linked input/output by action id (so a selected Result still shows
     // the tool INPUT that produced it, and an Action shows its result preview).
@@ -1656,6 +1704,9 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
                                   (selBlock >= 0 ? std::to_string(selBlock + 1) + "/" +
                                                        std::to_string(totalBlocks)
                                                  : std::string("-"));
+                if (m.altBlockFilter != 0)
+                    cnt += std::string(" · filter ") + altBlockFilterName(m.altBlockFilter) +
+                           " (" + std::to_string(totalBlocks) + "/" + std::to_string(allBlocks) + ")";
                 surface.text({left.x + 2, ly}, inkcell::text::truncate(cnt, left.w - 3),
                              theme::dim().with_bg(panelBg.bg));
                 ++ly;
@@ -1669,7 +1720,8 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
             for (int vi = 0; vi < availRows; ++vi) {
                 int bi = startRow + vi;
                 if (bi >= totalBlocks || !m.timelineRows) break;
-                const auto& rw = (*m.timelineRows)[static_cast<size_t>(focusIdx[static_cast<size_t>(bi)])];
+                const auto& rw = (*m.timelineRows)[static_cast<size_t>(
+                    focusIdx[static_cast<size_t>(visibleBlocks[static_cast<size_t>(bi)])])];
                 const bool selected = bi == selBlock;
                 auto kind = kindFromTimeline(rw.kind, rw.ok, rw.actionType, rw.actionName);
                 auto rowBg = selected ? blockBackground(kind, true, m.nowMs, true)
@@ -1875,7 +1927,7 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
                 surface.text({ix, iy + r}, ln.text, ln.st);
             }
             if (hintY >= iy) {
-                std::string hint = "Enter read · y yank · p pipe · a ask · z collapse · F fork";
+                std::string hint = "Enter read · y yank · p pipe · a ask · z collapse · F fork · f filter";
                 if (maxScroll > 0)
                     hint += " · PgUp/PgDn scroll [" + std::to_string(scroll) + "/" +
                             std::to_string(maxScroll) + "]";

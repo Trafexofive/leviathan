@@ -827,8 +827,60 @@ class AgentScene final : public BaseScene {
 
         // Agent debug page scroll (bodyMode 3). Handled before timeline nav so
         // j/k/PgUp/PgDn move the debug window, not hidden block selection.
-        // Alt view inspector scroll (bodyMode 2): PgUp/PgDn or Ctrl-J/K?
-        // Only PgUp/PgDn (j/k keeps selecting blocks).
+        // Alt view kind filter + filtered j/k navigation (bodyMode 2).
+        if (model_->chatBodyMode == 2 && !model_->composer.focused) {
+            auto visibleBlocks = [&]() {
+                std::vector<int> out;
+                const auto& rows = model_->activeRows();
+                for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+                    const auto& r = rows[static_cast<size_t>(i)];
+                    if (r.kind == TimelineKind::Thought && !model_->showThoughts) continue;
+                    if (r.kind == TimelineKind::Stream && !model_->showRaw) continue;
+                    if (r.kind == TimelineKind::Log && r.body.empty() && r.title.empty()) continue;
+                    if (chat::altRowMatchesFilter(r, model_->altBlockFilter)) out.push_back(i);
+                }
+                if (out.empty() && model_->altBlockFilter != 0) {
+                    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+                        const auto& r = rows[static_cast<size_t>(i)];
+                        if (r.kind == TimelineKind::Thought && !model_->showThoughts) continue;
+                        if (r.kind == TimelineKind::Stream && !model_->showRaw) continue;
+                        out.push_back(i);
+                    }
+                }
+                return out;
+            };
+            if (event.code == KeyCode::Character && !event.ctrl() &&
+                (event.ch == 'f' || event.ch == 'F')) {
+                model_->altBlockFilter = (model_->altBlockFilter + 1) % 7;
+                model_->altInspectorScroll = 0;
+                auto vis = visibleBlocks();
+                if (!vis.empty()) model_->selectedBlock = vis.front();
+                model_->markProjFull();
+                model_->rebuildViews();
+                model_->dashboard.flashNotice(
+                    std::string("alt blocks · filter ") +
+                    chat::altBlockFilterName(model_->altBlockFilter));
+                return true;
+            }
+            if (event.code == KeyCode::Character && !event.ctrl() &&
+                (event.ch == 'j' || event.ch == 'J' || event.ch == 'k' || event.ch == 'K')) {
+                auto vis = visibleBlocks();
+                if (!vis.empty()) {
+                    int cur = 0;
+                    for (int i = 0; i < static_cast<int>(vis.size()); ++i)
+                        if (vis[static_cast<size_t>(i)] == model_->selectedBlock) { cur = i; break; }
+                    const int next = (event.ch == 'j' || event.ch == 'J')
+                                         ? std::min(static_cast<int>(vis.size()) - 1, cur + 1)
+                                         : std::max(0, cur - 1);
+                    model_->selectedBlock = vis[static_cast<size_t>(next)];
+                    model_->altInspectorScroll = 0;
+                    model_->markProjFull();
+                    model_->rebuildViews();
+                }
+                return true;
+            }
+        }
+        // Alt view inspector scroll (bodyMode 2): PgUp/PgDn only (j/k selects).
         if (model_->chatBodyMode == 2 && !model_->composer.focused &&
             (event.code == KeyCode::PageUp || event.code == KeyCode::PageDown)) {
             const int step = 8;
@@ -1425,6 +1477,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         vm.altInspectorScroll = model_->altInspectorScroll;
         vm.altInspectorScrollWriteback = &model_->altInspectorScroll;
         vm.altInspectorMaxScrollWriteback = &model_->altInspectorMaxScroll;
+        vm.altBlockFilter = model_->altBlockFilter;
         vm.agentDebugLines.clear();
         if (Agent* ag = model_->rootAgent) {
             const AgentConfig& c = ag->config();

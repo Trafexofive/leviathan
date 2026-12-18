@@ -590,6 +590,25 @@ void test_alt_chat_observatory() {
         check(allRowsText(sl2).find("out-line-5") != std::string::npos,
               "alt inspector scrolled window shows deeper output lines");
     }
+    // Kind filter: action filter shows only the action block + inspector input/output.
+    {
+        chat::ChatSurfaceModel fm = m;
+        fm.altBlockFilter = 3;
+        fm.selectedRow = 1;
+        inkcell::Surface sf({130, 34});
+        chat::drawChatSurface(sf, {0, 0, 130, 34}, fm, &foot);
+        const std::string ftxt = allRowsText(sf);
+        check(ftxt.find("filter action (1/4)") != std::string::npos,
+              "alt blocks filter header shows action count");
+        check(ftxt.find("INPUT") != std::string::npos &&
+                  ftxt.find("ls -R web_fetch") != std::string::npos,
+              "alt action filter keeps inspector tool INPUT");
+        fm.altBlockFilter = 4;
+        inkcell::Surface sf2({130, 34});
+        chat::drawChatSurface(sf2, {0, 0, 130, 34}, fm, &foot);
+        check(allRowsText(sf2).find("filter result (1/4)") != std::string::npos,
+              "alt blocks filter cycles to result");
+    }
     // Narrow fallback still renders inspector input/output.
     inkcell::Surface sn({60, 24});
     chat::drawChatSurface(sn, {0, 0, 60, 24}, m, &foot);
