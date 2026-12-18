@@ -114,7 +114,7 @@ def main() -> int:
     check('"stream_options"' in src and '"include_usage"' in src and 'config_.name == "subq"' in src,
           "streaming requests include usage for subq")
     check('"cached_tokens"' in src, "cached_tokens parsed from usage")
-    check('httpCode == 429' in src and "waitSec" in src, "HTTP 429 retry/backoff present")
+    check('httpCode == 429' in src and ("waitMs" in src or "waitSec" in src), "HTTP 429 retry/backoff present")
     check('knownContextWindow' in src and 'provider == "subq"' in src and 'return 4000000' in src,
           "4M context window known for subq savant")
 

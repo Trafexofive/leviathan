@@ -27,14 +27,23 @@ not its architecture or identity.
 
 ## What it provides
 
-- **Contained agent loop** — structured XML protocol, runtime-owned tool
-  results (model cannot forge `<result>`), explicit turn completion, bounded
-  iteration, retry/completion policies, live steering and cooperative cancel.
+- **Contained agent loop** — structured XML protocol (attribute-first scalar
+  args, JSON/XML/text bodies), runtime-owned tool results (model cannot forge
+  `<result>`), explicit `<response final="true">` or terminal action
+  `final="true"` completion, bounded iteration, retry/completion policies,
+  autonomous no-stoppage continuation with stall escalation/backoff/tier switch,
+  live steering and cooperative cancel.
 - **Multi-provider support** — OpenAI-compatible backends, SubQ Savant/Snap,
   local models and hosted providers through a shared `ILlmProvider` interface
   and provider factory.
-- **Tools and sub-agents** — shell/filesystem/search/context tools, feeds,
-  delegated manifests, async partial tool-result streaming, sandbox policy.
+- **Tools and sub-agents** — shell/filesystem/search/context tools, background
+  exec sessions (`exec background` + `exec_output`/`exec_kill`/`exec_sessions`),
+  multi-file `apply_patch`, named `context_yank` (``${yank_name}`` repaste),
+  `plan_todo`, `context_status`/`context_compact`, self-manifest CRUD
+  (`manifest_self`), local manifest VCS/disaster recovery (`manifest_vcs`), and
+  validate-first hot reload (`manifest_reload`); feeds, delegated manifests,
+  `session_bundle`/`context_analyze` + `harness-analyst` 4M audit agent, async
+  partial tool-result streaming, sandbox policy.
 - **Manifest-driven configuration** — providers, models, prompts, tools,
   sub-agents, workflows, limits, money cap, sandbox and context behavior in YAML
   with multi-root PROD/lab discovery, package import/export/archive and a
@@ -45,9 +54,11 @@ not its architecture or identity.
 - **Persistent sessions** — resumable sessions, fork lineage (`forked_from`),
   nested sub-agent tree, per-CWD or global prompt history, ui_prefs, exports.
 - **Terminal interface** — full-bleed inkcell hub (Home/Sessions/Manifests/
-  Tools/Relics/Workflows/Feeds/Settings) + chat instrument (streaming/compact/
-  alt views, block operators, stacked slash/arg completion, animated contextual
-  help) and a responsive Home solver across sizes/aspects.
+  Tools/Relics/Workflows/Feeds/Evals/Settings) + chat instrument (progressive/
+  classic streaming modes, compact/alt views, block operators, stacked slash/arg
+  completion, animated contextual help) and a responsive Home solver across
+  sizes/aspects. Evals page browses cases/scenarios/results/scripts/docs with
+  kind filters, tinted scrollable preview and yank/refresh keys.
 - **Operator controls** — `/doctor`, `/stats`, `/cost`, `/budget`, `/context`,
   `/compact`, `/trim`, `/pin`, `/peek`, `/refs`, `/new`, `/undo`, `/redo`,
   `/expand`, `/ask --refs`, `/voice`, `/debug`, settings with live runtime
@@ -83,8 +94,8 @@ not its architecture or identity.
 | Pinning | `context_pin` injects a full file under `<pinned_context>` until `context_unpin` (64 KB/entry; `force: true` override); `context_peek` is ephemeral with cycle eviction |
 | Snap integration | `manifests-lab/tools/context_discover/` calls `subq-snap-1.3` (`POST /v1/systemone`) with one typed `noul` question per candidate (`pin_f{i}`), state = task + manifest + excerpt; emits a pin tree with priority/probability/token estimate/budget/order; offline heuristic fallback |
 
-**Why the 4M window matters here:** this repository scans to 885 text files,
-~5.43 MB, **~1.36M tokens by the discovery tool's `bytes/4` estimate** — it fits
+**Why the 4M window matters here:** this repository scans to 943 text files,
+~6.28 MB, **~1.57M tokens by the discovery tool's `bytes/4` estimate** — it fits
 in one Savant request with room for reasoning output. The contextmax profile
 does not evacuate history; pinning adds full files as durable workspace context;
 the discovery tool prunes a task to a ~60k-token pin set (a ~95% estimate
@@ -104,11 +115,13 @@ heuristics (`mode: offline-fallback`, `fallback_reason` recorded) if Snap errors
 executing it or logging it.
 
 > **Current state, stated plainly:** Savant provider/streaming/usage/contextmax
-> configuration and the Python Snap discovery layer are implemented and verified
-> offline. Wiring Snap gates (turn gate / loop-stall / approval / dispatch) into
-> the C++ agent loop, sending a `prompt_cache_key`/session header for cache-prefix
-> reuse, and a first-class `context: contextmax` manifest keyword are roadmap —
-> not claimed as working. See [`docs/SAVANT_USAGE.md`](docs/SAVANT_USAGE.md).
+> configuration, the Python Snap discovery layer, `context_analyze` (offline
+> stats + SubQ Snap typed decisions + Savant 4M session audits), `session_bundle`
+> and the `harness-analyst` agent are implemented and verified. Automatic Snap
+> gates (turn gate / loop-stall / approval / dispatch) inside the C++ agent loop,
+> `prompt_cache_key`/session cache headers, and a first-class
+> `context: contextmax` manifest keyword remain roadmap — not claimed as working.
+> See [`docs/SAVANT_USAGE.md`](docs/SAVANT_USAGE.md).
 
 ---
 
@@ -283,11 +296,11 @@ Total pin estimate: ~102,734 tokens (410,906 bytes, 24 files)
 ```text
 $ python3 evals/contextmax_efficiency.py
 CONTEXTMAXXING EFFICIENCY EVAL (offline, deterministic)
-full repo scan: 885 text files | 5,425,529 bytes | ~1,356,736 tokens
+full repo scan: 943 text files | 6,276,952 bytes | ~1,569,618 tokens
 | Task | Budget | Files (pin/all) | Pin ~tokens | Reduction | Factor | Fits | Term coverage | Dropped |
-| fix slash completion arg parsing | 60,000 | 12/885 | ~59,983 | 95.58% | 22.62x | yes | 4/4 | 12 |
-| add a new inference provider row | 60,000 | 12/885 | ~41,730 | 96.92% | 32.51x | yes | 3/3 | 0 |
-| document manifest lab root discovery | 60,000 | 57/885 | ~59,971 | 95.58% | 22.62x | yes | 5/5 | 23 |
+| fix slash completion arg parsing | 60,000 | 13/943 | ~59,881 | 96.18% | 26.21x | yes | 4/4 | 10 |
+| add a new inference provider row | 60,000 | 12/943 | ~42,548 | 97.29% | 36.89x | yes | 3/3 | 0 |
+| document manifest lab root discovery | 60,000 | 52/943 | ~59,967 | 96.18% | 26.17x | yes | 5/5 | 28 |
 ```
 
 ### 5. Offline verification gate
@@ -362,9 +375,11 @@ summarized. The protocol authority is [`docs/protocol/CANON.md`](docs/protocol/C
 - **Multi-root prod/lab policy** — `manifests/` is production-only (default,
   brainstormer, deepsearch agents); experimental/unpolished modules live in
   `manifests-lab/` (coder, generalist, inkcell-builder, live-lab, qa, tui-operator,
-  `tools/context_discover`, staged modules). Both roots are discovered
-  automatically; extra overlays via `LEVIATHAN_MANIFEST_DIRS` or config
-  `manifest_dirs`; entries display their `origin` (`prod` vs `lab`).
+  `tools/context_discover`, staged modules). `manifests-lab/` is **opt-in only**
+  for global discovery via `--manifest-dir <paths>`, `LEVIATHAN_MANIFEST_DIRS`,
+  config `manifest_dirs`, or Settings · Extra Manifest Dirs (never auto-walked);
+  an agent may explicitly path-import a lab tool (e.g. default imports
+  `context_discover`), shown under that agent in the Manifests tree.
 - **Sessions** — JSON sessions under `~/.leviathan/`, `/fork` deep-copy with
   `forked_from`, `/tree` renders fork + sub-agent parent nesting, `/session`,
   per-workspace prompt history, persisted UI preferences.

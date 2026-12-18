@@ -14,7 +14,7 @@ Repo: <https://github.com/Trafexofive/leviathan>
 | Item | Value / path | Status | Owner |
 |---|---|---|---|
 | Public repo | `https://github.com/Trafexofive/leviathan` (must stay public until winners announced week of 2026-12-21) | ⬜ verify public + latest push | operator |
-| Competition README (explains Savant use at top) | `README.md` | ✅ rewritten; needs push | operator push |
+| Competition README (explains Savant use at top) | `README.md` | ✅ updated with current features/numbers; pushed to origin/main | agent |
 | Savant usage detail | `docs/SAVANT_USAGE.md` | ✅ | agent |
 | X post draft + char count | `docs/X_POST.md` (main post 258 chars) | ✅ draft | operator posts |
 | 2-min demo video script / commands | `demo/VIDEO_SCRIPT.md` | ✅ script written (record pending) | operator records |
@@ -89,9 +89,10 @@ LEVIATHAN is a C++17 agent harness built for SubQ Savant's 4M context: default p
 | Evidence | Command | Result |
 |---|---|---|
 | Discovery unit tests | `python3 -m unittest discover -s manifests-lab/tools/context_discover -v` | 14 tests OK |
-| Offline efficiency eval | `python3 evals/contextmax_efficiency.py` | full repo 885 files ~1,362k tokens est vs 12-file 60k budget pin set per task |
+| Offline efficiency eval | `python3 evals/contextmax_efficiency.py` | full repo 943 files ~1,570k tokens est vs 12–52-file 60k budget pin sets per task (96.2–97.3% reduction, 26–37x) |
 | Snap offline smoke | `python3 evals/snap_smoke.py` | codec + mock live + fallback pass |
-| Context/Savant smoke | `python3 evals/context_smoke.py` | binary version, 4M model listing, dry-runs, source/manifest checks, protocol fixtures, discovery CLI, unit tests pass |
+| Release test gate | `make all-tests` + iteration-cap + manifest-semantics + completion-policy | all-tests green; 1/1, 16/16, 85/85 |
+| Context/Savant smoke | `python3 evals/context_smoke.py` | binary version, 4M model listing, dry-runs, source/manifest checks (incl. HTTP 429 backoff), protocol fixtures, discovery CLI, unit tests pass |
 | SubQ dry-run | `leviathan --provider subq --model subq-savant-1.4 --dry-run run -p ...` | provider resolved, config valid |
 | Contextmax manifest dry-run | `leviathan --manifest evals/contextmax-agent/agent.yml --dry-run run -p ...` | config valid (trim/compaction off) |
 

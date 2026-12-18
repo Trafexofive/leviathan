@@ -95,14 +95,14 @@ the contest and marketing.
 | # | Item | Owner | Status |
 |---|---|---|---|
 | 1 | Public repo `Trafexofive/leviathan` exists with README explaining Savant use | agent | ✅ scaffold (push 2026-12-15) |
-| 2 | Harness integration in `agent-lib-cpp`: Savant provider + contextmax mode + Snap decisions | agent + operator | ⬜ |
+| 2 | Harness integration: Savant provider + contextmax mode + Snap decisions (`context_discover`, `context_analyze`/Snap + Savant 4M audit) | agent + operator | ✅ implemented; automatic Snap gates in C++ loop remain roadmap |
 | 3 | Demo 1 — Whole-Repo X-Ray (Savant 4M vs retrieval baseline) | agent | ⬜ |
 | 4 | Demo 2 — The Uncompacted Agent (full history vs compacted baseline) | agent | ⬜ |
 | 5 | Demo 3 — Contradiction Finder (multi-doc corpus) | agent | ⬜ |
 | 6 | Demo 4 — Snap decision layer in the live runtime (TUI capture) | agent | ⬜ |
-| 7 | README results table + demo video/screenshots committed | agent | ⬜ |
-| 8 | Launch post drafted ([LAUNCH_POST.md](LAUNCH_POST.md)) and posted on X from public account | operator | ⬜ |
-| 9 | Entry form filled with repo link + X post link + ≤500-char description ([SUBMISSION.md](SUBMISSION.md)) | operator | ⬜ |
+| 7 | README results table + demo video/screenshots committed | agent + operator | 🟡 README/results updated; video/screenshots operator-gated |
+| 8 | Launch post drafted ([LAUNCH_POST.md](LAUNCH_POST.md)) and posted on X from public account | operator | 🟡 draft ready; posting pending |
+| 9 | Entry form filled with repo link + X post link + ≤500-char description ([SUBMISSION.md](SUBMISSION.md)) | operator | 🟡 fields ready; X URL pending |
 | 10 | Post-submission: repo stays public until winners announced; monitor email/X DM | operator | ⬜ |
 
 ## Links

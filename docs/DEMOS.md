@@ -1,5 +1,15 @@
 # Demos — the flagship proofs
 
+## Evidence status (2026-12-18)
+
+- **Offline baseline (verified, re-runnable):**
+  - `python3 evals/contextmax_efficiency.py`: full repo 943 text files / 6,276,952 bytes / ~1.57M estimated tokens; 60k-budget pin sets 12–52 files, 96.18–97.29% reduction (26–37x).
+  - `python3 evals/snap_smoke.py`: PASS (codec, mock live Snap, offline fallback, budget/pin set).
+  - `python3 evals/context_smoke.py`: PASS (Savant provider preset/4M listing, dry-runs, streaming usage/cached tokens, HTTP 429 backoff, context fixtures, discovery CLI/unit tests).
+  - `make all-tests`: PASS; iteration-cap 1/1, manifest-semantics 16/16, completion-policy 85/85.
+- **Live Savant evidence already captured:** `session_bundle` + `context_analyze` (mode both) on saved session `substrate-1797539193025` — Snap quality 2.25/4 + 64k-token Savant 4M audit producing ranked root causes; full record in `docs/SESSION_1797539193025_ANALYSIS.md`.
+- **Still pending (operator/agent):** live whole-repo Demo 1 X-Ray run, uncompacted agent Demo 2 forensic Q&A capture, Demo 3 contradiction corpus, Demo 4 live TUI Snap capture; 2-min video record/screenshots + X post/form are operator-gated.
+
 Each demo is designed around a question class that **retrieval + short context
 cannot answer**, not one it merely answers worse. Every run keeps its raw dump
 and a one-screen result artifact under `runs/` (gitignored) and commits the
