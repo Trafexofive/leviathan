@@ -126,7 +126,9 @@ inline int runHeadlessOneShot(Agent &agent, const std::string &prompt, bool raw,
         }
     };
 
-    agent.prompt(prompt, onToken, sessionId, /*ephemeral=*/true);
+    // Session persistence contract: `--ephemeral` is exit-on-done, NOT
+    // --no-session. Only a blank sessionId (e.g. --no-session) skips disk.
+    agent.prompt(prompt, onToken, sessionId, /*ephemeral=*/sessionId.empty());
     if (!lastWasNewline)
         emit("\n");
     std::cout.flush();

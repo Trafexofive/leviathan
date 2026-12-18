@@ -10,8 +10,9 @@
 - **Live Savant evidence already captured:**
   - Demo 1 whole-repo X-Ray: `demo/WHOLE_REPO_XRAY.md` + `demo/WHOLE_REPO_XRAY.json` — one Savant request over 943 files (~1.65M est tokens; actual 1,737,013 prompt tokens / 16,082 completion tokens) produced an HTTP/WS entrypoint map + auth summary + ranked risk list with explicit confidence/caveats (~16 min wall).
   - Uncompacted session audit: `session_bundle` + `context_analyze` (mode both) on saved session `substrate-1797539193025` — Snap quality 2.25/4 + 64k-token Savant 4M audit producing ranked root causes; full record in `docs/SESSION_1797539193025_ANALYSIS.md`.
+- **Demo 2 live evidence captured:** `evals/contextmax-agent` (trim/compaction disabled) executed a 6-tool-action task on a fixture tree; same session forensic follow-up recovered exact error line, retry strategy, pressure limit, config values, ordered tool actions, and report first line — 5/5 PASS; artifacts `demo/DEMO2_UNCOMPACTED.md/.json`; also fixed headless `--ephemeral` named session persistence (10 turns saved).
 - **Demo 3 live evidence captured:** synthetic 26-doc corpus with 12 planted contradiction pairs + 3 singleton claims sent in ONE `subq-savant-1.4` request; result 12/12 pairs found, 1.0 recall/precision, 3/3 planted singletons, 50.8s; artifacts `demo/DEMO3_CONTRADICTION.md/.json`, reproducible via `evals/demo3/`.
-- **Still pending:** uncompacted agent Demo 2 forensic Q&A capture, Demo 4 live TUI Snap capture, Demo 1 retrieval baseline; 2-min video record/screenshots + X post/form are operator-gated.
+- **Still pending:** Demo 4 live TUI Snap capture, Demo 1 retrieval baseline, compaction-enabled Demo 2 baseline; 2-min video record/screenshots + X post/form are operator-gated.
 
 Each demo is designed around a question class that **retrieval + short context
 cannot answer**, not one it merely answers worse. Every run keeps its raw dump
@@ -95,7 +96,8 @@ request still contains the original bytes.
   loop-gate) decisions and their probabilities.
 
 **Demo artifact:** animation/recording of the session footer showing context
-growing toward 4M, plus the forensic Q&A table. **Status:** ⬜
+growing toward 4M, plus the forensic Q&A table. **Status:** 🟡 live 6-tool-action
+run + forensic follow-up 5/5 PASS (`demo/DEMO2_UNCOMPACTED.md`); compaction baseline + longer campaign pending.
 
 ---
 

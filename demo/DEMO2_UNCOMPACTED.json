@@ -1,0 +1,43 @@
+{
+  "demo": "demo2-uncompacted-agent",
+  "model": "subq-savant-1.4",
+  "agent": "contextmax-eval (trim/compaction disabled, 4M window)",
+  "session_id": "leviathan-demo2-1797602944692",
+  "task_turns_saved": 10,
+  "tool_actions": [
+    "tree .",
+    "fs_read config/service.yml",
+    "fs_read logs/incident-03.log",
+    "fs_read notes/runbook.md",
+    "fs_write report.md",
+    "fs_read report.md"
+  ],
+  "forensic_ground_truth": {
+    "F1_error_line": "ERR-7Q4X: pump relay timeout after 4312ms at node B-19",
+    "F2_retry_strategy": "STRAT-K3M9",
+    "F2_pressure_limit": "88 bar",
+    "F3_max_retries": "7",
+    "F3_queue_depth": "24",
+    "F3_region": "eu-west-4",
+    "F4_actions_order": [
+      "tree",
+      "fs_read config/service.yml",
+      "fs_read logs/incident-03.log",
+      "fs_read notes/runbook.md"
+    ],
+    "F5_first_report_line": "# Incident 03 report"
+  },
+  "forensic_checks": {
+    "F1": true,
+    "F2": true,
+    "F3": true,
+    "F4": true,
+    "F5": true
+  },
+  "all_correct": true,
+  "run1_excerpt": "l runs in region eu-west-4 with 7 max retries and queue depth 24.\n+ 19 | - Apply retry strategy STRAT-K3M9 for relay faults and never raise pressure above 88 bar.\n+ 20 | - Node B-19 relay path needs inspection; the timeout is the only recorded fault in incident-03.\n[action tool fs_read]\n{\"path\":\n\"report.md\"}</action\n[result ok]\n 1 | # Incident 03 report\n 2 | \n 3 | ## Exact values from source files\n 4 | \n 5 | - service: pump-control\n 6 | - region: eu-west-4\n 7 | - max_retries: 7\n 8 | - queue_depth: 24\n 9 | - error code: ERR-7Q4X\n10 | - latency: 4312ms\n11 | - node: B-19\n12 | - exact error line: ERR-7Q4X: pump relay timeout after 4312ms at node B-19\n13 | - retry strategy: STRAT-K3M9\n14 | - pressure limit: 88 bar\n15 | \n16 | ## Summary\n17 | \n18 | - Pump relay timed out after 4312ms at node B-19 with error ERR-7Q4X; service pump-control runs in region eu-west-4 with 7 max retries and queue depth 24.\n19 | - Apply retry strategy STRAT-K3M9 for relay faults and never raise pressure above 88 bar.\n20 | - Node B-19 relay path needs inspection; the timeout is the only recorded fault in incident-03.\n\n[response]\nAll steps complete\n; report.md written (673 bytes) and verified with fs_read.\n\nExact values:\n- error code: ERR-7Q4X\n- latency: 4312ms\n- retries (max_retries): 7\n- region: eu-west-4\n- retry strategy: STRAT-K3M9\n- pressure limit: 88 bar\n- exact error line: ERR-7Q4X: pump relay timeout after 4312ms at node B-19\n\nSummary:\n- Pump relay timed out after 4312ms at node B-19 with ERR-7Q4X; service pump-control runs in eu-west-4 with 7 max retries and queue depth 24.\n- Apply STRAT-K3M9 for relay faults; never raise pressure above 88 bar.\n- Inspect the B-19 relay path; this timeout is the only recorded fault in incident-03.\n\nreport.md contains all values above plus the 3-bullet summary.\n",
+  "run2_forensic_response": "[thought]\n(F1) Exact full error line from logs/incident-03.log:\n`ERR-7Q4X: pump relay timeout after 4312ms at node B-19`\n(code ERR-7Q4X, latency 4312ms, node B-19)\n\n(F2) From notes/runbook.md:\n- retry strategy: `STRAT-K3M9`\n- pressure limit: `88 bar` (\"Never raise pressure above 88 bar.\")\n\n(F3) From config/service.yml:\n- max_retries: `7`\n- queue_depth: `24`\n- region: `eu-west-4`\n\n(F4) Tool actions performed before writing report.md, in order:\n1. `tree` (id t1) on `.`, max_depth 3\n2. `fs_read` (id cfg1) on `config/service.yml`\n3. `fs_read` (id log1) on `logs/incident-03.log`\n4. `fs_read` (id rb1) on `notes/runbook.md`\n\n(F5) First line of report.md as written:\n`# Incident 03 report`\n[response]\nFore\nnsic audit complete, no tools called.\n\n(F1) Exact error line: ERR-7Q4X: pump relay timeout after 4312ms at node B-19 \u2014 code ERR-7Q4X, latency 4312ms, node B-19.\n(F2) Runbook: retry strategy STRAT-K3M9; pressure limit 88 bar.\n(F3) config/service.yml: max_retries 7, queue_depth 24, region eu-west-4.\n(F4) Actions before writing report.md, in order: tree (t1) \u2192 fs_read config/service.yml (cfg1) \u2192 fs_read logs/incident-03.log (log1) \u2192 fs_read notes/runbook.md (rb1).\n(F5) First line of report.md: # Incident 03 report\n",
+  "report_md": "# Incident 03 report\n\n## Exact values from source files\n\n- service: pump-control\n- region: eu-west-4\n- max_retries: 7\n- queue_depth: 24\n- error code: ERR-7Q4X\n- latency: 4312ms\n- node: B-19\n- exact error line: ERR-7Q4X: pump relay timeout after 4312ms at node B-19\n- retry strategy: STRAT-K3M9\n- pressure limit: 88 bar\n\n## Summary\n\n- Pump relay timed out after 4312ms at node B-19 with error ERR-7Q4X; service pump-control runs in region eu-west-4 with 7 max retries and queue depth 24.\n- Apply retry strategy STRAT-K3M9 for relay faults and never raise pressure above 88 bar.\n- Node B-19 relay path needs inspection; the timeout is the only recorded fault in incident-03.\n",
+  "timestamp": "2026-12-18 14:09:58 UTC",
+  "commit": "aa636b5"
+}

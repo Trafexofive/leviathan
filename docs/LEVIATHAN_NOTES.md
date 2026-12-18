@@ -1561,3 +1561,14 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
 - Live result: 12/12 pairs found with exact quotes + doc ids; recall 1.0,
   reported contradictions 12 (precision 1.0), singletons 3/3 planted, 50.8s.
   Artifacts `demo/DEMO3_CONTRADICTION.{md,json}`; docs/DEMOS updated.
+
+## 2026-12-18 18:10 UTC — Demo 2 live forensic evidence + headless session persistence fix
+- Fixed `src/ui/app/headless_turn.hpp`: headless/`--ephemeral` with a named
+  session previously passed `ephemeral=true` to Agent::prompt, saving only
+  session metadata (0 turns). Now only empty sessionId (--no-session) skips
+  disk; named headless sessions persist turns (verified 10-turn session).
+- Live Demo 2: `evals/contextmax-agent/agent.yml` (trim/compaction disabled,
+  SubQ Savant 4M) executed fixture task (tree, 3 reads, write report.md, verify
+  read) = 10 turns; forensic follow-up on same session recovered exact error
+  line, retry strategy, pressure limit, config values, ordered actions, first
+  report line — 5/5 PASS. Artifacts demo/DEMO2_UNCOMPACTED.md/.json; docs/DEMOS updated.
