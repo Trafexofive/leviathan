@@ -1351,3 +1351,12 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   `files`/`ordered`; `pin_set`/`pin_tree` retained as legacy aliases. Renderers
   renamed CONTEXT MAP / SELECTION ORDER / Selection order/Total selection
   estimate; docs/README updated. Tests 17/17; live list works.
+
+## 2026-12-18 10:45 UTC — chat page polish plan + C0 cleanups
+- Operator screenshot nitpick: action header duplicated truncated command preview
+  + body; truncation footer said cryptic `za or /truncate`; collapsed hint said
+  `za to expand`; info-dump/slop. Wrote docs/CHAT_PAGE_POLISH.md (diagnosis,
+  pillars, slices C0-C6, verification). C0 applied: removed actionBodyMetaChips
+  header preview duplication; `z to expand`; truncation hint `… N more lines ·
+  NB · /truncate toggles`. ui-model + ui-view tests pass.
+- TODO captures chat polish slices + context_discover agnostic done.

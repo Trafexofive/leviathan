@@ -202,6 +202,17 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       semantics + more card-type end-to-end tests (multi_choice/secret/text
       optional); verify live TUI.
 
+- [ ] **Chat page finalization + polish overhaul** (operator 2026-12-18 07:32):
+      plan written `docs/CHAT_PAGE_POLISH.md`; immediate fixes: remove duplicate
+      command preview from action header, fix `z to expand` and truncation footer
+      hint. REMAIN slices C1 header/meta grammar + result lead summary, C2
+      truncation/expand UX, C3 rail/selection/Alt inspector polish, C4 footer/
+      prompt finalization, C5 agent debug layout v2, C6 tmux before/after +
+      performance tests. Original ask: chat is sloppy info dump; needs same
+      pizzaz/dynamic polish as Home overhaul.
+- [x] **Context discover agnostic/reusable** (operator 2026-12-18 07:29): reframed
+      tool/README/renderers as task→context discovery/selection; added generic
+      `selected_set`/`selection` aliases; `pin_set`/`pin_tree` legacy aliases.
 - [ ] **Manifest debug views + page overhaul plan** (operator 2026-12-18 05:40):
       plan written `docs/MANIFEST_VIEWS_OVERHAUL.md`. **A0 done**: Agent debug
       page v1 inside chat Ctrl-O cycle (stream→compact→alt→agent debug) showing

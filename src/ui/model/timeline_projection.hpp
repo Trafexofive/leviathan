@@ -251,10 +251,8 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             if (!row.actionId.empty()) label += "  #" + row.actionId;
             if (!row.actionMode.empty()) label += "  " + row.actionMode;
             if (!row.actionMeta.empty()) label += "  " + row.actionMeta;
-            {
-                std::string chips = actionBodyMetaChips(row.body);
-                if (!chips.empty()) label += "  ·  " + chips;
-            }
+            // Body args render cleanly below; do NOT duplicate a long command/
+            // path preview in the header (was sloppy/truncated header noise).
             if (row.drillable) label += "  ↳";
             if (!row.actionId.empty() && pendingActionIds.count(row.actionId))
                 label += row.partial ? "  ·  streaming" : "  ·  running";
@@ -339,7 +337,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
         std::string(selected ? "› " : (multiSel ? "▌ " : "  ")) + label);
     {
         if (row.collapsed) {
-            transcriptView.lines.push_back("    ▸ collapsed · za to expand");
+            transcriptView.lines.push_back("    ▸ collapsed · z to expand");
             transcriptView.lines.push_back("");
             ++focusIdx;
             return true;
@@ -444,7 +442,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
         if (truncateBodies && more && total > shown) {
             transcriptView.lines.push_back(
                 "    … " + std::to_string(total - shown) + " more lines · " +
-                std::to_string(body.size()) + "B — za or /truncate");
+                std::to_string(body.size()) + "B · /truncate toggles");
         }
     }
     transcriptView.lines.push_back("");
