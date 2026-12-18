@@ -729,7 +729,7 @@ tune-cat:
 POLICY_TEST_SRC = tests/policy_test.cpp
 POLICY_TEST_BIN = $(BUILD_DIR)/policy-test
 $(POLICY_TEST_BIN): $(POLICY_TEST_SRC)
-	$(CXX) $(CXXFLAGS) -Isrc -Isrc/sandbox $(POLICY_TEST_SRC) -o $@
+	$(CXX) $(CXXFLAGS) -Isrc -Isrc/sandbox $(POLICY_TEST_SRC) -o $@ $(LDFLAGS)
 test-policy: $(POLICY_TEST_BIN)
 	@./$(POLICY_TEST_BIN)
 
