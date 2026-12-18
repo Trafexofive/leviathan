@@ -192,3 +192,31 @@ leviathan manifest [list|validate|import|export|fork|disable|enable|archive] <ar
 leviathan voice [status|transcribe <file>|speak <text>] [--provider p] [--model m] [--voice v] [--out file]
 leviathan serve [--host H --port P --api-key T --threads N]
 ```
+
+## Command palette (Ctrl-P / space space) — customizable
+
+Open with `Ctrl-P` (chat/hub/scene) or `space space`. Type to filter, `↑↓`/`j/k`
+move, `Enter` run, `Esc` close. Query `!cmd` runs a shell command; `↑` recalls
+query history. Match modes: Fuzzy / Prefix / Substring (Settings · PALETTE).
+
+Settings · PALETTE (persisted to `ui.json`, applied live):
+- Width 40–85% · Height 40–80% of page
+- Max Visible Rows 8/12/16/20/24/Auto
+- Density Comfortable / Compact
+- Match Mode Fuzzy / Prefix / Substring
+- Toggles: Group Headers, Key Hints, Descriptions, Detail Strip, History Hint, Animations, Match Highlight, Case Sensitive
+- Backdrop: Plasma field · Dark · Minimal (keep frame + veil)
+
+## Alt chat view (Ctrl-O cycles Stream → Compact → Alt → Agent Debug)
+
+`Ctrl-O` twice lands on the Session Observatory (responsive):
+- **BLOCKS**: scrollable 2-line block timeline (kind color rails, ids, mode,
+  streaming/live badges, snippets, selection position); `j/k` selects blocks.
+- **INSPECTOR**: selected block identity/meta + **INPUT** (formatted tool args;
+  always resolves the matching action when a Result is selected) + **OUTPUT**
+  (result / pending / live streaming state), plus prompt/thought/response detail.
+- **SESSION TELEMETRY**: context gauge, state, iterations, cost, stream bytes,
+  action/result/pending counts, tool activity bars.
+- Global block operators still work: `Enter` reader, `y`/`Y` yank body/refs,
+  `p` pipe, `a` ask, `z` collapse, `F` fork, `v/V` visual pick/range.
+- Narrow panes stack the inspector with compact telemetry.

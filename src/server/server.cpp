@@ -7,6 +7,7 @@
 #include <json/json.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -362,7 +363,13 @@ void LeviathanServer::setupRoutes() {
         acfg.model = model;
         if (body.isMember("temperature")) acfg.temperature = body["temperature"].asDouble();
         if (body.isMember("max_tokens")) acfg.maxTokens = body["max_tokens"].asInt();
-        std::string reqId = "chatcmpl-leviathan";
+        static std::atomic<unsigned long long> chatcmplSeq{0};
+        std::string reqId = "chatcmpl-lev-" +
+                            std::to_string(static_cast<unsigned long long>(
+                                std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::system_clock::now().time_since_epoch())
+                                    .count())) +
+                            "-" + std::to_string(chatcmplSeq.fetch_add(1, std::memory_order_relaxed));
         std::shared_ptr<AgentInstance> sessionInst;
         Agent* agent = nullptr;
         if (!sessionHeader.empty()) {

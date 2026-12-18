@@ -1385,3 +1385,14 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   telemetry, narrow). tmux capture opted 0 field ▀ (palette decorative accent
   intentionally uses top stripe).
 - Built/installed; ui-view/ui-model/chat-scene all pass.
+
+## 2026-12-18 12:10 UTC — palette extras + server OpenAI id + key docs
+- Palette additions: Match Highlight toggle, Case Sensitive matching toggle, Backdrop
+  enum (Plasma/Dark/Minimal); persisted ui.json; Settings·PALETTE rows; ui-view
+  tests for case-sensitive Toggle/toggle (isolated items), Dark/Minimal backdrop.
+  Caveat: test suite prints an include-chain note from cmd_palette.hpp:24
+  (ui_prefs include) but compiles/passes.
+- Server OpenAI-compat chatcmpl id now unique per request (`chatcmpl-lev-<ms>-<seq>`)
+  instead of constant.
+- docs/TUI_KEYBINDS updated with palette customization options + Alt Session
+  Observatory behavior. Existing docs updated.

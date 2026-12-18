@@ -132,6 +132,9 @@ struct UiPrefState {
     bool paletteShowDetail = true;
     bool paletteShowHistory = true;
     bool paletteAnimate = true;
+    bool paletteHighlight = true;     // highlight matched chars in labels
+    bool paletteCaseSensitive = false;
+    int paletteBackdrop = 0;          // 0 plasma · 1 dark · 2 minimal
 };
 
 // Expand ~ to $HOME on the given path. Empty / already-absolute / no-~
@@ -386,6 +389,9 @@ inline void loadUiPrefs() {
     shad.paletteShowDetail = jsonGetBool(body, "palette_show_detail", true);
     shad.paletteShowHistory = jsonGetBool(body, "palette_show_history", true);
     shad.paletteAnimate = jsonGetBool(body, "palette_animate", true);
+    shad.paletteHighlight = jsonGetBool(body, "palette_highlight", true);
+    shad.paletteCaseSensitive = jsonGetBool(body, "palette_case_sensitive", false);
+    shad.paletteBackdrop = std::max(0, std::min(2, jsonGetInt(body, "palette_backdrop", 0)));
     shad.cursorSessionId = jsonGetString(body, "cursor_session_id");
     shad.sessionFilter = jsonGetString(body, "session_filter");
     shad.showSubSessions = jsonGetBool(body, "show_sub_sessions", true);
@@ -660,6 +666,9 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["palette_show_detail"] = s.paletteShowDetail;
     root["palette_show_history"] = s.paletteShowHistory;
     root["palette_animate"] = s.paletteAnimate;
+    root["palette_highlight"] = s.paletteHighlight;
+    root["palette_case_sensitive"] = s.paletteCaseSensitive;
+    root["palette_backdrop"] = s.paletteBackdrop;
     {
         std::string joined;
         for (size_t i = 0; i < s.favoriteSessionIds.size(); ++i) {

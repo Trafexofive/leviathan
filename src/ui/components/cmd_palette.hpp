@@ -211,8 +211,10 @@ struct CmdPalette {
 
     void refilter() {
         filtered.clear();
+        const bool caseSensitive = uiPrefShadow().paletteCaseSensitive;
         std::string q = query;
-        for (char& c : q) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (!caseSensitive)
+            for (char& c : q) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         const int matchMode = uiPrefShadow().paletteMatchMode;  // 0 fuzzy 1 prefix 2 substring
         if (q.empty()) {
             filtered = all;
@@ -226,7 +228,8 @@ struct CmdPalette {
                     groupRank[it.group] = static_cast<int>(groupRank.size());
             std::vector<Scored2> scored;
             for (const auto& it : all) {
-                auto lower = [](std::string v) {
+                auto lower = [caseSensitive](std::string v) {
+                    if (caseSensitive) return v;
                     for (char& c : v)
                         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                     return v;
@@ -274,8 +277,12 @@ struct CmdPalette {
             for (const auto& it : all) {
                 std::string label = it.label;
                 std::string hay = it.label + " " + it.hint + " " + it.id + " " + it.group;
-                for (char& c : label) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                for (char& c : hay) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (!caseSensitive) {
+                    for (char& c : label)
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    for (char& c : hay)
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                }
                 int score = -1;
                 auto lp = label.find(q);
                 if (lp != std::string::npos) {
@@ -402,14 +409,20 @@ inline std::vector<CmdItem> chatCommands() {
 // Palette scrim = field plasma (half-block) + light darken. Not GLSL — real samples.
 inline void drawScrim(inkcell::Surface& s, inkcell::Rect page, float vis) {
     if (vis <= 0.01f) return;
-    const float fieldSecs = gfx::nowSeconds();
-    gfx::drawFieldBg(s, page, gfx::themeVariantIndex(), fieldSecs);
-    // DedSec grit only when field is on (otherwise solid theme already drawn)
-    if (gfx::fieldEnabled()) {
-        const auto& grit = gfx::bakeDedSecScrim(page.w, page.h, gfx::themeVariantIndex(),
-                                               fieldSecs);
-        gfx::blit(s, grit, page.x, page.y, gfx::BlitMode::Transparent, page);
-    }
+    const int backdrop = uiPrefShadow().paletteBackdrop;
+    if (backdrop == 0) {
+        const float fieldSecs = gfx::nowSeconds();
+        gfx::drawFieldBg(s, page, gfx::themeVariantIndex(), fieldSecs);
+        // DedSec grit only when field is on (otherwise solid theme already drawn)
+        if (gfx::fieldEnabled()) {
+            const auto& grit = gfx::bakeDedSecScrim(page.w, page.h, gfx::themeVariantIndex(),
+                                                   fieldSecs);
+            gfx::blit(s, grit, page.x, page.y, gfx::BlitMode::Transparent, page);
+        }
+    } else if (backdrop == 1) {
+        // Dark: clean graphite veil, no field/grit.
+        s.fill(page, " ", theme::base_bg());
+    } // backdrop == 2 Minimal: leave underlying frame visible; dither veil below
     if (vis < 0.9f) {
         auto veil = inkcell::Style::normal()
                         .with_bg(theme::color(inkcell::Color::rgb(0, 0, 0), inkcell::Color::rgb(0, 0, 0)))
@@ -549,13 +562,17 @@ inline bool drawCmdPalette(inkcell::Surface& s, inkcell::Rect page, CmdPalette& 
         // Label with query-match highlighting (subsequence positions bold cyan).
         {
             std::string shown = inkcell::text::truncate(it.label, box.w / 2);
-            if (pal.query.empty()) {
+            if (pal.query.empty() || !pp.paletteHighlight) {
                 s.text({lx, rowY}, shown, lab);
             } else {
                 std::string ql = pal.query;
-                for (char& c : ql) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (!pp.paletteCaseSensitive)
+                    for (char& c : ql)
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 std::string low = shown;
-                for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (!pp.paletteCaseSensitive)
+                    for (char& c : low)
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 std::vector<bool> hit(shown.size(), false);
                 size_t qi = 0;
                 for (size_t i = 0; i < low.size() && qi < ql.size(); ++i) {

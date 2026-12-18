@@ -610,6 +610,33 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             uiPrefShadow().paletteAnimate = v.as_bool();
             persistUiPrefs();
         });
+    p.add_bool("PALETTE", "palette.highlight", "Match Highlight",
+               uiPrefShadow().paletteHighlight)
+        .bind(&uiPrefShadow().paletteHighlight)
+        .desc("Highlight matched query characters in command labels")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().paletteHighlight = v.as_bool();
+            persistUiPrefs();
+        });
+    p.add_bool("PALETTE", "palette.case_sensitive", "Case Sensitive",
+               uiPrefShadow().paletteCaseSensitive)
+        .bind(&uiPrefShadow().paletteCaseSensitive)
+        .desc("Match queries with exact letter case")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().paletteCaseSensitive = v.as_bool();
+            persistUiPrefs();
+        });
+    p.add_enum("PALETTE", "palette.backdrop", "Palette Backdrop",
+               {"Plasma", "Dark", "Minimal"},
+               uiPrefShadow().paletteBackdrop == 1 ? std::string("Dark")
+               : uiPrefShadow().paletteBackdrop == 2 ? std::string("Minimal")
+                                                     : std::string("Plasma"))
+        .desc("Scrim behind palette: Plasma field · Dark solid · Minimal (keep frame + veil)")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().paletteBackdrop = s == "Dark" ? 1 : s == "Minimal" ? 2 : 0;
+            persistUiPrefs();
+        });
 
     // ════════════════════════════════════════════════════════ CONTEXT ══
     // Context/economy surface. The windowing knobs themselves are
@@ -1083,7 +1110,7 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                [] { return std::string("!cmd shell · !!cmd stage output · Ctrl-A artifacts (Esc closes) · /attach <file> stage file"); })
         .desc("Terminal escapes and artifact browser");
     p.add_info("KEYS", "keys.overlays", "Overlays interaction",
-               [] { return std::string("Esc close/cancel · Enter confirm · ↑↓/j/k select · Tab/Shift-Tab cycle field"); })
+               [] { return std::string("Esc close/cancel · Enter confirm · ↑↓/j/k select · Tab/Shift-Tab cycle field · palette look in PALETTE"); })
         .desc("Ask cards, command palette, help and modal overlays");
 
     // ════════════════════════════════════════════════════════════ DEV ══

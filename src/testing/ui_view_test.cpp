@@ -612,11 +612,43 @@ void test_command_palette_customization() {
     pp.paletteMatchMode = 0;  // Fuzzy
     pal2.refilter();
     check(!pal2.filtered.empty(), "palette Fuzzy match accepts subsequence 'tg'");
+    // Case-sensitive matching distinguishes Toggle from toggle.
+    pp.paletteCaseSensitive = true;
+    pp.paletteMatchMode = 1;
+    std::vector<components::CmdItem> caseItems = {
+        {"x", "Toggle", "switch", "G", "k"},
+        {"y", "Other", "misc", "G", "k"},
+    };
+    components::CmdPalette palCase;
+    palCase.show(caseItems);
+    palCase.query = "Toggle";
+    palCase.refilter();
+    const bool caseHit = !palCase.filtered.empty();
+    palCase.query = "toggle";
+    palCase.refilter();
+    check(caseHit && palCase.filtered.empty(),
+          "palette Case Sensitive distinguishes Toggle vs toggle");
+    pp.paletteCaseSensitive = false;
+    // Minimal/dark backdrops render without crashing or field glyph slop.
+    pp.paletteBackdrop = 1;
+    components::CmdPalette pal3;
+    pal3.show(components::hubCommands());
+    inkcell::Surface sDark({90, 24});
+    components::drawCmdPalette(sDark, {0, 0, 90, 24}, pal3);
+    check(allRowsText(sDark).find("COMMANDS") != std::string::npos,
+          "palette Dark backdrop renders palette");
+    pp.paletteBackdrop = 2;
+    inkcell::Surface sMin({90, 24});
+    components::drawCmdPalette(sMin, {0, 0, 90, 24}, pal3);
+    check(allRowsText(sMin).find("COMMANDS") != std::string::npos,
+          "palette Minimal backdrop renders palette");
+    pp.paletteBackdrop = 0;
 
     pp.paletteWidthPct = w0; pp.paletteHeightPct = h0; pp.paletteMaxRows = rows0;
     pp.paletteDensity = dens0; pp.paletteMatchMode = match0;
     pp.paletteShowGroups = grp0; pp.paletteShowKeys = keys0; pp.paletteShowHints = hints0;
     pp.paletteShowDetail = det0; pp.paletteShowHistory = hist0; pp.paletteAnimate = anim0;
+    pp.paletteHighlight = true; pp.paletteCaseSensitive = false; pp.paletteBackdrop = 0;
 }
 
 int main() {
