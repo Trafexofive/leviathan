@@ -209,7 +209,8 @@ std::string jsonStreaming(const Json::Value& p,
         return emitJsonResult(out, stream);
     }
 
-    return jsonErr("Unknown json op: " + op);
+    return jsonErr("Unknown json op: " + op +
+                   " (valid: parse|query|validate|pretty|minify|keys|length|type)");
 }
 
 }  // namespace leviathan::tools::builtins

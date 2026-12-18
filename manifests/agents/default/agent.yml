@@ -102,6 +102,8 @@ runtime:
       return_schemas: false # controls <returns>
       usage_examples: true # controls <examples>
 
+  agents:
+    spawn_self: true
   # ── Context economy (nested under runtime) ─────────────────────────────
   # trim: docs/manifests/trim.md   compaction: docs/manifests/compaction.md
   trim:

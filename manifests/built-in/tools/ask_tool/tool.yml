@@ -6,6 +6,9 @@ description: |
   WHEN: material ambiguity, destructive confirmation, or operator-requested structured input.
   WHY: one sharp question beats wrong assumptions or interview spam.
   HOW: specific title; message with why; minimal cards; process results and continue — do not re-ask the same thing.
+  RESULT: success → read results map; cancelled → stop, do not re-ask;
+  timed_out → proceed on the most reasonable assumption and say so.
+  CHANNEL: the only way to ask the operator; prose questions stall the turn.
   ANTI: not small talk; not questions tools can answer; not multi-card interrogations when one choice suffices.
   TURN ECONOMY: at most one ask chain when blocked; otherwise act.
 

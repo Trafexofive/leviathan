@@ -35,9 +35,10 @@ if key:
         for r in data.get("web",{}).get("results",[])[:count]:
             lines.append(str(r.get("title",""))+" | "+str(r.get("url",""))+" | "+str(r.get("description",""))[:200])
         out("brave",lines)
-    except Exception as e:
-        out("brave",[],"brave search failed: "+str(e)[:200])
-    sys.exit(0)
+        sys.exit(0)
+    except Exception:
+        # Brave failed (quota/402/network) — fall through to DDG instead of dying.
+        pass
 import urllib.request,re
 enc=urllib.parse.quote_plus(query)
 req=urllib.request.Request("https://html.duckduckgo.com/html/",data=("q="+enc).encode(),headers={"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36","Content-Type":"application/x-www-form-urlencoded"})

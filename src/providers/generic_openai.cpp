@@ -411,6 +411,12 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
                       /*finishReason=*/{},
                       /*httpStatus=*/0};
         ctx.stallTimeoutSec = streamStallTimeoutSec_;
+        // SubQ Savant can spend minutes reasoning before the first visible
+        // content chunk (encrypted reasoning isn't streamed as text). Keep the
+        // transport alive longer than the generic 45s stall window; the UI
+        // still surfaces silence as "stalled" after its own threshold.
+        if (config_.name == "subq" && model_.find("savant") != std::string::npos)
+            ctx.stallTimeoutSec = std::max(ctx.stallTimeoutSec, 300);
         ctx.abortFlag = &abortGeneration_;
 
         curl_easy_setopt(curl, CURLOPT_URL, url.c_str());

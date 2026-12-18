@@ -4,6 +4,15 @@ name: context_discover
 version: "1.0"
 summary: "SubQ Snap / heuristic pin-set discovery: which files to PIN for a task."
 description: >
+  WHEN: at task intake, before broad grep/read/file dumps; whenever a task spans
+  more than one file or you are new to the area.
+  WHY: one call maps the repo to a ranked pin set; grep/read without it burns
+  turns and context on the wrong files.
+  HOW: pass the task in one sentence (task=...), path=repo root, format=tree;
+  then context_pin the HIGH priority files it returns and only then grep/read.
+  ANTI: not for a single known file, not after you already found the target,
+  not as a substitute for reading the files you pin.
+  TURN ECONOMY: one discovery call per task intake; reuse its pin set.
   Given a task description and a repository tree, ranks candidate files and
   selects the set the 4M-context model should PIN into its working context.
   Returns a directory-grouped pin tree with per-file reason/priority/size,

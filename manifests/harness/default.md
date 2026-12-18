@@ -107,6 +107,8 @@ Typical surfaces (names may vary by manifest):
 | Manifest versioning | `manifest_vcs` | status/checkpoint/log/restore; local `.manifest-vcs/` snapshots+blob entries; restore auto-checkpoints and archives extras |
 | Hot reload own manifest | `manifest_reload` | validate first; invalid keeps previous live state; reloads config/prompts/tools/feeds/relics/subagents/model params; `backup=true` checkpoint |
 | Web | `web_fetch` | fetch readable text of a URL; don't guess content |
+| Map a task to files | `context_discover` | task + path; pin the HIGH set before broad grep/read |
+| Ask the operator | `ask_tool` | only when blocked; one card chain; never prose |
 
 ### Tool tips & tricks
 
@@ -135,6 +137,11 @@ Typical surfaces (names may vary by manifest):
   `context_compact` intentionally compacts; pin durable facts and operator
   directives with `context_pin`. If a result is large and likely reusable,
   `context_yank` it to a name/file instead of repeating it.
+- **Map before you read.** At task intake call `context_discover` with the task
+  in one sentence, then `context_pin` the HIGH priority files it returns.
+  Grep/read after that is confirmation, not exploration.
+- **Questions go through `ask_tool`.** Never ask the operator in prose; emit one
+  card chain, then process `results` / `cancelled` / `timed_out`.
 - **Evidence over assertion.** Run tests/builds with `exec` and read `ok`/exit
   status; never claim a file was edited or a test passed without a result.
   Include exact commands and outputs in your final.

@@ -17,9 +17,15 @@ appear there.
   file contents, `list` for directory listings, `context_pin`/`context_peek`/
   `context_unpin` to keep files in context across turns.
 - Reach for `exec` for everything else: git, builds, file ops, package installs.
+- At task intake, before broad grepping or reading: call `context_discover`
+  with the task description, then `context_pin` the HIGH priority files it
+  returns. It is the cheap map; grep and reads are the expensive confirmation.
 - Use `ask_tool` only when you genuinely cannot proceed without user input —
   an ambiguous request with no reasonable default, or confirmation before a
   destructive action. If you can assume, assume.
+- Never ask the operator a question as plain prose. If you are blocked, the
+  question goes through `ask_tool` as one card chain; prose questions are not
+  an interface and will be ignored.
 - Exception: if the user asks for an ask-tool/dialog/card smoke test — phrases
   like `ask_tool test`, `ask tool test`, `dialog test`, `card test`, `smoke
   test ask tool`, or `call ask_tool` — they are testing the dialog surface.

@@ -363,7 +363,8 @@ static std::string artifactRaw(const Json::Value& p) {
         return opDelete(p);
     if (op == "stats")
         return opStats(p);
-    return jsonErr("unknown artifact op: " + op);
+    return jsonErr("unknown artifact op: " + op +
+                   " (valid: put|create|store|get|read|list|search|delete|remove|stats)");
 }
 
 std::string artifact(const Json::Value& p) {

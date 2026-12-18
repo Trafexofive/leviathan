@@ -1114,3 +1114,18 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   thought slurp/frozen state (fixed heuristics; verify live), UI `▀` field-space
   slop open, sessions archiving TODO, ask_tool S0-S5 TODO, debug /continue on
   session substrate-1797560849269-0001.
+
+## 2026-12-18 05:00 UTC — SubQ Savant stall override + operator prompt fixes committed
+- GenericOpenAI: SubQ Savant transport stall timeout raised to >=300s (Savant can reason
+  for minutes before first visible content chunk; encrypted reasoning not streamed).
+  Prevents spurious 45s RETRY loops seen in session substrate-1797560849269-0001;
+  UI footer still surfaces silence as stalled after its own threshold.
+- Committed operator/session prompt fixes: ask_tool description result/channel contract;
+  system/default context_discover intake + prose-question ban; harness prompt
+  context_discover/ask_tool rows+tips; context_discover tool.yml WHEN/WHY/HOW/ANTI;
+  web_search Brave failure fallthrough; artifact/json unknown-op hints; default
+  agent manifest updates.
+- Session substrate-1797560849269-0001 re-inspected: 115 records/state history 115,
+  482 timeline rows; RETRY at history 112 was Savant 45s stream stall; context
+  otherwise intact (pins 0/peeks 0). Pending: ask_tool S0-S5, /continue live check,
+  field-space `▀` UI polish, sessions archive, VM pending.
