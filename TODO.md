@@ -179,3 +179,10 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       network policy, snapshot/restore, resource caps, boot latency) and how it
       fits the sandbox config/manifest + dispatcher; implement only after
       operator alignment + tests.
+
+- [ ] **Sessions page archiving** (operator 2026-12-18 03:01): archive selected
+      session from the Sessions page/view instead of only delete/kill — move
+      session JSON (+ state checkpoint) into an archive store (`.trash`/archive
+      dir), hide archived from default list, provide an archived filter/view,
+      restore and export actions, confirmation safety, no hard delete by default.
+      Add help/keys + ui-model/session tests.
