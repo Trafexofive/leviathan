@@ -22,7 +22,7 @@ def check(cond, msg):
     if not cond: raise SystemExit(1)
 
 env = dict(os.environ)
-env["LEVIATHAN_CORS_ORIGINS"] = "http://allowed.test"
+env["LEVIATHAN_CORS_ORIGINS"] = "http://allowed.test,*"
 p = subprocess.Popen([BIN, "--host", "127.0.0.1", "--port", str(PORT), "--api-key", KEY],
                      env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:

@@ -16,7 +16,7 @@ are real today and **none are a hardened OS security boundary**:
 | Mode | What it actually is | Filesystem isolation | Network isolation | Process isolation | Verdict |
 |---|---|---|---|---|---|
 | `process` | Tool-policy filter + symlinks/mirror + guest→host path rewrite; agent & tools run on host | policy-only (symlink/path checks; no mount ns) | policy-only (`web_fetch` allowlist; `exec` unrestricted) | none (no namespaces/seccomp/rlimit) | advisory guardrails, **not a sandbox** |
-| `docker` | Builds image with leviathan binary + manifest; launches whole app in container with `-v` binds | container + explicit bind mounts (`:ro` per bind) | `--network=none|host|bridge` | container default (rootless? no; caps? default) | real isolation, **not hardened** |
+| `docker` | Builds image with leviathan binary + manifest; launches whole app in container with `-v` binds; run flags hardened (`--cap-drop=ALL --security-opt no-new-privileges:true --read-only`, tmpfs /tmp+/home/agent, pids/memory/cpu limits) | container + explicit bind mounts (`:ro` per bind) | `--network=none|host|bridge` (unspecified/out still bridge) | non-root default? image user not enforced; caps dropped, no-new-privs | real isolation; **hardened defaults, residual secrets/env + network bridge + no digest pin** |
 | `chroot` | Accepted by config/docs; **no chroot syscall or jail implemented** | policy-only | policy-only | none | misleading — should be labeled unimplemented / alias policy-only |
 | `vm` (proposed) | Full microVM + guest tool executor; see §5 | virtiofs/9p/block workspace + RO rootfs | virtual NIC + egress policy | hardware-virtualized guest | design only |
 
@@ -56,7 +56,7 @@ Severity: **BLOCKER** (hard boundary false claim / trivial escape) · **MAJOR**
 | S8 | MAJOR | `chroot` mode accepted/described but no chroot/jail implemented; behaves policy-only | no chroot call in launch flow | Must label unimplemented or implement; do not claim chroot isolation |
 | S9 | MAJOR | Script tools / `term` tmux / manifest tools bypass `SandboxPolicy` entirely | dispatch only gates tool names listed in `validate`; scripts run via `executeScriptTool`; `term` owns tmux server | Threat-model: manifest scripts are trusted; for untrusted manifests run in VM/docker; add explicit manifest `sandbox.script_tools: deny|allow` |
 | S10 | MAJOR | `readonly: true` only blocks `fs_write`; `exec` can mutate via allowed commands (`rm`, `mv`, `cp`, `python3`, shell if whitelisted) | policy gate + `makeReadOnlySandbox` command list is still read-command allowlist but manifest can whitelist anything | Document; in docker/chroot use RO mounts/container; in process/VM block mutating commands + RO workspace mount |
-| S11 | MAJOR | Docker mode not hardened: no `--cap-drop=ALL`, `--security-opt no-new-privileges`, `--read-only` rootfs, `--pids-limit`/memory/cpu limits, seccomp; runs default network bridge by default; passes several API key envs into container | `launchDocker` run command | Harden flags + explicit network default; document secrets |
+| S11 | MAJOR → **PARTIAL/FIXED** | Docker run flags now hardened: `--cap-drop=ALL`, `--security-opt no-new-privileges:true`, `--read-only` rootfs, tmpfs `/tmp`/`/home/agent`, `--pids-limit=512 --memory=4g --cpus=2`, temp build cleanup. RESIDUAL: default/`out` network remains bridge; API keys passed via `-e`; no image digest pin/rootless user enforcement; seccomp profile default. | `launchDocker` (sandbox_launcher.hpp) | Explicit network default + secrets pass-through/digest policy; document residuals |
 | S12 | MAJOR | `process`/`docker`/scripts can exfiltrate via network; `network` is informational in process | `SandboxPolicy.network` only used by docker flag; exec unrestricted | OS network ns/firewall or egress proxy; VM mode with virtual NIC policy |
 | S13 | MAJOR | Tool outputs can fill disk/CPU/memory (no rlimits/cgroup in process; background sessions 24h) | no setrlimit; exec timeout only per tool; background timeout 24h | rlimits/cgroup in process; VM resource caps; background session caps |
 | S14 | MAJOR | No sandbox tests for escape attempts across new tools/server/script paths | tests cover policy + context_pin; no e2e exec-escape/docker test | Expand test matrix (§4) |
@@ -64,7 +64,7 @@ Severity: **BLOCKER** (hard boundary false claim / trivial escape) · **MAJOR**
 | S16 | MINOR | `allowedApiHost` legacy check uses substring `url.find(...)`, bypassable (`evil.com?x=allowed.com`) | `isHostAllowed` | Remove/deprecate legacy field or parse host only |
 | S17 | MINOR | `web_fetch` host allowlist/SSRF: DNS resolution check separate from connect (rebinding), IPv4-mapped IPv6 (`::ffff:127.0.0.1`), redirects not re-pinned; extra reserved ranges (198.18/15, 192.0.0/24, 240/4) not blocked | `net_policy.cpp` | Resolve+pin IP in curl (`CURLOPT_RESOLVE`), re-check redirects, block mapped v4, extended bogon list |
 | S18 | MINOR | `manifest_self/vcs/reload` ignore `readonly` and path policy (module-scoped writes) | agent_manifest_self.cpp | Add explicit `sandbox.allow_manifest_edit` capability; respect readonly |
-| S19 | MINOR | Docker build/context temp dirs under `/tmp` not cleaned; `dockerAvailable()` shells out each call; image tag from unsanitized `cfg.name` (shellEscaped in commands, still check) | sandbox_launcher.hpp | Cleanup temp; cache availability; sanitize tag |
+| S19 | MINOR → **FIXED (temp)** | Docker build/context temp dirs cleaned after use. RESIDUAL: `dockerAvailable()` still shells out per check; image tag from `cfg.name` is shell-escaped in commands. | `launchDocker` (sandbox_launcher.hpp) | Cache availability; sanitize tag |
 | S20 | NITPICK | `chroot`/unknown `mode` not rejected at manifest validation; unknown mode silently behaves like process | `makePolicyFromConfig` checks only `docker`/`chroot` strings | Enum validation with clear error |
 | S21 | NITPICK | `allowedPaths`/bind guest roots can include host guest path; docs must clarify guest paths are allowed for pre-rewrite validation | collectRoots pushes bind guest | Document; ensure rewrite always applied |
 | S22 | NITPICK | Server findings from whole-repo Savant X-Ray (wildcard CORS + loopback no token, REST/WS busy TOCTOU, plain `==` auth, SSE callback race, unbounded bodies) are adjacent security backlog | `demo/WHOLE_REPO_XRAY.md` | Track/fix separately |
@@ -211,3 +211,31 @@ errors for unimplemented modes unless explicitly flagged experimental.
    rlimits) wanted before VM work, as fast default for low-risk local runs?
 5. Which tools must work inside VM at MVP: exec + fs_read/write/list/grep/tree/
    squeezer/apply_patch/context_yank only, or also term/scripts/relics/feeds?
+
+
+## Status refresh — 2026-12-18 post round-2 eval
+
+- Confirmed fixed from S-list: exec whitelist token-boundary + shell metachar
+  rejection, styled-JSON path extraction probes, `context_yank` source/dest
+  validation+rewrite, `apply_patch` Move-to validation+rewrite, tree/squeezer
+  path gating, arbitrary absolute symlink writes removed, docker hardening flags
+  + build context cleanup (S11 partial/S19 temp fixed), chroot runtime/dry-run
+  warning (still accepted by policy as advisory), server CORS allowlist + origin
+  gate + constant-time auth + atomic busy claim + body/WS caps.
+- Still open / residual (round-2 server+sandbox eval):
+  - S15 policy parsing is still manual JSON string scanning (not jsoncpp);
+    whitespace-tolerant but type/duplicate-key/escapes edge cases remain; rewrite
+    is substring replacement. Callers: dispatch, context_yank, apply_patch.
+  - Process mode is guardrails, not OS confinement (no namespaces/seccomp/
+    landlock/cgroups/rlimits); docs rename it admissibility/guardrails.
+  - Script/unknown tool names bypass path/host policy (`validate()` only enumerates
+    known names); context_yank/apply_patch checks happen pre-open (TOCTOU).
+  - `readonly` blocks `fs_write` only, not mutating commands via whitelisted exec.
+  - Network policy split: process network informational; docker `out` = bridge;
+    net_policy SSRF misses IPv4-mapped IPv6 and some special-use ranges; no
+    resolved-IP pinning across redirects.
+  - Server: SSE/OpenAI streams buffered in-memory (no chunked sink); WS disconnect
+    does not cancel running prompt workers; OpenAI-compat chatcmpl id constant;
+    wildcard CORS now ignored unless `LEVIATHAN_CORS_ALLOW_WILDCARD=1`; no TLS/
+    rate limiting (local/trusted network + reverse proxy documented).
+- VM mode remains design-only pending operator backend/execution-model choice.

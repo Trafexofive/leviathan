@@ -68,15 +68,33 @@ void LeviathanServer::setupRoutes() {
     // Body/frame caps (defense against pre-auth memory DoS).
     if (cfg_.maxBodyBytes > 0)
         svr_.set_payload_max_length(cfg_.maxBodyBytes);
+    // Wildcard CORS is a footgun: only honor it behind an explicit unsafe
+    // opt-in env. Otherwise ignore '*' and require explicit origins.
+    bool allowWildcardCors = false;
+    if (const char* w = std::getenv("LEVIATHAN_CORS_ALLOW_WILDCARD")) {
+        allowWildcardCors = (std::string(w) == "1" || std::string(w) == "true" ||
+                             std::string(w) == "yes");
+    }
     // Extra CORS allowlist origins from env (comma/semicolon-separated).
     if (const char* envOrigins = std::getenv("LEVIATHAN_CORS_ORIGINS")) {
-        for (auto& o : splitOrigins(envOrigins)) cfg_.corsAllowOrigins.push_back(o);
+        for (auto& o : splitOrigins(envOrigins)) {
+            if (o == "*" && !allowWildcardCors) {
+                std::cerr << "[LEVIATHAN] CORS: wildcard '*' ignored "
+                             "(set LEVIATHAN_CORS_ALLOW_WILDCARD=1 to opt in)\n";
+                continue;
+            }
+            cfg_.corsAllowOrigins.push_back(o);
+        }
     }
 
-    auto originAllowed = [this](const std::string& origin) -> bool {
+    auto originAllowed = [this, allowWildcardCors](const std::string& origin) -> bool {
         if (origin.empty() || !cfg_.cors) return false;
         for (const auto& a : cfg_.corsAllowOrigins) {
-            if (a == "*" || a == origin) return true;
+            if (a == "*") {
+                if (allowWildcardCors) return true;
+                continue;
+            }
+            if (a == origin) return true;
         }
         return false;
     };

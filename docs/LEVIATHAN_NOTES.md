@@ -1301,3 +1301,15 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
 - Sessions page header now shows dim key hint row (j/k/Enter/n/r/i/f/V archive/v
   archived/d/y/search/? help) and ARCHIVED VIEW status; agent debug view test
   added (position header, scroll clamp writeback, window bottom).
+
+## 2026-12-18 09:00 UTC — server CORS wildcard guard + sandbox audit truth refresh
+- EVAL2-SERVER-001 fixed: CORS wildcard `*` ignored unless explicit
+  `LEVIATHAN_CORS_ALLOW_WILDCARD=1/true/yes`; setup logs warning; originAllowed
+  requires explicit origin otherwise. server_security_smoke env now includes `*`
+  and evil origin still 403; smoke PASS, install OK.
+- EVAL2-SERVER-002 checked: serve pre-check already returns 1 before banner for
+  non-loopback without token; no change needed.
+- docs/SANDBOX_AUDIT.md status refreshed: docker row/S11/S19 updated to current
+  hardened flags + temp cleanup + residuals; added post-round2 status refresh
+  block listing open policy-jsoncpp/process-confinement/script-tools/TOCTOU/
+  readonly/network/server streaming/WS cancel/OpenAI id/TLS items.
