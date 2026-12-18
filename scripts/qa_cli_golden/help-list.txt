@@ -6,7 +6,8 @@ Global flags:
   -m, --manifest [name|path]  Agent under manifests/agents; bare -m opens the manifest browser
   --agent [name|path]  Alias for --manifest
   --iterations <n>     Max turns before forced response (default: 20)
-  --provider <name>    LLM provider (deepseek, openrouter, xai, x-ai, xai-auth, grok, openai-codex, codex-provider, groq, zen, opencode-go, opencode, together, fireworks, sambanova, cerebras, hyperbolic, llm7, nvidia, ollama, ollama-cloud, llamacpp)
+  --max-cost <usd>     Money cap: stop when spend reaches $ (0 = off)
+  --provider <name>    LLM provider (deepseek, openrouter, xai, x-ai, xai-auth, grok, openai-codex, codex-provider, groq, zen, opencode-go, opencode, subq, anthropic, claude, gemini, google, together, fireworks, sambanova, cerebras, hyperbolic, llm7, nvidia, ollama, ollama-cloud, llamacpp)
   --model <name>       Model name
   --sandbox            Enable sandbox mode (tool restrictions)
   --sandbox-ro         Read-only sandbox (no writes, restricted exec)
@@ -37,6 +38,9 @@ Commands:
   list                 List providers, models, tools
   config               Show, set, or init configuration
   completions <shell>  Generate shell completions (bash, zsh, fish)
+  sessions [cmd]       list|show|rename|describe|fork|tree|rm|export|compactions
+  manifest [cmd]       list|validate|import|export|fork|disable|enable|archive
+  voice [cmd]          status|transcribe <audio>|speak <text> [--out file]
   version              Show version
   help [command]       Show help for a command
 

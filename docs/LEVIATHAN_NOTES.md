@@ -1617,3 +1617,9 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   chat-scene pass.
 - Started cmus-reinvent benchmark process in background (`cmus-reinvent-bench`)
   using contextmax-eval manifest; log /tmp/cmus-reinvent-bench.log.
+
+## 2026-12-18 20:30 UTC — CLI golden refresh + QA CLI PASS
+- Re-blessed scripts/qa_cli_golden (help-general/help-list/version) after
+  provider additions (anthropic/claude/gemini/google/subq in help) and CLI
+  command additions; `scripts/qa_cli.sh` now PASS (goldens + provider drift +
+  registry flag documentation all green).
