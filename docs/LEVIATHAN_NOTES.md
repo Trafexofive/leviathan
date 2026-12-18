@@ -1048,3 +1048,24 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   process-bind materialization (mirror under `.sandbox-binds` + policy rewrite).
 - Tests: policy_test new cases (prefix/tree/squeezer/spaced JSON) pass;
   completion-policy 87/87; sandbox-context 7/7; manifest-semantics 16/16; install OK.
+
+## 2026-12-18 04:40 UTC — server security hardening from whole-repo X-Ray
+- CORS/Origin: no more wildcard; explicit `cfg.corsAllowOrigins` /
+  `LEVIATHAN_CORS_ORIGINS` allowlist; requests with untrusted browser Origin
+  rejected 403 (REST + preflight + WS handshake); allowed origin reflected with
+  Vary; removed hardcoded `Access-Control-Allow-Origin: *` on chat completions.
+- Auth: constant-time token compare (Bearer/X-Api-Key/WS header/hello token);
+  `/health`, `/welcome`, `/api/v1/self` version updated to leviathan-3.1.0.
+- Busy TOCTOU: WS claim now uses same `busy.exchange(true)` atomic as REST/OpenAI
+  under wsMtx; no concurrent turn race.
+- SSE/streaming: mutex-protected response body appends in legacy prompt/stream
+  and OpenAI-compat streams (callback threads no longer race httplib Response).
+- Body/frame caps: `svr_.set_payload_max_length(4MB)`; WS frame >512KB rejected.
+- Legacy DELETE busy now returns 409 (not 404); inactive 404; other failure 409.
+- OpenAI-compat route preserves full conversation transcript (all roles) and
+  reports per-request usage delta from session prompt/completion counters
+  instead of prompt_tokens=0/session total.
+- WS idempotency key length-prefixed (session collision-safe) with timestamp
+  TTL/LRU pruning (10 min, cap 512).
+- New `tests/server_security_smoke.py`: PASS (loopback boot, version, auth,
+  evil-origin 403 with token, allowed-origin ACAO, preflight, 5MB body 413).

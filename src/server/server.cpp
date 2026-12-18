@@ -11,11 +11,46 @@
 #include <cstdlib>
 #include <iostream>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "../providers/factory.hpp"
 #include "../providers/generic_openai.hpp"
 
 namespace leviathan::server {
+
+namespace {
+
+constexpr const char* kServerVersion = "3.1.0";
+
+bool constantTimeEquals(const std::string& a, const std::string& b) {
+    // Constant-time for equal-length tokens; still scans full max length.
+    const size_t n = std::max(a.size(), b.size());
+    unsigned char diff = static_cast<unsigned char>(a.size() != b.size());
+    for (size_t i = 0; i < n; ++i) {
+        unsigned char ca = i < a.size() ? static_cast<unsigned char>(a[i]) : 0;
+        unsigned char cb = i < b.size() ? static_cast<unsigned char>(b[i]) : 0;
+        diff |= static_cast<unsigned char>(ca ^ cb);
+    }
+    return diff == 0;
+}
+
+std::vector<std::string> splitOrigins(const std::string& raw) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (char c : raw) {
+        if (c == ',' || c == ';') {
+            if (!cur.empty()) out.push_back(cur);
+            cur.clear();
+        } else if (!std::isspace(static_cast<unsigned char>(c))) {
+            cur.push_back(c);
+        }
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
+
+}  // namespace
 
 LeviathanServer::LeviathanServer(ServerConfig cfg) : cfg_(std::move(cfg)) {
     setupRoutes();
@@ -30,24 +65,62 @@ LeviathanServer::~LeviathanServer() {
 // ═══════════════════════════════════════════════════════════════════════
 
 void LeviathanServer::setupRoutes() {
-    // CORS
-    if (cfg_.cors) {
-        svr_.Options(".*", [](const httplib::Request&, httplib::Response& res) {
-            res.set_header("Access-Control-Allow-Origin", "*");
-            res.set_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-            res.set_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Api-Key, X-Provider, X-Session-Id");
-            res.status = 204;
-        });
+    // Body/frame caps (defense against pre-auth memory DoS).
+    if (cfg_.maxBodyBytes > 0)
+        svr_.set_payload_max_length(cfg_.maxBodyBytes);
+    // Extra CORS allowlist origins from env (comma/semicolon-separated).
+    if (const char* envOrigins = std::getenv("LEVIATHAN_CORS_ORIGINS")) {
+        for (auto& o : splitOrigins(envOrigins)) cfg_.corsAllowOrigins.push_back(o);
     }
 
-    // Auth middleware (simple bearer token)
-    auto checkAuth = [this](const httplib::Request& req, httplib::Response& res) -> bool {
+    auto originAllowed = [this](const std::string& origin) -> bool {
+        if (origin.empty() || !cfg_.cors) return false;
+        for (const auto& a : cfg_.corsAllowOrigins) {
+            if (a == "*" || a == origin) return true;
+        }
+        return false;
+    };
+    auto applyCorsHeaders = [&](const httplib::Request& req, httplib::Response& res) {
+        std::string origin = req.get_header_value("Origin");
+        if (!origin.empty() && originAllowed(origin)) {
+            res.set_header("Access-Control-Allow-Origin", origin);
+            res.set_header("Vary", "Origin");
+            res.set_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+            res.set_header("Access-Control-Allow-Headers",
+                           "Content-Type, Authorization, X-Api-Key, X-Provider, X-Session-Id");
+        }
+    };
+    svr_.Options(".*", [&](const httplib::Request& req, httplib::Response& res) {
+        applyCorsHeaders(req, res);
+        std::string origin = req.get_header_value("Origin");
+        if (!origin.empty() && !originAllowed(origin)) {
+            res.status = 403;
+            res.set_content("{\"error\":\"origin not allowed\"}", "application/json");
+            return;
+        }
+        res.status = 204;
+    });
+
+    // Auth middleware (constant-time bearer token compare + browser-origin gate).
+    auto checkAuth = [this, &originAllowed, &applyCorsHeaders](const httplib::Request& req,
+                                                               httplib::Response& res) -> bool {
+        // Never let a browser page from an untrusted origin drive the API,
+        // even on loopback with apiKey empty (CSRF/CORS RCE class).
+        std::string origin = req.get_header_value("Origin");
+        if (!origin.empty()) {
+            if (!originAllowed(origin)) {
+                res.status = 403;
+                res.set_content("{\"error\":\"origin not allowed\"}", "application/json");
+                return false;
+            }
+            applyCorsHeaders(req, res);
+        }
         if (cfg_.apiKey.empty())
             return true;
         auto auth = req.get_header_value("Authorization");
-        if (auth == "Bearer " + cfg_.apiKey)
+        if (constantTimeEquals(auth, "Bearer " + cfg_.apiKey))
             return true;
-        if (req.get_header_value("X-Api-Key") == cfg_.apiKey)
+        if (constantTimeEquals(req.get_header_value("X-Api-Key"), cfg_.apiKey))
             return true;
         res.status = 401;
         res.set_content("{\"error\":\"unauthorized\"}", "application/json");
@@ -56,7 +129,10 @@ void LeviathanServer::setupRoutes() {
 
     // ── Health ──
     svr_.Get("/health", [](const httplib::Request&, httplib::Response& res) {
-        res.set_content("{\"status\":\"ok\",\"version\":\"leviathan-1.0\"}", "application/json");
+        Json::Value h;
+        h["status"] = "ok";
+        h["version"] = std::string("leviathan-") + kServerVersion;
+        res.set_content(Json::writeString(Json::StreamWriterBuilder(), h), "application/json");
     });
 
     // ── Create agent ──
@@ -146,6 +222,11 @@ void LeviathanServer::setupRoutes() {
                 res.set_header("Cache-Control", "no-cache");
                 res.set_header("Connection", "keep-alive");
                 std::string fullResponse;
+                std::mutex bodyMu;
+                auto appendSse = [&](const std::string& line) {
+                    std::lock_guard<std::mutex> lk(bodyMu);
+                    res.body += line;
+                };
                 agent->prompt(
                     prompt,
                     [&](const std::string& token, bool isFinal) {
@@ -154,14 +235,14 @@ void LeviathanServer::setupRoutes() {
                         Json::Value ev;
                         ev["type"] = "token";
                         ev["content"] = token;
-                        res.body += "data: " +
-                                    Json::writeString(Json::StreamWriterBuilder(), ev) + "\n\n";
+                        appendSse("data: " +
+                                  Json::writeString(Json::StreamWriterBuilder(), ev) + "\n\n");
                     },
                     sessionId);
                 Json::Value done;
                 done["type"] = "done";
                 done["response"] = fullResponse;
-                res.body += "data: " + Json::writeString(Json::StreamWriterBuilder(), done) + "\n\n";
+                appendSse("data: " + Json::writeString(Json::StreamWriterBuilder(), done) + "\n\n");
             } else {
                 std::string result = agent->prompt(prompt, sessionId);
                 Json::Value resp;
@@ -197,7 +278,6 @@ void LeviathanServer::setupRoutes() {
     svr_.Post("/v1/chat/completions", [this, checkAuth](const httplib::Request& req,
                                                         httplib::Response& res) {
         if (!checkAuth(req, res)) return;
-        res.set_header("Access-Control-Allow-Origin", "*");
 
         Json::Value body;
         Json::CharReaderBuilder reader;
@@ -219,10 +299,39 @@ void LeviathanServer::setupRoutes() {
             provider = slash != std::string::npos ? model.substr(0, slash) : "subq";
         }
         std::string prompt;
-        if (body.isMember("messages")) {
-            for (auto& m : body["messages"])
-                if (m.get("role", "").asString() == "user")
-                    prompt = m["content"].asString();
+        if (body.isMember("messages") && body["messages"].isArray()) {
+            // Preserve the full conversation; previously only the last user
+            // message survived (silent context drop). Single user message stays
+            // raw for compatibility.
+            const auto& msgs = body["messages"];
+            std::vector<std::pair<std::string, std::string>> convo;
+            for (const auto& m : msgs) {
+                std::string role = m.get("role", "user").asString();
+                std::string content;
+                if (m.isMember("content")) {
+                    if (m["content"].isString()) content = m["content"].asString();
+                    else if (m["content"].isArray()) {
+                        for (const auto& part : m["content"])
+                            if (part.isObject() && part.get("text", "").isString())
+                                content += part["text"].asString();
+                    }
+                }
+                convo.push_back({role, content});
+            }
+            size_t userCount = 0;
+            for (const auto& [r, c] : convo)
+                if (r == "user") ++userCount;
+            if (convo.size() == 1 && convo[0].first == "user") {
+                prompt = convo[0].second;
+            } else {
+                std::ostringstream os;
+                os << "Conversation transcript (preserve all roles/context):\n";
+                for (const auto& [r, c] : convo) {
+                    os << "[[" << r << "]]\n" << c << "\n\n";
+                }
+                os << "Respond as the assistant to the final user message.";
+                prompt = os.str();
+            }
         }
         if (prompt.empty()) prompt = body.get("prompt", "Hello").asString();
         bool stream = body.get("stream", false).asBool();
@@ -250,6 +359,8 @@ void LeviathanServer::setupRoutes() {
                 return;
             }
         }
+        const long long prePromptTokens = agent ? agent->sessionPromptTokens() : 0;
+        const long long preCompletionTokens = agent ? agent->sessionCompletionTokens() : 0;
         struct BusyReset {
             std::shared_ptr<AgentInstance> inst;
             bool active = false;
@@ -275,6 +386,11 @@ void LeviathanServer::setupRoutes() {
             int64_t firstTs = std::chrono::duration_cast<std::chrono::seconds>(
                                   std::chrono::system_clock::now().time_since_epoch())
                                   .count();
+            std::mutex bodyMu;
+            auto appendSse = [&](const std::string& s) {
+                std::lock_guard<std::mutex> lk(bodyMu);
+                res.body += s;
+            };
             agent->prompt(prompt, [&](const std::string& token, bool isFinal) {
                 if (isFinal) return;
                 Json::Value chunk;
@@ -289,9 +405,9 @@ void LeviathanServer::setupRoutes() {
                 choice["delta"] = delta;
                 choice["finish_reason"] = Json::Value::null;
                 chunk["choices"].append(choice);
-                res.body += "data: " + Json::writeString(Json::StreamWriterBuilder(), chunk) + "\n\n";
+                appendSse("data: " + Json::writeString(Json::StreamWriterBuilder(), chunk) + "\n\n");
             });
-            res.body += "data: [DONE]\n\n";
+            appendSse("data: [DONE]\n\n");
         } else {
             std::string result = agent->prompt(prompt);
             Json::Value resp;
@@ -307,10 +423,12 @@ void LeviathanServer::setupRoutes() {
             choice["finish_reason"] = "stop";
             resp["choices"].append(choice);
             Json::Value usage;
-            const int toks = static_cast<int>(agent->sessionTotalTokens());
-            usage["prompt_tokens"] = 0;
-            usage["completion_tokens"] = toks;
-            usage["total_tokens"] = toks;
+            // Per-request delta from session counters (not fake prompt=0).
+            const long long pt = std::max(0LL, agent->sessionPromptTokens() - prePromptTokens);
+            const long long ct = std::max(0LL, agent->sessionCompletionTokens() - preCompletionTokens);
+            usage["prompt_tokens"] = static_cast<Json::Int64>(pt);
+            usage["completion_tokens"] = static_cast<Json::Int64>(ct);
+            usage["total_tokens"] = static_cast<Json::Int64>(pt + ct);
             resp["usage"] = usage;
             res.set_content(Json::writeString(Json::StreamWriterBuilder(), resp), "application/json");
         }
@@ -322,11 +440,22 @@ void LeviathanServer::setupRoutes() {
                     if (!checkAuth(req, res))
                         return;
                     std::string agentId = req.matches[1];
+                    auto inst = getInstance(agentId);
+                    if (!inst) {
+                        res.status = 404;
+                        res.set_content("{\"error\":\"not found\"}", "application/json");
+                        return;
+                    }
+                    if (inst->busy.load()) {
+                        res.status = 409;
+                        res.set_content("{\"error\":\"session busy\"}", "application/json");
+                        return;
+                    }
                     if (removeAgent(agentId)) {
                         res.set_content("{\"status\":\"deleted\"}", "application/json");
                     } else {
-                        res.status = 404;
-                        res.set_content("{\"error\":\"not found\"}", "application/json");
+                        res.status = 409;
+                        res.set_content("{\"error\":\"busy\"}", "application/json");
                     }
                 });
 
@@ -340,9 +469,21 @@ void LeviathanServer::setupRoutes() {
     // ── WebSocket S1: hello/welcome, attach+since replay, async prompt
     //    worker, bounded per-session queue, steer/cancel, request_id
     //    idempotency (session-scoped), and safe multi-subscriber fan-out.
-    svr_.WebSocket("/ws/v1", [this](const httplib::Request& req, httplib::ws::WebSocket& ws) {
+    svr_.WebSocket("/ws/v1", [this, &originAllowed](const httplib::Request& req,
+                                                    httplib::ws::WebSocket& ws) {
         auto sink = std::make_shared<WsSink>();
         sink->bind(&ws);
+        std::string wsOrigin = req.get_header_value("Origin");
+        if (!wsOrigin.empty() && !originAllowed(wsOrigin)) {
+            // Browser cross-origin WebSocket rejected (CSRF/RCE class).
+            Json::Value e;
+            e["v"] = 1;
+            e["type"] = "error";
+            e["code"] = "origin_not_allowed";
+            e["message"] = "origin not allowed";
+            sink->send(Json::writeString(Json::StreamWriterBuilder(), e));
+            return;
+        }
         auto writeJson = [sink](const Json::Value& v) {
             sink->send(Json::writeString(Json::StreamWriterBuilder(), v));
         };
@@ -356,8 +497,9 @@ void LeviathanServer::setupRoutes() {
         };
         auto headerAuth = [&]() {
             if (cfg_.apiKey.empty()) return true;
-            return req.get_header_value("Authorization") == "Bearer " + cfg_.apiKey ||
-                   req.get_header_value("X-Api-Key") == cfg_.apiKey;
+            return constantTimeEquals(req.get_header_value("Authorization"),
+                                      "Bearer " + cfg_.apiKey) ||
+                   constantTimeEquals(req.get_header_value("X-Api-Key"), cfg_.apiKey);
         };
         bool authed = headerAuth();
         std::vector<std::thread> workers;
@@ -370,11 +512,36 @@ void LeviathanServer::setupRoutes() {
             mySubs[sid] = id;
         };
         std::string msg;
+        auto nowMs = []() {
+            return static_cast<int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                            std::chrono::system_clock::now().time_since_epoch())
+                                            .count());
+        };
+        auto storeIdem = [&](const std::string& key, const std::string& frame) {
+            std::lock_guard<std::mutex> il(wsIdempMtx_);
+            const int64_t now = nowMs();
+            // TTL prune + bounded LRU-ish cap.
+            for (auto it = wsIdemp_.begin(); it != wsIdemp_.end();) {
+                if (now - it->second.second > 10 * 60 * 1000) it = wsIdemp_.erase(it);
+                else ++it;
+            }
+            if (wsIdemp_.size() >= 512) {
+                auto oldest = wsIdemp_.begin();
+                for (auto it = wsIdemp_.begin(); it != wsIdemp_.end(); ++it)
+                    if (it->second.second < oldest->second.second) oldest = it;
+                wsIdemp_.erase(oldest);
+            }
+            wsIdemp_[key] = {frame, now};
+        };
         while (true) {
             int rr = static_cast<int>(ws.read(msg));
             if (rr == 0) break;      // closed / fail
             if (rr == 3) continue;   // read timeout
             if (rr != 1) continue;   // binary ignored
+            if (cfg_.maxWsFrameBytes > 0 && msg.size() > cfg_.maxWsFrameBytes) {
+                sendErr("frame_too_large", "websocket frame exceeds limit");
+                break;
+            }
             Json::Value in;
             {
                 Json::CharReaderBuilder rb;
@@ -389,7 +556,7 @@ void LeviathanServer::setupRoutes() {
             if (type == "hello") {
                 if (!authed && cfg_.apiKey.empty()) authed = true;
                 if (!authed && in.isMember("token"))
-                    authed = (in["token"].asString() == cfg_.apiKey);
+                    authed = constantTimeEquals(in["token"].asString(), cfg_.apiKey);
                 if (!authed) {
                     sendErr("unauthorized", "hello token required");
                     continue;
@@ -397,7 +564,7 @@ void LeviathanServer::setupRoutes() {
                 Json::Value w;
                 w["v"] = 1;
                 w["type"] = "welcome";
-                w["version"] = "leviathan-1.0";
+                w["version"] = std::string("leviathan-") + kServerVersion;
                 w["node"] = cfg_.host + ":" + std::to_string(cfg_.port);
                 w["session_api"] = "s1-rest-ws";
                 w["methods"] = Json::Value(Json::arrayValue);
@@ -483,14 +650,29 @@ void LeviathanServer::setupRoutes() {
                     sendErr("session_not_found", "no such session: " + sid);
                     continue;
                 }
-                // Idempotency is scoped to (session, request_id): colliding
-                // client ids across sessions must never hijack another turn.
-                const std::string idemKey = sid + "\x1f" + reqId;
+                // Idempotency is scoped to (session, request_id): length-prefix
+                // session so arbitrary request_id bytes cannot collide across
+                // sessions. TTL/cap pruning lives in storeIdem.
+                const std::string idemKey =
+                    std::to_string(sid.size()) + ":" + sid + reqId;
                 if (!reqId.empty()) {
-                    std::lock_guard<std::mutex> il(wsIdempMtx_);
-                    auto hit = wsIdemp_.find(idemKey);
-                    if (hit != wsIdemp_.end()) {
-                        sink->send(hit->second);
+                    bool found = false;
+                    std::string cached;
+                    {
+                        std::lock_guard<std::mutex> il(wsIdempMtx_);
+                        auto hit = wsIdemp_.find(idemKey);
+                        if (hit != wsIdemp_.end()) {
+                            const int64_t now = nowMs();
+                            if (now - hit->second.second <= 10 * 60 * 1000) {
+                                cached = hit->second.first;
+                                found = true;
+                            } else {
+                                wsIdemp_.erase(hit);
+                            }
+                        }
+                    }
+                    if (found) {
+                        sink->send(cached);
                         continue;
                     }
                 }
@@ -500,11 +682,11 @@ void LeviathanServer::setupRoutes() {
                 bool startNow = false, nonWsBusy = false, queueFull = false;
                 int queuePos = 0;
                 {
-                    // Claim/queue atomically under wsMtx; worker releases the
-                    // same mutex when it finishes/claims the next queued turn.
+                    // Claim/queue atomically under wsMtx. Use atomic exchange
+                    // (same primitive as REST/OpenAI paths) so REST-vs-WS busy
+                    // claim cannot race into two concurrent turns.
                     std::lock_guard<std::mutex> wl(inst->wsMtx);
-                    if (!inst->busy.load()) {
-                        inst->busy.store(true);
+                    if (!inst->busy.exchange(true)) {
                         inst->wsRunning.store(true);
                         startNow = true;
                     } else if (inst->wsRunning.load()) {
@@ -536,11 +718,7 @@ void LeviathanServer::setupRoutes() {
                         ack["position"] = queuePos;
                         const std::string ackStr =
                             Json::writeString(Json::StreamWriterBuilder(), ack);
-                        if (!reqId.empty()) {
-                            std::lock_guard<std::mutex> il(wsIdempMtx_);
-                            if (wsIdemp_.size() > 512) wsIdemp_.erase(wsIdemp_.begin());
-                            wsIdemp_[idemKey] = ackStr;
-                        }
+                        if (!reqId.empty()) storeIdem(idemKey, ackStr);
                         sink->send(ackStr);
                     }
                     continue;
@@ -555,11 +733,7 @@ void LeviathanServer::setupRoutes() {
                 ack["accepted"] = true;
                 ack["queued"] = false;
                 const std::string ackStr = Json::writeString(Json::StreamWriterBuilder(), ack);
-                if (!reqId.empty()) {
-                    std::lock_guard<std::mutex> il(wsIdempMtx_);
-                    if (wsIdemp_.size() > 512) wsIdemp_.erase(wsIdemp_.begin());
-                    wsIdemp_[idemKey] = ackStr;
-                }
+                if (!reqId.empty()) storeIdem(idemKey, ackStr);
                 sink->send(ackStr);
                 workers.emplace_back([this, inst, sid, turn, prompt]() {
                     Agent* agent = inst->agent.get();
@@ -693,7 +867,7 @@ void LeviathanServer::setupRoutes() {
         static const auto boot = std::chrono::steady_clock::now();
         Json::Value v;
         v["node"] = cfg_.host + ":" + std::to_string(cfg_.port);
-        v["version"] = "leviathan-1.0";
+        v["version"] = std::string("leviathan-") + kServerVersion;
         v["uptime_s"] = static_cast<Json::Int64>(std::chrono::duration_cast<std::chrono::seconds>(
                                                       std::chrono::steady_clock::now() - boot)
                                                       .count());

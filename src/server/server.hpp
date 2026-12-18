@@ -52,8 +52,15 @@ struct ServerConfig {
     std::string host = "0.0.0.0";
     int port = 8080;
     int threads = 4;
-    std::string apiKey;  // empty = no auth
+    std::string apiKey;  // empty = no auth (loopback only)
     bool cors = true;
+    // Explicit browser origins allowed to call this API cross-origin.
+    // Empty = no cross-origin headers / browser-origin requests rejected.
+    // "*" explicitly opts into wildcard (discouraged; never combine with
+    // empty apiKey unless you accept browser RCE risk).
+    std::vector<std::string> corsAllowOrigins;
+    size_t maxBodyBytes = 4 * 1024 * 1024;   // REST JSON body cap
+    size_t maxWsFrameBytes = 512 * 1024;     // WS frame cap
 };
 
 class LeviathanServer {
@@ -98,7 +105,8 @@ class LeviathanServer {
     std::map<std::string, std::shared_ptr<AgentInstance>> agents_;
     mutable std::mutex agentsMtx_;
     std::mutex wsIdempMtx_;
-    std::map<std::string, std::string> wsIdemp_;  // request_id -> ack frame JSON
+    // (session, request_id) -> {ack frame JSON, created epoch ms}; TTL/cap pruned.
+    std::map<std::string, std::pair<std::string, int64_t>> wsIdemp_;
     // Live WS subscribers per session (fan-out to attached clients).
     struct WsSubscriber {
         uint64_t id = 0;
