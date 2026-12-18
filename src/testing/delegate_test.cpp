@@ -164,6 +164,39 @@ void test_ephemeral_unknown_child() {
     PASS();
 }
 
+static protocol::ParsedAction controlAction(const std::string& name, const std::string& op,
+                                            const std::string& text = "") {
+    protocol::ParsedAction a;
+    a.type = protocol::ActionType::AGENT;
+    a.name = name;
+    a.params = Json::Value(Json::objectValue);
+    a.params["op"] = op;
+    if (!text.empty()) a.params["text"] = text;
+    return a;
+}
+
+void test_control_ops_no_lock() {
+    TEST("agent op=status/steer/cancel reach child without run lock");
+    fs::path parent = writeFixture();
+    auto agent = makeAgent(parent.string());
+    ManifestLoader::loadSubAgents(parent.string(), *agent, "deepseek");
+    AgentContext ctx;
+    auto st = agent->handleAgentDelegate(ctx, controlAction("child", "status"), "");
+    CHECK(st.get("success", false).asBool(), "status must succeed");
+    CHECK(st.get("state", "").asString() == "idle", "idle state");
+    CHECK(st.get("provider", "").asString() == "deepseek", "status includes provider");
+    CHECK(st.get("pending_steer", true).asBool() == false, "no pending steer initially");
+    auto steered = agent->handleAgentDelegate(ctx, controlAction("child", "steer", "focus on tests"), "");
+    CHECK(steered.get("success", false).asBool(), "steer must succeed");
+    CHECK(steered.get("steered", false).asBool(), "steer ack");
+    CHECK(agent->getSubAgent("child")->hasPendingSteer(), "steer queued on child");
+    CHECK(agent->getSubAgent("child")->takeSteer() == "focus on tests", "steer text delivered");
+    auto canc = agent->handleAgentDelegate(ctx, controlAction("child", "cancel"), "");
+    CHECK(canc.get("success", false).asBool(), "cancel must succeed");
+    CHECK(canc.get("cancel_requested", false).asBool(), "cancel ack");
+    PASS();
+}
+
 int main() {
     char tmpl[] = "/tmp/leviathan-delegate-test-XXXXXX";
     if (!mkdtemp(tmpl)) {
@@ -179,6 +212,7 @@ int main() {
     test_ephemeral_bad_provider();
     test_ephemeral_builtin_parent();
     test_ephemeral_unknown_child();
+    test_control_ops_no_lock();
 
     fs::remove_all(g_tmpDir);
 

@@ -1508,3 +1508,14 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
 - Hub overlay: `Ctrl-G` or palette "Git Graph" (`nav.git`); scroll
   j/k/PgUp/PgDn/g/G, r refresh, y copy report, Esc/q/Ctrl-G close; colored
   sections/status, position `[scroll/max]`. Tests in ui-model pass.
+
+## 2026-12-18 15:45 UTC — Sub-agent control ops (status / steer / cancel / kill)
+- `type="agent"` ops expanded: `status` (inspect + busy/state/provider/model/
+  pending_steer), `steer` (queue text on child via queueSteer; injected next
+  safe boundary), `cancel`/`stop` (cooperative child requestStop(Operator)),
+  `kill` (cancel + drop pending steer; history retained). Control/inspect ops
+  no longer take the per-child run mutex (previously inspect/cancel could block
+  behind a running child). `fleetStatus()` rows add state/busy, pending_steer,
+  and last protocol event (action/result/status/thought).
+- harness/default.md documents ops; delegate tests 8/8 (status/steer/cancel
+  without model call); full build OK.

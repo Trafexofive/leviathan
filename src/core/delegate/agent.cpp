@@ -44,24 +44,7 @@ Json::Value Agent::handleAgentDelegate(AgentContext &ctx,
         return err;
     }
 
-    std::mutex* childMu = nullptr;
-    {
-        std::lock_guard<std::mutex> g(subAgentMuMapMu_);
-        auto& slot = subAgentRunMus_[agentName];
-        if (!slot) slot = std::make_unique<std::mutex>();
-        childMu = slot.get();
-    }
-    // Shared children serialize per-name; per-spawn clones are private to
-    // this call and take no lock (sibling clones and shared runs overlap).
-    // The override flags live in params, so decide before locking.
-    const bool wantsClone =
-        !action.params.get("model", "").asString().empty() ||
-        !action.params.get("provider", "").asString().empty();
-    std::unique_lock<std::mutex> childRunGuard;
-    if (!wantsClone)
-        childRunGuard = std::unique_lock<std::mutex>(*childMu);
-
-    // op: prompt (default) | inspect | context | history
+    // op: prompt (default) | inspect/status/context/history | list | steer | cancel/stop/kill
     // XML attrs land in params (parser extra-attr path), e.g.
     //   <action type="agent" name="reader" op="inspect" last_n="10"/>
     //   <action type="agent" name="reader" inspect="true"/>
@@ -79,6 +62,21 @@ Json::Value Agent::handleAgentDelegate(AgentContext &ctx,
             op = "inspect";
     }
 
+    auto childBusy = [&]() {
+        bool busy = false;
+        {
+            std::lock_guard<std::mutex> g(subAgentMuMapMu_);
+            auto mit = subAgentRunMus_.find(agentName);
+            if (mit != subAgentRunMus_.end() && mit->second) {
+                if (!mit->second->try_lock())
+                    busy = true;
+                else
+                    mit->second->unlock();
+            }
+        }
+        return busy;
+    };
+
     // op=list: fleet status for every registered child. Handled before
     // the unknown-agent check — the name is irrelevant, the table is global.
     if (op == "list") {
@@ -88,7 +86,51 @@ Json::Value Agent::handleAgentDelegate(AgentContext &ctx,
         return out;
     }
 
-    if (op == "inspect" || op == "context" || op == "history") {
+    // Control ops must NOT take the per-child run mutex: they are designed to
+    // reach a running child (visibility/steer/cancel without deadlock).
+    if (op == "steer" || op == "cancel" || op == "stop" || op == "kill") {
+        Json::Value out;
+        out["op"] = op;
+        out["agent"] = agentName;
+        out["busy"] = childBusy();
+        if (op == "steer") {
+            std::string text = action.params.get("text", "").asString();
+            if (text.empty()) text = action.params.get("message", "").asString();
+            if (text.empty()) text = action.params.get("instruction", "").asString();
+            if (text.empty()) text = action.params.get("content", "").asString();
+            if (text.empty()) text = instruction;
+            if (text.empty()) {
+                Json::Value err;
+                err["success"] = false;
+                err["op"] = op;
+                err["agent"] = agentName;
+                err["error"] = "steer requires text/message content";
+                return err;
+            }
+            it->second->queueSteer(text);
+            out["success"] = true;
+            out["steered"] = true;
+            out["pending_steer"] = it->second->hasPendingSteer();
+            out["output"] = "steer queued for " + agentName +
+                            " (injected at next safe boundary)";
+            return out;
+        }
+        it->second->requestStop(RunStopKind::Operator);
+        out["success"] = true;
+        out["cancel_requested"] = true;
+        out["output"] = "cancel requested for " + agentName +
+                        " (cooperative; current generation aborts, state kept)";
+        if (op == "kill") {
+            // Best-effort dispose of queued steer; history kept for forensics
+            // unless the operator explicitly clears it later.
+            out["killed"] = true;
+            out["note"] = "kill = cancel + drop pending steer; history retained";
+            it->second->takeSteer();
+        }
+        return out;
+    }
+
+    if (op == "inspect" || op == "status" || op == "context" || op == "history") {
         int lastN = action.params.get("last_n", 20).asInt();
         if (lastN <= 0)
             lastN = 20;
@@ -133,8 +175,30 @@ Json::Value Agent::handleAgentDelegate(AgentContext &ctx,
         }
         snap["output"] = sum.str();
         snap["success"] = true;
+        snap["busy"] = childBusy();
+        snap["state"] = childBusy() ? "running" : "idle";
+        snap["provider"] = it->second->config().provider;
+        snap["model"] = it->second->config().model;
+        snap["pending_steer"] = it->second->hasPendingSteer();
         return snap;
     }
+
+    std::mutex* childMu = nullptr;
+    {
+        std::lock_guard<std::mutex> g(subAgentMuMapMu_);
+        auto& slot = subAgentRunMus_[agentName];
+        if (!slot) slot = std::make_unique<std::mutex>();
+        childMu = slot.get();
+    }
+    // Shared children serialize per-name; per-spawn clones are private to
+    // this call and take no lock (sibling clones and shared runs overlap).
+    // The override flags live in params, so decide before locking.
+    const bool wantsClone =
+        !action.params.get("model", "").asString().empty() ||
+        !action.params.get("provider", "").asString().empty();
+    std::unique_lock<std::mutex> childRunGuard;
+    if (!wantsClone)
+        childRunGuard = std::unique_lock<std::mutex>(*childMu);
 
     bool forceEphemeral = jsonBool(action.params, "ephemeral", false);
     bool dumpContext = jsonBool(action.params, "dump_context", false);
@@ -252,9 +316,26 @@ Json::Value Agent::fleetStatus() {
                 mit->second->unlock();
         }
         k["busy"] = busy;
+        k["state"] = busy ? "running" : "idle";
         k["provider"] = child->config().provider;
         k["model"] = child->config().model;
         k["history"] = (Json::UInt64)child->history().size();
+        k["pending_steer"] = child->hasPendingSteer();
+        auto evs = child->protocolEvents();
+        if (!evs.empty()) {
+            const auto& ev = evs.back();
+            if (ev.kind == ProtocolEventKind::ACTION)
+                k["last"] = "action " + ev.action.type + ":" + ev.action.name;
+            else if (ev.kind == ProtocolEventKind::RESULT)
+                k["last"] = std::string("result ") + (ev.result.ok ? "ok" : "error") +
+                            " #" + ev.result.id;
+            else if (ev.kind == ProtocolEventKind::STATUS)
+                k["last"] = "status " + ev.text.substr(0, 80);
+            else if (ev.kind == ProtocolEventKind::THOUGHT)
+                k["last"] = "thought";
+            else
+                k["last"] = "event";
+        }
         kids.append(k);
     }
     out["children"] = kids;

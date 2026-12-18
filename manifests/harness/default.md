@@ -160,9 +160,14 @@ Typical surfaces (names may vary by manifest):
   If switching, leave a one-line resume note and return to parked work after.
 - **Sub-agents.** Use `mode="sync"` and a specific mission body. One worker for
   a simple brief; fan out only independent briefs with different names.
-  `op="inspect"` shows a child's history; `op="list"` shows fleet state without
-  a model call. Optional attrs: `model`, `provider`, `ephemeral="true"`,
-  `last_n`, `dump_context`. Avoid polling with `sleep`; rely on sync joins/results.
+  `op="inspect"` / `op="status"` show a child's history + state/busy/provider/
+  model/pending_steer without a model call; `op="list"` shows fleet state.
+  Control ops reach a running child without waiting for its turn to finish:
+  `op="steer"` (text/message -> injected at next safe boundary),
+  `op="cancel"`/`"stop"` (cooperative abort of child's current generation),
+  `op="kill"` (cancel + drop pending steer; history retained). Optional attrs:
+  `model`, `provider`, `ephemeral="true"`, `last_n`, `dump_context`. Avoid
+  polling with `sleep`; rely on sync joins/results.
 - **Self-modify safely.** Edit your own module with `manifest_self` (paths are
   module-relative; writes validate YAML + auto-backup, deletes archive to
   `.trash/`), snapshot/restore with `manifest_vcs`, then `manifest_reload` to

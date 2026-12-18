@@ -231,6 +231,11 @@ class Agent {
     // Fleet status: one row per registered child (name/busy/provider/model/
     // history size). Busy is probed with try_lock — never blocks a runner.
     Json::Value fleetStatus();
+    // Sub-agent action path (also exercised by delegate tests: prompt/list/
+    // status/steer/cancel ops without needing a model call).
+    Json::Value handleAgentDelegate(AgentContext& ctx,
+                                    const protocol::ParsedAction& action,
+                                    const std::string& instruction);
     // Per-spawn ephemeral child: same manifest scope as the named
     // sub-agent, but a fresh Agent object with an overridden engine.
     // Lets one fan-out mix models (e.g. free tier for scouts) without
@@ -517,10 +522,6 @@ class Agent {
    private:
     // Core loop
     std::string runLoop(AgentContext& ctx);
-    // Sub-agent action path (was inline lambda in runLoop).
-    Json::Value handleAgentDelegate(AgentContext& ctx,
-                                    const protocol::ParsedAction& action,
-                                    const std::string& instruction);
     workflows::WorkflowResult handleWorkflowDelegate(
         AgentContext& ctx, const std::string& workflowName, const Json::Value& params);
     Json::Value handleActionExecute(AgentContext& ctx, dispatch::ActionDispatcher& d,
