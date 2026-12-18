@@ -238,7 +238,9 @@ Json::Value Agent::applyPatch(const Json::Value& params) {
             }
             Json::Value probe(Json::objectValue);
             probe["path"] = fp.path;
-            std::string pj = Json::writeString(Json::StreamWriterBuilder(), probe);
+            Json::StreamWriterBuilder cw;
+            cw["indentation"] = "";
+            std::string pj = Json::writeString(cw, probe);
             std::string block = sandboxPolicy_.validate("fs_write", pj);
             if (!block.empty()) {
                 r["success"] = false;
@@ -253,6 +255,28 @@ Json::Value Agent::applyPatch(const Json::Value& params) {
                 std::istringstream ss(rewritten);
                 if (Json::parseFromStream(rb, ss, &rp, &e2) && rp.isMember("path"))
                     p.path = rp["path"].asString();
+            }
+        }
+        if (!fp.moveTo.empty() && sandboxPolicy_.enabled) {
+            Json::Value probe(Json::objectValue);
+            probe["path"] = fp.moveTo;
+            Json::StreamWriterBuilder cw;
+            cw["indentation"] = "";
+            std::string pj = Json::writeString(cw, probe);
+            std::string block = sandboxPolicy_.validate("fs_write", pj);
+            if (!block.empty()) {
+                r["success"] = false;
+                r["error"] = "sandbox: patch move blocked: " + block;
+                return r;
+            }
+            std::string rewritten = sandboxPolicy_.rewritePath("fs_write", pj);
+            if (rewritten != pj) {
+                Json::Value rp;
+                Json::CharReaderBuilder rb;
+                std::string e2;
+                std::istringstream ss(rewritten);
+                if (Json::parseFromStream(rb, ss, &rp, &e2) && rp.isMember("path"))
+                    p.moveTo = rp["path"].asString();
             }
         }
         p.existed = fs::exists(p.path, ec);

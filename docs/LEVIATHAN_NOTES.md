@@ -1031,3 +1031,20 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   (all-tests, catalog 18/18, delegate 7/7, workflows 6/6, feeds 78/78,
   protocol-event-diff 13/13, session-roundtrip/ui-timeline/gen-cut/sandbox).
 - TODO added: sandboxing audit across all modes + design full VM mode.
+
+
+## 2026-12-18 04:00 UTC — sandbox audit + quick security fixes
+- Wrote `docs/SANDBOX_AUDIT.md`: mode matrix (process = advisory policy-only,
+  docker = real but unhardened, chroot = accepted but NOT implemented, vm =
+  proposed), per-tool enforcement map, 22 findings with severities/root causes,
+  fix plan, full VM mode design (QEMU/KVM microVM recommendation, tool-executor
+  vs whole-agent models, config shape, vsock RPC, virtiofs/9p workspace, network
+  egress, secrets, snapshots, tests, open questions).
+- Fixed this slice: `exec` whitelist prefix bug (`makeevil` no longer matches
+  `make`); styled-JSON path extraction (`"path" : "/x"`) + compact probes in
+  yank/patch (was a real sandbox bypass); context_yank dest/source validation +
+  guest rewrite; apply_patch Move-to validation/rewrite; tree/squeezer path gate
+  + rewrite; removed direct absolute symlink creation outside workspace in
+  process-bind materialization (mirror under `.sandbox-binds` + policy rewrite).
+- Tests: policy_test new cases (prefix/tree/squeezer/spaced JSON) pass;
+  completion-policy 87/87; sandbox-context 7/7; manifest-semantics 16/16; install OK.

@@ -88,7 +88,8 @@ struct SandboxPolicy {
             }
         }
 
-        if (toolName == "fs_read" || toolName == "list" || toolName == "grep") {
+        if (toolName == "fs_read" || toolName == "list" || toolName == "grep" ||
+            toolName == "tree" || toolName == "squeezer") {
             auto path = extractPath(paramsJson);
             // grep/list default path is "."; empty extract is fine.
             if (!path.empty() && !isAllowedPath(path)) {
@@ -137,7 +138,8 @@ struct SandboxPolicy {
         const std::string toolName = canonicalToolName(rawToolName);
 
         if (toolName != "fs_read" && toolName != "fs_write" && toolName != "list" &&
-            toolName != "grep" && toolName != "context_pin" && toolName != "context_peek" &&
+            toolName != "grep" && toolName != "tree" && toolName != "squeezer" &&
+            toolName != "context_pin" && toolName != "context_peek" &&
             toolName != "context_unpin") {
             return paramsJson;
         }
@@ -213,7 +215,14 @@ struct SandboxPolicy {
         for (const auto& a : allowedCommands) {
             if (a == "*")
                 return true;
-            if (prog == a || fullCmd.rfind(a, 0) == 0)
+            if (a.empty()) continue;
+            if (prog == a) return true;
+            // Multi-word whitelist entries (e.g. "git status") match only at a
+            // command/token boundary — never a raw prefix ("make" must not
+            // allow "makeevil").
+            if (fullCmd == a) return true;
+            if (fullCmd.size() > a.size() && fullCmd.rfind(a, 0) == 0 &&
+                std::isspace(static_cast<unsigned char>(fullCmd[a.size()])))
                 return true;
             // basename match for absolute whitelist entries
             fs::path ap(a);
@@ -399,11 +408,29 @@ struct SandboxPolicy {
     }
 
     static std::string jsonStringField(const std::string& json, const std::string& field) {
-        std::string needle = "\"" + field + "\":";
-        auto pos = json.find(needle);
-        if (pos == std::string::npos)
+        // Robust to styled JSON whitespace: `"field" : "value"` as well as
+        // compact `"field":"value"`. (jsoncpp's default writer emits spaces;
+        // an exact `"field":` needle silently returned empty and bypassed
+        // path gating.)
+        std::string needle = "\"" + field + "\"";
+        size_t pos = 0;
+        size_t afterColon = std::string::npos;
+        while ((pos = json.find('"', pos)) != std::string::npos) {
+            if (json.compare(pos, needle.size(), needle) == 0) {
+                size_t c = pos + needle.size();
+                while (c < json.size() && std::isspace(static_cast<unsigned char>(json[c]))) ++c;
+                if (c < json.size() && json[c] == ':') {
+                    afterColon = c + 1;
+                    break;
+                }
+            }
+            // Skip escaped quote / next quote safely
+            ++pos;
+            while (pos < json.size() && json[pos] == '\\') pos += 2;
+        }
+        if (afterColon == std::string::npos)
             return "";
-        auto start = json.find('"', pos + needle.size());
+        auto start = json.find('"', afterColon);
         if (start == std::string::npos)
             return "";
         ++start;
@@ -426,13 +453,15 @@ struct SandboxPolicy {
     }
 
     static bool jsonBoolField(const std::string& json, const std::string& field) {
-        std::string needle = "\"" + field + "\":";
+        std::string needle = "\"" + field + "\"";
         auto pos = json.find(needle);
         if (pos == std::string::npos)
             return false;
         size_t i = pos + needle.size();
-        while (i < json.size() && (json[i] == ' ' || json[i] == '\t'))
-            ++i;
+        while (i < json.size() && std::isspace(static_cast<unsigned char>(json[i]))) ++i;
+        if (i >= json.size() || json[i] != ':') return false;
+        ++i;
+        while (i < json.size() && std::isspace(static_cast<unsigned char>(json[i]))) ++i;
         return json.compare(i, 4, "true") == 0;
     }
 
@@ -471,10 +500,8 @@ struct SandboxPolicy {
     }
 
     static std::string pathFieldKey(const std::string& json) {
-        if (json.find("\"path\":") != std::string::npos)
-            return "path";
-        if (json.find("\"file\":") != std::string::npos)
-            return "file";
+        if (!jsonStringField(json, "path").empty()) return "path";
+        if (!jsonStringField(json, "file").empty()) return "file";
         return "path";
     }
 
@@ -530,11 +557,14 @@ struct SandboxPolicy {
 
     static std::string replaceJsonStringField(const std::string& json, const std::string& field,
                                               const std::string& newVal) {
-        std::string needle = "\"" + field + "\":";
+        std::string needle = "\"" + field + "\"";
         auto pos = json.find(needle);
         if (pos == std::string::npos)
             return json;
-        auto start = json.find('"', pos + needle.size());
+        size_t after = pos + needle.size();
+        while (after < json.size() && std::isspace(static_cast<unsigned char>(json[after]))) ++after;
+        if (after >= json.size() || json[after] != ':') return json;
+        auto start = json.find('"', after + 1);
         if (start == std::string::npos)
             return json;
         size_t end = start + 1;

@@ -7,6 +7,7 @@
 #include "src/core/agent_run_helpers.hpp"
 #include "src/core/types.hpp"
 #include "src/testing/scripted_provider.hpp"
+#include "src/sandbox/policy.hpp"
 #include "src/tools/builtins/exec_bg.hpp"
 #include <filesystem>
 #include <fstream>
@@ -545,6 +546,31 @@ void test_manifest_self_vcs_reload() {
     fs::remove_all(dir);
 }
 
+void test_sandbox_yank_dest_guard() {
+    namespace fs = std::filesystem;
+    fs::path ws = fs::temp_directory_path() / ("lev_yank_sandbox_" + std::to_string(::getpid()));
+    fs::remove_all(ws);
+    fs::create_directories(ws);
+    auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+        "<response final=\"true\">ok</response>"});
+    Agent agent(baseCfg("normal"), sp);
+    agent.setSandboxPolicy(sandbox::makeHarnessSandbox(ws.string()));
+    Json::Value y(Json::objectValue);
+    y["source"] = "text";
+    y["text"] = "hello";
+    y["dest"] = "/tmp/lev-yank-escape.txt";
+    auto bad = agent.contextYank(y);
+    CHECK(!bad.get("success", true).asBool(), "sandbox blocks yank dest outside workspace");
+    Json::Value ok(Json::objectValue);
+    ok["source"] = "text";
+    ok["text"] = "hello";
+    ok["dest"] = (ws / "out.txt").string();
+    auto good = agent.contextYank(ok);
+    CHECK(good.get("success", false).asBool() && fs::exists(ws / "out.txt"),
+          "yank dest inside workspace allowed under sandbox");
+    fs::remove_all(ws);
+}
+
 void test_apply_patch_and_context_yank() {
     namespace fs = std::filesystem;
     fs::path dir = fs::temp_directory_path() / ("lev_patch_test_" + std::to_string(::getpid()));
@@ -659,6 +685,7 @@ int main() {
     test_autonomous_stall_escalation();
     test_action_final_semantics();
     test_manifest_self_vcs_reload();
+    test_sandbox_yank_dest_guard();
     test_apply_patch_and_context_yank();
     test_background_exec_sessions();
     std::cout << passed << " passed, " << failed << " failed\n";

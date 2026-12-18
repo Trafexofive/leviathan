@@ -157,43 +157,13 @@ inline MaterializeResult materializeProcessBinds(const AgentConfig& cfg,
                 linkPath = workspaceRoot / g.substr(wsPrefix.size());
             } else {
                 // Mirror absolute guest under .sandbox-binds for discoverability.
+                // Never create symlinks at arbitrary absolute host paths: the
+                // policy rewrite table already maps guest paths to their host
+                // path for tools, and mutating host root paths is unsafe.
                 std::string stripped = g;
                 while (!stripped.empty() && stripped[0] == '/')
                     stripped.erase(stripped.begin());
                 linkPath = workspaceRoot / ".sandbox-binds" / stripped;
-
-                // Also attempt a direct symlink at the absolute guest when possible
-                // (dev machines where /home/ctx etc. is writable).
-                fs::path direct = guestPath;
-                fs::create_directories(direct.parent_path(), ec);
-                if (!ec) {
-                    if (fs::exists(direct, ec) || fs::is_symlink(direct, ec)) {
-                        if (fs::is_symlink(direct, ec)) {
-                            fs::remove(direct, ec);
-                        } else {
-                            r.warnings.push_back("bind guest exists (not symlink), skip direct: " +
-                                                 direct.string());
-                            direct.clear();
-                        }
-                    }
-                    if (!direct.empty()) {
-                        fs::create_directory_symlink(b.host, direct, ec);
-                        if (ec) {
-                            // file symlink fallback
-                            ec.clear();
-                            fs::create_symlink(b.host, direct, ec);
-                        }
-                        if (!ec) {
-                            r.created.push_back(direct.string());
-                        } else {
-                            r.warnings.push_back("direct symlink failed " + direct.string() +
-                                                 ": " + ec.message());
-                            ec.clear();
-                        }
-                    }
-                } else {
-                    ec.clear();
-                }
             }
         } else {
             linkPath = workspaceRoot / guestPath;

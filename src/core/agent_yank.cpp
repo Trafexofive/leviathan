@@ -112,12 +112,23 @@ Json::Value Agent::contextYank(const Json::Value& params) {
         if (sandboxPolicy_.enabled) {
             Json::Value probe(Json::objectValue);
             probe["path"] = p;
-            std::string pj = Json::writeString(Json::StreamWriterBuilder(), probe);
+            Json::StreamWriterBuilder cw;
+            cw["indentation"] = "";
+            std::string pj = Json::writeString(cw, probe);
             std::string block = sandboxPolicy_.validate("fs_read", pj);
             if (!block.empty()) {
                 r["success"] = false;
                 r["error"] = block;
                 return r;
+            }
+            std::string rewritten = sandboxPolicy_.rewritePath("fs_read", pj);
+            if (rewritten != pj) {
+                Json::Value rp;
+                Json::CharReaderBuilder rb;
+                std::string e2;
+                std::istringstream ss(rewritten);
+                if (Json::parseFromStream(rb, ss, &rp, &e2) && rp.isMember("path"))
+                    p = rp["path"].asString();
             }
         }
         std::ifstream in(p, std::ios::binary);
@@ -198,10 +209,27 @@ Json::Value Agent::contextYank(const Json::Value& params) {
         std::string dest = params.get("dest", "").asString();
         if (dest.empty() && params.isMember("path") && source != "file") dest = path;
         if (!dest.empty()) {
-            if (sandboxPolicy_.enabled && sandboxPolicy_.readOnly) {
-                r["success"] = false;
-                r["error"] = "sandbox: yank dest write blocked (read-only)";
-                return r;
+            if (sandboxPolicy_.enabled) {
+                Json::Value probe(Json::objectValue);
+                probe["path"] = dest;
+                Json::StreamWriterBuilder cw;
+                cw["indentation"] = "";
+                std::string pj = Json::writeString(cw, probe);
+                std::string block = sandboxPolicy_.validate("fs_write", pj);
+                if (!block.empty()) {
+                    r["success"] = false;
+                    r["error"] = block;
+                    return r;
+                }
+                std::string rewritten = sandboxPolicy_.rewritePath("fs_write", pj);
+                if (rewritten != pj) {
+                    Json::Value rp;
+                    Json::CharReaderBuilder rb;
+                    std::string e2;
+                    std::istringstream ss(rewritten);
+                    if (Json::parseFromStream(rb, ss, &rp, &e2) && rp.isMember("path"))
+                        dest = rp["path"].asString();
+                }
             }
             std::error_code ec;
             std::filesystem::path dp(dest);

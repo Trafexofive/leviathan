@@ -44,6 +44,14 @@ int main() {
         check(p.validate("exec", R"({"command":"make"})").empty(), "harness sandbox allows 'make'");
         check(!p.validate("exec", R"({"command":"nmap localhost"})").empty(),
               "harness sandbox blocks unknown cmd");
+        check(!p.validate("exec", R"({"command":"makeevil"})").empty(),
+              "harness sandbox blocks prefix-collision command (makeevil)");
+        check(!p.validate("tree", R"({"path":"/etc"})").empty(),
+              "tree path gated by sandbox");
+        check(!p.validate("fs_read", R"({ "path" : "/etc/passwd" })").empty(),
+              "styled JSON path (spaces around colon) still gated");
+        check(!p.validate("squeezer", R"({"path":"/etc/passwd"})").empty(),
+              "squeezer path gated by sandbox");
     }
 
     // ── Test 3: Harness sandbox — fs_write path restriction ──

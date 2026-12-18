@@ -163,7 +163,13 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       partial arg deltas through parser → bridge → UI, not just final action.
 
 - [ ] **Sandboxing audit + all modes review incl. full VM mode** (operator
-      2026-12-18 01:44): do a real audit of current sandboxing state — every
+      2026-12-18 01:44) — **initial audit + quick fixes shipped** in
+      `docs/SANDBOX_AUDIT.md` (22 findings, mode matrix, VM design proposal/options).
+      Fixed: command prefix collision, styled-JSON path bypass, yank dest/source
+      sandbox guards, patch move target validation, tree/squeezer gating, no
+      arbitrary absolute symlink writes. Remaining: policy jsoncpp parsing,
+      docker hardening, process OS confinement (bwrap/landlock), chroot honesty,
+      VM mode implementation after operator alignment. Original ask: every
       mode/type (`process`, `docker`, `chroot`, path binds, env scrubbing,
       network policy, resource limits, command/argv/metachar checks, sandbox
       policy validation + live path rewriting), what is actually enforced vs
