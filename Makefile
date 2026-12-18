@@ -540,6 +540,21 @@ $(COMPLETION_POLICY_TEST_BIN): $(OBJS) $(COMPLETION_POLICY_TEST_OBJ)
 test-completion-policy: $(COMPLETION_POLICY_TEST_BIN)
 	./$(COMPLETION_POLICY_TEST_BIN)
 
+# ── Thought integrity (chunked streaming, adjacent thoughts) ──
+THOUGHT_INTEGRITY_TEST_SRC := src/testing/thought_integrity_test.cpp
+THOUGHT_INTEGRITY_TEST_OBJ := $(BUILD_DIR)/testing/thought_integrity_test.o
+THOUGHT_INTEGRITY_TEST_BIN := $(BUILD_DIR)/thought-integrity-test
+
+$(THOUGHT_INTEGRITY_TEST_OBJ): $(THOUGHT_INTEGRITY_TEST_SRC)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(THOUGHT_INTEGRITY_TEST_BIN): $(OBJS) $(THOUGHT_INTEGRITY_TEST_OBJ)
+	$(CXX) $(filter-out $(BUILD_DIR)/main.o,$(OBJS)) $(THOUGHT_INTEGRITY_TEST_OBJ) -o $@ $(LDFLAGS)
+
+test-thought-integrity: $(THOUGHT_INTEGRITY_TEST_BIN)
+	./$(THOUGHT_INTEGRITY_TEST_BIN)
+
 # ── Generation cut after completed action batch (leftover thinking) ──
 GENERATION_CUT_TEST_SRC := src/testing/generation_cut_test.cpp
 GENERATION_CUT_TEST_OBJ := $(BUILD_DIR)/testing/generation_cut_test.o

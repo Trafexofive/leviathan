@@ -63,6 +63,10 @@ void Agent::publishCleanThought(ProtocolStreamState &st, const std::string &rawA
     // reasoning). Keep the raw stream rather than repeatedly stripping protocol
     // markup from the middle — that visibly slurped code/examples mid-thought.
     std::string cleaned = st.thoughtRawBuf;
+    // A dictated tool plan ("I'll scout. list path … grep path …") keeps only
+    // its leading human sentence in the well; the raw buffer stays whole.
+    if (protocol::looksLikeToolPlanDump(cleaned))
+        cleaned = protocol::stripToolPlanTail(cleaned);
     {
         size_t a = cleaned.find_first_not_of(" \t\r\n");
         size_t b = cleaned.find_last_not_of(" \t\r\n");
@@ -78,27 +82,19 @@ void Agent::publishCleanThought(ProtocolStreamState &st, const std::string &rawA
         cleaned = cleaned.substr(0, kThoughtPubCap - 48) +
                   "\n…[thought UI safety; full stream in dump raw/iterations]";
     thoughtOutput_ = cleaned;
-    // Well is the cleaned sentence, not the dump. Otherwise the next
-    // \x01 chunk appends onto dictated tools and they leak back in.
-    st.thoughtRawBuf = cleaned;
+    // thoughtRawBuf stays untrimmed: chunk boundaries routinely fall on
+    // spaces/newlines, and trimming the accumulator per chunk glued words
+    // ("PlanA.Stepone") and ate paragraph breaks. Only the published copy is
+    // trimmed.
     protocol_.mutate([&](std::vector<ProtocolEvent>& ev) {
         size_t idx = static_cast<size_t>(-1);
         if (st.thoughtEventIdx != static_cast<size_t>(-1) &&
             st.thoughtEventIdx < ev.size() &&
             ev[st.thoughtEventIdx].kind == ProtocolEventKind::THOUGHT)
             idx = st.thoughtEventIdx;
-        else {
-            for (size_t i = ev.size(); i-- > st.runEpochStart;) {
-                if (ev[i].kind == ProtocolEventKind::ACTION) {
-                    idx = static_cast<size_t>(-1);
-                    break;
-                }
-                if (ev[i].kind == ProtocolEventKind::THOUGHT) {
-                    idx = i;
-                    break;
-                }
-            }
-        }
+        // A fresh segment (idx unset) always gets its own row. The old reverse
+        // search for "the last THOUGHT with no ACTION after it" overwrote an
+        // earlier thought whenever a response/another iteration came between.
         if (idx != static_cast<size_t>(-1)) {
             std::string& dst = ev[idx].text;
             // One well. Never glue copies with --- (that's the furnace).
@@ -161,6 +157,12 @@ void Agent::handleProtocolEvent(AgentContext &ctx, ProtocolStreamState &st,
 
     case protocol::TokenEvent::THOUGHT: {
     publishCleanThought(st, ev.content);
+    if (ev.metadata.count("end")) {
+        // </thought> closed: the next thought is a new row, not an append.
+        st.thoughtRawBuf.clear();
+        st.thoughtDroppedAsNoise = false;
+        st.thoughtEventIdx = static_cast<size_t>(-1);
+    }
     break;
     }
 
