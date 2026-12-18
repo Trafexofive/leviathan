@@ -2190,17 +2190,6 @@ inline void MainScene::paintManifestDetail(inkcell::Surface& s, inkcell::Rect in
                 components::fieldLine(s, ix, dy++, iw, "runtime", m.runtime);
             if (dy < inner.bottom() && !m.entrypoint.empty())
                 components::fieldLine(s, ix, dy++, iw, "entry", m.entrypoint);
-            // First line of PE description if richer than summary
-            if (dy < inner.bottom() && !m.description.empty() &&
-                m.description != m.summary) {
-                std::string pe = m.description;
-                auto nl = pe.find('\n');
-                if (nl != std::string::npos) pe = pe.substr(0, nl);
-                if (pe.size() > 90) pe = pe.substr(0, 87) + "…";
-                if (dy < inner.bottom()) ++dy;
-                if (dy < inner.bottom())
-                    s.text({ix, dy++}, inkcell::text::truncate(pe, iw), bodySt);
-            }
         } else if (m.kind == "skill") {
             // Frontmatter is the product surface for skills — show it.
             if (dy < inner.bottom() && !m.summary.empty()) {
@@ -2260,6 +2249,33 @@ inline void MainScene::paintManifestDetail(inkcell::Surface& s, inkcell::Rect in
             if (dy < inner.bottom())
                 components::fieldLine(s, ix, dy++, iw, "module",
                                       m.relPath.empty() ? m.name : m.relPath);
+        }
+
+        // Rich manifest metadata for tool/feed/relic/workflow cards (catalog
+        // extraMeta + first description line) — no path soup.
+        if (m.kind == "tool" || m.kind == "feed" || m.kind == "relic" ||
+            m.kind == "workflow") {
+            for (const auto& meta : m.extraMeta) {
+                if (dy >= inner.bottom() - 4) break;
+                auto colon = meta.find(':');
+                if (colon != std::string::npos)
+                    components::fieldLine(s, ix, dy++, iw, meta.substr(0, colon),
+                                          meta.substr(colon + 1));
+                else if (dy < inner.bottom())
+                    s.text({ix, dy++}, inkcell::text::truncate(meta, iw), bodySt);
+            }
+            if (!m.description.empty() && m.description != m.summary &&
+                dy < inner.bottom() - 3) {
+                std::string pe = m.description;
+                auto nl = pe.find('\n');
+                if (nl != std::string::npos) pe = pe.substr(0, nl);
+                if (pe.size() > 100) pe = pe.substr(0, 97) + "…";
+                if (!pe.empty()) {
+                    ++dy;
+                    if (dy < inner.bottom())
+                        s.text({ix, dy++}, inkcell::text::truncate(pe, iw), bodySt);
+                }
+            }
         }
 
         // Selected-manifest debug summary + action parity (cheap, from entry

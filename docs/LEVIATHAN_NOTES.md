@@ -1586,3 +1586,8 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
 - Selected manifest detail card now shows tags, owned-child count, and an explicit
   inspect/debug action line (`I debug · validation/module/VCS` + per-kind Enter
   target), aligning card actions with the debug overlay. Build/install OK.
+
+## 2026-12-18 19:15 UTC — Manifest cards extra metadata
+- Tool/Feed/Relic/Workflow detail cards now render catalog extraMeta rows and a
+  first description line (deduped tool path so description appears once), in
+  addition to tags/owned count/debug action parity. Build/install OK; chat-scene pass.
