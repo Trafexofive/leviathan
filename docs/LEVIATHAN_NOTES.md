@@ -1206,3 +1206,36 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   runtime/autonomy, provider failover ring, context/economy, tools/imports,
   manifest/prompts/sandbox, cycle pages; footer tags; settings enum and help
   updated. Chat-scene test verifies 4-cycle + renders AGENT DEBUG (all pass).
+
+## 2026-12-18 06:35 UTC — eval tickets triage + fixes
+Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
+`/tmp/eval-failover.md`, `/tmp/eval-manifest-context.md`, `/tmp/eval-protocol.md`
+(eval-chat-live still running). Triage + fixes:
+- **EVAL-FAILOVER-001/002/005 fixed** in `stream.cpp` failover branch: unconstructable
+  tier is skipped locally (`altBroken/fbBroken/primaryBroken`) until a usable ring
+  tier is found; ring never wedges on dead config. Tier sampling is now tier-owned
+  (captures freshly-created provider defaults; omitted tier temp/max_tokens no
+  longer inherit primary via setProvider). Autonomous terminal-fail resets ring
+  for any non-primary/dead-end tier with FAILOVER_RING_RESET harness event.
+  EVAL-FAILOVER-003 comment clarifies decideTransportCatch `hasFallback` =
+  "next-tier rotation available"; EVAL-FAILOVER-004 integration e2e still TODO.
+- **EVAL-MANIFEST-001 / EVAL-PROTO-003 fixed**: ask_tool TTY stdin fallback now
+  polls/reads with `timeout_sec` deadline (default 120s; buffered cin rdbuf
+  compatible; Enter empty accepts default), returns canonical timed_out shape;
+  no infinite getline block.
+- **EVAL-MANIFEST-002 fixed (gate)**: ask_tool dispatch moved after sandbox
+  validation + manifest opt-in gate (empty-tools embedded/scripted agents exempt).
+- **EVAL-MANIFEST-003/004 fixed**: context_discover excludes directory prefixes
+  (`path.startswith(ex+"/")`) + test; removed duplicate `path`/`format` keys in
+  tool.yml delta example. Tests 17/17.
+- **EVAL-PROTO-001 fixed**: duplicate action id with non-real prior result no
+  longer auto-remaps/re-executes (side-effect safety). Preflight-rejected
+  records (`preflight_rejected:true`: hollow body/empty agent/invalid JSON/
+  depends_on mode) may be retried with same id (nothing executed); executed
+  failures require a fresh id. Parser 31/31, completion-policy 97/97, ask 20/20.
+  README ask_tool rewritten to current contract.
+- Accepted by design: missing-name inference leniency (EVAL-PROTO-002 operator
+  requested optional-metadata leniency; still note side-effect guess risk),
+  autonomous no-stoppage runaway (EVAL-PROTO-004; budgets watchdog),
+  post-exec final validation (EVAL-PROTO-005), no input_schema prevalidation
+  (EVAL-PROTO-006), salvage heuristics (007), compaction policy (008).

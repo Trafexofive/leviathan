@@ -585,9 +585,11 @@ def discover(
 
     def _is_excluded(path: str) -> bool:
         for ex in excluded_set:
+            ex = ex.rstrip("/")
             if not ex:
                 continue
-            if (path == ex or path.endswith("/" + ex) or ex.endswith("/" + path)
+            if (path == ex or path.startswith(ex + "/")
+                    or path.endswith("/" + ex) or ex.endswith("/" + path)
                     or path.rsplit("/", 1)[-1] == ex):
                 return True
         return False

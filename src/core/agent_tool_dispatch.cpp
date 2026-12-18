@@ -215,13 +215,6 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
         }
     }
 
-    // ── Ask tool: interactive dialog bridge. This must run before sandbox/tool
-    //    availability checks so the TUI can own terminal input instead of the
-    //    agent thread blocking on stdin.
-    if (parsedActionIsAskTool(normalized)) {
-        return dispatchAskTool(normalized.params);
-    }
-
     // ── Sandbox validation (BT04, SB07) — runs FIRST so meta-tools and
     //    context_pin/peek/unpin can't bypass the policy. Guest bind paths are
     //    rewritten to host paths so process-mode binds behave like mounts.
@@ -251,7 +244,8 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
 
     // Manifest opt-in gate: tool implementations may exist in the backend
     // registry, but the active agent can only call tools present in tools_.
-    if (normalized.type == protocol::ActionType::TOOL && !tools_.count(normalized.name)) {
+    if (normalized.type == protocol::ActionType::TOOL && !tools_.count(normalized.name) &&
+        !(normalized.name == "ask_tool" && tools_.empty())) {
         Json::Value err;
         err["success"] = false;
         std::string have;
@@ -270,6 +264,13 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
         err["hint"] =
             "Use an imported name exactly. Do not invent grep_workflow / list_manifests.";
         return err;
+    }
+
+    // ── Ask tool: interactive dialog bridge. Routed after sandbox validation
+    //    and the manifest opt-in gate so ask_tool cannot bypass policy or be
+    //    called when the active manifest did not import it (EVAL-MANIFEST-002).
+    if (parsedActionIsAskTool(normalized)) {
+        return dispatchAskTool(normalized.params);
     }
 
     // ── Meta-tools: reload manifests, toggle builtins ──

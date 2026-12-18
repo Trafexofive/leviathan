@@ -300,6 +300,10 @@ class DiscoveryTests(unittest.TestCase):
                                exclude_paths=[prefix])
         self.assertNotIn(first, delta2["pin_set"])
         self.assertGreaterEqual(delta2["excluded_files"], 1)
+        delta_dir = disc.discover(TASK, self.root, live=False, min_priority="LOW",
+                                  exclude_paths=["src/ui/chat"])
+        self.assertNotIn(first, delta_dir["pin_set"])
+        self.assertGreaterEqual(delta_dir["excluded_files"], 1)
         # manifest accepts pinned alias + string exclude
         import subprocess
         payload = {"task": TASK, "path": str(self.root), "offline": True,

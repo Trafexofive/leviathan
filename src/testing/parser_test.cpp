@@ -416,7 +416,7 @@ void test_clear_results_keeps_used_ids() {
 }
 
 void test_duplicate_id_no_retained_rejects() {
-    TEST("duplicate id without retained success remaps to unique id");
+    TEST("duplicate id without retained success is rejected, not re-executed");
     int execCount = 0;
     std::string lastId;
     Parser parser([&](const ParsedAction& a) -> Json::Value {
@@ -427,16 +427,15 @@ void test_duplicate_id_no_retained_rejects() {
         r["success"] = false;
         return r;
     });
-    bool sawRemap = false;
+    bool sawReject = false;
     parser.onEvent([&](const TokenEvent& ev) {
         if (ev.type == TokenEvent::ERROR &&
             ev.metadata.count("reason") &&
-            ev.metadata.at("reason") == "duplicate_action_id_remapped")
-            sawRemap = true;
+            ev.metadata.at("reason") == "duplicate_action_id_rejected")
+            sawReject = true;
     });
-    // First completion is a protocol_error (not replayable). Re-emit must
-    // remap to a unique id and still execute — not poison the batch.
-    // Use valid list bodies (hollow {} is rejected before executor).
+    // First completion is a protocol_error (not replayable). A reused id must
+    // NOT be remapped and re-executed — side effects must not run twice.
     parser.feed(
         "<action type=\"tool\" name=\"list\" id=\"a\" mode=\"sync\">"
         "{\"path\":\".\"}</action>", true);
@@ -444,9 +443,12 @@ void test_duplicate_id_no_retained_rejects() {
     parser.feed(
         "<action type=\"tool\" name=\"list\" id=\"a\" mode=\"sync\">"
         "{\"path\":\".\"}</action>", true);
-    CHECK(sawRemap, "duplicate id remaps when no retained success");
-    CHECK(execCount == 2, "remapped duplicate still executes");
-    CHECK(lastId == "a-2" || lastId.rfind("a-", 0) == 0, "id was suffixed");
+    CHECK(sawReject, "duplicate id without retained success emits rejection ERROR");
+    CHECK(execCount == 1, "rejected duplicate id does not re-execute");
+    CHECK(lastId == "a", "original action id remains untouched");
+    Json::Value dup = parser.getResult("a");
+    CHECK(dup.isObject() && dup.get("protocol_error", false).asBool(),
+          "rejected duplicate result carries protocol_error");
     PASS();
 }
 

@@ -665,7 +665,19 @@ void Parser::handleAction(const std::string& content,
             !retained->second.isMember("protocol_error") &&
             !(retained->second.isMember("success") &&
               retained->second["success"].asBool() == false);
-        if (retainedIsReal) {
+        const bool preflightRejected =
+            retained != retainedResults_.end() && retained->second.isObject() &&
+            retained->second.get("preflight_rejected", false).asBool();
+        if (!retainedIsReal && preflightRejected) {
+            // The prior attempt was rejected before execution (hollow body /
+            // invalid JSON). Allow the full retry to use the same id; nothing
+            // ran, so there is no duplicate side effect.
+            usedActionIds_.erase(action->id);
+            emit({TokenEvent::INFO,
+                  "retrying id after preflight rejection: " + action->id,
+                  nullptr,
+                  {{"id", action->id}, {"reason", "duplicate_action_id_retry_preflight"}}});
+        } else if (retainedIsReal) {
             // Idempotent replay — the model already ran id and got this result.
             results_[action->id] = retained->second;
             completed_[action->id] = true;
@@ -682,24 +694,29 @@ void Parser::handleAction(const std::string& content,
                   nullptr,
                   {{"id", action->id}, {"reason", "duplicate_action_id_replay"}}});
             return;
-        }
-        // Auto-suffix a unique id so one collision does not poison the batch.
-        // Models often re-emit the same id with a fuller body on the next line.
-        std::string base = action->id.empty() ? "act" : action->id;
-        std::string uniq = base;
-        int n = 2;
-        while (usedActionIds_.count(uniq) && n < 1000) {
-            uniq = base + "-" + std::to_string(n++);
-        }
+        // Duplicate id with no retained real success (e.g. the prior attempt
+        // failed). Never remap/re-execute: side-effecting tools could run
+        // twice on a retry that reused an id (EVAL-PROTO-001). Reject as a
+        // protocol error; a genuine retry must use a fresh id.
+        } else {
         const std::string originalId = action->id;
-        action->id = uniq;
-        emit({TokenEvent::ERROR,
-              "duplicate id remapped: " + originalId + " → " + uniq,
+        Json::Value err;
+        err["success"] = false;
+        err["protocol_error"] = true;
+        err["error"] = "duplicate action id \"" + originalId +
+                       "\" rejected: prior result was not a successful replay; "
+                       "retry with a NEW unique id (do not reuse failed ids)";
+        results_[originalId] = err;
+        completed_[originalId] = true;
+        emit({TokenEvent::ACTION_RESULT,
+              Json::writeString(Json::StreamWriterBuilder(), err),
               nullptr,
+              {{"id", originalId}, {"reason", "duplicate_action_id_rejected"}}});
+        emit({TokenEvent::ERROR, err["error"].asString(), nullptr,
               {{"id", originalId},
-               {"remapped_to", uniq},
-               {"reason", "duplicate_action_id_remapped"}}});
-        // Fall through with remapped id (lock released below path needs insert).
+               {"reason", "duplicate_action_id_rejected"}}});
+        return;
+        }
     }
     usedActionIds_.insert(action->id);
 
@@ -1002,11 +1019,13 @@ void Parser::executeAction(std::shared_ptr<ParsedAction> action) {
         Json::Value err;
         err["success"] = false;
         err["protocol_error"] = true;
+        err["preflight_rejected"] = true;
         err["error"] = "depends_on requires mode=sync";
         {
             std::lock_guard<std::mutex> lock(mtx_);
             results_[action->id] = err;
             completed_[action->id] = true;
+                retainedResults_[action->id] = err;
         }
         emit({TokenEvent::ACTION_RESULT,
               Json::writeString(Json::StreamWriterBuilder(), err),
@@ -1026,11 +1045,13 @@ void Parser::executeAction(std::shared_ptr<ParsedAction> action) {
         Json::Value err;
         err["success"] = false;
         err["protocol_error"] = true;
+        err["preflight_rejected"] = true;
         err["error"] = action->params["__protocol_error"].asString();
         {
             std::lock_guard<std::mutex> lock(mtx_);
             results_[action->id] = err;
             completed_[action->id] = true;
+                retainedResults_[action->id] = err;
         }
         emit({TokenEvent::ACTION_RESULT,
               Json::writeString(Json::StreamWriterBuilder(), err),
@@ -1063,6 +1084,7 @@ void Parser::executeAction(std::shared_ptr<ParsedAction> action) {
             Json::Value err;
             err["success"] = false;
             err["protocol_error"] = true;
+            err["preflight_rejected"] = true;
             err["error"] =
                 "empty agent body — put the mission text inside <action>…</action>; "
                 "hollow {} is ignored (re-emit with full brief + new or same id)";
@@ -1070,6 +1092,7 @@ void Parser::executeAction(std::shared_ptr<ParsedAction> action) {
                 std::lock_guard<std::mutex> lock(mtx_);
                 results_[action->id] = err;
                 completed_[action->id] = true;
+                retainedResults_[action->id] = err;
             }
             emit({TokenEvent::ACTION_RESULT,
                   Json::writeString(Json::StreamWriterBuilder(), err),
@@ -1116,6 +1139,7 @@ void Parser::executeAction(std::shared_ptr<ParsedAction> action) {
                 Json::Value err;
                 err["success"] = false;
                 err["protocol_error"] = true;
+                err["preflight_rejected"] = true;
                 err["error"] =
                     std::string("empty ") + n +
                     " body — emit required params before </action>; hollow {} ignored";
@@ -1123,6 +1147,7 @@ void Parser::executeAction(std::shared_ptr<ParsedAction> action) {
                     std::lock_guard<std::mutex> lock(mtx_);
                     results_[action->id] = err;
                     completed_[action->id] = true;
+                retainedResults_[action->id] = err;
                 }
                 emit({TokenEvent::ACTION_RESULT,
                       Json::writeString(Json::StreamWriterBuilder(), err),

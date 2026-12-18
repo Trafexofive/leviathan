@@ -765,6 +765,9 @@ struct CatchDecision {
     bool isTimeout = false;
 };
 
+// `hasFallback` is used by the 3-tier ring as "a further tier transition is
+// available" (canRotateEngineTier), not only the final fallback tier; the
+// stream catch re-derives the exact ring target with chooseNextEngineTier.
 inline CatchDecision decideTransportCatch(TransportClass tc, RunStopKind sk,
                                           bool running, int attempt,
                                           int maxAttempts, bool fallbackTried,

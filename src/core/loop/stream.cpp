@@ -257,33 +257,63 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                 }
                 if (dec.action == CatchAction::Fallback) {
                     const int fromIdx = engineTier_;
-                    const int nextIdx = chooseNextEngineTier(
-                        engineTier_, hasAlt, hasFb, primaryRevisitUsed_, altStickyPhase_);
                     const std::string fromTier =
                         fromIdx == 1 ? "alt" : (fromIdx == 2 ? "fallback" : "primary");
                     const std::string from = config_.provider + "/" + config_.model;
-                    std::string toProvider, toModel, label;
-                    const EngineTierConfig* nextTier = nullptr;
-                    if (nextIdx == 1) {
-                        nextTier = &config_.altTier;
-                        toProvider = nextTier->provider;
-                        toModel = nextTier->model;
-                        label = "ALT";
-                    } else if (nextIdx == 2) {
-                        nextTier = &config_.fallbackTier;
-                        toProvider = nextTier->provider;
-                        toModel = nextTier->model;
-                        label = "FALLBACK";
-                    } else if (nextIdx == 0) {
-                        toProvider = config_.provider;
-                        toModel = config_.model;
-                        label = "PRIMARY";
-                    }
-                    auto fb = nextIdx >= 0 && !toProvider.empty() && !toModel.empty()
-                                  ? providers::createProvider(toProvider, toModel)
-                                  : nullptr;
-                    if (fb) {
-                        const std::string to = toProvider + "/" + toModel;
+                    bool altBroken = false, fbBroken = false, primaryBroken = false;
+                    int chosenIdx = -1;
+                    std::string chosenProvider, chosenModel, chosenLabel;
+                    const EngineTierConfig* chosenTier = nullptr;
+                    bool chosenSticky = false;
+                    // Skip unconstructable tiers instead of wedging on one bad
+                    // config entry: mark it broken locally and ask the ring for
+                    // the next transition (EVAL-FAILOVER-001).
+                    for (int guard = 0; guard < 5; ++guard) {
+                        const bool altOk = hasAlt && !altBroken;
+                        const bool fbOk = hasFb && !fbBroken;
+                        const int cand = chooseNextEngineTier(
+                            engineTier_, altOk, fbOk, primaryRevisitUsed_, altStickyPhase_);
+                        if (cand < 0) break;
+                        std::string pName, mName, label;
+                        const EngineTierConfig* tier = nullptr;
+                        if (cand == 0) {
+                            if (primaryBroken) continue;
+                            pName = config_.provider;
+                            mName = config_.model;
+                            label = "PRIMARY";
+                        } else if (cand == 1) {
+                            if (altBroken) continue;
+                            tier = &config_.altTier;
+                            pName = tier->provider;
+                            mName = tier->model;
+                            label = "ALT";
+                        } else {
+                            if (fbBroken) continue;
+                            tier = &config_.fallbackTier;
+                            pName = tier->provider;
+                            mName = tier->model;
+                            label = "FALLBACK";
+                        }
+                        if (pName.empty() || mName.empty()) {
+                            if (cand == 0) primaryBroken = true;
+                            else if (cand == 1) altBroken = true;
+                            else fbBroken = true;
+                            continue;
+                        }
+                        auto fb = providers::createProvider(pName, mName);
+                        if (!fb) {
+                            emit.harness("FAILOVER_ERROR",
+                                         "could not construct failover provider " + pName +
+                                             "/" + mName + " — skipping tier",
+                                         "runtime");
+                            if (cand == 0) primaryBroken = true;
+                            else if (cand == 1) altBroken = true;
+                            else fbBroken = true;
+                            continue;
+                        }
+                        const double tierDefaultTemp = fb->getTemperature();
+                        const int tierDefaultMax = fb->getMaxTokens();
+                        const std::string to = pName + "/" + mName;
                         if (!fallbackSwappedThisTurn_) {
                             fallbackSavedProvider_ = provider_;
                             fallbackSavedProviderName_ = config_.provider;
@@ -292,31 +322,44 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                         }
                         protocol_.truncateTo(attemptProtocolMark);
                         parser.resetAttempt();
-                        engineTier_ = nextIdx;
-                        if (nextIdx == 1) altTriedThisTurn_ = true;
-                        else if (nextIdx == 2) fallbackTriedThisTurn_ = true;
+                        engineTier_ = cand;
+                        if (cand == 1) altTriedThisTurn_ = true;
+                        else if (cand == 2) fallbackTriedThisTurn_ = true;
                         fb->setQuietLogs(silenceTerminal_);
-                        setProvider(fb, toProvider, toModel);
-                        // Per-tier retry policy + optional per-tier sampling params.
-                        if (nextIdx == 0) {
+                        setProvider(fb, pName, mName);
+                        // Tier-owned sampling/retry: never leak primary
+                        // temperature/max_tokens into alt/fallback that omit
+                        // overrides (EVAL-FAILOVER-002).
+                        if (cand == 0) {
                             applyProviderRetryPolicy(config_.primaryRetry);
                             provider_->setTemperature(config_.temperature);
                             if (config_.maxTokens > 0)
                                 provider_->setMaxTokens(config_.maxTokens);
                         } else {
-                            applyProviderRetryPolicy(nextTier->retry);
-                            if (nextTier->hasTemperature && provider_)
-                                provider_->setTemperature(nextTier->temperature);
-                            if (nextTier->hasMaxTokens && provider_)
-                                provider_->setMaxTokens(nextTier->maxTokens);
+                            applyProviderRetryPolicy(tier->retry);
+                            provider_->setTemperature(tier->hasTemperature
+                                                          ? tier->temperature
+                                                          : tierDefaultTemp);
+                            provider_->setMaxTokens(tier->hasMaxTokens
+                                                        ? tier->maxTokens
+                                                        : tierDefaultMax);
                         }
+                        chosenIdx = cand;
+                        chosenProvider = pName;
+                        chosenModel = mName;
+                        chosenLabel = label;
+                        chosenTier = tier;
+                        chosenSticky = (cand == 1 && altStickyPhase_);
+                        break;
+                    }
+                    if (chosenIdx >= 0) {
+                        const std::string to = chosenProvider + "/" + chosenModel;
+                        const std::string phase = chosenSticky ? " (sticky alt)" : "";
                         const std::string reason = streamReason();
-                        const std::string phase =
-                            (nextIdx == 1 && altStickyPhase_) ? " (sticky alt)" : "";
-                        emit.status("[" + label + "] " + from + " → " + to + phase +
+                        emit.status("[" + chosenLabel + "] " + from + " → " + to + phase +
                                     " · after " + std::to_string(maxAttempts) +
                                     " " + fromTier + " attempt(s) · reason: " + reason);
-                        emit.harness(label,
+                        emit.harness(chosenLabel,
                                      fromTier + " " + from + " exhausted retries. "
                                      "rotated to " + to + phase +
                                      " within the failover ring (primary → alt → primary "
@@ -324,16 +367,7 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                         attempt = 0;
                         continue;
                     }
-                    if (nextIdx >= 0) {
-                        // Configuration named a tier we could not construct: do
-                        // not fall through to a stoppage — log and let the
-                        // autonomous continuation below take over.
-                        emit.harness("FAILOVER_ERROR",
-                                     "could not construct failover provider " + toProvider +
-                                         "/" + toModel,
-                                     "runtime");
-                        dec.action = CatchAction::TerminalFail;
-                    }
+                    dec.action = CatchAction::TerminalFail;
                 }
 
                 // Autonomous mode: provider/stream failure (including stall
@@ -342,9 +376,10 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                 // process any results and continue the next generation.
                 if (config_.runtimeMode == "autonomous" && runIsActive() &&
                     dec.action == CatchAction::TerminalFail) {
-                    if (engineTier_ == 2) {
-                        // Fallback exhausted too: restart the ring on the next
-                        // continuation instead of wedging on a dead tail tier.
+                    if (engineTier_ != 0 || fallbackSwappedThisTurn_) {
+                        // Dead-end / fallback exhausted too: restart the ring
+                        // on the next continuation instead of wedging on a
+                        // dead tier (EVAL-FAILOVER-005).
                         engineTier_ = 0;
                         primaryRevisitUsed_ = false;
                         altStickyPhase_ = false;
@@ -358,6 +393,10 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                         }
                         fallbackSwappedThisTurn_ = false;
                         applyProviderRetryPolicy(config_.primaryRetry);
+                        emit.harness("FAILOVER_RING_RESET",
+                                     "no next tier available; ring reset to primary for "
+                                     "the next autonomous continuation",
+                                     "runtime");
                     }
                     std::string shortMsg = msg.substr(0, 220);
                     emit.status("[AUTO-RETRY] provider error — continuing mission · " +

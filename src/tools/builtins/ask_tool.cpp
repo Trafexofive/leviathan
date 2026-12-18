@@ -2,29 +2,72 @@
 #include "ask_tool.hpp"
 #include "common.hpp"
 
+#include <cerrno>
+#include <chrono>
 #include <cctype>
 #include <cstdlib>
 #include <iostream>
+#include <poll.h>
+#include <unistd.h>
 
 #include "../ask_protocol.hpp"
 
 namespace leviathan::tools::builtins {
 
-static std::string readLineOrDefault(const Json::Value& card) {
+static std::string defaultForCard(const Json::Value& card) {
+    if (card.isMember("defaultValue"))
+        return card["defaultValue"].asString();
+    if (card.isMember("default"))
+        return card["default"].asString();
+    return {};
+}
+
+// TTY stdin fallback must honor the same timeout_sec contract as the TUI
+// bridge (default 120s) instead of blocking an agent turn forever.
+static std::string readLineWithTimeout(
+    const Json::Value& card, std::chrono::steady_clock::time_point deadline,
+    bool& timedOut) {
     std::string answer;
-    if (!std::getline(std::cin, answer)) {
-        if (card.isMember("defaultValue"))
-            return card["defaultValue"].asString();
-        if (card.isMember("default"))
-            return card["default"].asString();
-        return {};
+    for (;;) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            timedOut = true;
+            return {};
+        }
+        const auto rem =
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+        const int ms = static_cast<int>(
+            std::max<long long>(1, std::min<long long>(rem.count(), 1000)));
+        // Prefer any already-buffered stdin (mock istringstream/tests or
+        // non-TTY pipe data), otherwise poll the fd so a live TTY can time out.
+        if (std::cin.rdbuf() && std::cin.rdbuf()->in_avail() <= 0) {
+            struct pollfd pfd;
+            pfd.fd = STDIN_FILENO;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            int pr = ::poll(&pfd, 1, ms);
+            if (pr < 0) {
+                if (errno == EINTR) continue;
+                timedOut = true;
+                return {};
+            }
+            if (pr == 0) continue;
+            if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                if (!(pfd.revents & POLLIN)) break;
+            }
+        }
+        char ch = 0;
+        if (!std::cin.get(ch)) break;
+        if (ch == '\n')
+            return answer.empty() ? defaultForCard(card) : answer;
+        if (ch == '\r') continue;
+        if (ch == '\b' || ch == 127) {
+            if (!answer.empty()) answer.pop_back();
+            continue;
+        }
+        answer.push_back(ch);
     }
-    if (answer.empty()) {
-        if (card.isMember("defaultValue"))
-            return card["defaultValue"].asString();
-        if (card.isMember("default"))
-            return card["default"].asString();
-    }
+    if (answer.empty()) return defaultForCard(card);
     return answer;
 }
 
@@ -66,6 +109,12 @@ std::string askToolStreaming(const Json::Value& raw,
         std::cerr << message << "\n";
 
     Json::Value results(Json::objectValue);
+    const int timeoutSec = p.get("timeout_sec", 120).asInt() > 0
+                               ? p.get("timeout_sec", 120).asInt()
+                               : 120;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSec);
+    bool timedOut = false;
     const Json::Value& cards = p["cards"];
     for (Json::ArrayIndex i = 0; i < cards.size(); ++i) {
         const auto& card = cards[i];
@@ -101,7 +150,12 @@ std::string askToolStreaming(const Json::Value& raw,
         }
 
         std::cerr << "> " << std::flush;
-        std::string line = readLineOrDefault(card);
+        std::string line = readLineWithTimeout(card, deadline, timedOut);
+        if (timedOut)
+            return jsonStr(tools::askResult(
+                false, false, true, Json::Value(Json::objectValue),
+                "ask_tool timed out waiting for stdin input (" +
+                    std::to_string(timeoutSec) + "s)"));
 
         if (type == "choice" && card.isMember("options")) {
             char* end = nullptr;

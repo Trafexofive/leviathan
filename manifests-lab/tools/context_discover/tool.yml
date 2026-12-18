@@ -191,8 +191,6 @@ examples:
       path: "src/tools"
       exclude: ["src/tools/ask_protocol.hpp", "src/tools/dispatch.hpp"]
       format: list
-      path: "."
-      format: tree
       offline: true
   - description: "Live Snap selection constrained to a 200k token pin budget"
     params:
