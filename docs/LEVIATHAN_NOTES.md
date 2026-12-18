@@ -1189,3 +1189,9 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   plan for other manifest pages (current slop).
 - Earlier in this window: context_discover 17/17 tests + live narrow/delta;
   ask_tool S0-S3 committed (4bfeb59), S4 harness example committed (91e54b7).
+
+- Field compositing verification (05:55 UTC): first fix only converted overlay spaces over
+  half-block cells; raw field still emitted ▀ across empty background (tmux capture 2808 ▀).
+  Second fix: `field_raster.hpp` now emits real `" "` cells with averaged field color bg;
+  inkcell Surface blends space/glyph overlays against flat-field space cells too. Rebuilt
+  installed binary; isolated tmux capture: **0 occurrences of ▀** (clean spaces/copy).

@@ -308,9 +308,14 @@ inline Shader makeFieldShader(int idx) {
         float i1 = clampf(fn(u, v1, t + 0.12f) * inten, 0.f, 1.f);
         Rgb8 c0 = fieldColor(i0, env.variant, idx);
         Rgb8 c1 = fieldColor(i1, env.variant, idx);
-        px.glyph = "▀";
-        px.style.fg = inkcell::Color::rgb(c0.r, c0.g, c0.b);
-        px.style.bg = inkcell::Color::rgb(c1.r, c1.g, c1.b);
+        // Real space cell with averaged two-row field color as bg — no
+        // half-block glyphs anywhere in the UI (copy/paste + text stay clean).
+        const Rgb8 avg{static_cast<uint8_t>((c0.r + c1.r) / 2),
+                       static_cast<uint8_t>((c0.g + c1.g) / 2),
+                       static_cast<uint8_t>((c0.b + c1.b) / 2)};
+        px.glyph = " ";
+        px.style.fg = inkcell::Color::rgb(avg.r, avg.g, avg.b);
+        px.style.bg = inkcell::Color::rgb(avg.r, avg.g, avg.b);
         px.alpha = 255;
         return px;
     };
