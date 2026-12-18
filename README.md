@@ -435,14 +435,21 @@ summarized. The protocol authority is [`docs/protocol/CANON.md`](docs/protocol/C
 | [`evals/README.md`](evals/README.md) | commands + sample outputs; existing live eval harness notes (`scripts/eval.sh`, `scripts/eval_compaction.sh`) |
 | [`demo/VIDEO_SCRIPT.md`](demo/VIDEO_SCRIPT.md) | 2-minute video storyboard with exact steps/timings for the operator to record |
 | [`demo/TRANSCRIPT.md`](demo/TRANSCRIPT.md) | real offline transcript (no fabricated live model output) |
+| [`demo/DEMO2_UNCOMPACTED.md`](demo/DEMO2_UNCOMPACTED.md) | live Savant uncompacted 10-turn task + forensic follow-up (5/5 exact recovery) |
+| [`demo/DEMO3_CONTRADICTION.md`](demo/DEMO3_CONTRADICTION.md) | live Savant whole-corpus contradiction sweep (12/12 planted pairs, recall 1.0, precision 1.0) |
+| [`demo/DEMO4_SNAP.md`](demo/DEMO4_SNAP.md) | live Snap (`subq-snap-1.3`) context_discover decisions (probabilities 0.9716 / 0.9034) |
+| [`demo/WHOLE_REPO_XRAY.md`](demo/WHOLE_REPO_XRAY.md) | live Savant whole-repo one-request X-Ray (~1.74M prompt tokens) |
 | [`docs/SAVANT_USAGE.md`](docs/SAVANT_USAGE.md) | precise Savant + Snap usage, parameter rules, rate limits, implemented vs planned |
 | [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md) | entry form fields, X post, video/repo checks, evidence paths, gaps/owners |
 | [`docs/X_POST.md`](docs/X_POST.md) | X post drafts (main 258 chars; weighted 242 on X) + char-count snippet |
 
-**Not yet measured:** live Savant 1M–4M one-request runs, retrieval top-k
-baseline comparisons, uncompacted vs compacted forensic scores, and live Snap
-gate transcripts. The docs label these as roadmap/pending; do not cite results
-that do not exist under `runs/`.
+**Measured live (artifacts committed):** whole-repo X-Ray (Demo 1), uncompacted
+agent forensic Q&A 5/5 (Demo 2), 26-doc contradiction sweep 12/12 recall &
+precision (Demo 3), Snap `context_discover` decisions (Demo 4).
+
+**Still pending / roadmap:** retrieval top-k baseline comparisons,
+compaction-enabled Demo 2 baseline, full turn/loop gate hooks in the C++ loop,
+longer 50–150-tool-call campaigns, and operator-gated video/X/form.
 
 ---
 

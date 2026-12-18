@@ -96,10 +96,10 @@ the contest and marketing.
 |---|---|---|---|
 | 1 | Public repo `Trafexofive/leviathan` exists with README explaining Savant use | agent | ✅ scaffold (push 2026-12-15) |
 | 2 | Harness integration: Savant provider + contextmax mode + Snap decisions (`context_discover`, `context_analyze`/Snap + Savant 4M audit) | agent + operator | ✅ implemented; automatic Snap gates in C++ loop remain roadmap |
-| 3 | Demo 1 — Whole-Repo X-Ray (Savant 4M vs retrieval baseline) | agent | ⬜ |
-| 4 | Demo 2 — The Uncompacted Agent (full history vs compacted baseline) | agent | ⬜ |
-| 5 | Demo 3 — Contradiction Finder (multi-doc corpus) | agent | ⬜ |
-| 6 | Demo 4 — Snap decision layer in the live runtime (TUI capture) | agent | ⬜ |
+| 3 | Demo 1 — Whole-Repo X-Ray (Savant 4M vs retrieval baseline) | agent | 🟡 live X-Ray captured (`demo/WHOLE_REPO_XRAY.*`); retrieval baseline pending |
+| 4 | Demo 2 — The Uncompacted Agent (full history vs compacted baseline) | agent | 🟡 live 10-turn + forensic 5/5 (`demo/DEMO2_UNCOMPACTED.*`); compaction baseline pending |
+| 5 | Demo 3 — Contradiction Finder (multi-doc corpus) | agent | ✅ live 26-doc planted corpus 12/12, recall 1.0/precision 1.0 (`demo/DEMO3_CONTRADICTION.*`) |
+| 6 | Demo 4 — Snap decision layer in the live runtime (TUI capture) | agent | 🟡 live `context_discover` Snap capture (`demo/DEMO4_SNAP.*`); core-loop gate hooks pending |
 | 7 | README results table + demo video/screenshots committed | agent + operator | 🟡 README/results updated; video/screenshots operator-gated |
 | 8 | Launch post drafted ([LAUNCH_POST.md](LAUNCH_POST.md)) and posted on X from public account | operator | 🟡 draft ready; posting pending |
 | 9 | Entry form filled with repo link + X post link + ≤500-char description ([SUBMISSION.md](SUBMISSION.md)) | operator | 🟡 fields ready; X URL pending |

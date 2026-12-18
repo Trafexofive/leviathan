@@ -19,7 +19,10 @@ Repo: <https://github.com/Trafexofive/leviathan>
 | X post draft + char count | `docs/X_POST.md` (main post 258 chars) | ✅ draft | operator posts |
 | 2-min demo video script / commands | `demo/VIDEO_SCRIPT.md` | ✅ script written (record pending) | operator records |
 | Offline demo transcript (real outputs) | `demo/TRANSCRIPT.md` | ✅ | agent |
-| Eval harness + sample outputs | `evals/README.md`, `evals/contextmax_efficiency.py`, `evals/snap_smoke.py`, `evals/context_smoke.py` | ✅ run, outputs captured | agent |
+| Eval harness + sample outputs | `evals/README.md`, `evals/contextmax_efficiency.py`, `evals/snap_smoke.py`, `evals/context_smoke.py`, `evals/demo3/` | ✅ run, outputs captured | agent |
+| Demo 2 live forensic evidence | `demo/DEMO2_UNCOMPACTED.md/.json` | ✅ 10-turn uncompacted Savant run + 5/5 forensic follow-up | agent |
+| Demo 3 live contradiction evidence | `demo/DEMO3_CONTRADICTION.md/.json` | ✅ 26-doc planted corpus, 12/12 pairs, recall 1.0/precision 1.0 | agent |
+| Demo 4 live Snap decisions | `demo/DEMO4_SNAP.md/.json` | 🟡 context_discover live Snap capture (runtime turn/loop gates roadmap) | agent |
 | Contextmax uncompacted manifest | `evals/contextmax-agent/agent.yml` | ✅ `--dry-run` valid | agent |
 | Discovery tool + tests | `manifests-lab/tools/context_discover/` (14 tests pass) | ✅ | existing |
 | Entry form answers | this file §3 | ✅ fields filled, X URL pending | operator |
@@ -103,7 +106,7 @@ Exact numbers depend on repo state; re-run after final edits.
 
 | Gap | Owner | Notes |
 |---|---|---|
-| Live 4M/one-request Savant demo run + usage numbers | operator | optional to strengthen judging; use small safe calls, run large sequentially; record `usage` tokens/cached/latency under `runs/` |
+| Retrieval baseline + compaction-enabled Demo 2 comparison + runtime Snap gate hooks | agent | roadmap; live Demo 1/2/3/4-context_discover evidence already captured |
 | Video recording + screenshots | operator | follow `demo/VIDEO_SCRIPT.md`; do not show keys |
 | Commit + push deliverables | operator | task explicitly says do not commit dirty tree; review `git status`, stage explicitly |
 | X post publish + URL | operator | `docs/X_POST.md`; attach media; record URL/time |
