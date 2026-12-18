@@ -225,3 +225,10 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
 - Global block operators still work: `Enter` reader, `y`/`Y` yank body/refs,
   `p` pipe, `a` ask, `z` collapse, `F` fork, `v/V` visual pick/range.
 - Narrow panes stack the inspector with compact telemetry.
+
+### Manifest debug overlay (Manifests/Tools/Relics/Feeds/Workflows)
+- `I` — open read-only debug page for selected manifest (identity, validation
+  checks, module contents, details/tags/endpoints, ownership/imports children,
+  local VCS counts, actions).
+- `j/k` scroll line · `PgUp/PgDn` page · `g/G` top/bottom · `y` yank report ·
+  `r` refresh · `Esc`/`q`/`I` close.

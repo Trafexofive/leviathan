@@ -51,6 +51,85 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         return true;
     }
 
+    // ── Manifest debug overlay (I on manifest pages) ──
+    if (model_->manifestDebugOpen) {
+        const int total = static_cast<int>(model_->manifestDebugLines.size());
+        if (event.code == KeyCode::Escape ||
+            (event.code == KeyCode::Character && !event.ctrl() &&
+             (event.ch == 'q' || event.ch == 'I'))) {
+            model_->manifestDebugOpen = false;
+            model_->manifestDebugFlash.clear();
+            return true;
+        }
+        if (event.code == KeyCode::PageDown ||
+            (event.code == KeyCode::Character && !event.ctrl() &&
+             (event.ch == ' ' || event.ch == 'j' || event.ch == 'J'))) {
+            model_->manifestDebugScroll = std::min(
+                model_->manifestDebugMaxScroll,
+                model_->manifestDebugScroll +
+                    (event.code == KeyCode::PageDown ? 12 : 1));
+            model_->manifestDebugFlash.clear();
+            return true;
+        }
+        if (event.code == KeyCode::PageUp ||
+            (event.code == KeyCode::Character && !event.ctrl() &&
+             (event.ch == 'k' || event.ch == 'K'))) {
+            model_->manifestDebugScroll =
+                std::max(0, model_->manifestDebugScroll -
+                                (event.code == KeyCode::PageUp ? 12 : 1));
+            model_->manifestDebugFlash.clear();
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() &&
+            (event.ch == 'g' || event.ch == 'G')) {
+            model_->manifestDebugScroll = (event.ch == 'g') ? 0 : model_->manifestDebugMaxScroll;
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() &&
+            (event.ch == 'y' || event.ch == 'Y')) {
+            std::string report = model_->manifestDebugTitle + "\n" + model_->manifestDebugPath + "\n";
+            for (const auto& l : model_->manifestDebugLines) report += l + "\n";
+            auto copied = chat::copyText(report, "/tmp/leviathan-manifest-debug.txt");
+            model_->manifestDebugFlash = copied.copied ? "copied report" : ("saved " + copied.destination);
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() &&
+            (event.ch == 'r' || event.ch == 'R')) {
+            const auto* sel = dash.selectedManifest();
+            if (sel) {
+                auto info = model::buildManifestDebug(*sel, dash.manifests, &dash.relicHealth);
+                model_->manifestDebugTitle = "MANIFEST DEBUG · " + info.kind + " · " + info.name;
+                model_->manifestDebugPath = info.path;
+                model_->manifestDebugLines = std::move(info.lines);
+                model_->manifestDebugScroll = 0;
+                model_->manifestDebugFlash = "refreshed";
+            }
+            return true;
+        }
+        return true;
+    }
+    if (event.code == KeyCode::Character && !event.ctrl() && event.ch == 'I' &&
+        (dash.section == model::DashboardSection::Manifests ||
+         dash.section == model::DashboardSection::Tools ||
+         dash.section == model::DashboardSection::Relics ||
+         dash.section == model::DashboardSection::Feeds ||
+         dash.section == model::DashboardSection::Workflows)) {
+        const auto* sel = dash.selectedManifest();
+        if (!sel) {
+            dash.flashNotice("no manifest selected");
+            return true;
+        }
+        auto info = model::buildManifestDebug(*sel, dash.manifests, &dash.relicHealth);
+        model_->manifestDebugOpen = true;
+        model_->manifestDebugScroll = 0;
+        model_->manifestDebugMaxScroll = 0;
+        model_->manifestDebugFlash.clear();
+        model_->manifestDebugTitle = "MANIFEST DEBUG · " + info.kind + " · " + info.name;
+        model_->manifestDebugPath = info.path;
+        model_->manifestDebugLines = std::move(info.lines);
+        return true;
+    }
+
     // ── Sessions rename / describe edit modes (r / i on Sessions) ──
     if (!dash.renameSessionId.empty() || !dash.describeSessionId.empty()) {
         const bool isDesc = dash.renameSessionId.empty();

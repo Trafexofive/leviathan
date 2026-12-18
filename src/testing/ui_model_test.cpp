@@ -20,6 +20,7 @@
 #include "src/ui/model/navigation_model.hpp"
 #include "src/ui/model/workflow_run_model.hpp"
 #include "src/ui/model/workflow_runner.hpp"
+#include "src/ui/model/manifest_debug_model.hpp"
 #include "src/ui/manifest_yaml_edit.hpp"
 #include "src/workflows/workflow.hpp"
 
@@ -1651,6 +1652,41 @@ void test_manifest_import_ownership_tree() {
     check(treeOwned, "manifests tree nests default's external tool imports");
 }
 
+void test_manifest_debug_model() {
+    catalog::ManifestEntry e;
+    e.kind = "tool";
+    e.name = "tree";
+    e.path = "manifests/tools/tree/tool.yml";
+    e.relPath = "tools/tree/tool.yml";
+    e.manifestsRoot = "manifests";
+    e.summary = "Tree view";
+    e.tags = {"tree", "read"};
+    e.version = "1.0";
+    if (!std::filesystem::exists(e.path)) return;
+    catalog::ManifestEntry child;
+    child.kind = "prompt";
+    child.name = "child";
+    child.path = "manifests/tools/tree/prompts/x.yml";
+    child.ownerPath = e.path;
+    auto info = model::buildManifestDebug(e, {e, child}, nullptr);
+    auto joined = [&] {
+        std::string s;
+        for (auto& l : info.lines) s += l + "\n";
+        return s;
+    }();
+    check(joined.find("── IDENTITY ──") != std::string::npos, "debug model identity section");
+    check(joined.find("── VALIDATION ──") != std::string::npos, "debug model validation section");
+    check(joined.find("✓ manifest file readable") != std::string::npos,
+          "debug model validates readable manifest");
+    check(joined.find("── MODULE ──") != std::string::npos &&
+              joined.find("files:") != std::string::npos,
+          "debug model summarizes module files");
+    check(joined.find("children: 1 (prompt×1)") != std::string::npos,
+          "debug model lists owned children by kind");
+    check(joined.find("── LOCAL VCS ──") != std::string::npos, "debug model vcs section");
+    check(info.kind == "tool" && info.name == "tree", "debug model identity fields");
+}
+
 int main() {
     std::cout << "UI model tests\n";
     test_tool_action_result();
@@ -1669,6 +1705,7 @@ int main() {
     test_evals_model();
     test_chat_input_and_block_visual_fixes();
     test_dashboard_model();
+    test_manifest_debug_model();
     test_dashboard_session_controller();
     test_chat_persistence();
     test_slash_tab_completion_lcp_and_stop_command();

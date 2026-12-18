@@ -167,6 +167,15 @@ struct ShellModel : TimelineStore {
     int chatBodyMode = 0;
     int agentDebugScroll = 0;
     int agentDebugMaxScroll = 0;
+    // Shared manifest debug overlay (hub manifest pages; key I). Read-only
+    // snapshot built on open; scrollable; no side effects in draw.
+    bool manifestDebugOpen = false;
+    int manifestDebugScroll = 0;
+    int manifestDebugMaxScroll = 0;
+    std::string manifestDebugTitle;
+    std::string manifestDebugPath;
+    std::string manifestDebugFlash;
+    std::vector<std::string> manifestDebugLines;
     int altInspectorScroll = 0;
     int altInspectorMaxScroll = 0;
     int altBlockFilter = 0;  // 0 all · 1 you · 2 thought · 3 action · 4 result · 5 reply · 6 status

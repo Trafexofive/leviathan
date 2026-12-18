@@ -171,6 +171,10 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, inkcell::Rect page,
 }
 
 inline void MainScene::drawContent(inkcell::Surface& surface, inkcell::Rect frame) const {
+    if (model_->manifestDebugOpen) {
+        drawManifestDebug(surface, frame);
+        return;
+    }
     switch (model_->dashboard.section) {
         case model::DashboardSection::Home: drawHome(surface, frame); break;
         case model::DashboardSection::Sessions: drawSessions(surface, frame); break;
@@ -181,6 +185,65 @@ inline void MainScene::drawContent(inkcell::Surface& surface, inkcell::Rect fram
         case model::DashboardSection::Workflows: drawWorkflows(surface, frame); break;
         case model::DashboardSection::Evals: drawEvals(surface, frame); break;
         case model::DashboardSection::Settings: drawSettings(surface, frame); break;
+    }
+}
+
+inline void MainScene::drawManifestDebug(inkcell::Surface& surface, inkcell::Rect frame) const {
+    detail::ScopedProbe probe("manifest.debug");
+    surface.fill(frame, " ", theme::panel_bg());
+    const int width = std::max(10, frame.w);
+    int y = frame.y;
+    surface.text({frame.x, y}, inkcell::text::truncate(model_->manifestDebugTitle, width - 12),
+                 theme::bright());
+    surface.text({frame.right() - 11, y}, "MANIFEST DBG", theme::dim());
+    ++y;
+    if (y < frame.bottom()) {
+        surface.fill({frame.x, y, frame.w, 1}, " ", theme::panel_2());
+        surface.text({frame.x, y},
+                     inkcell::text::truncate(model_->manifestDebugPath, width), theme::dim());
+        ++y;
+    }
+    if (y < frame.bottom()) {
+        surface.fill({frame.x, y, frame.w, 1}, " ", theme::panel_2());
+        ++y;
+    }
+    const int footerH = 1;
+    const int bodyH = std::max(1, frame.bottom() - y - footerH);
+    const int total = static_cast<int>(model_->manifestDebugLines.size());
+    const int maxScroll = std::max(0, total - bodyH);
+    model_->manifestDebugMaxScroll = maxScroll;
+    int scroll = model_->manifestDebugScroll;
+    if (scroll < 0) scroll = 0;
+    if (scroll > maxScroll) scroll = maxScroll;
+    model_->manifestDebugScroll = scroll;
+    for (int row = 0; row < bodyH; ++row) {
+        const int idx = scroll + row;
+        if (idx >= total) break;
+        const std::string& line = model_->manifestDebugLines[static_cast<size_t>(idx)];
+        bool header = line.rfind("── ", 0) == 0;
+        bool okLine = line.find("  ✓ ") == 0;
+        bool warnLine = line.find("  ⚠ ") == 0;
+        bool errLine = line.find("  ✗ ") == 0;
+        auto st = header ? theme::bright() : (errLine ? theme::red()
+                     : warnLine ? theme::amber()
+                     : okLine ? theme::green() : theme::dim());
+        if (header) {
+            surface.fill({frame.x, y + row, frame.w, 1}, " ", theme::panel_2());
+            surface.text({frame.x, y + row},
+                         inkcell::text::truncate(line, width), st);
+        } else {
+            surface.text({frame.x, y + row},
+                         inkcell::text::truncate(line, width), st);
+        }
+    }
+    const int fy = y + bodyH;
+    if (fy < frame.bottom()) {
+        surface.fill({frame.x, fy, frame.w, 1}, " ", theme::panel_2());
+        std::string foot = "j/k scroll · PgUp/PgDn page · g/G ends · y yank report · r refresh · Esc/I close";
+        if (total > bodyH)
+            foot += "  [" + std::to_string(scroll) + "/" + std::to_string(maxScroll) + "]";
+        if (!model_->manifestDebugFlash.empty()) foot += "  ·  " + model_->manifestDebugFlash;
+        surface.text({frame.x, fy}, inkcell::text::truncate(foot, width), theme::dim());
     }
 }
 
@@ -2243,22 +2306,22 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
     if (frame.h > 2) {
         std::string hint;
         if (dash.section == model::DashboardSection::Tools) {
-            hint = "j/k select · Enter tool page · v tree · e export · i import · "
+            hint = "j/k select · Enter tool page · I debug · v tree · e export · i import · "
                    "d,d archive → .trash · a all manifests · ? keys";
         } else if (dash.section == model::DashboardSection::Feeds) {
-            hint = "j/k select · Enter feed page · v tree · e export · i import · "
+            hint = "j/k select · Enter feed page · I debug · v tree · e export · i import · "
                    "d,d archive → .trash · a all manifests · ? keys";
         } else if (dash.section == model::DashboardSection::Relics) {
             int up = 0, down = 0;
             for (const auto& kv : dash.relicHealth) {
                 if (kv.second) ++up; else ++down;
             }
-            hint = "j/k select · Enter relic page · p probe · ";
+            hint = "j/k select · Enter relic page · I debug · p probe · ";
             if (!dash.relicHealth.empty())
                 hint += std::to_string(up) + " up / " + std::to_string(down) + " down · ";
             hint += "v tree · e export · i import · d,d archive · a all · ? keys";
         } else {
-            hint = "j/k select · 0-9 kind · f facet · v tree · e export · i import · "
+            hint = "j/k select · 0-9 kind · f facet · I debug · v tree · e export · i import · "
                    "d,d archive → .trash · a all · ? keys";
         }
         surface.text({frame.x, frame.y + 1},

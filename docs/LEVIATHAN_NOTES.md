@@ -1488,3 +1488,15 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   Tests added to sandbox-context-test (9/9): workspace writes persist, outside
   root writes blocked (ro root), private /tmp writable, unshare-net flag, argv
   form; full `make all-tests` PASS. Installed.
+
+## 2026-12-18 14:05 UTC — Shared Manifest Debug overlay (hub pages)
+- New `src/ui/model/manifest_debug_model.hpp`: read-only ManifestDebugInfo built
+  from ManifestEntry + YAML parse + module tree + ownership children + local
+  .manifest-vcs counts; validation checks (file readable/nonempty/YAML/kind/name/
+  input_schema/kind-specific fields) with errors/warnings; sections IDENTITY,
+  VALIDATION, MODULE, DETAILS, OWNERSHIP/IMPORTS, LOCAL VCS, ACTIONS.
+- Hub manifest pages (Manifests/Tools/Relics/Feeds/Workflows): uppercase `I`
+  opens full-page debug overlay; j/k/PgUp/PgDn/g/G scroll, y copies full report,
+  r rebuilds, Esc/q/I closes; footer position `[scroll/max]`; no side effects in
+  draw; section help + action strips updated.
+- Tests ui-model (7 debug model assertions) pass; test-chat-scene passes.

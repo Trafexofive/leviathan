@@ -40,6 +40,7 @@
 #include "src/ui/model/dashboard_controller.hpp"
 #include "src/ui/model/ui_prefs.hpp"
 #include "src/ui/model/workflow_runner.hpp"
+#include "src/ui/model/manifest_debug_model.hpp"
 #include "src/workflows/workflow_engine.hpp"
 
 namespace leviathan::ui::scenes {
@@ -263,6 +264,7 @@ class MainScene final : public BaseScene {
     void drawRelics(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawFeeds(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawWorkflows(inkcell::Surface& surface, inkcell::Rect frame) const;
+    void drawManifestDebug(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawEvals(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const;
     // Shared kind-list helper for Tools / Relics hub pages.
