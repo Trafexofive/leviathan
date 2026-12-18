@@ -10,7 +10,8 @@
 - **Live Savant evidence already captured:**
   - Demo 1 whole-repo X-Ray: `demo/WHOLE_REPO_XRAY.md` + `demo/WHOLE_REPO_XRAY.json` — one Savant request over 943 files (~1.65M est tokens; actual 1,737,013 prompt tokens / 16,082 completion tokens) produced an HTTP/WS entrypoint map + auth summary + ranked risk list with explicit confidence/caveats (~16 min wall).
   - Uncompacted session audit: `session_bundle` + `context_analyze` (mode both) on saved session `substrate-1797539193025` — Snap quality 2.25/4 + 64k-token Savant 4M audit producing ranked root causes; full record in `docs/SESSION_1797539193025_ANALYSIS.md`.
-- **Still pending (operator/agent):** live whole-repo Demo 1 X-Ray run, uncompacted agent Demo 2 forensic Q&A capture, Demo 3 contradiction corpus, Demo 4 live TUI Snap capture; 2-min video record/screenshots + X post/form are operator-gated.
+- **Demo 3 live evidence captured:** synthetic 26-doc corpus with 12 planted contradiction pairs + 3 singleton claims sent in ONE `subq-savant-1.4` request; result 12/12 pairs found, 1.0 recall/precision, 3/3 planted singletons, 50.8s; artifacts `demo/DEMO3_CONTRADICTION.md/.json`, reproducible via `evals/demo3/`.
+- **Still pending:** uncompacted agent Demo 2 forensic Q&A capture, Demo 4 live TUI Snap capture, Demo 1 retrieval baseline; 2-min video record/screenshots + X post/form are operator-gated.
 
 Each demo is designed around a question class that **retrieval + short context
 cannot answer**, not one it merely answers worse. Every run keeps its raw dump
@@ -129,7 +130,7 @@ the whole corpus.
   "summarize-then-answer" pipeline.
 - Also report: corpus tokens, request tokens, cached share, latency, cost.
 
-**Status:** ⬜
+**Status:** 🟡 synthetic planted corpus measured live — 12/12 contradiction pairs, recall 1.0, precision 1.0, 3/3 singletons, 50.8s (`demo/DEMO3_CONTRADICTION.md`); real-corpus qualitative pass + retrieval baseline pending.
 
 ---
 

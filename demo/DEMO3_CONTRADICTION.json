@@ -1,0 +1,268 @@
+{
+  "demo": "demo3-contradiction",
+  "model": "subq-savant-1.4",
+  "corpus_docs": 26,
+  "corpus_chars": 6105,
+  "elapsed_s": 50.81,
+  "parsed": {
+    "contradictions": [
+      {
+        "id_a": "DOC-01",
+        "quote_a": "Section 2.1: Primary bus voltage for Halcyon Station shall be 480 VDC nominal.",
+        "id_b": "DOC-02",
+        "quote_b": "Section 2.1: Primary bus voltage for Halcyon Station shall be 400 VDC nominal.",
+        "topic": "Primary bus voltage"
+      },
+      {
+        "id_a": "DOC-03",
+        "quote_a": "Radiator loop coolant outlet temperature shall be maintained at 22 degrees Celsius.",
+        "id_b": "DOC-04",
+        "quote_b": "Radiator loop coolant outlet temperature shall be maintained at 28 degrees Celsius.",
+        "topic": "Radiator loop coolant outlet temperature"
+      },
+      {
+        "id_a": "DOC-05",
+        "quote_a": "Maximum approach speed for crewed vessels inside the 50-meter perimeter is 0.10 meters per second.",
+        "id_b": "DOC-06",
+        "quote_b": "Maximum approach speed for crewed vessels inside the 50-meter perimeter is 0.25 meters per second.",
+        "topic": "Maximum approach speed for crewed vessels inside the 50-meter perimeter"
+      },
+      {
+        "id_a": "DOC-07",
+        "quote_a": "Membrane cartridge replacement interval is 180 days of continuous operation.",
+        "id_b": "DOC-08",
+        "quote_b": "Membrane cartridge replacement interval is 120 days of continuous operation.",
+        "topic": "Membrane cartridge replacement interval"
+      },
+      {
+        "id_a": "DOC-09",
+        "quote_a": "Emergency beacon frequency is 406.0 megahertz.",
+        "id_b": "DOC-10",
+        "quote_b": "Emergency beacon frequency is 421.0 megahertz.",
+        "topic": "Emergency beacon frequency"
+      },
+      {
+        "id_a": "DOC-11",
+        "quote_a": "Carbon dioxide partial pressure shall not exceed 4.0 millimeters of mercury.",
+        "id_b": "DOC-12",
+        "quote_b": "Carbon dioxide partial pressure shall not exceed 5.5 millimeters of mercury.",
+        "topic": "Carbon dioxide partial pressure limit"
+      },
+      {
+        "id_a": "DOC-13",
+        "quote_a": "Star tracker catalog includes 4,512 reference stars.",
+        "id_b": "DOC-14",
+        "quote_b": "Star tracker catalog includes 5,204 reference stars.",
+        "topic": "Star tracker catalog size"
+      },
+      {
+        "id_a": "DOC-15",
+        "quote_a": "Waste heat recovery loop efficiency is rated at 62 percent at full load.",
+        "id_b": "DOC-16",
+        "quote_b": "Waste heat recovery loop efficiency is rated at 55 percent at full load.",
+        "topic": "Waste heat recovery loop efficiency"
+      },
+      {
+        "id_a": "DOC-17",
+        "quote_a": "Trauma kit expiry interval is 24 months from sterilization date.",
+        "id_b": "DOC-18",
+        "quote_b": "Trauma kit expiry interval is 18 months from sterilization date.",
+        "topic": "Trauma kit expiry interval"
+      },
+      {
+        "id_a": "DOC-19",
+        "quote_a": "External hull visual inspection interval is 12 months.",
+        "id_b": "DOC-20",
+        "quote_b": "External hull visual inspection interval is 6 months.",
+        "topic": "External hull visual inspection interval"
+      },
+      {
+        "id_a": "DOC-21",
+        "quote_a": "Clean-agent discharge concentration is 34 percent by volume in the server bay.",
+        "id_b": "DOC-22",
+        "quote_b": "Clean-agent discharge concentration is 41 percent by volume in the server bay.",
+        "topic": "Clean-agent discharge concentration"
+      },
+      {
+        "id_a": "DOC-23",
+        "quote_a": "Greywater holding tank capacity is 240 liters.",
+        "id_b": "DOC-24",
+        "quote_b": "Greywater holding tank capacity is 180 liters.",
+        "topic": "Greywater holding tank capacity"
+      }
+    ],
+    "singletons": [
+      {
+        "id": "DOC-25",
+        "quote": "Singleton claim: The station's hydroponic bay uses amber crop lighting exclusively."
+      },
+      {
+        "id": "DOC-25",
+        "quote": "Singleton claim: All cargo containers are painted both blue and green simultaneously."
+      },
+      {
+        "id": "DOC-25",
+        "quote": "Singleton claim: The command deck is located on deck seven."
+      },
+      {
+        "id": "DOC-26",
+        "quote": "Purchase orders above 10,000 credits require two signatures."
+      },
+      {
+        "id": "DOC-26",
+        "quote": "Vendor lead time for spare gaskets is 14 days."
+      }
+    ]
+  },
+  "evaluation": {
+    "reported_contradictions": 12,
+    "reported_singletons": 5,
+    "true_pairs_found": 12,
+    "true_pairs_total": 12,
+    "recall": 1.0,
+    "precision_if_all_true_found": 1.0,
+    "matched": [
+      {
+        "id": "C1",
+        "topic": "Halcyon primary bus voltage",
+        "reported": {
+          "id_a": "DOC-01",
+          "quote_a": "Section 2.1: Primary bus voltage for Halcyon Station shall be 480 VDC nominal.",
+          "id_b": "DOC-02",
+          "quote_b": "Section 2.1: Primary bus voltage for Halcyon Station shall be 400 VDC nominal.",
+          "topic": "Primary bus voltage"
+        }
+      },
+      {
+        "id": "C2",
+        "topic": "Helios radiator outlet temperature",
+        "reported": {
+          "id_a": "DOC-03",
+          "quote_a": "Radiator loop coolant outlet temperature shall be maintained at 22 degrees Celsius.",
+          "id_b": "DOC-04",
+          "quote_b": "Radiator loop coolant outlet temperature shall be maintained at 28 degrees Celsius.",
+          "topic": "Radiator loop coolant outlet temperature"
+        }
+      },
+      {
+        "id": "C3",
+        "topic": "Docking approach speed",
+        "reported": {
+          "id_a": "DOC-05",
+          "quote_a": "Maximum approach speed for crewed vessels inside the 50-meter perimeter is 0.10 meters per second.",
+          "id_b": "DOC-06",
+          "quote_b": "Maximum approach speed for crewed vessels inside the 50-meter perimeter is 0.25 meters per second.",
+          "topic": "Maximum approach speed for crewed vessels inside the 50-meter perimeter"
+        }
+      },
+      {
+        "id": "C4",
+        "topic": "Water membrane replacement interval",
+        "reported": {
+          "id_a": "DOC-07",
+          "quote_a": "Membrane cartridge replacement interval is 180 days of continuous operation.",
+          "id_b": "DOC-08",
+          "quote_b": "Membrane cartridge replacement interval is 120 days of continuous operation.",
+          "topic": "Membrane cartridge replacement interval"
+        }
+      },
+      {
+        "id": "C5",
+        "topic": "Emergency beacon frequency",
+        "reported": {
+          "id_a": "DOC-09",
+          "quote_a": "Emergency beacon frequency is 406.0 megahertz.",
+          "id_b": "DOC-10",
+          "quote_b": "Emergency beacon frequency is 421.0 megahertz.",
+          "topic": "Emergency beacon frequency"
+        }
+      },
+      {
+        "id": "C6",
+        "topic": "CO2 partial pressure limit",
+        "reported": {
+          "id_a": "DOC-11",
+          "quote_a": "Carbon dioxide partial pressure shall not exceed 4.0 millimeters of mercury.",
+          "id_b": "DOC-12",
+          "quote_b": "Carbon dioxide partial pressure shall not exceed 5.5 millimeters of mercury.",
+          "topic": "Carbon dioxide partial pressure limit"
+        }
+      },
+      {
+        "id": "C7",
+        "topic": "Star tracker catalog size",
+        "reported": {
+          "id_a": "DOC-13",
+          "quote_a": "Star tracker catalog includes 4,512 reference stars.",
+          "id_b": "DOC-14",
+          "quote_b": "Star tracker catalog includes 5,204 reference stars.",
+          "topic": "Star tracker catalog size"
+        }
+      },
+      {
+        "id": "C8",
+        "topic": "Waste heat recovery efficiency",
+        "reported": {
+          "id_a": "DOC-15",
+          "quote_a": "Waste heat recovery loop efficiency is rated at 62 percent at full load.",
+          "id_b": "DOC-16",
+          "quote_b": "Waste heat recovery loop efficiency is rated at 55 percent at full load.",
+          "topic": "Waste heat recovery loop efficiency"
+        }
+      },
+      {
+        "id": "C9",
+        "topic": "Trauma kit expiry",
+        "reported": {
+          "id_a": "DOC-17",
+          "quote_a": "Trauma kit expiry interval is 24 months from sterilization date.",
+          "id_b": "DOC-18",
+          "quote_b": "Trauma kit expiry interval is 18 months from sterilization date.",
+          "topic": "Trauma kit expiry interval"
+        }
+      },
+      {
+        "id": "C10",
+        "topic": "Hull inspection interval",
+        "reported": {
+          "id_a": "DOC-19",
+          "quote_a": "External hull visual inspection interval is 12 months.",
+          "id_b": "DOC-20",
+          "quote_b": "External hull visual inspection interval is 6 months.",
+          "topic": "External hull visual inspection interval"
+        }
+      },
+      {
+        "id": "C11",
+        "topic": "Clean-agent concentration",
+        "reported": {
+          "id_a": "DOC-21",
+          "quote_a": "Clean-agent discharge concentration is 34 percent by volume in the server bay.",
+          "id_b": "DOC-22",
+          "quote_b": "Clean-agent discharge concentration is 41 percent by volume in the server bay.",
+          "topic": "Clean-agent discharge concentration"
+        }
+      },
+      {
+        "id": "C12",
+        "topic": "Greywater tank capacity",
+        "reported": {
+          "id_a": "DOC-23",
+          "quote_a": "Greywater holding tank capacity is 240 liters.",
+          "id_b": "DOC-24",
+          "quote_b": "Greywater holding tank capacity is 180 liters.",
+          "topic": "Greywater holding tank capacity"
+        }
+      }
+    ],
+    "singletons_found": [
+      "amber crop lighting exclusively",
+      "command deck is located on deck seven",
+      "painted both blue and green simultaneously"
+    ],
+    "singletons_total": 3
+  },
+  "raw_excerpt": "{\"contradictions\":[{\"id_a\":\"DOC-01\",\"quote_a\":\"Section 2.1: Primary bus voltage for Halcyon Station shall be 480 VDC nominal.\",\"id_b\":\"DOC-02\",\"quote_b\":\"Section 2.1: Primary bus voltage for Halcyon Station shall be 400 VDC nominal.\",\"topic\":\"Primary bus voltage\"},{\"id_a\":\"DOC-03\",\"quote_a\":\"Radiator loop coolant outlet temperature shall be maintained at 22 degrees Celsius.\",\"id_b\":\"DOC-04\",\"quote_b\":\"Radiator loop coolant outlet temperature shall be maintained at 28 degrees Celsius.\",\"topic\":\"Radiator loop coolant outlet temperature\"},{\"id_a\":\"DOC-05\",\"quote_a\":\"Maximum approach speed for crewed vessels inside the 50-meter perimeter is 0.10 meters per second.\",\"id_b\":\"DOC-06\",\"quote_b\":\"Maximum approach speed for crewed vessels inside the 50-meter perimeter is 0.25 meters per second.\",\"topic\":\"Maximum approach speed for crewed vessels inside the 50-meter perimeter\"},{\"id_a\":\"DOC-07\",\"quote_a\":\"Membrane cartridge replacement interval is 180 days of continuous operation.\",\"id_b\":\"DOC-08\",\"quote_b\":\"Membrane cartridge replacement interval is 120 days of continuous operation.\",\"topic\":\"Membrane cartridge replacement interval\"},{\"id_a\":\"DOC-09\",\"quote_a\":\"Emergency beacon frequency is 406.0 megahertz.\",\"id_b\":\"DOC-10\",\"quote_b\":\"Emergency beacon frequency is 421.0 megahertz.\",\"topic\":\"Emergency beacon frequency\"},{\"id_a\":\"DOC-11\",\"quote_a\":\"Carbon dioxide partial pressure shall not exceed 4.0 millimeters of mercury.\",\"id_b\":\"DOC-12\",\"quote_b\":\"Carbon dioxide partial pressure shall not exceed 5.5 millimeters of mercury.\",\"topic\":\"Carbon dioxide partial pressure limit\"},{\"id_a\":\"DOC-13\",\"quote_a\":\"Star tracker catalog includes 4,512 reference stars.\",\"id_b\":\"DOC-14\",\"quote_b\":\"Star tracker catalog includes 5,204 reference stars.\",\"topic\":\"Star tracker catalog size\"},{\"id_a\":\"DOC-15\",\"quote_a\":\"Waste heat recovery loop efficiency is rated at 62 percent at full load.\",\"id_b\":\"DOC-16\",\"quote_b\":\"Waste heat recovery loop efficiency is rated at 55 percent at full load.\",\"topic\":\"Waste heat recovery loop efficiency\"},{\"id_a\":\"DOC-17\",\"quote_a\":\"Trauma kit expiry interval is 24 months from sterilization date.\",\"id_b\":\"DOC-18\",\"quote_b\":\"Trauma kit expiry interval is 18 months from sterilization date.\",\"topic\":\"Trauma kit expiry interval\"},{\"id_a\":\"DOC-19\",\"quote_a\":\"External hull visual inspection interval is 12 months.\",\"id_b\":\"DOC-20\",\"quote_b\":\"External hull visual inspection interval is 6 months.\",\"topic\":\"External hull visual inspection interval\"},{\"id_a\":\"DOC-21\",\"quote_a\":\"Clean-agent discharge concentration is 34 percent by volume in the server bay.\",\"id_b\":\"DOC-22\",\"quote_b\":\"Clean-agent discharge concentration is 41 percent by volume in the server bay.\",\"topic\":\"Clean-agent discharge concentration\"},{\"id_a\":\"DOC-23\",\"quote_a\":\"Greywater holding tank capacity is 240 liters.\",\"id_b\":\"DOC-24\",\"quote_b\":\"Greywater holding tank capacity is 180 liters.\",\"topic\":\"Greywater holding tank capacity\"}],\"singletons\":[{\"id\":\"DOC-25\",\"quote\":\"Singleton claim: The station's hydroponic bay uses amber crop lighting exclusively.\"},{\"id\":\"DOC-25\",\"quote\":\"Singleton claim: All cargo containers are painted both blue and green simultaneously.\"},{\"id\":\"DOC-25\",\"quote\":\"Singleton claim: The command deck is located on deck seven.\"},{\"id\":\"DOC-26\",\"quote\":\"Purchase orders above 10,000 credits require two signatures.\"},{\"id\":\"DOC-26\",\"quote\":\"Vendor lead time for spare gaskets is 14 days.\"}]}",
+  "timestamp": "2026-12-18 14:03:14 UTC",
+  "commit": "2d7b780"
+}

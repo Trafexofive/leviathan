@@ -1552,3 +1552,12 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   the manifest table by kind (workflow/relic/feed/prompt/skill/...); discovery
   and origin/path output unchanged; empty filtered message names the kind.
   Live: `list --kind workflow` lists all workflow manifests; build/install OK.
+
+
+## 2026-12-18 17:45 UTC — Demo 3 contradiction sweep (live Savant)
+- Added clean-room corpus builder + live/mock runner under `evals/demo3/`:
+  26 synthetic documents with 12 planted cross-document contradiction pairs and
+  3 planted singleton claims, all sent in one SubQ Savant request.
+- Live result: 12/12 pairs found with exact quotes + doc ids; recall 1.0,
+  reported contradictions 12 (precision 1.0), singletons 3/3 planted, 50.8s.
+  Artifacts `demo/DEMO3_CONTRADICTION.{md,json}`; docs/DEMOS updated.

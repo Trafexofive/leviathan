@@ -1,0 +1,165 @@
+{
+  "pairs": [
+    {
+      "id": "C1",
+      "topic": "Halcyon primary bus voltage",
+      "docs": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "values": [
+        "480 VDC",
+        "400 VDC"
+      ]
+    },
+    {
+      "id": "C2",
+      "topic": "Helios radiator outlet temperature",
+      "docs": [
+        "DOC-03",
+        "DOC-04"
+      ],
+      "values": [
+        "22 degrees",
+        "28 degrees"
+      ]
+    },
+    {
+      "id": "C3",
+      "topic": "Docking approach speed",
+      "docs": [
+        "DOC-05",
+        "DOC-06"
+      ],
+      "values": [
+        "0.10",
+        "0.25"
+      ]
+    },
+    {
+      "id": "C4",
+      "topic": "Water membrane replacement interval",
+      "docs": [
+        "DOC-07",
+        "DOC-08"
+      ],
+      "values": [
+        "180 days",
+        "120 days"
+      ]
+    },
+    {
+      "id": "C5",
+      "topic": "Emergency beacon frequency",
+      "docs": [
+        "DOC-09",
+        "DOC-10"
+      ],
+      "values": [
+        "406.0",
+        "421.0"
+      ]
+    },
+    {
+      "id": "C6",
+      "topic": "CO2 partial pressure limit",
+      "docs": [
+        "DOC-11",
+        "DOC-12"
+      ],
+      "values": [
+        "4.0",
+        "5.5"
+      ]
+    },
+    {
+      "id": "C7",
+      "topic": "Star tracker catalog size",
+      "docs": [
+        "DOC-13",
+        "DOC-14"
+      ],
+      "values": [
+        "4,512",
+        "5,204"
+      ]
+    },
+    {
+      "id": "C8",
+      "topic": "Waste heat recovery efficiency",
+      "docs": [
+        "DOC-15",
+        "DOC-16"
+      ],
+      "values": [
+        "62 percent",
+        "55 percent"
+      ]
+    },
+    {
+      "id": "C9",
+      "topic": "Trauma kit expiry",
+      "docs": [
+        "DOC-17",
+        "DOC-18"
+      ],
+      "values": [
+        "24 months",
+        "18 months"
+      ]
+    },
+    {
+      "id": "C10",
+      "topic": "Hull inspection interval",
+      "docs": [
+        "DOC-19",
+        "DOC-20"
+      ],
+      "values": [
+        "12 months",
+        "6 months"
+      ]
+    },
+    {
+      "id": "C11",
+      "topic": "Clean-agent concentration",
+      "docs": [
+        "DOC-21",
+        "DOC-22"
+      ],
+      "values": [
+        "34 percent",
+        "41 percent"
+      ]
+    },
+    {
+      "id": "C12",
+      "topic": "Greywater tank capacity",
+      "docs": [
+        "DOC-23",
+        "DOC-24"
+      ],
+      "values": [
+        "240 liters",
+        "180 liters"
+      ]
+    }
+  ],
+  "singletons": [
+    {
+      "id": "S1",
+      "doc": "DOC-25",
+      "quote": "amber crop lighting exclusively"
+    },
+    {
+      "id": "S2",
+      "doc": "DOC-25",
+      "quote": "painted both blue and green simultaneously"
+    },
+    {
+      "id": "S3",
+      "doc": "DOC-25",
+      "quote": "command deck is located on deck seven"
+    }
+  ]
+}
