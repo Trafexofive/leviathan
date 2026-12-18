@@ -2236,6 +2236,29 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
     }
     if (!legendOverride.empty()) legend = legendOverride;
     sectionHead(surface, frame, title, legend);
+    // Compact per-view action strip on the free row under the title (full
+    // registry stays in ?). Keeps overlooked pages self-describing.
+    if (frame.h > 2) {
+        std::string hint;
+        if (dash.section == model::DashboardSection::Tools) {
+            hint = "j/k select · Enter tool page · v tree · e export · i import · "
+                   "d,d archive → .trash · a all manifests · ? keys";
+        } else if (dash.section == model::DashboardSection::Relics) {
+            int up = 0, down = 0;
+            for (const auto& kv : dash.relicHealth) {
+                if (kv.second) ++up; else ++down;
+            }
+            hint = "j/k select · Enter relic page · p probe · ";
+            if (!dash.relicHealth.empty())
+                hint += std::to_string(up) + " up / " + std::to_string(down) + " down · ";
+            hint += "v tree · e export · i import · d,d archive · a all · ? keys";
+        } else {
+            hint = "j/k select · 0-9 kind · f facet · v tree · e export · i import · "
+                   "d,d archive → .trash · a all · ? keys";
+        }
+        surface.text({frame.x, frame.y + 1},
+                     inkcell::text::truncate(hint, frame.w), theme::dim());
+    }
 
     int y = frame.y + 2;  // sectionHead is 2 rows; no dead gap
 
@@ -2580,9 +2603,21 @@ inline void MainScene::drawWorkflows(inkcell::Surface& surface, inkcell::Rect fr
     sectionHead(surface, frame, "Workflows",
                 std::to_string(wfs.size()) + " workflows" +
                     (anyLive ? "  ·  ● " + std::string(model::runStatusLabel(live.status)) : ""));
+    if (frame.h > 2)
+        surface.text({frame.x, frame.y + 1},
+                     inkcell::text::truncate(
+                         "j/k select · Enter open workflow · r run/resume · x stop live · "
+                         "i inputs · . frame · z zen · ? keys",
+                         frame.w),
+                     theme::dim());
 
     if (wfs.empty()) {
         surface.text({frame.x, frame.y + 4}, "No workflows in manifests/.", theme::amber());
+        if (frame.y + 5 < frame.bottom())
+            surface.text({frame.x, frame.y + 5},
+                         "Add manifests/workflows/<name>/workflow.yml then R reload "
+                         "(or press a for all manifests · ? keys).",
+                         theme::dim());
         return;
     }
 

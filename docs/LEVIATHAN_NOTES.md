@@ -1421,3 +1421,10 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   helper tests unchanged). TODO ask item marked DONE.
 - Chat C2 hint clarified: truncated body footers now say `… N more lines ·
   NB · Enter reader / /truncate` (removes ambiguous shorthand); ui-model pass.
+
+## 2026-12-18 14:05 UTC — overlooked page discoverability strips
+- Manifests/Tools/Relics pages now render compact action strip on free row
+  under title (select/open/export/import/archive/all/help; Relics adds live
+  health counts `N up / N down` from relicHealth cache). Workflows page gets
+  action strip + richer empty state (`Add manifests/workflows/... then R reload`).
+  Help sheet remains authoritative; no static legend overlay. Build/install/tests.
