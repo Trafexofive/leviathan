@@ -2543,6 +2543,16 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                      "no agent.yml runtime.dev_mode required"});
             }
         }
+        if (result.openGitGraph) {
+            auto info = model::buildGitGraph();
+            model_->gitGraphOpen = true;
+            model_->gitGraphScroll = 0;
+            model_->gitGraphMaxScroll = 0;
+            model_->gitGraphFlash.clear();
+            model_->gitGraphLines = std::move(info.lines);
+            model_->requestRoute(PendingRoute::Main);
+            return true;
+        }
         if (result.openArtifacts) {
             if (model_->suspendTui) model_->suspendTui();
             int rc = chat::launchArtFullscreen(result.artifactsArgs,

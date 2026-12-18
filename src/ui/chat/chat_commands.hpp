@@ -112,6 +112,7 @@ struct ChatCommandResult {
     bool fieldCommand = false;           // /field ...
     std::string fieldArg;
     bool toggleZen = false;              // /zen
+    bool openGitGraph = false;           // /git — hub git graph overlay
     bool copyCommand = false;            // /copy last|all|selection
     std::string copyMode;
     bool searchCommand = false;          // /search <query>
@@ -385,7 +386,8 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
             "/settings [section]  open Settings section",
             "/keys              open help / keybind sheet",
             "/field [on|off|next|prev|shader <id|idx>|intensity <pct>|speed <permille>|interval <ms>|alpha <pct>]",
-            "/zen               toggle zen mode",
+            "/zen               toggle zen mode\n"
+            "/git               open git graph overlay (status/branches/commits)",
             "/copy [last|all|selection]  copy transcript text",
             "/search <query>    search transcript lines",
             "/reload [manifests|ui]  reload manifests or UI prefs",
@@ -859,6 +861,12 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
         if (command == "/zen") {
             out.toggleZen = true;
             out.title = "zen";
+            return out;
+        }
+        if (matches("/git", &arg)) {
+            out.openGitGraph = true;
+            out.title = "git";
+            out.lines = {"git graph · repository status, branches, commits"};
             return out;
         }
         if (matches("/copy", &arg)) {

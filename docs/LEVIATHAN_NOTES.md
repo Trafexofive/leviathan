@@ -1597,3 +1597,9 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   `↵ open`; feed runtime/entrypoint + `↵ open`; relic health dot (●/✗/○) +
   endpoint count + `↵ open` (workflows retain page/live dot; agents launch).
   chat-scene tests pass; installed.
+
+## 2026-12-18 19:45 UTC — /git slash command + chat palette Git Graph
+- Chat `/git` opens the read-only Git Graph overlay (same data/scroll/yank as
+  hub Ctrl-G); added to slash command catalog/autocomplete/help; palette
+  "Git Graph" action routes from chat to hub overlay. Build/install OK;
+  chat-scene pass.

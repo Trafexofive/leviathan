@@ -474,6 +474,7 @@ inline const std::map<std::string, std::string>& builtinChatCommandDescriptions(
         {"/keys", "open help / keybind sheet"},
         {"/field", "field backdrop: on|off|next|prev|shader|intensity|speed|interval|alpha"},
         {"/zen", "toggle zen mode"},
+        {"/git", "open git graph overlay (status/branches/commits)"},
         {"/copy", "copy last | all | selection"},
         {"/search", "search transcript lines"},
         {"/reload", "reload manifests (or ui prefs)"},
@@ -497,7 +498,7 @@ inline std::vector<ChatCompletionItem> completeChatCommandItems(const std::strin
         "/budget", "/cwd", "/export", "/attach", "/ask", "/summarize",
         "/provider", "/thinking", "/max-tokens", "/temperature", "/tools",
         "/agents", "/workflows", "/relics", "/feeds",
-        "/settings", "/keys", "/field", "/zen", "/copy", "/search",
+        "/settings", "/keys", "/field", "/zen", "/git", "/copy", "/search",
         "/reload", "/voice", "/server",
     };
     std::string p = prefix;
