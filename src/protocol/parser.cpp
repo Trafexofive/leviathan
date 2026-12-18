@@ -191,6 +191,12 @@ void Parser::processBuffer() {
             }
             readPos_ = closePos + closeLen;
             inThought_ = false;
+            {
+                // Boundary marker so consumers can tell back-to-back thoughts apart.
+                TokenEvent end{TokenEvent::THOUGHT, "", {}, {}};
+                end.metadata["end"] = "true";
+                emit(end);
+            }
             continue;
         }
 

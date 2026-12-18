@@ -560,7 +560,7 @@ inline std::string formatActionBodyForChat(const std::string& body,
         if (b.find('>', lt) != std::string::npos) return b;
         return b.substr(0, lt);
     };
-    std::string clean = stripPartialTag(body);
+    std::string clean = stripPartialTag(stripAnsiEscapes(body));
     if (progressivePartial) {
         size_t lead = clean.find_first_not_of(" \t\n\r");
         if (lead != std::string::npos && (clean[lead] == '{' || clean[lead] == '[')) {
@@ -572,7 +572,7 @@ inline std::string formatActionBodyForChat(const std::string& body,
         }
     }
     switch (mode) {
-        case BodyRenderMode::Raw: return body;
+        case BodyRenderMode::Raw: return stripAnsiEscapes(body);
         case BodyRenderMode::PrettyYaml: return formatActionBodyYaml(clean);
         case BodyRenderMode::PrettyJson:
         default: return formatActionBodyPretty(clean);

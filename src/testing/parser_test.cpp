@@ -286,7 +286,7 @@ void test_thinking_tag_alias() {
     bool hasThought = false;
     std::string thoughtText;
     for (auto& ev : h.events) {
-        if (ev.type == TokenEvent::THOUGHT) {
+        if (ev.type == TokenEvent::THOUGHT && !ev.metadata.count("end")) {
             hasThought = true;
             thoughtText = ev.content;
         }
