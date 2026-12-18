@@ -150,7 +150,7 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       tools (e.g. manifest_vcs status/diff/checkpoint/log/restore/commit) with
       safety gates and tests for corrupt-manifest recovery.
 
-- [ ] **New streaming mode (keep current as option)** (operator 2026-12-17 23:10):
+- [x] **New streaming mode (keep current as option)** (operator 2026-12-17 23:10):
       current streaming is unfinished — action/tool args and many surfaces do
       not stream live; cards stay blank/static until close. Build a real
       progressive streaming mode while keeping the first mode selectable
@@ -193,6 +193,7 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       "Agent asks", canonical askResult/askFailure shape everywhere incl handler
       exception/headless, handler timeout publishes AskDialogResult and sets
       `DialogState.timed_out`, tests 20/20 ask_tool + timeout UI test). REMAIN:
-      S4 prompt worked example + partial-results-on-timeout rule/consolidate
-      wording; S5 empty-answer `count`/`answered` semantics + more card-type
-      end-to-end tests (multi_choice/secret/text optional); verify live TUI.
+      S4 DONE (harness worked ask_tool example + success/cancelled/timed_out
+      results/no-partial rule); REMAIN S5 empty-answer `count`/`answered`
+      semantics + more card-type end-to-end tests (multi_choice/secret/text
+      optional); verify live TUI.

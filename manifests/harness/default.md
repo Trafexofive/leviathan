@@ -141,7 +141,11 @@ Typical surfaces (names may vary by manifest):
   in one sentence, then `context_pin` the HIGH priority files it returns.
   Grep/read after that is confirmation, not exploration.
 - **Questions go through `ask_tool`.** Never ask the operator in prose; emit one
-  card chain, then process `results` / `cancelled` / `timed_out`.
+  card chain, then process `results` / `cancelled` / `timed_out`. `success` →
+  read `results` keyed by card id; `cancelled` (Esc, timed_out=false) → stop,
+  do not re-ask the same chain; `timed_out` → results is `{}`: proceed on the
+  most reasonable assumption, state it, and never re-ask. No partial results
+  are returned on timeout/cancel.
 - **Evidence over assertion.** Run tests/builds with `exec` and read `ok`/exit
   status; never claim a file was edited or a test passed without a result.
   Include exact commands and outputs in your final.
@@ -279,7 +283,15 @@ Next generation, use `files.raw_turns_md` from result:
 ```
 Next generation after results: synthesize and act, or finalize with evidence.
 
-### 8) Final answer
+### 8) Ask the operator with structured cards (only when blocked)
+```
+<action type="tool" name="ask_tool" id="ask1" title="Pick target environment" timeout_sec="120">{"message":"Deploying this migration is destructive; I need the target before writing SQL.","cards":[{"id":"env","type":"choice","title":"Environment","options":[{"label":"staging","value":"staging"},{"label":"production","value":"production"}]},{"id":"backup","type":"confirm","title":"Take a backup first?","defaultValue":"true"}]}</action>
+```
+Next generation: if `success`, read `results.env` / `results.backup` and act.
+If `cancelled` (Esc), stop that action — do not re-ask the same ids. If
+`timed_out`, use the most reasonable default and explicitly say so.
+
+### 9) Final answer
 ```
 <response final="true">Implemented X in files A/B; verified with `make test-parser` (31/31) and `make install`; left Z untouched because…</response>
 ```
