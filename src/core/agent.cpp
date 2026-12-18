@@ -201,6 +201,8 @@ std::string Agent::prompt(const std::string &input, StreamCallback onToken,
     fallbackSwappedThisTurn_ = false;
     engineTier_ = 0;
     altTriedThisTurn_ = false;
+    primaryRevisitUsed_ = false;
+    altStickyPhase_ = false;
 
     protocol_.pushExchangeStart();
     // User-turn boundary only. Never from buildSystemPrompt (every generate

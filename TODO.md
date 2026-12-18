@@ -197,3 +197,24 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       results/no-partial rule); REMAIN S5 empty-answer `count`/`answered`
       semantics + more card-type end-to-end tests (multi_choice/secret/text
       optional); verify live TUI.
+
+- [ ] **Manifest debug views + page overhaul plan** (operator 2026-12-18 05:40):
+      add full-fledged manifest debug views inside the agent/chat dedicated
+      view as cycleable pages (same future convention for all manifests).
+      Start with **Agents**: extra wrapper on top exposing all tools, decision
+      model usage/decisions, manifest/prompt/skills/imports, subagents, state,
+      version/VCS, hot reload, live introspection. Then write/execute the
+      overhaul plan for the other manifest pages (Workflows/Tools/Relics/Feeds)
+      — current pages are UI slop; shared chrome, accurate per-view help,
+      modular/configurable, graphite dark, fluid animations.
+- [ ] **Provider failover ring audit** (operator 2026-12-18 05:40): required
+      flow primary fail/timeout/rate-limit → alt → primary revisit → alt second
+      (sticky) → fallback; both fail → fallback; autonomous never stops/ready on
+      error. Implemented ring state + tests 97/97; remaining: live/mock e2e
+      provider test, avoid double AUTO_CONTINUE injection, eval tickets.
+- [ ] **UI field compositing slop** (operator 2026-12-18 05:30): screenshot
+      showed `▀` glyphs in UI spaces/every border; fixed inkcell Surface space
+      overlay to paint real space + averaged field-tinted bg (no ▀ in UI text).
+      Verify live visual/copy + inkcell tests; commit inkcell change.
+- [ ] **Sessions page archiving** already listed above; yank session ref shipped
+      (`y` on Sessions); update TODO when verified.

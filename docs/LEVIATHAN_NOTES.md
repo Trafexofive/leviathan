@@ -1166,3 +1166,26 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - Tests: `test-ask-cards` 20/20 (normalize aliases/defaults/clamp, askResult
   shape/precedence, askFailure; stdin fallback); ui-model timeout overlay test
   passed (`timeout_sec=1`); chat-scene pass.
+
+## 2026-12-18 05:50 UTC — operator steering: evals + failover ring + field spaces + manifest debug views
+- Operator commands: start serious evals to expose issues/tickets, keep working
+  proactively; switch to autonomous for 5h minimum (mission resumed, wall 1d8h
+  left, turns 1500). Launched eval fleet (chat-live, protocol-harness,
+  manifest-context, failover-reliability) non-blocking → /tmp/eval-*.md + tickets.
+- Field compositing `▀` slop: inkcell Surface space overlay now writes a real
+  `" "` cell with averaged/alpha-blended field-tinted bg instead of keeping ▀
+  glyph; glyph overlays use same cell-bg model. Must rebuild/install and verify
+  no `▀` in TUI spaces; commit inkcell.
+- Failover ring implemented: `chooseNextEngineTier`/`canRotateEngineTier`
+  (agent_run_helpers) + Agent fields primaryRevisitUsed_/altStickyPhase_;
+  stream.cpp rotates primary→alt→primary revisit→alt sticky second phase→
+  fallback; resets ring if fallback exhausted in autonomous; failover provider
+  construction failure routes to autonomous continuation rather than stopping;
+  primary revisit restores primary retry policy + temperature/maxTokens.
+  completion-policy tests 97/97 (new test_failover_ring_rotation).
+- Operator TODO added: full-fledged manifest debug views as cycleable pages in
+  agent/chat view, starting with Agents (wrapper exposing all tools/decision
+  model/imports/subagents/state/VCS/hot reload/introspection), plus overhaul
+  plan for other manifest pages (current slop).
+- Earlier in this window: context_discover 17/17 tests + live narrow/delta;
+  ask_tool S0-S3 committed (4bfeb59), S4 harness example committed (91e54b7).

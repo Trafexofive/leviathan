@@ -714,6 +714,42 @@ inline bool transportIsRetryable(TransportClass c) {
            c == TransportClass::StreamAbort || c == TransportClass::TransientNet;
 }
 
+
+// Engine-tier failover rotation (operator 2026-12-18): primary failure → alt;
+// if alt fails, bounce back to primary once; if primary fails again, return
+// to alt for a second (sticky) phase; when alt then fails, fall back. Both
+// failing lands on fallback; -1 means no tier left.
+// Mutates primaryRevisitUsed/altStickyPhase exactly when a transition is chosen.
+inline int chooseNextEngineTier(int currentTier, bool hasAlt, bool hasFallback,
+                                bool &primaryRevisitUsed, bool &altStickyPhase) {
+    if (currentTier == 0) {
+        if (hasAlt) {
+            if (primaryRevisitUsed) altStickyPhase = true;
+            return 1;
+        }
+        if (hasFallback) return 2;
+        return -1;
+    }
+    if (currentTier == 1) {
+        if (altStickyPhase) return hasFallback ? 2 : -1;
+        if (!primaryRevisitUsed) {
+            primaryRevisitUsed = true;
+            return 0;
+        }
+        altStickyPhase = true;
+        return 1;
+    }
+    if (currentTier == 2) return -1;
+    return -1;
+}
+
+// Non-mutating probe: is any further tier transition available from here?
+inline bool canRotateEngineTier(int currentTier, bool hasAlt, bool hasFallback,
+                                bool primaryRevisitUsed, bool altStickyPhase) {
+    bool p = primaryRevisitUsed, a = altStickyPhase;
+    return chooseNextEngineTier(currentTier, hasAlt, hasFallback, p, a) >= 0;
+}
+
 // What runLoop does after classifyTransportError. Pure. No Agent.
 enum class CatchAction {
     HardTimeout,

@@ -646,6 +646,10 @@ class Agent {
     // 0 = primary, 1 = alt, 2 = fallback. Reset at each top-level prompt.
     int engineTier_ = 0;
     bool altTriedThisTurn_ = false;
+    // Failover rotation state (reset each top-level prompt):
+    // primary -> alt -> primary revisit -> alt sticky -> fallback.
+    bool primaryRevisitUsed_ = false;
+    bool altStickyPhase_ = false;
     LlmProviderPtr fallbackSavedProvider_;
     std::string fallbackSavedProviderName_;
     std::string fallbackSavedModel_;

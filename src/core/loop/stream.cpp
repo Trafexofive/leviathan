@@ -196,9 +196,8 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                 const TransportClass tc = classifyTransportError(msg, sk);
                 const bool hasFb = hasFallbackTier();
                 const bool hasAlt = hasAltTier();
-                const bool hasNextTier =
-                    (engineTier_ == 0 && (hasAlt || hasFb)) ||
-                    (engineTier_ == 1 && hasFb);
+                const bool hasNextTier = canRotateEngineTier(
+                    engineTier_, hasAlt, hasFb, primaryRevisitUsed_, altStickyPhase_);
                 CatchDecision dec = decideTransportCatch(
                     tc, sk, static_cast<bool>(g_running), attempt, maxAttempts,
                     false, hasNextTier);
@@ -257,24 +256,34 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                     continue;
                 }
                 if (dec.action == CatchAction::Fallback) {
-                    int nextIdx = -1;
+                    const int fromIdx = engineTier_;
+                    const int nextIdx = chooseNextEngineTier(
+                        engineTier_, hasAlt, hasFb, primaryRevisitUsed_, altStickyPhase_);
+                    const std::string fromTier =
+                        fromIdx == 1 ? "alt" : (fromIdx == 2 ? "fallback" : "primary");
+                    const std::string from = config_.provider + "/" + config_.model;
+                    std::string toProvider, toModel, label;
                     const EngineTierConfig* nextTier = nullptr;
-                    if (engineTier_ == 0 && hasAlt) {
-                        nextIdx = 1;
+                    if (nextIdx == 1) {
                         nextTier = &config_.altTier;
-                    } else if (engineTier_ <= 1 && hasFb) {
-                        nextIdx = 2;
+                        toProvider = nextTier->provider;
+                        toModel = nextTier->model;
+                        label = "ALT";
+                    } else if (nextIdx == 2) {
                         nextTier = &config_.fallbackTier;
+                        toProvider = nextTier->provider;
+                        toModel = nextTier->model;
+                        label = "FALLBACK";
+                    } else if (nextIdx == 0) {
+                        toProvider = config_.provider;
+                        toModel = config_.model;
+                        label = "PRIMARY";
                     }
-                    auto fb = nextTier
-                                  ? providers::createProvider(nextTier->provider,
-                                                              nextTier->model)
+                    auto fb = nextIdx >= 0 && !toProvider.empty() && !toModel.empty()
+                                  ? providers::createProvider(toProvider, toModel)
                                   : nullptr;
                     if (fb) {
-                        const std::string fromTier =
-                            engineTier_ == 1 ? "alt" : (engineTier_ == 2 ? "fallback" : "primary");
-                        const std::string from = config_.provider + "/" + config_.model;
-                        const std::string to = nextTier->provider + "/" + nextTier->model;
+                        const std::string to = toProvider + "/" + toModel;
                         if (!fallbackSwappedThisTurn_) {
                             fallbackSavedProvider_ = provider_;
                             fallbackSavedProviderName_ = config_.provider;
@@ -285,26 +294,45 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                         parser.resetAttempt();
                         engineTier_ = nextIdx;
                         if (nextIdx == 1) altTriedThisTurn_ = true;
-                        else fallbackTriedThisTurn_ = true;
+                        else if (nextIdx == 2) fallbackTriedThisTurn_ = true;
                         fb->setQuietLogs(silenceTerminal_);
-                        setProvider(fb, nextTier->provider, nextTier->model);
+                        setProvider(fb, toProvider, toModel);
                         // Per-tier retry policy + optional per-tier sampling params.
-                        applyProviderRetryPolicy(nextTier->retry);
-                        if (nextTier->hasTemperature && provider_)
-                            provider_->setTemperature(nextTier->temperature);
-                        if (nextTier->hasMaxTokens && provider_)
-                            provider_->setMaxTokens(nextTier->maxTokens);
-                        const std::string label = nextIdx == 1 ? "ALT" : "FALLBACK";
+                        if (nextIdx == 0) {
+                            applyProviderRetryPolicy(config_.primaryRetry);
+                            provider_->setTemperature(config_.temperature);
+                            if (config_.maxTokens > 0)
+                                provider_->setMaxTokens(config_.maxTokens);
+                        } else {
+                            applyProviderRetryPolicy(nextTier->retry);
+                            if (nextTier->hasTemperature && provider_)
+                                provider_->setTemperature(nextTier->temperature);
+                            if (nextTier->hasMaxTokens && provider_)
+                                provider_->setMaxTokens(nextTier->maxTokens);
+                        }
                         const std::string reason = streamReason();
-                        emit.status("[" + label + "] " + from + " → " + to +
+                        const std::string phase =
+                            (nextIdx == 1 && altStickyPhase_) ? " (sticky alt)" : "";
+                        emit.status("[" + label + "] " + from + " → " + to + phase +
                                     " · after " + std::to_string(maxAttempts) +
                                     " " + fromTier + " attempt(s) · reason: " + reason);
                         emit.harness(label,
                                      fromTier + " " + from + " exhausted retries. "
-                                     "switched to " + to +
-                                     " for the rest of this turn. reason: " + reason);
+                                     "rotated to " + to + phase +
+                                     " within the failover ring (primary → alt → primary "
+                                     "revisit → sticky alt → fallback). reason: " + reason);
                         attempt = 0;
                         continue;
+                    }
+                    if (nextIdx >= 0) {
+                        // Configuration named a tier we could not construct: do
+                        // not fall through to a stoppage — log and let the
+                        // autonomous continuation below take over.
+                        emit.harness("FAILOVER_ERROR",
+                                     "could not construct failover provider " + toProvider +
+                                         "/" + toModel,
+                                     "runtime");
+                        dec.action = CatchAction::TerminalFail;
                     }
                 }
 
@@ -314,6 +342,23 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                 // process any results and continue the next generation.
                 if (config_.runtimeMode == "autonomous" && runIsActive() &&
                     dec.action == CatchAction::TerminalFail) {
+                    if (engineTier_ == 2) {
+                        // Fallback exhausted too: restart the ring on the next
+                        // continuation instead of wedging on a dead tail tier.
+                        engineTier_ = 0;
+                        primaryRevisitUsed_ = false;
+                        altStickyPhase_ = false;
+                        altTriedThisTurn_ = false;
+                        fallbackTriedThisTurn_ = false;
+                        if (fallbackSavedProvider_) {
+                            setProvider(fallbackSavedProvider_,
+                                        fallbackSavedProviderName_,
+                                        fallbackSavedModel_);
+                            fallbackSavedProvider_.reset();
+                        }
+                        fallbackSwappedThisTurn_ = false;
+                        applyProviderRetryPolicy(config_.primaryRetry);
+                    }
                     std::string shortMsg = msg.substr(0, 220);
                     emit.status("[AUTO-RETRY] provider error — continuing mission · " +
                                 shortMsg);

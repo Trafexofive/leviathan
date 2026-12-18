@@ -176,6 +176,29 @@ void test_classify_stream_stall() {
           "stall retries primary (no lie, no hang)");
 }
 
+void test_failover_ring_rotation() {
+    // primary → alt → primary revisit → alt sticky → fallback → exhausted.
+    bool revisit = false, sticky = false;
+    CHECK(!sticky && chooseNextEngineTier(0, true, true, revisit, sticky) == 1,
+          "failover ring: primary failure → alt");
+    CHECK(!sticky, "first alt phase not yet sticky");
+    CHECK(chooseNextEngineTier(1, true, true, revisit, sticky) == 0 && revisit,
+          "failover ring: alt failure → primary revisit");
+    CHECK(chooseNextEngineTier(0, true, true, revisit, sticky) == 1 && sticky,
+          "failover ring: second primary failure → alt sticky phase");
+    CHECK(chooseNextEngineTier(1, true, true, revisit, sticky) == 2,
+          "failover ring: sticky alt failure → fallback");
+    CHECK(chooseNextEngineTier(2, true, true, revisit, sticky) == -1,
+          "failover ring: fallback exhausted → -1");
+    bool r2 = false, s2 = false;
+    CHECK(chooseNextEngineTier(0, false, true, r2, s2) == 2,
+          "no alt → primary failure goes straight to fallback");
+    CHECK(chooseNextEngineTier(2, true, true, r2, s2) == -1,
+          "fallback is terminal for the ring");
+    CHECK(canRotateEngineTier(0, true, true, false, false), "ring can rotate from primary");
+    CHECK(!canRotateEngineTier(2, true, true, false, false), "ring cannot rotate from fallback");
+}
+
 void test_decide_transport_catch() {
     using SK = RunStopKind;
     auto d = decideTransportCatch(TransportClass::HardExternal, SK::ExternalSignal,
@@ -678,6 +701,7 @@ int main() {
     test_max_iter_runs_finalization_turn();
     test_nonfinal_response_body_salvaged();
     test_classify_stream_stall();
+    test_failover_ring_rotation();
     test_decide_transport_catch();
     test_autonomous_refires_past_cap_and_stalls();
     test_autonomous_continues_after_provider_error();
