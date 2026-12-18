@@ -801,6 +801,40 @@ void LeviathanServer::setupRoutes() {
                 ensureSub(sid);
                 continue;
             }
+            if (type == "snapshot") {
+                const std::string sid = in.get("session", "").asString();
+                Json::Value s;
+                s["v"] = 1;
+                s["type"] = "snapshot";
+                s["session"] = sid;
+                auto inst = getInstance(sid);
+                if (!inst || !inst->agent) {
+                    s["success"] = false;
+                    s["error"] = "session_not_found";
+                    writeJson(s);
+                    continue;
+                }
+                s["success"] = true;
+                s["name"] = inst->name;
+                s["busy"] = inst->busy.load();
+                s["ws_running"] = inst->wsRunning.load();
+                {
+                    std::lock_guard<std::mutex> wl(inst->wsMtx);
+                    s["seq"] = static_cast<Json::UInt64>(inst->wsSeq);
+                    s["queue_depth"] = static_cast<Json::UInt>(inst->wsQueue.size());
+                    Json::Value q(Json::arrayValue);
+                    for (const auto& t : inst->wsQueue) q.append(t.turn);
+                    s["queue_turns"] = q;
+                    s["log_tail"] = static_cast<Json::UInt>(inst->wsLog.size());
+                }
+                s["provider"] = inst->agent->config().provider;
+                s["model"] = inst->agent->config().model;
+                s["tokens"] = static_cast<Json::Int64>(inst->agent->sessionTotalTokens());
+                s["cost_usd"] = inst->agent->sessionCostUsd();
+                s["history"] = static_cast<Json::UInt64>(inst->agent->history().size());
+                writeJson(s);
+                continue;
+            }
             if (type == "detach") {
                 const std::string sid = in.get("session", "").asString();
                 auto sit = mySubs.find(sid);
@@ -1161,8 +1195,48 @@ void LeviathanServer::setupRoutes() {
         o["id"] = it->first;
         o["name"] = it->second->name;
         o["busy"] = it->second->busy.load();
+        o["ws_running"] = it->second->wsRunning.load();
+        {
+            std::lock_guard<std::mutex> wl(it->second->wsMtx);
+            o["queue_depth"] = static_cast<Json::UInt>(it->second->wsQueue.size());
+            o["seq"] = static_cast<Json::UInt64>(it->second->wsSeq);
+        }
         o["provider"] = it->second->agent ? it->second->agent->config().provider : "";
         o["model"] = it->second->agent ? it->second->agent->config().model : "";
+        if (it->second->agent) {
+            o["tokens"] = static_cast<Json::Int64>(it->second->agent->sessionTotalTokens());
+            o["cost_usd"] = it->second->agent->sessionCostUsd();
+            o["history"] = static_cast<Json::UInt64>(it->second->agent->history().size());
+        }
+        res.set_content(Json::writeString(Json::StreamWriterBuilder(), o), "application/json");
+    });
+    svr_.Get("/api/v1/sessions/([^/]+)/snapshot", [this, checkAuth](const httplib::Request& req,
+                                                                  httplib::Response& res) {
+        if (!checkAuth(req, res)) return;
+        auto inst = getInstance(req.matches[1]);
+        if (!inst || !inst->agent) {
+            res.status = 404;
+            res.set_content("{\"error\":\"session not found\"}", "application/json");
+            return;
+        }
+        Json::Value o;
+        o["id"] = inst->id;
+        o["name"] = inst->name;
+        o["busy"] = inst->busy.load();
+        o["ws_running"] = inst->wsRunning.load();
+        {
+            std::lock_guard<std::mutex> wl(inst->wsMtx);
+            o["queue_depth"] = static_cast<Json::UInt>(inst->wsQueue.size());
+            o["seq"] = static_cast<Json::UInt64>(inst->wsSeq);
+            Json::Value q(Json::arrayValue);
+            for (const auto& t : inst->wsQueue) q.append(t.turn);
+            o["queue_turns"] = q;
+        }
+        o["provider"] = inst->agent->config().provider;
+        o["model"] = inst->agent->config().model;
+        o["tokens"] = static_cast<Json::Int64>(inst->agent->sessionTotalTokens());
+        o["cost_usd"] = inst->agent->sessionCostUsd();
+        o["history"] = static_cast<Json::UInt64>(inst->agent->history().size());
         res.set_content(Json::writeString(Json::StreamWriterBuilder(), o), "application/json");
     });
     svr_.Delete("/api/v1/sessions/([^/]+)", [this, checkAuth](const httplib::Request& req,

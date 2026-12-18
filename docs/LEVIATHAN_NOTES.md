@@ -1539,3 +1539,10 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
     project must be replaced/unsuspended on AI Studio.
 - `list --providers` updated; CLI provider-token recognition adds gemini/claude;
   light web searches should use `antigravity -p` (operator note).
+
+## 2026-12-18 16:40 UTC — Server snapshot surface (REST + WS)
+- REST `GET /api/v1/sessions/:id/snapshot` + WS `{"type":"snapshot","session":id}`
+  return session state: busy/ws_running, queue_depth/queue_turns, ws seq/log tail,
+  provider/model, name, tokens, cost_usd, history count. GET session now also
+  includes ws_running/queue_depth/seq/tokens/cost_usd/history. Smoke test with
+  live server PASS (REST + WS frames).
