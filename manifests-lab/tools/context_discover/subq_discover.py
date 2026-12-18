@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""subq_discover — SubQ Snap-driven pin-set discovery for contextmaxxing.
+"""subq_discover — SubQ Snap-driven context/file discovery.
 
-Given a task description and a repository tree, select the files the 4M-token
-model should PIN into its working context, and emit a directory-grouped pin
-tree with per-file priority/reason/size, token estimate, and recommended pin
-order (optionally constrained to a token budget).
+Given a task description and a repository tree, rank and select the files that
+carry the most relevant context for the task, and emit a directory map or
+ordered selection with per-file priority/reason/size, token estimate, and a
+budget-aware selection order. The map is task-agnostic and reusable for any
+context-selection consumer (pinning is just one integration).
 
 Modes:
   --offline / --mock  deterministic heuristic scoring (no network, default)
@@ -728,6 +729,8 @@ def discover(
         "excluded_files": excluded_hits,
         "fallback_reason": fallback_reason,
         "files": selected_records,
+        # Generic selection aliases; pin_set/pin_tree kept as legacy aliases.
+        "selected_set": [r["path"] for r in selected_records],
         "pin_set": [r["path"] for r in selected_records],
         "ordered": [
             {
@@ -740,6 +743,7 @@ def discover(
             }
             for i, r in enumerate(selected_records)
         ],
+        "selection": None,  # assigned below (same shape as ordered)
         "root_dirs": dirs,
         "budget_dropped": dropped_for_budget,
         "totals": {
@@ -754,6 +758,7 @@ def discover(
         },
         "scan": scan_stats,
     }
+    result["selection"] = result["ordered"];
     return result
 
 
@@ -765,7 +770,7 @@ def render_tree(result: dict[str, Any]) -> str:
     lines: list[str] = []
     budget = result.get("budget_tokens")
     budget_s = "unlimited" if budget is None else f"{budget:,} tokens"
-    lines.append(f"PIN TREE — {result.get('task', '').strip()}")
+    lines.append(f"CONTEXT MAP — {result.get('task', '').strip()}")
     lines.append(
         f"root: {result.get('root')} | mode: {result.get('mode')} | model: {result.get('model')}"
     )
@@ -811,7 +816,7 @@ def render_tree(result: dict[str, Any]) -> str:
         walk(tree, "")
 
     lines.append("")
-    lines.append(f"Recommended pin order (budget: {budget_s}):")
+    lines.append(f"Selection order (budget: {budget_s}):")
     if not result.get("ordered"):
         lines.append("  (none)")
     for item in result.get("ordered", []):
@@ -827,7 +832,7 @@ def render_tree(result: dict[str, Any]) -> str:
             + ", ".join(d["path"] for d in result["budget_dropped"][:8])
         )
     lines.append(
-        f"Total pin estimate: ~{totals.get('tokens_estimate', 0):,} tokens "
+        f"Total selection estimate: ~{totals.get('tokens_estimate', 0):,} tokens "
         f"({totals.get('bytes', 0):,} bytes, {totals.get('selected_files', 0)} files)"
     )
     return "\n".join(lines)
@@ -837,7 +842,7 @@ def render_list(result: dict[str, Any]) -> str:
     lines: list[str] = []
     budget = result.get("budget_tokens")
     lines.append(
-        f"PIN ORDER — {result.get('task', '').strip()} | mode={result.get('mode')} | "
+        f"SELECTION ORDER — {result.get('task', '').strip()} | mode={result.get('mode')} | "
         f"min={result.get('min_priority')} | budget="
         + ("unlimited" if budget is None else f"{budget:,}")
     )

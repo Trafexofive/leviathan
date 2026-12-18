@@ -225,12 +225,12 @@ class DiscoveryTests(unittest.TestCase):
     def test_tree_output(self):
         result = disc.discover(TASK, self.root, live=False)
         tree = disc.render_tree(result)
-        self.assertIn("PIN TREE", tree)
+        self.assertIn("CONTEXT MAP", tree)
         self.assertIn("src/", tree)
         self.assertIn("slash_commands.cpp", tree)
         self.assertIn("[HIGH", tree)
-        self.assertIn("Recommended pin order", tree)
-        self.assertIn("Total pin estimate", tree)
+        self.assertIn("Selection order", tree)
+        self.assertIn("Total selection estimate", tree)
         self.assertIn("|--", tree)
 
     def test_budget_respected(self):
@@ -314,7 +314,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         out = json.loads(proc.stdout)
         self.assertNotIn(first, out["pin_set"])
-        self.assertIn("PIN TREE", out["tree"])  # json mode tree field holds requested render
+        self.assertIn("CONTEXT MAP", out["tree"])  # json mode tree field holds requested render
 
     def test_colocation_requires_real_term_match(self):
         # sibling unrelated file in same dir must not be selected or boosted above
@@ -371,7 +371,7 @@ class DiscoveryTests(unittest.TestCase):
             elif fmt == "list":
                 self.assertIn("slash_commands.cpp", proc.stdout)
             else:
-                self.assertIn("PIN TREE", proc.stdout)
+                self.assertIn("CONTEXT MAP", proc.stdout)
 
 
 if __name__ == "__main__":

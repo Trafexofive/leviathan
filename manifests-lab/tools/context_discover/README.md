@@ -65,7 +65,7 @@ Exit codes: `0` ok, `2` usage/scan error, `3` Snap error in `--strict-live`
 
 ### Output modes
 
-- **list** (default) — compact primary pin order: rank, priority, path,
+- **list** (default) — compact primary selection order: rank, priority, path,
   tokens, probability, reason, plus budget-dropped and total lines.
 - **tree** — ASCII directory tree of selected files with
   `[PRIORITY p=prob] ~tokens · sizeKB — reason`, header totals, recommended pin
@@ -78,7 +78,9 @@ Exit codes: `0` ok, `2` usage/scan error, `3` Snap error in `--strict-live`
   "model": "heuristic-v1|subq-snap-1.3",
   "files": [{"path","dir","bytes","tokens_estimate","language",
              "probability","priority","selected_by","reason"}],
-  "pin_set": ["src/ui/chat/chat_command_catalog.hpp", "..."],
+  "selected_set": ["src/ui/chat/chat_command_catalog.hpp", "..."],
+  "selection": [...],  // same entries as ordered
+  "pin_set": ["..."],  // legacy alias
   "ordered": [{"rank","path","priority","probability","tokens_estimate","cumulative_tokens"}],
   "root_dirs": ["src/ui/chat", "..."],
   "budget_dropped": [{"path","tokens_estimate","priority","reason"}],

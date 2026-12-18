@@ -1342,3 +1342,12 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
 - test-sandbox-context 8/8 (added jsoncpp styled JSON/malformed fail-closed/
   unknown-tool path/URL/non-string path); completion-policy 101/101; manifest
   semantics 16/16. Audit/tickets updated; install.
+
+## 2026-12-18 10:20 UTC — context_discover made consumer-agnostic
+- Operator nitpick: discovery tool isn't pin-only; keep reusable/agnostic.
+- Tool summary/description/README/comments reframed as SubQ Snap / heuristic
+  task→context discovery and budget-aware selection; pinning is one consumer.
+- Output now includes generic `selected_set` + `selection` aliases alongside
+  `files`/`ordered`; `pin_set`/`pin_tree` retained as legacy aliases. Renderers
+  renamed CONTEXT MAP / SELECTION ORDER / Selection order/Total selection
+  estimate; docs/README updated. Tests 17/17; live list works.
