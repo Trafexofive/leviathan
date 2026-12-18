@@ -1623,3 +1623,11 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   provider additions (anthropic/claude/gemini/google/subq in help) and CLI
   command additions; `scripts/qa_cli.sh` now PASS (goldens + provider drift +
   registry flag documentation all green).
+
+## 2026-12-18 20:45 UTC — Manifest debug from dedicated pages
+- New `src/ui/scenes/manifest_debug_action.hpp`: openManifestDebugForPath builds
+  the shared ManifestDebugInfo for the active tool/relic/feed/workflow file and
+  opens the hub debug overlay (`requestRoute(Main)`); synthetic entry fallback
+  when not in cache.
+- `I` on Tool/Relic/Feed/Workflow detail pages opens this debug view; per-scene
+  help registries updated. Build/install OK; chat-scene pass.

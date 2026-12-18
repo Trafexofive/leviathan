@@ -33,6 +33,7 @@
 #include "src/tools/registry.hpp"
 #include "src/ui/chat/chat_io.hpp"
 #include "src/ui/chat/chat_view.hpp"
+#include "manifest_debug_action.hpp"
 #include "src/ui/components/chrome.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/components/page_chrome.hpp"
@@ -103,6 +104,10 @@ class ToolScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
+            event.ch == 'I') {
+            if (openManifestDebugForPath(model_.get(), model_->activeToolManifestPath, "tool")) return true;
+        }
 
         if (model_->cmdPalette.open && !model_->cmdPalette.closing) {
             std::string action;

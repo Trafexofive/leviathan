@@ -12,6 +12,7 @@
 #include "src/manifest/mini_yaml.hpp"
 #include "src/feeds/feed_engine.hpp"
 #include "src/ui/chat/chat_view.hpp"
+#include "manifest_debug_action.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/components/page_chrome.hpp"
 #include "src/ui/model/ui_prefs.hpp"
@@ -41,6 +42,10 @@ class FeedScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
+            event.ch == 'I') {
+            if (openManifestDebugForPath(model_.get(), model_->activeFeedManifestPath, "feed")) return true;
+        }
         if (model_->cmdPalette.open && !model_->cmdPalette.closing) {
             std::string action;
             if (components::handleCmdPaletteKey(model_->cmdPalette, event, &action)) {

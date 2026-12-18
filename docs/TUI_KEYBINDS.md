@@ -241,3 +241,7 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
 ### Block operator: ask refs
 - `A` stages selected block(s) as stable block/action/ctx:// references into
   `/ask` (like `Y` yank refs; `a` stages block text).
+
+### Dedicated manifest pages (Tool / Relic / Feed / Workflow)
+- `I` on a detail page opens the shared manifest debug overlay for that file
+  (identity, validation, module inventory, ownership, local VCS); Esc closes.

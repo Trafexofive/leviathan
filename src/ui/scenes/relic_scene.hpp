@@ -14,6 +14,7 @@
 #include "base_scene.hpp"
 #include "src/manifest/mini_yaml.hpp"
 #include "src/ui/chat/chat_view.hpp"
+#include "manifest_debug_action.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/components/page_chrome.hpp"
 #include "src/ui/model/ui_prefs.hpp"
@@ -44,6 +45,10 @@ class RelicScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
+            event.ch == 'I') {
+            if (openManifestDebugForPath(model_.get(), model_->activeRelicManifestPath, "relic")) return true;
+        }
         if (model_->cmdPalette.open && !model_->cmdPalette.closing) {
             std::string action;
             if (components::handleCmdPaletteKey(model_->cmdPalette, event, &action)) {

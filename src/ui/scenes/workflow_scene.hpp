@@ -6,6 +6,7 @@
 #include <string>
 
 #include "base_scene.hpp"
+#include "manifest_debug_action.hpp"
 #include "src/manifest/agent_catalog.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/components/page_chrome.hpp"
@@ -56,6 +57,10 @@ class WorkflowScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
+            event.ch == 'I') {
+            if (openManifestDebugForPath(model_.get(), model_->activeWorkflowManifestPath, "workflow")) return true;
+        }
         auto& dash = model_->dashboard;
 
         if (model_->cmdPalette.open && !model_->cmdPalette.closing) {
