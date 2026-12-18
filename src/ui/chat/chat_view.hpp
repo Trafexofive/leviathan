@@ -70,8 +70,10 @@ struct ChatSurfaceModel {
     std::string hint;
     std::string agentName;  // real agent display name for the assistant label (replaces LEVIATHAN)
     std::string scopeName;  // drilled-in subagent name (empty at root) for header/status scope indicator
-    // 0 stream · 1 compact — Ctrl-O cycle
+    // 0 stream · 1 compact · 2 alt inspector · 3 agent debug — Ctrl-O cycle
     int bodyMode = 0;
+    // Agent debug page lines (built from live Agent/ShellModel by AgentScene).
+    std::vector<std::string> agentDebugLines;
     int markdownBackend = 0;  // 0 legacy · 1 md4c · 2 plain
     // Field underlay (Settings · CHAT field_bg + LOOK field controls).
     bool fieldEnabled = true;
@@ -1274,6 +1276,7 @@ inline inkcell::CommandRegistry chatKeysHelpRegistry() {
     add("chat.tab", "Tab", "Complete", "slash / arg completion to LCP (no cycle)");
     add("chat.history", "↑/↓", "History / rows", "prompt history or completion row");
     add("chat.pages", "Ctrl-J/K", "Menu / Page", "traverse completion rows or cycle pages");
+    add("chat.bodyview", "Ctrl-O", "Body View", "cycle stream / compact / alt inspector / agent debug page");
     add("chat.palette", "Ctrl-P", "Palette", "command palette");
     add("chat.stop", "Ctrl-C/X", "Stop", "stop the running turn");
     add("chat.view", "Ctrl-O", "View", "cycle stream / compact / alt view");
@@ -1471,6 +1474,54 @@ inline inkcell::Rect chatContentFrame(inkcell::Rect page) {
                          std::max(1, page.h - 2 * py)};
 }
 
+inline void drawAgentDebugView(inkcell::Surface& surface, inkcell::Rect body,
+                               const ChatSurfaceModel& m) {
+    if (body.w <= 0 || body.h <= 0) return;
+    surface.fill(body, " ", theme::panel_bg());
+    const int x = body.x + 1;
+    const int inner = std::max(8, body.w - 2);
+    int y = body.y;
+    // Header row
+    surface.fill({body.x, y, body.w, 1}, " ", theme::panel_3());
+    std::string title = "AGENT DEBUG";
+    if (!m.agentName.empty()) title += " · " + m.agentName;
+    if (!m.scopeName.empty()) title += " / " + m.scopeName;
+    surface.text({x, y++}, inkcell::text::truncate(title, inner), theme::cyan());
+    if (y >= body.bottom()) return;
+    std::vector<std::string> wrapped;
+    for (const auto& line : m.agentDebugLines) {
+        if (line.rfind("§", 0) == 0) {
+            if (!wrapped.empty()) wrapped.push_back("");
+            wrapped.push_back(line);
+            continue;
+        }
+        auto w = inkcell::text::wrap_words(line, inner);
+        if (w.empty()) wrapped.push_back(line.empty() ? "" : inkcell::text::truncate(line, inner));
+        else
+            for (const auto& l : w) wrapped.push_back(l);
+    }
+    if (wrapped.empty()) wrapped.push_back("(no agent loaded)");
+    const int avail = std::max(0, body.bottom() - y - 1);
+    for (int i = 0; i < static_cast<int>(wrapped.size()) && i < avail; ++i) {
+        const std::string& line = wrapped[static_cast<size_t>(i)];
+        if (line.rfind("§", 0) == 0) {
+            std::string h = line.substr(std::string("§ ").size());
+            surface.text({x, y++}, inkcell::text::truncate(h, inner), theme::cyan());
+        } else if (line.empty()) {
+            ++y;
+        } else {
+            surface.text({x, y++}, line, theme::text());
+        }
+    }
+    if (static_cast<int>(wrapped.size()) > avail && body.bottom() - 1 >= body.y)
+        surface.text({x, body.bottom() - 1},
+                     inkcell::text::truncate("… " +
+                                                  std::to_string(static_cast<int>(wrapped.size()) - avail) +
+                                                  " more lines · Ctrl-O cycles views",
+                                              inner),
+                     theme::dim());
+}
+
 inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, const ChatSurfaceModel& m,
                             const ChatFooterModel* footer = nullptr) {
     if (m.fieldEnabled)
@@ -1501,8 +1552,11 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
     const int statusY = promptY - legacyStatusH;
     const int bodyBottom = (footer && footerH > 0) ? promptY : std::min(menuY, statusY);
     inkcell::Rect body{frame.x, frame.y, frame.w, std::max(1, bodyBottom - frame.y)};
-    // Alt view (bodyMode 2): transcript left, selected-block inspector right.
-    if (m.bodyMode == 2) {
+    // Agent debug page (bodyMode 3): cycleable manifest debug view inside chat.
+    if (m.bodyMode == 3) {
+        drawAgentDebugView(surface, body, m);
+    } else if (m.bodyMode == 2) {
+        // Alt view (bodyMode 2): transcript left, selected-block inspector right.
         const int leftW = std::max(24, body.w * 55 / 100);
         inkcell::Rect left{body.x, body.y, leftW, body.h};
         drawTranscript(surface, left, m);

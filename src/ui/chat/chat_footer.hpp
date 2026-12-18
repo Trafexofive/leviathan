@@ -462,6 +462,8 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
                 tags.push_back({s, st});
             };
             if (f.bodyMode == 1) addTag("view compact", amberSoft);
+            else if (f.bodyMode == 2) addTag("view alt", amberSoft);
+            else if (f.bodyMode == 3) addTag("view agent debug", amberSoft);
             if (f.compactedRecently && !f.lastEconomyCode.empty()) {
                 std::string lbl = f.lastEconomyCode == "TRIM"   ? "trimmed"
                                  : f.lastEconomyCode == "TAIL"  ? "tailed"

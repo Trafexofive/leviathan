@@ -399,15 +399,17 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
         });
     // Options are index-aligned with the stored encoding (0/1/2) — bindable.
     p.add_enum("CHAT", "chat.body_view", "Body View",
-               {"Stream", "Compact", "Alt"},
+               {"Stream", "Compact", "Alt", "Agent Debug"},
                m.chatBodyMode == 1 ? std::string("Compact")
                : m.chatBodyMode == 2 ? std::string("Alt")
+               : m.chatBodyMode == 3 ? std::string("Agent Debug")
                                     : std::string("Stream"))
         .bind(&m.chatBodyMode)
         .desc("Stream / Compact / Alt body inspector layout (Ctrl-O cycles)")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             m.chatBodyMode = v.as_string() == "Compact" ? 1
-                             : v.as_string() == "Alt" ? 2 : 0;
+                             : v.as_string() == "Alt" ? 2
+                             : v.as_string() == "Agent Debug" ? 3 : 0;
             save(v);
         });
     p.add_enum("CHAT", "chat.footer_pane", "Footer Pane",

@@ -1195,3 +1195,14 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   Second fix: `field_raster.hpp` now emits real `" "` cells with averaged field color bg;
   inkcell Surface blends space/glyph overlays against flat-field space cells too. Rebuilt
   installed binary; isolated tmux capture: **0 occurrences of ▀** (clean spaces/copy).
+
+## 2026-12-18 06:10 UTC — Agent debug page v1 + manifest views overhaul plan
+- Added `docs/MANIFEST_VIEWS_OVERHAUL.md`: shared ManifestDebugModel architecture,
+  Agents-first debug view spec + next slices, slop diagnosis/target for
+  Workflows/Tools/Relics/Feeds, slice plan A0/A1/W1/T1/R1/F1/C1, verification.
+- Implemented A0: chat Ctrl-O now cycles 4 body views: stream → compact → alt
+  inspector → **agent debug**. Agent debug page (built from live Agent/config/
+  contextStatus/toolNames/subAgentNames/manifestPages) shows identity,
+  runtime/autonomy, provider failover ring, context/economy, tools/imports,
+  manifest/prompts/sandbox, cycle pages; footer tags; settings enum and help
+  updated. Chat-scene test verifies 4-cycle + renders AGENT DEBUG (all pass).

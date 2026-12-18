@@ -199,14 +199,13 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       optional); verify live TUI.
 
 - [ ] **Manifest debug views + page overhaul plan** (operator 2026-12-18 05:40):
-      add full-fledged manifest debug views inside the agent/chat dedicated
-      view as cycleable pages (same future convention for all manifests).
-      Start with **Agents**: extra wrapper on top exposing all tools, decision
-      model usage/decisions, manifest/prompt/skills/imports, subagents, state,
-      version/VCS, hot reload, live introspection. Then write/execute the
-      overhaul plan for the other manifest pages (Workflows/Tools/Relics/Feeds)
-      — current pages are UI slop; shared chrome, accurate per-view help,
-      modular/configurable, graphite dark, fluid animations.
+      plan written `docs/MANIFEST_VIEWS_OVERHAUL.md`. **A0 done**: Agent debug
+      page v1 inside chat Ctrl-O cycle (stream→compact→alt→agent debug) showing
+      identity/runtime/failover ring/context/tools/subagents/manifest/prompts/
+      sandbox/pages; footer tags+help+settings enum updated. REMAIN: A1 shared
+      ManifestDebugModel + scrolling/filter; decision-model usage trace, VCS/
+      validation panel, actions; then W1 Workflows / T1 Tools / R1 Relics /
+      F1 Feeds page rewrites + C1 shared chrome/help rewrite per plan.
 - [ ] **Provider failover ring audit** (operator 2026-12-18 05:40): required
       flow primary fail/timeout/rate-limit → alt → primary revisit → alt second
       (sticky) → fallback; both fail → fallback; autonomous never stops/ready on

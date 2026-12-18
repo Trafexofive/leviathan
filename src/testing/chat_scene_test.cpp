@@ -306,6 +306,31 @@ void test_chat_scroll_keys() {
 }
 }  // namespace
 
+void test_agent_debug_cycle() {
+    InkcellAppConfig cfg;
+    AgentBridge bridge;
+    auto model = std::make_shared<ShellModel>();
+    scenes::AgentScene scene(cfg, bridge, model);
+    scene.on_enter();
+    model->chatBodyMode = 0;
+    const int expect[] = {1, 2, 3, 0};
+    for (int e : expect) {
+        inkcell::KeyEvent ev;
+        ev.code = inkcell::KeyCode::Character;
+        ev.ch = 'o';
+        ev.modifiers = inkcell::ModCtrl;
+        scene.on_key(ev);
+        check(model->chatBodyMode == e,
+              "Ctrl-O cycles body view to mode " + std::to_string(e));
+    }
+    model->chatBodyMode = 3;
+    inkcell::Surface s({120, 34});
+    scene.draw(s);
+    const std::string txt = surfaceText(s);
+    check(txt.find("AGENT DEBUG") != std::string::npos,
+          "agent debug page renders header");
+}
+
 int main() {
     std::cout << "Chat/dashboard scene integration tests\n";
     test_dashboard_scene();
@@ -315,6 +340,7 @@ int main() {
     test_ctrl_c_state();
     test_esc_never_routes_main_or_quit();
     test_chat_scroll_keys();
+    test_agent_debug_cycle();
     std::cout << "\n" << (failures == 0 ? "all passed" : "failures: " + std::to_string(failures)) << "\n";
     return failures == 0 ? 0 : 1;
 }

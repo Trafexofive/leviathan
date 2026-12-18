@@ -783,11 +783,11 @@ class AgentScene final : public BaseScene {
                         model_->truncateBodies ? "bodies · truncated"
                                                : "bodies · full");
                 } else {
-                    model_->chatBodyMode = (model_->chatBodyMode + 1) % 3;
-                    static const char* kNames[] = {"stream", "compact", "alt"};
+                    model_->chatBodyMode = (model_->chatBodyMode + 1) % 4;
+                    static const char* kNames[] = {"stream", "compact", "alt", "agent debug"};
                     model_->dashboard.flashNotice(
                         std::string("view · ") +
-                        kNames[model_->chatBodyMode % 3] + "  (ctrl-o)");
+                        kNames[model_->chatBodyMode % 4] + "  (ctrl-o)");
                 }
                 persistUiPrefs(*model_);
                 return true;
@@ -1360,6 +1360,92 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         vm.historyFocused = model_->timelineFocus || !model_->composer.focused;
         vm.showThoughts = model_->showThoughts;
         vm.bodyMode = model_->chatBodyMode;
+        vm.agentDebugLines.clear();
+        if (Agent* ag = model_->rootAgent) {
+            const AgentConfig& c = ag->config();
+            Json::Value cs = ag->contextStatus();
+            auto sec = [&](const std::string& s) { vm.agentDebugLines.push_back("§ " + s); };
+            auto line = [&](const std::string& s) { vm.agentDebugLines.push_back(s); };
+            sec("IDENTITY");
+            line("name: " + c.name + " · agent: " + model_->agentName +
+                 (model_->atRoot() ? "" : " (in child scope: " + model_->agentPath.back() + ")"));
+            line("provider/model: " + c.provider + "/" + c.model +
+                 " · require_thought=" + (c.requireThought ? std::string("on") : std::string("off")) +
+                 (c.thinkingLevel.empty() ? "" : " level=" + c.thinkingLevel));
+            line("sampling: temperature=" + std::to_string(c.temperature) +
+                 " max_tokens=" + std::to_string(c.maxTokens) +
+                 " action_timeout=" + std::to_string(c.actionTimeoutSec) + "s");
+            sec("RUNTIME / AUTONOMY");
+            line("mode: " + c.runtimeMode + " · completion_policy: " +
+                 (c.completionPolicy.empty() ? std::string("(derived)") : c.completionPolicy) +
+                 " · state: " + (model_->running ? "running" : "idle"));
+            line("iteration: " + std::to_string(ag->liveIteration() > 0 ? ag->liveIteration()
+                                                                        : ag->lastIteration()) +
+                 "/" + std::to_string(c.iterationCap) +
+                 " · stall_timeout=" + std::to_string(c.streamStallTimeoutSec) + "s" +
+                 " · max_cost_usd=" + (c.maxCostUsd > 0 ? std::to_string(c.maxCostUsd)
+                                                         : std::string("unlimited")));
+            line("session: " + (model_->activeSessionId.empty() ? std::string("(none)")
+                                                               : model_->activeSessionId) +
+                 " · cost=$" + std::to_string(ag->sessionCostUsd()) +
+                 " · tokens=" + std::to_string(ag->sessionTotalTokens()));
+            sec("PROVIDER FAILOVER RING");
+            line("primary: " + c.provider + "/" + c.model + " · retries=" +
+                 std::to_string(c.providerMaxRetries) +
+                 " · ring: primary → alt → primary revisit → sticky alt → fallback");
+            line("alt: " + (c.altTier.provider.empty() ? std::string("(none)")
+                                                       : c.altTier.provider + "/" + c.altTier.model) +
+                 " · fallback: " +
+                 (c.fallbackTier.provider.empty() ? std::string("(none)")
+                                                  : c.fallbackTier.provider + "/" +
+                                                        c.fallbackTier.model));
+            sec("CONTEXT / ECONOMY");
+            line("window: " + cs.get("context_window", 0).toStyledString() +
+                 " · prompt~" + cs.get("prompt_tokens_est", 0).toStyledString() +
+                 " · used% " + cs.get("used_pct", 0).toStyledString());
+            line("history=" + cs.get("history_lines", 0).toStyledString() + "/" +
+                 cs.get("history_cap", 0).toStyledString() +
+                 " · tail_cap=" + cs.get("tail_cap", 0).toStyledString() +
+                 " · pins=" + cs.get("pins", 0).toStyledString() +
+                 " · peeks=" + cs.get("peeks", 0).toStyledString() +
+                 " · protocol_events=" + cs.get("protocol_events", 0).toStyledString());
+            line("trim=" + std::string(cs.get("trim_enabled", false).asBool() ? "on" : "off") +
+                 " · compaction=" + std::string(cs.get("compaction_enabled", false).asBool() ? "on" : "off") +
+                 " profile=" + cs.get("compaction_profile", "").asString() +
+                 " · compact_arm~" + cs.get("compact_arm_tokens", 0).toStyledString());
+            sec("TOOLS / IMPORTS (active manifest)");
+            auto tools = ag->toolNames();
+            std::string toolList;
+            for (const auto& n : tools) {
+                if (!toolList.empty()) toolList += ", ";
+                toolList += n;
+            }
+            line("count=" + std::to_string(tools.size()) + ": " + toolList);
+            auto subs = ag->subAgentNames();
+            std::string subList;
+            for (const auto& n : subs) {
+                if (!subList.empty()) subList += ", ";
+                subList += n;
+            }
+            line("subagents(" + std::to_string(subs.size()) + "): " +
+                 (subList.empty() ? std::string("(none)") : subList));
+            sec("MANIFEST / PROMPTS");
+            line("manifest: " + (c.manifestPath.empty() ? std::string("(none)") : c.manifestPath));
+            line("harness: " + (c.harnessPath.empty() ? std::string("(default)") : c.harnessPath));
+            line("system: " + (c.systemPromptPath.empty() ? std::string("(inline/default)") : c.systemPromptPath));
+            line("persona: " + (c.personaPath.empty() ? std::string("(default)") : c.personaPath));
+            line("sandbox: " + (c.sandboxConfigured ? c.sandboxMode : std::string("off")) +
+                 (c.sandboxImage.empty() ? "" : " image=" + c.sandboxImage));
+            if (!model_->manifestPages.empty()) {
+                std::string pages;
+                for (const auto& pg : model_->manifestPages) {
+                    if (!pages.empty()) pages += " → ";
+                    pages += pg.name.empty() ? pg.kind : pg.name;
+                }
+                line("cycle pages (Ctrl-J/K): " + pages);
+            }
+            line("debug view: Ctrl-O cycles stream → compact → alt → agent debug");
+        }
         vm.markdownBackend = model_->markdownBackend;
         vm.fieldEnabled = model_->chatFieldEnabled && gfx::fieldEnabled();
         vm.fieldVariant = gfx::themeVariantIndex();
