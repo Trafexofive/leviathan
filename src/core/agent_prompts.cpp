@@ -138,20 +138,11 @@ std::string Agent::buildSystemPrompt(const AgentContext &ctx) const {
     ss << "  <action_available>\n";
 
     ss << "    <tools>\n";
-    // Continue turns already saw full schemas on iter 1. Re-dumping full
-    // input_schema + usage_examples every generation is pure burn (~100KB+).
-    // Names + short desc keep the catalog legal without starving history SoT.
-    const bool slimTools = ctx.iteration > 1;
-    if (slimTools) {
-        ss << "        <!-- slim catalog: full schemas were on iteration 1 -->\n";
-        for (const auto &[name, tool] : tools_) {
-            ss << "        <tool name=\"" << xmlAttr(name) << "\"";
-            if (!tool.description().empty() &&
-                tool.description() != "See input_schema for parameters")
-                ss << " desc=\"" << xmlAttr(tool.description()) << "\"";
-            ss << "/>\n";
-        }
-    } else {
+    // Full catalog on EVERY request. Requests are rebuilt from scratch, so
+    // nothing from iteration 1 is "remembered"; the old iter>=2 slim catalog
+    // left the model without schemas and changed the system message every
+    // call, which defeats provider prompt caching (cached is ~10x cheaper).
+    {
         auto schemaIt = env_.find("__TOOL_SCHEMAS__");
         bool hasSchemas = (schemaIt != env_.end() && !schemaIt->second.empty());
         // Dedup by tool name (set) — string find on the schema blob was fragile
@@ -315,9 +306,31 @@ std::string Agent::buildSystemPrompt(const AgentContext &ctx) const {
        << "\" agents=\"" << subAgentNames().size() << "\"/>\n";
 
     ss << "  <cwd>" << std::filesystem::current_path().string() << "</cwd>\n";
-    ss << "</system>\n\n";
+    ss << "</system>\n";
+    return ss.str();
+}
 
-    // ═══ INLINE EXECUTION TRANSCRIPT ═══
+// ═══ EXECUTION TRANSCRIPT → chat messages ═══
+// The transcript is emitted as real alternating messages after the static
+// system message, never inside it. Providers cache per message prefix
+// (measured on SubQ: appending messages hits, editing a message misses), so
+// the transcript must be append-only messages for consecutive iterations to
+// reuse the cache. Agent entries → assistant; User/Parent/System → user.
+// Consecutive same-role entries merge into one message.
+void Agent::appendTranscriptMessages(const AgentContext &ctx,
+                                     ChatMessages &out) const {
+    const size_t first = out.size();
+    auto emit = [&](ChatRole role, const std::string &text) {
+        if (text.empty()) return;
+        if (out.size() > first && out.back().role == role) {
+            std::string &c = out.back().content;
+            if (!c.empty() && c.back() != '\n') c += '\n';
+            c += text;
+        } else {
+            out.push_back(role == ChatRole::ASSISTANT ? ChatMessage::assistant(text)
+                                                      : ChatMessage::user(text));
+        }
+    };
     // Replay what actually happened. Agent/System prefixes are storage detail;
     // the model should see the same inline action → result → response stream.
     //
@@ -345,25 +358,21 @@ std::string Agent::buildSystemPrompt(const AgentContext &ctx) const {
             lastCompactUiPending_ = ctxEconomyUiLine("TAIL", dropped, kept);
         }
 
-        if (!lastCompactNote_.empty()) {
-            ss << "System: " << lastCompactNote_ << "\n\n";
-        }
+        if (!lastCompactNote_.empty())
+            emit(ChatRole::USER, lastCompactNote_);
 
         size_t userTurn = 0;
         for (size_t hi = histStart; hi < promptHist.size(); hi++) {
             const auto &h = promptHist[hi];
             std::string emitted;
+            ChatRole role = ChatRole::USER;
             if (h.rfind("Agent: ", 0) == 0) {
+                role = ChatRole::ASSISTANT;
                 emitted = h.substr(7);
             } else if (h.rfind("System: ", 0) == 0) {
                 emitted = h.substr(8);
             } else if (h.rfind("User: ", 0) == 0) {
                 userTurn++;
-                // On iteration 1 the current request is sent as a real user
-                // message, not replayed inside the system prompt transcript.
-                if (ctx.iteration <= 1 && hi + 1 == history_.size() &&
-                    h.substr(6) == ctx.userInput)
-                    continue;
                 emitted = "<user turn=\"" + std::to_string(userTurn) +
                           "\" source=\"human\"";
                 if (!ctx.sessionId.empty())
@@ -382,34 +391,15 @@ std::string Agent::buildSystemPrompt(const AgentContext &ctx) const {
                     if (!body.empty() && body[0] == ' ')
                         body = body.substr(1);
                 }
-                if (ctx.iteration <= 1 && hi + 1 == history_.size() &&
-                    body == ctx.userInput)
-                    continue;
                 emitted =
                     "<user turn=\"parent\" source=\"parent_agent\" from=\"" +
                     xmlAttr(from) + "\">" + body + "</user>";
             } else {
                 emitted = h;
             }
-            ss << emitted;
-            if (!emitted.empty() && emitted.back() != '\n')
-                ss << '\n';
+            emit(role, emitted);
         }
     }
-
-    return ss.str();
-}
-
-std::string Agent::buildUserPrompt(const AgentContext &ctx) const {
-    // Surface initiator identity in the live user message so the model can
-    // tell a human operator apart from a parent-agent delegate without
-    // relying solely on history replay.
-    if (ctx.source == PromptSource::ParentAgent) {
-        std::string from = ctx.sourceName.empty() ? "parent" : ctx.sourceName;
-        return std::string("[FROM parent agent \"") + from + "\"]\n" +
-               ctx.userInput;
-    }
-    return ctx.userInput;
 }
 
 std::string Agent::buildDynamicContextPrompt() const {
@@ -573,52 +563,30 @@ std::string Agent::sanitize(const std::string &output) {
 // ═══════════════════════════════════════════════════════════════════════
 
 ChatMessages Agent::buildChatPrompt(const AgentContext &ctx) const {
+    // Layout (cache contract):
+    //   [system]    static: protocol, persona, full catalog   → cached
+    //   [user/asst] transcript, append-only                   → cached
+    //   [user]      runtime tail: continue note + dynamic ctx → rebuilt
+    // Anything that changes per call belongs in the tail, never above it.
     ChatMessages msgs;
     msgs.push_back(ChatMessage::system(buildSystemPrompt(ctx)));
-    // First iteration: current user request is a real user message.
-    // Later iterations: system prompt already embeds the action/result
-    // transcript, BUT many providers (opencode-go, some OpenRouter routes)
-    // reject system-only payloads as "chat content is empty" / "No user
-    // query found". Always send a non-empty user message.
-    if (ctx.iteration <= 1) {
-        std::string u = buildUserPrompt(ctx);
-        if (u.find_first_not_of(" \t\n\r") == std::string::npos) {
-            u = "(empty user input — continue from system context)";
-        }
-        msgs.push_back(ChatMessage::user(u));
-    } else {
-        // Carry the newest history tail so the provider sees real user-role
-        // content without a vacuous "continue" one-liner.
-        std::ostringstream cont;
-        cont << "<harness kind=\"runtime\" code=\"continue\" iteration=\""
+    appendTranscriptMessages(ctx, msgs);
+
+    std::ostringstream tail;
+    if (ctx.iteration > 1) {
+        tail << "<harness kind=\"runtime\" code=\"continue\" iteration=\""
              << ctx.iteration << "\">\n"
-             << "Prior actions/results are in the system transcript above.\n"
+             << "Prior actions/results are in the conversation above.\n"
              << "Emit the next <action> batch, or <response final=\"true\">.\n"
-             << "Do not re-emit completed action ids.\n";
-        // Last few history lines (truncated) — proof of work for picky APIs.
-        int n = static_cast<int>(history_.size());
-        int from = std::max(0, n - 6);
-        if (from < n) {
-            cont << "\n--- recent history tail ---\n";
-            for (int i = from; i < n; ++i) {
-                const std::string& h = history_[static_cast<size_t>(i)];
-                if (h.size() > 1200)
-                    cont << h.substr(0, 1200) << "…\n";
-                else
-                    cont << h << "\n";
-            }
-        }
-        cont << "</harness>";
-        msgs.push_back(ChatMessage::user(cont.str()));
+             << "Do not re-emit completed action ids.\n</harness>\n";
     }
-    std::string dynamicTail = buildDynamicContextPrompt();
-    if (!dynamicTail.empty()) {
-        // Dynamic context is intentionally last for prompt-cache friendliness,
-        // but it is runtime/system context, not another user request.
-        msgs.push_back(ChatMessage::system(dynamicTail));
-    }
-    // Final guard: never ship a messages[] with zero non-empty user/assistant
-    // content (opencode-go 400 chat content is empty).
+    tail << buildDynamicContextPrompt();
+    const std::string t = tail.str();
+    if (t.find_first_not_of(" \t\n\r") != std::string::npos)
+        msgs.push_back(ChatMessage::user(t));
+
+    // Never ship messages[] without non-empty user content (opencode-go 400
+    // "chat content is empty"; some OpenRouter routes reject system-only).
     bool hasUserContent = false;
     for (const auto& m : msgs) {
         if (m.role == ChatRole::USER &&

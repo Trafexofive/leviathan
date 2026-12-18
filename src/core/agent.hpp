@@ -176,6 +176,10 @@ class Agent {
     const std::vector<std::string>& history() const { return history_; }
     // Block-operator history editing (undo/redo snapshots, delete/move).
     void replaceHistory(std::vector<std::string> h) { history_ = std::move(h); }
+    // Exact messages[] the provider would receive for ctx (no side effects
+    // beyond what a real iteration does). Used by /prompts-style views and
+    // the cache-contract regression test.
+    ChatMessages previewChatPrompt(const AgentContext& ctx) const { return buildChatPrompt(ctx); }
 
     // Vet-fix: pre-seed history_ with a user prompt so the next saveSession
     // call lands at least one record. submitComposer invokes this so a TUI
@@ -539,7 +543,7 @@ class Agent {
     // Prompt building
     ChatMessages buildChatPrompt(const AgentContext& ctx) const;
     std::string buildSystemPrompt(const AgentContext& ctx) const;
-    std::string buildUserPrompt(const AgentContext& ctx) const;
+    void appendTranscriptMessages(const AgentContext& ctx, ChatMessages& out) const;
     std::string buildDynamicContextPrompt() const;
     // Tool dispatch
     Json::Value dispatchTool(const protocol::ParsedAction& action, bool streamLive = false,

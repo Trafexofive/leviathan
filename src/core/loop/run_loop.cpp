@@ -369,45 +369,21 @@ std::string Agent::runLoop(AgentContext &ctx) {
 
         const bool finAtIterStart = state.finalizationTurn;
         ChatMessages msgs = buildChatPrompt(ctx);
-        // Save full prompt for /prompts toggle
-        lastPrompt_ = msgs.size() > 0 ? msgs[0].content : "";
+        // Full request dump for /prompts, -V and dev_mode iterations.md:
+        // one tagged block per message, in the order the provider sees them.
         {
             std::ostringstream pd;
             for (size_t i = 0; i < msgs.size(); i++) {
                 const char *role = ChatMessage::roleName(msgs[i].role);
-                if (msgs[i].role == ChatRole::SYSTEM) {
-                    if (i == 0) {
-                        pd << msgs[i].content;
-                        if (!msgs[i].content.empty() &&
-                            msgs[i].content.back() != '\n')
-                            pd << '\n';
-                    } else {
-                        pd << "<dynamic_context role=\"system\">\n"
-                           << msgs[i].content;
-                        if (!msgs[i].content.empty() &&
-                            msgs[i].content.back() != '\n')
-                            pd << '\n';
-                        pd << "</dynamic_context>\n";
-                    }
-                } else if (msgs[i].role == ChatRole::USER) {
-                    pd << "<user current=\"true\" iteration=\"" << ctx.iteration
-                       << "\"";
-                    if (!ctx.sessionId.empty())
-                        pd << " session=\"" << xmlAttr(ctx.sessionId) << "\"";
-                    pd << ">\n" << msgs[i].content;
-                    if (!msgs[i].content.empty() &&
-                        msgs[i].content.back() != '\n')
-                        pd << '\n';
-                    pd << "</user>\n";
-                } else {
-                    pd << "<message role=\"" << role << "\">\n"
-                       << msgs[i].content;
-                    if (!msgs[i].content.empty() &&
-                        msgs[i].content.back() != '\n')
-                        pd << '\n';
-                    pd << "</message>\n";
-                }
+                pd << "<message index=\"" << i << "\" role=\"" << role << "\"";
+                if (i + 1 == msgs.size())
+                    pd << " current=\"true\" iteration=\"" << ctx.iteration << "\"";
+                pd << ">\n" << msgs[i].content;
+                if (!msgs[i].content.empty() && msgs[i].content.back() != '\n')
+                    pd << '\n';
+                pd << "</message>\n";
             }
+            lastPrompt_ = pd.str();
             iterationPrompts_.push_back(pd.str());
         }
 

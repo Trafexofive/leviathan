@@ -22,7 +22,14 @@ void Agent::tickContextCycles() {
 
 std::string Agent::renderSystemPrompt() const {
     AgentContext ctx;
+    // Flattened view of what the model receives: static system + transcript.
     std::string prompt = buildSystemPrompt(ctx);
+    ChatMessages transcript;
+    appendTranscriptMessages(ctx, transcript);
+    for (const auto &m : transcript) {
+        if (!prompt.empty() && prompt.back() != '\n') prompt += '\n';
+        prompt += m.content;
+    }
     std::string dynamicTail = buildDynamicContextPrompt();
     if (!dynamicTail.empty()) {
         if (!prompt.empty() && prompt.back() != '\n')

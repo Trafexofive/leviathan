@@ -284,6 +284,59 @@ void test_missing_file() {
     PASS();
 }
 
+// Cache contract: providers cache per message prefix (SubQ measured: editing a
+// message misses, appending messages hits). Every message of iteration N
+// except the runtime tail must reappear byte-identical, in order, at the
+// start of iteration N+1, and the system message must not depend on the
+// iteration. Regression for the iter>=2 slim catalog + transcript-in-system
+// layout that made every continue call a full cache miss.
+void test_chat_prompt_cache_prefix_stable() {
+    TEST("chat prompt: system static, transcript prefix carries over, prompt once");
+    auto agent = makeAgent();
+    std::vector<std::string> h = {"User: do the thing"};
+    agent->replaceHistory(h);
+    AgentContext c1;
+    c1.iteration = 1;
+    c1.userInput = "do the thing";
+    ChatMessages m1 = agent->previewChatPrompt(c1);
+
+    h.push_back("Agent: <action type=\"tool\" name=\"exec\" id=\"a1\">{}</action>");
+    h.push_back("System: <result id=\"a1\" ok=\"true\">one</result>");
+    agent->replaceHistory(h);
+    AgentContext c2 = c1;
+    c2.iteration = 2;
+    ChatMessages m2 = agent->previewChatPrompt(c2);
+
+    h.push_back("Agent: <action type=\"tool\" name=\"exec\" id=\"a2\">{}</action>");
+    h.push_back("System: <result id=\"a2\" ok=\"true\">two</result>");
+    agent->replaceHistory(h);
+    AgentContext c3 = c1;
+    c3.iteration = 3;
+    ChatMessages m3 = agent->previewChatPrompt(c3);
+
+    auto prefixOk = [](const ChatMessages& a, const ChatMessages& b, size_t keep) {
+        if (keep > b.size()) return false;
+        for (size_t i = 0; i < keep; ++i)
+            if (a[i].role != b[i].role || a[i].content != b[i].content) return false;
+        return true;
+    };
+    CHECK(m1[0].role == ChatRole::SYSTEM, "system message first");
+    CHECK(m1[0].content == m2[0].content && m2[0].content == m3[0].content, "system identical across iterations");
+    CHECK(m1[0].content.find("slim catalog") == std::string::npos, "no slim catalog");
+    // m1 = [system, user(turn)] (+ optional tail); m2 adds assistant + results.
+    CHECK(prefixOk(m1, m2, 2), "iter1 messages carry into iter2");
+    // m2's tail is its last message; everything before it must carry over.
+    CHECK(prefixOk(m2, m3, m2.size() - 1), "iter2 non-tail messages carry into iter3");
+    // User text appears exactly once per request.
+    size_t hits = 0;
+    for (const auto& m : m3)
+        for (size_t p = m.content.find("do the thing"); p != std::string::npos;
+             p = m.content.find("do the thing", p + 1))
+            ++hits;
+    CHECK(hits == 1, "user text appears once per request");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -310,6 +363,7 @@ int main() {
     test_pinned_appears_in_system_prompt();
     test_peek_disappears_after_eviction();
     test_missing_file();
+    test_chat_prompt_cache_prefix_stable();
 
     fs::remove_all(g_tmpDir);
 
