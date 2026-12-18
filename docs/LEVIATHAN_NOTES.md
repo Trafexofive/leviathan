@@ -1667,3 +1667,9 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   contextmax-eval manifest did not import it. Added exec_output/exec_kill/
   exec_sessions to evals/contextmax-agent/agent.yml imports so background builds
   can be polled/controlled in eval runs.
+
+## 2026-12-18 22:00 UTC — Parser self-closing whitespace + hint
+- Bench friction: attribute-only action reported unterminated. Parser now
+  detects self-closing `/>` even with trailing whitespace before `>`
+  (`<action ... / >`) and attributes the opening tag correctly; unterminated
+  hint now says use `<action .../>` for attribute-only. Parser 32/32; installed.

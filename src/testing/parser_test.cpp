@@ -907,6 +907,18 @@ void test_self_closing_action_attrs() {
     PASS();
 }
 
+void test_self_closing_action_trailing_ws() {
+    TEST("self-closing action tolerates whitespace before > ( / > )");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<action type=\"tool\" name=\"tree\" id=\"a2\" path=\".\" / >", true);
+    CHECK(h.actions.size() == 1, "whitespace self-close executed");
+    CHECK(h.actions[0].name == "tree" && h.actions[0].params["path"].asString() == ".",
+          "attrs parsed despite whitespace before >");
+    PASS();
+}
+
 void test_missing_action_name_is_lenient() {
     TEST("missing name/id auto-filled instead of protocol_error");
     TestHarness h;
@@ -965,6 +977,7 @@ int main() {
     test_flush_truncated_response_and_action();
     test_xml_parameter_tags();
     test_self_closing_action_attrs();
+    test_self_closing_action_trailing_ws();
     test_missing_action_name_is_lenient();
 
     std::cout << "\n──────────────────────────────────────────\n";

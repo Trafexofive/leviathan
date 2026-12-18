@@ -87,7 +87,7 @@ void Parser::flush() {
         while (tail.size() > 1 && tail.back() == ' ') tail.pop_back();
         if (tail.size() > 180) tail = tail.substr(0, 177) + "…";
         std::string msg = "unterminated <action> id=\"" + id +
-                          "\" at end of stream — close </action> (or reduce body); tail: " + tail;
+                          "\" at end of stream — close </action>, use <action .../> for attribute-only, or reduce body; tail: " + tail;
         Json::Value err;
         err["success"] = false;
         err["protocol_error"] = true;
@@ -303,8 +303,16 @@ void Parser::processBuffer() {
             continue;
         }
 
-        // Check for self-closing tag (/>)
-        bool selfClosing = (gt > readPos_ && buffer_[gt - 1] == '/');
+        // Check for self-closing tag (/>), tolerating trailing whitespace
+        // before `>` (`<action ... />` / `<action ... / >`) that models emit.
+        size_t selfSlash = std::string::npos;
+        for (size_t k = gt; k > readPos_ + 1; --k) {
+            char c = buffer_[k - 1];
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue;
+            if (c == '/') selfSlash = k - 1;
+            break;
+        }
+        bool selfClosing = (selfSlash != std::string::npos && selfSlash > readPos_);
 
         std::string openingTag, content;
         size_t contentStart;
@@ -312,7 +320,7 @@ void Parser::processBuffer() {
 
         if (selfClosing) {
             // <tag ... /> — no content, tag ends at />
-            openingTag = buffer_.substr(readPos_ + 1, gt - readPos_ - 2);  // between < and />
+            openingTag = buffer_.substr(readPos_ + 1, selfSlash - (readPos_ + 1));  // between < and /
             contentStart = gt + 1;
             content = "";
         } else if (tagName == "response") {
