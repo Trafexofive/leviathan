@@ -257,3 +257,10 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       zones, linked INPUT+OUTPUT, telemetry, narrow layout. Remaining nice-to-have:
       inspector scroll for huge bodies + mouse, per-kind filter/search (tracked in
       CHAT_PAGE_POLISH C3/C5). Original ask preserved above.
+
+## Bench note (2026-12-18)
+- [x] cmus-reinvent bench executed end-to-end: 149 turns / ~22m42s,
+  `tmp/cmus-inkcell` built warning-free, 8 views, real mpv playback, persistence,
+  snapshot sha256 `526d556e…` deterministic, selftest 16/16; evidence
+  `demo/BENCH_CMUS.md` + `demo/BENCH_CMUS_NOTES.md`, session
+  `leviathan-1797605546947`.

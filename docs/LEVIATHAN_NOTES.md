@@ -1638,3 +1638,15 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   Combined with detail Backspace → kind list, the ring supports
   Chat → kind list → detail → Backspace → kind list → Backspace → Chat.
   Build/install OK; chat-scene pass.
+
+
+## 2026-12-18 21:20 UTC — cmus-reinvent bench completed (149 turns)
+- Background run (session leviathan-1797605546947, 149 turns, ~22m42s)
+  completed exit 0. Product at tmp/cmus-inkcell: ~1,775 LOC C++17, warning-free
+  build, 8 views, mpv IPC backend + fake backend, persistence round-trip,
+  deterministic snapshot sha256 526d556e…, selftest 16/16 PASS.
+- Found/fixed during maintainer pass: extension-less import crash (blocker),
+  quit-state loss via engine-intercepted app.quit, mpv IPC blocking read in draw
+  path. Notes copied to demo/BENCH_CMUS_NOTES.md, report demo/BENCH_CMUS.md;
+  TODO updated. Eval4 audit subagent timed out; bench itself surfaced harness
+  observations in notes.
