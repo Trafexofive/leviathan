@@ -24,6 +24,7 @@
 #include "src/ui/chat/composer_extras.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/model/ui_prefs.hpp"
+#include "src/ui/model/git_graph_model.hpp"
 #include "src/ui/model/settings_page_model.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 
@@ -2167,6 +2168,16 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->markProjFull();
             model_->rebuildViews();
             persistUiPrefs(*model_);
+            return;
+        }
+        if (id == "chat.git") {
+            auto info = model::buildGitGraph();
+            model_->gitGraphOpen = true;
+            model_->gitGraphScroll = 0;
+            model_->gitGraphMaxScroll = 0;
+            model_->gitGraphFlash.clear();
+            model_->gitGraphLines = std::move(info.lines);
+            model_->requestRoute(PendingRoute::Main);
             return;
         }
         if (id == "chat.clear") {

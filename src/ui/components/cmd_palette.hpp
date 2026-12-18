@@ -398,6 +398,7 @@ inline std::vector<CmdItem> chatCommands() {
         {"chat.stop", "Stop agent loop", "kill switch", "CHAT", "^X"},
         {"chat.replay", "Replay first prompt", "wipe + re-run first YOU", "CHAT", "/replay"},
         {"chat.collapse", "Collapse block", "toggle selected body", "CHAT", "z"},
+        {"chat.git", "Git Graph", "repo status · branches · commit graph", "NAV", "^G"},
         {"chat.bang", "Shell from composer", "!cmd run · !!cmd insert", "PROMPT", ""},
         {"chat.at", "Path complete", "@path + Tab", "PROMPT", "@"},
         {"act.theme", "Toggle theme", "graphite ↔ neon", "ACTION", "T"},
