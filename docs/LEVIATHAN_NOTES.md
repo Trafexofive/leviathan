@@ -1021,3 +1021,13 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   (url→web_fetch, pattern→grep, path→list/fs_read or fs_write if content,
   command/cmd/argv→exec, content→fs_write) when inferred tool is imported.
 - Parser tests 31/31, install OK.
+
+## 2026-12-18 03:20 UTC — competition docs + sandbox audit TODO
+- Competition package refreshed: README features/numbers (943 files, ~1.57M
+  est tokens, manifests-lab opt-in wording, progressive streaming/action final/
+  new tools), DEMOS evidence snapshot, SUBMISSION_CHECKLIST/COMPETITION statuses,
+  offline evals verified (contextmax_efficiency, snap_smoke, context_smoke PASS;
+  fixed context_smoke retry waitM check); release test matrix all green
+  (all-tests, catalog 18/18, delegate 7/7, workflows 6/6, feeds 78/78,
+  protocol-event-diff 13/13, session-roundtrip/ui-timeline/gen-cut/sandbox).
+- TODO added: sandboxing audit across all modes + design full VM mode.

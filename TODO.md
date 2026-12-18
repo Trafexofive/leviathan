@@ -161,3 +161,15 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       row identity, throttle/projection budget, follow-live vs reader-scroll,
       and parity in session/replay/export. Provider streaming must surface
       partial arg deltas through parser → bridge → UI, not just final action.
+
+- [ ] **Sandboxing audit + all modes review incl. full VM mode** (operator
+      2026-12-18 01:44): do a real audit of current sandboxing state — every
+      mode/type (`process`, `docker`, `chroot`, path binds, env scrubbing,
+      network policy, resource limits, command/argv/metachar checks, sandbox
+      policy validation + live path rewriting), what is actually enforced vs
+      advisory, escape/regression tests, and gaps. Write an audit doc with
+      threat model + findings. Discuss and design a **full VM mode** (e.g.
+      microVM/QEMU/firecracker-class or lightweight virtiofs/9p workspace bind,
+      network policy, snapshot/restore, resource caps, boot latency) and how it
+      fits the sandbox config/manifest + dispatcher; implement only after
+      operator alignment + tests.
