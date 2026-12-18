@@ -1,0 +1,119 @@
+{
+  "task": "Fix manifest debug overlay and hub page selection state",
+  "root": "/home/mlamkadm/repos/active/substrate/projects/leviathan/src/ui",
+  "mode": "live",
+  "model": "subq-snap-1.3",
+  "snap_model": "subq-snap-1.3",
+  "threshold": 0.5,
+  "budget_tokens": 12000,
+  "min_priority": "HIGH",
+  "max_files": null,
+  "excluded_files": 0,
+  "fallback_reason": null,
+  "files": [
+    {
+      "path": "model/manifest_debug_model.hpp",
+      "dir": "model",
+      "bytes": 11386,
+      "tokens_estimate": 2847,
+      "language": "cpp",
+      "probability": 0.9716,
+      "priority": "HIGH",
+      "selected_by": "snap",
+      "reason": "matched task terms: manifest, debug, page \u00b7 co-located tiebreak"
+    },
+    {
+      "path": "scenes/main_scene.hpp",
+      "dir": "scenes",
+      "bytes": 23667,
+      "tokens_estimate": 5917,
+      "language": "cpp",
+      "probability": 0.9034,
+      "priority": "HIGH",
+      "selected_by": "snap",
+      "reason": "matched task terms: manifest, debug, overlay, hub, page, selection, state \u00b7 co-located tiebreak"
+    }
+  ],
+  "selected_set": [
+    "model/manifest_debug_model.hpp",
+    "scenes/main_scene.hpp"
+  ],
+  "pin_set": [
+    "model/manifest_debug_model.hpp",
+    "scenes/main_scene.hpp"
+  ],
+  "ordered": [
+    {
+      "rank": 1,
+      "path": "model/manifest_debug_model.hpp",
+      "priority": "HIGH",
+      "probability": 0.9716,
+      "tokens_estimate": 2847,
+      "cumulative_tokens": 2847
+    },
+    {
+      "rank": 2,
+      "path": "scenes/main_scene.hpp",
+      "priority": "HIGH",
+      "probability": 0.9034,
+      "tokens_estimate": 5917,
+      "cumulative_tokens": 8764
+    }
+  ],
+  "selection": [
+    {
+      "rank": 1,
+      "path": "model/manifest_debug_model.hpp",
+      "priority": "HIGH",
+      "probability": 0.9716,
+      "tokens_estimate": 2847,
+      "cumulative_tokens": 2847
+    },
+    {
+      "rank": 2,
+      "path": "scenes/main_scene.hpp",
+      "priority": "HIGH",
+      "probability": 0.9034,
+      "tokens_estimate": 5917,
+      "cumulative_tokens": 8764
+    }
+  ],
+  "root_dirs": [
+    "model",
+    "scenes"
+  ],
+  "budget_dropped": [
+    {
+      "path": "scenes/hub_draw.hpp",
+      "tokens_estimate": 36030,
+      "priority": "HIGH",
+      "reason": "would exceed token budget"
+    },
+    {
+      "path": "model/inkcell_app_model.hpp",
+      "tokens_estimate": 11956,
+      "priority": "HIGH",
+      "reason": "would exceed token budget"
+    }
+  ],
+  "totals": {
+    "candidates_evaluated": 24,
+    "files_scanned": 96,
+    "selected_files": 2,
+    "bytes": 35053,
+    "tokens_estimate": 8764,
+    "budget_tokens": 12000,
+    "fits_budget": true,
+    "snap_answers_used": 24
+  },
+  "scan": {
+    "source": "walk",
+    "total_candidates": 96,
+    "excluded_dir": 0,
+    "skipped_binary": 0,
+    "skipped_large": 0,
+    "skipped_missing": 0,
+    "truncated": false
+  },
+  "pin_tree": "CONTEXT MAP \u2014 Fix manifest debug overlay and hub page selection state\nroot: /home/mlamkadm/repos/active/substrate/projects/leviathan/src/ui | mode: live | model: subq-snap-1.3\nselected 2 / 24 evaluated (96 scanned) | ~8,764 tokens | 35,053 bytes | budget: 12,000 tokens\n\n|-- model/\n|   `-- manifest_debug_model.hpp  [HIGH p=0.97] ~2,847 tok \u00b7 11.1KB \u2014 matched task terms: manifest, debug, page \u00b7 co-located tiebreak\n`-- scenes/\n    `-- main_scene.hpp  [HIGH p=0.90] ~5,917 tok \u00b7 23.1KB \u2014 matched task terms: manifest, debug, overlay, hub, page, selection, state \u00b7 co-located tiebreak\n\nSelection order (budget: 12,000 tokens):\n   1. [HIGH  ] model/manifest_debug_model.hpp (~2,847 tok, cumulative ~2,847)\n   2. [HIGH  ] scenes/main_scene.hpp (~5,917 tok, cumulative ~8,764)\nRoot dirs: model, scenes\nDropped for budget (2): scenes/hub_draw.hpp, model/inkcell_app_model.hpp\nTotal selection estimate: ~8,764 tokens (35,053 bytes, 2 files)"
+}

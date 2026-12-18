@@ -12,7 +12,8 @@
   - Uncompacted session audit: `session_bundle` + `context_analyze` (mode both) on saved session `substrate-1797539193025` — Snap quality 2.25/4 + 64k-token Savant 4M audit producing ranked root causes; full record in `docs/SESSION_1797539193025_ANALYSIS.md`.
 - **Demo 2 live evidence captured:** `evals/contextmax-agent` (trim/compaction disabled) executed a 6-tool-action task on a fixture tree; same session forensic follow-up recovered exact error line, retry strategy, pressure limit, config values, ordered tool actions, and report first line — 5/5 PASS; artifacts `demo/DEMO2_UNCOMPACTED.md/.json`; also fixed headless `--ephemeral` named session persistence (10 turns saved).
 - **Demo 3 live evidence captured:** synthetic 26-doc corpus with 12 planted contradiction pairs + 3 singleton claims sent in ONE `subq-savant-1.4` request; result 12/12 pairs found, 1.0 recall/precision, 3/3 planted singletons, 50.8s; artifacts `demo/DEMO3_CONTRADICTION.md/.json`, reproducible via `evals/demo3/`.
-- **Still pending:** Demo 4 live TUI Snap capture, Demo 1 retrieval baseline, compaction-enabled Demo 2 baseline; 2-min video record/screenshots + X post/form are operator-gated.
+- **Demo 4 live Snap decision capture:** `context_discover --live` on `src/ui` with task "Fix manifest debug overlay and hub page selection state" → subq-snap-1.3 selected 2 HIGH files (`manifest_debug_model.hpp` p=0.9716, `main_scene.hpp` p=0.9034, ~8.8k tokens); artifacts `demo/DEMO4_SNAP.md/.json`.
+- **Still pending:** full runtime turn/loop gate transcript (gate hooks not wired), Demo 1 retrieval baseline, compaction-enabled Demo 2 baseline; 2-min video record/screenshots + X post/form are operator-gated.
 
 Each demo is designed around a question class that **retrieval + short context
 cannot answer**, not one it merely answers worse. Every run keeps its raw dump
@@ -156,7 +157,7 @@ context (up to 384K), not just the last message — the gate sees the entire
 action/result trail, which is what makes "is the agent stuck?" a real question
 rather than a substring check.
 
-**Status:** ⬜
+**Status:** 🟡 live Snap decision capture via `context_discover` (`demo/DEMO4_SNAP.md`); runtime turn/loop gate hooks + live TUI transcript pending.
 
 ---
 

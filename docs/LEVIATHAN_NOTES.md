@@ -1572,3 +1572,12 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   read) = 10 turns; forensic follow-up on same session recovered exact error
   line, retry strategy, pressure limit, config values, ordered actions, first
   report line — 5/5 PASS. Artifacts demo/DEMO2_UNCOMPACTED.md/.json; docs/DEMOS updated.
+
+
+## 2026-12-18 18:45 UTC — Demo 4 live Snap decision capture
+- Ran `context_discover --live` against `src/ui` for manifest-debug task:
+  subq-snap-1.3 mode live, no fallback; selected 2 HIGH files with Snap
+  probabilities .9716 (`model/manifest_debug_model.hpp`) and .9034
+  (`scenes/main_scene.hpp`), ~8.8k tokens. Artifacts demo/DEMO4_SNAP.md/.json.
+- Honest boundary documented: this proves the context_discover Snap decision
+  layer; core-loop turn/loop gate hooks are still pending.
