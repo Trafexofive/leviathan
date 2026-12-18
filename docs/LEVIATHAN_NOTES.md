@@ -1581,3 +1581,8 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   (`scenes/main_scene.hpp`), ~8.8k tokens. Artifacts demo/DEMO4_SNAP.md/.json.
 - Honest boundary documented: this proves the context_discover Snap decision
   layer; core-loop turn/loop gate hooks are still pending.
+
+## 2026-12-18 19:00 UTC — Manifest detail inspector parity
+- Selected manifest detail card now shows tags, owned-child count, and an explicit
+  inspect/debug action line (`I debug · validation/module/VCS` + per-kind Enter
+  target), aligning card actions with the debug overlay. Build/install OK.

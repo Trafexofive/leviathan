@@ -2262,6 +2262,33 @@ inline void MainScene::paintManifestDetail(inkcell::Surface& s, inkcell::Rect in
                                       m.relPath.empty() ? m.name : m.relPath);
         }
 
+        // Selected-manifest debug summary + action parity (cheap, from entry
+        // + loaded list; full validation/module/VCS lives under `I`).
+        if (dy < inner.bottom() && !m.tags.empty()) {
+            std::string tags;
+            for (size_t i = 0; i < m.tags.size(); ++i) {
+                if (i) tags += " ";
+                tags += "#" + m.tags[i];
+            }
+            components::fieldLine(s, ix, dy++, iw, "tags", tags);
+        }
+        if (dy < inner.bottom()) {
+            int owned = 0;
+            for (const auto& other : model_->dashboard.manifests)
+                if (other.path != m.path && !m.path.empty() && other.ownerPath == m.path)
+                    ++owned;
+            if (owned > 0)
+                components::fieldLine(s, ix, dy++, iw, "owns",
+                                      std::to_string(owned) + " manifest(s)");
+        }
+        if (dy < inner.bottom()) {
+            std::string action = "I debug · validation/module/VCS";
+            if (m.kind == "tool") action += " · ↵ tool page";
+            else if (m.kind == "relic") action += " · ↵ relic page";
+            else if (m.kind == "feed") action += " · ↵ feed page";
+            else if (m.kind == "workflow") action += " · ↵ workflow page";
+            components::fieldLine(s, ix, dy++, iw, "inspect", action);
+        }
         if (dy < inner.bottom())
             components::fieldLine(s, ix, dy++, iw, "source", nonempty(m.source, "—"));
         if (dy < inner.bottom() && !m.relPath.empty())
