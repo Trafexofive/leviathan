@@ -564,6 +564,32 @@ void test_alt_chat_observatory() {
     check(txt.find("ctx ") != std::string::npos &&
               txt.find("actions 1") != std::string::npos,
           "alt telemetry shows context gauge + action counts");
+    // Inspector scrolling for long output (writeback max + clamp).
+    {
+        std::deque<TimelineRow> rows2 = rows;
+        std::string longOut;
+        for (int i = 0; i < 60; ++i) longOut += "out-line-" + std::to_string(i) + "\n";
+        rows2[2].body = longOut;
+        chat::ChatSurfaceModel lm = m;
+        lm.timelineRows = &rows2;
+        lm.selectedRow = 2;
+        lm.altInspectorScroll = 0;
+        int scrollOut = -1, maxOut = -1;
+        lm.altInspectorScrollWriteback = &scrollOut;
+        lm.altInspectorMaxScrollWriteback = &maxOut;
+        chat::ChatSurfaceModel lm2 = lm;
+        // drawAltChatView is called via drawChatSurface; capture small body height
+        inkcell::Surface sl({120, 24});
+        chat::drawChatSurface(sl, {0, 0, 120, 24}, lm, &foot);
+        check(maxOut > 0 && scrollOut == 0, "alt inspector reports scrollable long output");
+        lm.altInspectorScroll = 9999;
+        inkcell::Surface sl2({120, 24});
+        chat::drawChatSurface(sl2, {0, 0, 120, 24}, lm, &foot);
+        check(scrollOut == maxOut && maxOut > 0,
+              "alt inspector scroll clamps to max via writeback");
+        check(allRowsText(sl2).find("out-line-5") != std::string::npos,
+              "alt inspector scrolled window shows deeper output lines");
+    }
     // Narrow fallback still renders inspector input/output.
     inkcell::Surface sn({60, 24});
     chat::drawChatSurface(sn, {0, 0, 60, 24}, m, &foot);

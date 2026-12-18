@@ -1396,3 +1396,13 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   instead of constant.
 - docs/TUI_KEYBINDS updated with palette customization options + Alt Session
   Observatory behavior. Existing docs updated.
+
+## 2026-12-18 12:35 UTC — Alt inspector scrollable + palette extras
+- Alt view Inspector now builds scrollable content (INPUT/OUTPUT/detail) with
+  PageUp/PageDown when composer unfocused (step 8), clamped max + writeback,
+  header fixed, footer hint shows `PgUp/PgDn scroll [x/max]`; long outputs show
+  deeper lines. ui-view + chat-scene tests pass.
+- Palette added Match Highlight, Case Sensitive, Backdrop (Plasma/Dark/Minimal)
+  settings persisted to ui.json; Settings·PALETTE rows; ui-view tests pass.
+- Server OpenAI chatcmpl id unique; server_security_smoke PASS; docs/TUI_KEYBINDS
+  updated. Build/install done.

@@ -323,6 +323,15 @@ void test_agent_debug_cycle() {
         check(model->chatBodyMode == e,
               "Ctrl-O cycles body view to mode " + std::to_string(e));
     }
+    // Alt view inspector scroll keys (bodyMode 2, composer unfocused)
+    model->chatBodyMode = 2;
+    model->composer.focused = false;
+    model->altInspectorScroll = 0;
+    model->altInspectorMaxScroll = 40;
+    scene.on_key(key(inkcell::KeyCode::PageDown));
+    check(model->altInspectorScroll == 8, "Alt view PageDown scrolls inspector +8");
+    scene.on_key(key(inkcell::KeyCode::PageUp));
+    check(model->altInspectorScroll == 0, "Alt view PageUp scrolls inspector -8");
     model->chatBodyMode = 3;
     inkcell::Surface s({120, 34});
     scene.draw(s);

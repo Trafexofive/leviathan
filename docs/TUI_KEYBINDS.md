@@ -217,6 +217,8 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
   (result / pending / live streaming state), plus prompt/thought/response detail.
 - **SESSION TELEMETRY**: context gauge, state, iterations, cost, stream bytes,
   action/result/pending counts, tool activity bars.
+- Inspector scrolls with `PageUp/PageDown` (composer unfocused); position
+  indicator `[scroll/max]` appears on the hint row when long.
 - Global block operators still work: `Enter` reader, `y`/`Y` yank body/refs,
   `p` pipe, `a` ask, `z` collapse, `F` fork, `v/V` visual pick/range.
 - Narrow panes stack the inspector with compact telemetry.

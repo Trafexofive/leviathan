@@ -78,6 +78,9 @@ struct ChatSurfaceModel {
     int agentDebugScroll = 0;
     int* agentDebugScrollWriteback = nullptr;
     int* agentDebugMaxScrollWriteback = nullptr;
+    int altInspectorScroll = 0;
+    int* altInspectorScrollWriteback = nullptr;
+    int* altInspectorMaxScrollWriteback = nullptr;
     int markdownBackend = 0;  // 0 legacy · 1 md4c · 2 plain
     // Field underlay (Settings · CHAT field_bg + LOOK field controls).
     bool fieldEnabled = true;
@@ -1739,7 +1742,7 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
         }
     }
 
-    // ── Right top: selected block inspector ────────────────────────────
+    // ── Right top: selected block inspector (scrollable) ──────────────
     if (insp.w > 0) {
         panelFrame(insp, "INSPECTOR", theme::cyan());
         const int ix = insp.x + 2;
@@ -1749,51 +1752,12 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
             if (iy >= insp.bottom()) return;
             surface.text({ix, iy++}, inkcell::text::truncate(s, iw), st.with_bg(panelBg.bg));
         };
-        auto rule = [&](const char* label, inkcell::Style accent) {
-            if (iy >= insp.bottom()) return;
-            std::string l = std::string("─ ") + label + " ";
-            int lw = static_cast<int>(inkcell::text::display_width(l));
-            std::string rest;
-            for (int i = 0; i < std::max(0, iw - lw); ++i) rest += "─";
-            surface.text({ix, iy++}, inkcell::text::truncate(
-                                         l + rest, iw),
-                         accent.with_bg(panelBg.bg));
-        };
-        auto bodyLines = [&](const std::string& text, int maxLines, inkcell::Style st) {
-            if (iy >= insp.bottom() || maxLines <= 0) return;
-            int used = 0;
-            for (const auto& raw : wrapWordsLossless(text.empty() ? std::string("(empty)") : text, iw)) {
-                if (iy >= insp.bottom() || used >= maxLines) break;
-                surface.text({ix, iy++}, inkcell::text::truncate(raw, iw),
-                             st.with_bg(panelBg.bg));
-                ++used;
-            }
-        };
-        auto kvStyle = [&](const std::string& raw) -> inkcell::Style {
-            const bool keyish = raw.find(':') != std::string::npos &&
-                                raw.find_first_not_of(" \t") != std::string::npos &&
-                                raw[raw.find_first_not_of(" \t")] != '-' &&
-                                raw[raw.find_first_not_of(" \t")] != '#';
-            return keyish ? theme::cyan().with_bg(panelBg.bg) : theme::text().with_bg(panelBg.bg);
-        };
-        auto bodyStyledLines = [&](const std::string& text, int maxLines, bool keyValue) {
-            if (iy >= insp.bottom() || maxLines <= 0) return;
-            int used = 0;
-            for (const auto& raw : wrapWordsLossless(text.empty() ? std::string("(empty)") : text, iw)) {
-                if (iy >= insp.bottom() || used >= maxLines) break;
-                surface.text({ix, iy++}, inkcell::text::truncate(raw, iw),
-                             keyValue ? kvStyle(raw) : theme::text().with_bg(panelBg.bg));
-                ++used;
-            }
-        };
-
         if (!sel) {
             line("no block selected", theme::italic_dim());
             line("j/k select a block · Enter open reader", theme::dim());
             line("Ctrl-O cycles views", theme::dim());
         } else {
             const auto selKind = kindFromTimeline(sel->kind, sel->ok, sel->actionType, sel->actionName);
-            // Title/badge line
             std::string head = std::string(kindGlyph(sel->kind, sel->ok)) + "  " +
                                timelineKindName(sel->kind);
             if (!sel->actionName.empty()) head += " · " + sel->actionName;
@@ -1803,7 +1767,6 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
             if (sel->partial) head += sel->kind == TimelineKind::Result ? "  ·  live" : "  ·  streaming";
             if (sel->collapsed) head += "  ·  collapsed";
             line(head, blockStyle(selKind, true, true, m.nowMs));
-            // Meta chips line
             {
                 std::string meta;
                 auto addm = [&](const std::string& v) {
@@ -1815,77 +1778,108 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
                 if (!sel->body.empty()) addm(std::to_string(sel->body.size()) + "B");
                 if (!meta.empty()) line(meta, theme::dim());
             }
-            if (!sel->title.empty() && sel->title != sel->body && sel->body.empty()) {
-                bodyLines(sel->title, 2, theme::italic_dim());
-            }
-
-            // Determine what text to show per section.
+            // Build body content lines (scrollable window inside fixed header/hint).
+            struct InspLine { std::string text; inkcell::Style st; };
+            std::vector<InspLine> content;
+            const int kMaxInspLines = 800;
+            auto pushRule = [&](const char* label, inkcell::Style accent) {
+                if (static_cast<int>(content.size()) >= kMaxInspLines) return;
+                std::string l = std::string("─ ") + label + " ";
+                int lw = static_cast<int>(inkcell::text::display_width(l));
+                std::string rest;
+                for (int i = 0; i < std::max(0, iw - lw); ++i) rest += "─";
+                content.push_back({l + rest, accent.with_bg(panelBg.bg)});
+            };
+            auto kvStyle = [&](const std::string& raw) -> inkcell::Style {
+                const bool keyish = raw.find(':') != std::string::npos &&
+                                    raw.find_first_not_of(" \t") != std::string::npos &&
+                                    raw[raw.find_first_not_of(" \t")] != '-' &&
+                                    raw[raw.find_first_not_of(" \t")] != '#';
+                return keyish ? theme::cyan().with_bg(panelBg.bg)
+                              : theme::text().with_bg(panelBg.bg);
+            };
+            auto pushBody = [&](const std::string& text, bool keyValue,
+                                inkcell::Style fallbackSt) {
+                const std::string src =
+                    text.empty() ? std::string("(empty)") : text.substr(0, 32768);
+                for (const auto& raw : wrapWordsLossless(src, iw)) {
+                    if (static_cast<int>(content.size()) >= kMaxInspLines) {
+                        content.push_back({"… truncated (Enter reader for full block)",
+                                           theme::dim().with_bg(panelBg.bg)});
+                        return;
+                    }
+                    content.push_back({inkcell::text::truncate(raw, iw),
+                                       keyValue ? kvStyle(raw) : fallbackSt});
+                }
+            };
             const bool isAction = sel->kind == TimelineKind::Action;
             const bool isResult = sel->kind == TimelineKind::Result;
-            const bool showInputOutput = isAction || isResult;
-            if (showInputOutput) {
-                // INPUT — always show tool input for Action OR Result selection.
-                rule("INPUT", theme::cyan());
-                const TimelineRow* inRow = actionRow;
-                if (isAction) inRow = sel;
+            if (isAction || isResult) {
+                // INPUT — always shown for Action or selected Result (linked).
+                pushRule("INPUT", theme::cyan());
+                const TimelineRow* inRow = isAction ? sel : actionRow;
                 if (inRow && (!inRow->body.empty() || !inRow->title.empty())) {
                     std::string formatted =
                         formatActionBodyForChat(inRow->body.empty() ? inRow->title : inRow->body,
                                                 BodyRenderMode::PrettyYaml, true);
-                    int maxIn = std::max(3, std::min(8, (insp.bottom() - iy) / 2));
-                    bodyStyledLines(formatted, maxIn, true);
+                    pushBody(formatted, true, theme::text().with_bg(panelBg.bg));
                 } else if (isAction) {
-                    line("(empty input)", theme::italic_dim());
+                    pushBody("(empty input)", false, theme::italic_dim().with_bg(panelBg.bg));
                 } else {
-                    line("(no matching action found)", theme::italic_dim());
+                    pushBody("(no matching action found)", false,
+                             theme::italic_dim().with_bg(panelBg.bg));
                 }
-                if (sel->partial && isAction && iy < insp.bottom())
-                    line("· input still streaming…", theme::amber().with_bg(panelBg.bg));
+                if (sel->partial && isAction)
+                    content.push_back({"· input still streaming…",
+                                       theme::amber().with_bg(panelBg.bg)});
                 // OUTPUT
-                rule("OUTPUT", theme::amber());
-                const TimelineRow* outRow = resultRow;
-                if (isResult) outRow = sel;
+                pushRule("OUTPUT", theme::amber());
+                const TimelineRow* outRow = isResult ? sel : resultRow;
                 if (outRow) {
                     std::string formatted = outRow->body;
-                    if (outRow->partial) {
+                    if (outRow->partial)
                         formatted = formatActionBodyForChat(outRow->body, BodyRenderMode::PrettyJson, true);
-                    } else if (!outRow->body.empty()) {
+                    else if (!outRow->body.empty())
                         formatted = formatStoredResultBody(outRow->body, BodyRenderMode::PrettyJson, true);
-                    }
-                    int remain = std::max(1, insp.bottom() - iy - 2);
-                    int maxOut = std::min(14, remain);
-                    bodyStyledLines(formatted, maxOut, false);
-                    if (outRow->partial && iy < insp.bottom())
-                        line("· output live…", theme::cyan().with_bg(panelBg.bg));
-                    int totalLines = 0;
-                    for (char c : formatted) if (c == '\n') ++totalLines;
-                    if (totalLines > maxOut && iy < insp.bottom())
-                        line("… +" + std::to_string(totalLines - maxOut + 1) +
-                                 " lines · Enter reader / z collapse", theme::dim().with_bg(panelBg.bg));
+                    pushBody(formatted, false, theme::text().with_bg(panelBg.bg));
+                    if (outRow->partial)
+                        content.push_back({"· output live…",
+                                           theme::cyan().with_bg(panelBg.bg)});
                 } else if (isAction) {
-                    line(sel->partial ? "· still streaming — no result yet"
-                                      : "· pending / no result yet",
-                         theme::amber().with_bg(panelBg.bg));
+                    pushBody(sel->partial ? "· still streaming — no result yet"
+                                          : "· pending / no result yet",
+                             false, theme::amber().with_bg(panelBg.bg));
                 } else {
-                    line("(no output)", theme::italic_dim());
+                    pushBody("(no output)", false, theme::italic_dim().with_bg(panelBg.bg));
                 }
             } else {
-                // Non-tool blocks: transcript text with kind label.
                 const char* sec = sel->kind == TimelineKind::User ? "PROMPT"
                                   : sel->kind == TimelineKind::Thought ? "THOUGHT"
                                   : sel->kind == TimelineKind::Response ||
                                             sel->kind == TimelineKind::Final
                                         ? "RESPONSE"
                                         : "DETAIL";
-                rule(sec, theme::cyan());
-                int maxLines = std::max(3, insp.bottom() - iy - 2);
-                bodyStyledLines(sel->body.empty() ? sel->title : sel->body, maxLines, false);
+                pushRule(sec, theme::cyan());
+                pushBody(sel->body.empty() ? sel->title : sel->body, false,
+                         theme::text().with_bg(panelBg.bg));
             }
-            if (iy < insp.bottom()) {
-                surface.text({ix, insp.bottom() - 1},
-                             inkcell::text::truncate(
-                                 "Enter read · y yank · p pipe · a ask · z collapse · F fork",
-                                 iw),
+            // Render scrollable content window.
+            const int hintY = insp.bottom() - 1;
+            const int avail = std::max(1, hintY - iy);
+            const int maxScroll = std::max(0, static_cast<int>(content.size()) - avail);
+            int scroll = std::max(0, std::min(maxScroll, m.altInspectorScroll));
+            if (m.altInspectorScrollWriteback) *m.altInspectorScrollWriteback = scroll;
+            if (m.altInspectorMaxScrollWriteback) *m.altInspectorMaxScrollWriteback = maxScroll;
+            for (int r = 0; r < avail && scroll + r < static_cast<int>(content.size()); ++r) {
+                const auto& ln = content[static_cast<size_t>(scroll + r)];
+                surface.text({ix, iy + r}, ln.text, ln.st);
+            }
+            if (hintY >= iy) {
+                std::string hint = "Enter read · y yank · p pipe · a ask · z collapse · F fork";
+                if (maxScroll > 0)
+                    hint += " · PgUp/PgDn scroll [" + std::to_string(scroll) + "/" +
+                            std::to_string(maxScroll) + "]";
+                surface.text({ix, hintY}, inkcell::text::truncate(hint, iw),
                              theme::dim().with_bg(panelBg.bg));
             }
         }

@@ -167,6 +167,8 @@ struct ShellModel : TimelineStore {
     int chatBodyMode = 0;
     int agentDebugScroll = 0;
     int agentDebugMaxScroll = 0;
+    int altInspectorScroll = 0;
+    int altInspectorMaxScroll = 0;
     static constexpr int kMaxBodyLines = 50;
     // tokenBytes/actionCount/resultCount/pendingOps live in TimelineStore
     int wakeCount = 0;

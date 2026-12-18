@@ -827,6 +827,19 @@ class AgentScene final : public BaseScene {
 
         // Agent debug page scroll (bodyMode 3). Handled before timeline nav so
         // j/k/PgUp/PgDn move the debug window, not hidden block selection.
+        // Alt view inspector scroll (bodyMode 2): PgUp/PgDn or Ctrl-J/K?
+        // Only PgUp/PgDn (j/k keeps selecting blocks).
+        if (model_->chatBodyMode == 2 && !model_->composer.focused &&
+            (event.code == KeyCode::PageUp || event.code == KeyCode::PageDown)) {
+            const int step = 8;
+            if (event.code == KeyCode::PageUp)
+                model_->altInspectorScroll = std::max(0, model_->altInspectorScroll - step);
+            else
+                model_->altInspectorScroll =
+                    std::min(model_->altInspectorMaxScroll, model_->altInspectorScroll + step);
+            model_->dashboard.bumpNavActivity();
+            return true;
+        }
         if (model_->chatBodyMode == 3 &&
             (model_->timelineFocus || !model_->composer.focused)) {
             auto scrollDebug = [&](int delta) {
@@ -1409,6 +1422,9 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         vm.agentDebugScroll = model_->agentDebugScroll;
         vm.agentDebugScrollWriteback = &model_->agentDebugScroll;
         vm.agentDebugMaxScrollWriteback = &model_->agentDebugMaxScroll;
+        vm.altInspectorScroll = model_->altInspectorScroll;
+        vm.altInspectorScrollWriteback = &model_->altInspectorScroll;
+        vm.altInspectorMaxScrollWriteback = &model_->altInspectorMaxScroll;
         vm.agentDebugLines.clear();
         if (Agent* ag = model_->rootAgent) {
             const AgentConfig& c = ag->config();
