@@ -165,6 +165,8 @@ struct ShellModel : TimelineStore {
     int streamingMode = 1;    // 0 classic event snapshots · 1 progressive (args+output live)
     // 0 stream · 1 compact — Ctrl-O cycles
     int chatBodyMode = 0;
+    int agentDebugScroll = 0;
+    int agentDebugMaxScroll = 0;
     static constexpr int kMaxBodyLines = 50;
     // tokenBytes/actionCount/resultCount/pendingOps live in TimelineStore
     int wakeCount = 0;

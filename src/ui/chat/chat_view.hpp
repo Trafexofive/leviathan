@@ -17,6 +17,7 @@
 #include "src/ui/chat/ask_dialog_model.hpp"
 #include "src/ui/chat/chat_blocks.hpp"
 #include "src/ui/chat/chat_footer.hpp"
+#include "src/ui/chat/markdown_spans.hpp"
 #include "src/ui/chat/notification.hpp"
 #include "src/ui/chat/transcript_cache.hpp"
 #include "src/ui/model/timeline_codec.hpp"
@@ -74,6 +75,9 @@ struct ChatSurfaceModel {
     int bodyMode = 0;
     // Agent debug page lines (built from live Agent/ShellModel by AgentScene).
     std::vector<std::string> agentDebugLines;
+    int agentDebugScroll = 0;
+    int* agentDebugScrollWriteback = nullptr;
+    int* agentDebugMaxScrollWriteback = nullptr;
     int markdownBackend = 0;  // 0 legacy · 1 md4c · 2 plain
     // Field underlay (Settings · CHAT field_bg + LOOK field controls).
     bool fieldEnabled = true;
@@ -1279,7 +1283,6 @@ inline inkcell::CommandRegistry chatKeysHelpRegistry() {
     add("chat.bodyview", "Ctrl-O", "Body View", "cycle stream / compact / alt inspector / agent debug page");
     add("chat.palette", "Ctrl-P", "Palette", "command palette");
     add("chat.stop", "Ctrl-C/X", "Stop", "stop the running turn");
-    add("chat.view", "Ctrl-O", "View", "cycle stream / compact / alt view");
     add("chat.thoughts", "Ctrl-T", "Thoughts", "toggle thought rows");
     add("chat.footer", "Ctrl-F", "Footer", "cycle footer pane");
     add("chat.select", "j/k · Enter", "Blocks", "select block · read / drill");
@@ -1481,13 +1484,6 @@ inline void drawAgentDebugView(inkcell::Surface& surface, inkcell::Rect body,
     const int x = body.x + 1;
     const int inner = std::max(8, body.w - 2);
     int y = body.y;
-    // Header row
-    surface.fill({body.x, y, body.w, 1}, " ", theme::panel_3());
-    std::string title = "AGENT DEBUG";
-    if (!m.agentName.empty()) title += " · " + m.agentName;
-    if (!m.scopeName.empty()) title += " / " + m.scopeName;
-    surface.text({x, y++}, inkcell::text::truncate(title, inner), theme::cyan());
-    if (y >= body.bottom()) return;
     std::vector<std::string> wrapped;
     for (const auto& line : m.agentDebugLines) {
         if (line.rfind("§", 0) == 0) {
@@ -1501,9 +1497,23 @@ inline void drawAgentDebugView(inkcell::Surface& surface, inkcell::Rect body,
             for (const auto& l : w) wrapped.push_back(l);
     }
     if (wrapped.empty()) wrapped.push_back("(no agent loaded)");
-    const int avail = std::max(0, body.bottom() - y - 1);
-    for (int i = 0; i < static_cast<int>(wrapped.size()) && i < avail; ++i) {
-        const std::string& line = wrapped[static_cast<size_t>(i)];
+    const int avail = std::max(1, static_cast<int>(body.h) - 2);
+    const int maxScroll = std::max(0, static_cast<int>(wrapped.size()) - avail);
+    int scroll = std::max(0, std::min(maxScroll, m.agentDebugScroll));
+    if (m.agentDebugScrollWriteback) *m.agentDebugScrollWriteback = scroll;
+    if (m.agentDebugMaxScrollWriteback) *m.agentDebugMaxScrollWriteback = maxScroll;
+    // Header row with identity + position
+    surface.fill({body.x, y, body.w, 1}, " ", theme::panel_3());
+    std::string title = "AGENT DEBUG";
+    if (!m.agentName.empty()) title += " · " + m.agentName;
+    if (!m.scopeName.empty()) title += " / " + m.scopeName;
+    title += "  [" + std::to_string(scroll + 1) + "–" +
+             std::to_string(std::min(static_cast<int>(wrapped.size()), scroll + avail)) + "/" +
+             std::to_string(wrapped.size()) + "]";
+    surface.text({x, y++}, inkcell::text::truncate(title, inner), theme::cyan());
+    const int first = y;
+    for (int i = 0; i < avail && scroll + i < static_cast<int>(wrapped.size()); ++i) {
+        const std::string& line = wrapped[static_cast<size_t>(scroll + i)];
         if (line.rfind("§", 0) == 0) {
             std::string h = line.substr(std::string("§ ").size());
             surface.text({x, y++}, inkcell::text::truncate(h, inner), theme::cyan());
@@ -1513,12 +1523,12 @@ inline void drawAgentDebugView(inkcell::Surface& surface, inkcell::Rect body,
             surface.text({x, y++}, line, theme::text());
         }
     }
-    if (static_cast<int>(wrapped.size()) > avail && body.bottom() - 1 >= body.y)
+    if (body.bottom() - 1 >= first && maxScroll > 0)
         surface.text({x, body.bottom() - 1},
-                     inkcell::text::truncate("… " +
-                                                  std::to_string(static_cast<int>(wrapped.size()) - avail) +
-                                                  " more lines · Ctrl-O cycles views",
-                                              inner),
+                     inkcell::text::truncate(
+                         "j/k · PgUp/PgDn scroll  [" + std::to_string(scroll) + "/" +
+                             std::to_string(maxScroll) + "]",
+                         inner),
                      theme::dim());
 }
 

@@ -825,6 +825,52 @@ class AgentScene final : public BaseScene {
             }
         }
 
+        // Agent debug page scroll (bodyMode 3). Handled before timeline nav so
+        // j/k/PgUp/PgDn move the debug window, not hidden block selection.
+        if (model_->chatBodyMode == 3 &&
+            (model_->timelineFocus || !model_->composer.focused)) {
+            auto scrollDebug = [&](int delta) {
+                (void)delta;
+                return true;
+            };
+            (void)scrollDebug;
+            if (event.code == KeyCode::PageUp) {
+                model_->agentDebugScroll = std::max(0, model_->agentDebugScroll - 8);
+                model_->dashboard.bumpNavActivity();
+                return true;
+            }
+            if (event.code == KeyCode::PageDown) {
+                model_->agentDebugScroll =
+                    std::min(model_->agentDebugMaxScroll, model_->agentDebugScroll + 8);
+                model_->dashboard.bumpNavActivity();
+                return true;
+            }
+            if (event.code == KeyCode::Character && !event.ctrl() &&
+                (event.ch == 'g')) {
+                model_->agentDebugScroll = 0;
+                model_->dashboard.bumpNavActivity();
+                return true;
+            }
+            if (event.code == KeyCode::Character && !event.ctrl() &&
+                (event.ch == 'G')) {
+                model_->agentDebugScroll = model_->agentDebugMaxScroll;
+                model_->dashboard.bumpNavActivity();
+                return true;
+            }
+            if (event.code == KeyCode::Character && !event.ctrl() &&
+                (event.ch == 'k' || event.ch == 'K')) {
+                model_->agentDebugScroll = std::max(0, model_->agentDebugScroll - 1);
+                model_->dashboard.bumpNavActivity();
+                return true;
+            }
+            if (event.code == KeyCode::Character && !event.ctrl() &&
+                (event.ch == 'j' || event.ch == 'J')) {
+                model_->agentDebugScroll =
+                    std::min(model_->agentDebugMaxScroll, model_->agentDebugScroll + 1);
+                model_->dashboard.bumpNavActivity();
+                return true;
+            }
+        }
         if (model_->timelineFocus || !model_->composer.focused) {
             // Leader-leader only when composer doesn't own space
             if (event.code == KeyCode::Character && !event.ctrl() && event.ch == ' ') {
@@ -1360,12 +1406,27 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         vm.historyFocused = model_->timelineFocus || !model_->composer.focused;
         vm.showThoughts = model_->showThoughts;
         vm.bodyMode = model_->chatBodyMode;
+        vm.agentDebugScroll = model_->agentDebugScroll;
+        vm.agentDebugScrollWriteback = &model_->agentDebugScroll;
+        vm.agentDebugMaxScrollWriteback = &model_->agentDebugMaxScroll;
         vm.agentDebugLines.clear();
         if (Agent* ag = model_->rootAgent) {
             const AgentConfig& c = ag->config();
             Json::Value cs = ag->contextStatus();
             auto sec = [&](const std::string& s) { vm.agentDebugLines.push_back("§ " + s); };
             auto line = [&](const std::string& s) { vm.agentDebugLines.push_back(s); };
+            auto jval = [](const Json::Value& v) -> std::string {
+                if (v.isString()) return v.asString();
+                if (v.isBool()) return v.asBool() ? "true" : "false";
+                if (v.isInt64() || v.isUInt64() || v.isInt() || v.isUInt())
+                    return std::to_string(v.asInt64());
+                if (v.isNumeric()) {
+                    char buf[32];
+                    std::snprintf(buf, sizeof(buf), "%.4g", v.asDouble());
+                    return buf;
+                }
+                return "?";
+            };
             sec("IDENTITY");
             line("name: " + c.name + " · agent: " + model_->agentName +
                  (model_->atRoot() ? "" : " (in child scope: " + model_->agentPath.back() + ")"));
@@ -1400,19 +1461,19 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                                                   : c.fallbackTier.provider + "/" +
                                                         c.fallbackTier.model));
             sec("CONTEXT / ECONOMY");
-            line("window: " + cs.get("context_window", 0).toStyledString() +
-                 " · prompt~" + cs.get("prompt_tokens_est", 0).toStyledString() +
-                 " · used% " + cs.get("used_pct", 0).toStyledString());
-            line("history=" + cs.get("history_lines", 0).toStyledString() + "/" +
-                 cs.get("history_cap", 0).toStyledString() +
-                 " · tail_cap=" + cs.get("tail_cap", 0).toStyledString() +
-                 " · pins=" + cs.get("pins", 0).toStyledString() +
-                 " · peeks=" + cs.get("peeks", 0).toStyledString() +
-                 " · protocol_events=" + cs.get("protocol_events", 0).toStyledString());
+            line("window: " + jval(cs.get("context_window", 0)) +
+                 " · prompt~" + jval(cs.get("prompt_tokens_est", 0)) +
+                 " · used% " + jval(cs.get("used_pct", 0)));
+            line("history=" + jval(cs.get("history_lines", 0)) + "/" +
+                 jval(cs.get("history_cap", 0)) +
+                 " · tail_cap=" + jval(cs.get("tail_cap", 0)) +
+                 " · pins=" + jval(cs.get("pins", 0)) +
+                 " · peeks=" + jval(cs.get("peeks", 0)) +
+                 " · protocol_events=" + jval(cs.get("protocol_events", 0)));
             line("trim=" + std::string(cs.get("trim_enabled", false).asBool() ? "on" : "off") +
                  " · compaction=" + std::string(cs.get("compaction_enabled", false).asBool() ? "on" : "off") +
                  " profile=" + cs.get("compaction_profile", "").asString() +
-                 " · compact_arm~" + cs.get("compact_arm_tokens", 0).toStyledString());
+                 " · compact_arm~" + jval(cs.get("compact_arm_tokens", 0)));
             sec("TOOLS / IMPORTS (active manifest)");
             auto tools = ag->toolNames();
             std::string toolList;
@@ -1444,7 +1505,6 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 }
                 line("cycle pages (Ctrl-J/K): " + pages);
             }
-            line("debug view: Ctrl-O cycles stream → compact → alt → agent debug");
         }
         vm.markdownBackend = model_->markdownBackend;
         vm.fieldEnabled = model_->chatFieldEnabled && gfx::fieldEnabled();

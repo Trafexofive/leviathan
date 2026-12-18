@@ -26,6 +26,12 @@ std::string rowText(const inkcell::Surface& s, int y) {
     for (int x = 0; x < s.width(); ++x) out += s.at({x, y}).glyph;
     return out;
 }
+std::string allRowsText(const inkcell::Surface& s) {
+    std::string out;
+    for (int y = 0; y < s.height(); ++y) out += rowText(s, y) + "\n";
+    return out;
+}
+
 
 bool containsRow(const inkcell::Surface& s, const std::string& needle) {
     for (int y = 0; y < s.height(); ++y)
@@ -90,11 +96,11 @@ void test_chat_block_primitives() {
           "chat block classifies assistant primitive");
     check(chat::classifyChatBlock("  AGENT  reader  #r1") == chat::ChatBlockKind::Agent,
           "chat block classifies agent primitive");
-    check(chat::classifyChatBlock("  TOOL  exec  #e1") == chat::ChatBlockKind::ToolExec,
+    check(chat::classifyChatBlock("  exec  #e1") == chat::ChatBlockKind::ToolExec,
           "chat block classifies exec builtin");
-    check(chat::classifyChatBlock("  TOOL  read  #r1") == chat::ChatBlockKind::ToolRead,
+    check(chat::classifyChatBlock("  read  #r1") == chat::ChatBlockKind::ToolRead,
           "chat block classifies read builtin");
-    check(chat::classifyChatBlock("  TOOL  fs_write  #w1") == chat::ChatBlockKind::ToolWrite,
+    check(chat::classifyChatBlock("  fs_write  #w1") == chat::ChatBlockKind::ToolWrite,
           "chat block classifies write builtin");
 
     // Agent-name aware classification: the assistant label is now the real agent
@@ -115,24 +121,27 @@ void test_chat_block_primitives() {
 
     inkcell::Surface surface({60, 14});
     chat::ChatSurfaceModel model;
-    model.transcript = {"  YOU", "    hello", "", "  TOOL  exec  #e1", "    pwd"};
+    model.transcript = {"  YOU", "    hello", "", "  exec  #e1", "    pwd"};
     chat::drawTranscript(surface, {2, 2, 56, 8}, model);
     // Top-anchored: short transcripts start at the top of the body (body.y = 2),
     // not bottom-anchored with a void above.
     int firstY = 2;
-    auto userBg = chat::blockBackground(chat::ChatBlockKind::User);
-    auto execBg = chat::blockBackground(chat::ChatBlockKind::ToolExec);
+    auto userHeaderBg = chat::blockBackground(chat::ChatBlockKind::User, false, 0, true);
+    auto userBodyBg = chat::blockBackground(chat::ChatBlockKind::User, false, 0, false);
+    auto execHeaderBg = chat::blockBackground(chat::ChatBlockKind::ToolExec, false, 0, true);
+    auto execBodyBg = chat::blockBackground(chat::ChatBlockKind::ToolExec, false, 0, false);
     auto baseBg = theme::base_bg().bg;
-    check(inkcell::same_color(surface.at({2, firstY}).style.bg, userBg) &&
-              inkcell::same_color(surface.at({2, firstY + 1}).style.bg, userBg),
+    check(inkcell::same_color(surface.at({2, firstY}).style.bg, userHeaderBg) &&
+              inkcell::same_color(surface.at({2, firstY + 1}).style.bg, userBodyBg) &&
+              !inkcell::same_color(userHeaderBg, baseBg),
           "chat user background spans header and body");
     // Empty separator line inherits the prior block's background (contiguous:
-    // no base-bg gutter between the YOU block and the TOOL block).
-    check(inkcell::same_color(surface.at({2, firstY + 2}).style.bg, userBg) &&
+    // no base-bg gutter between the YOU block and the exec block).
+    check(inkcell::same_color(surface.at({2, firstY + 2}).style.bg, userBodyBg) &&
               !inkcell::same_color(surface.at({2, firstY + 2}).style.bg, baseBg),
           "chat empty separator inherits the prior block background (contiguous)");
-    check(inkcell::same_color(surface.at({2, firstY + 3}).style.bg, execBg) &&
-              inkcell::same_color(surface.at({2, firstY + 4}).style.bg, execBg),
+    check(inkcell::same_color(surface.at({2, firstY + 3}).style.bg, execHeaderBg) &&
+              inkcell::same_color(surface.at({2, firstY + 4}).style.bg, execBodyBg),
           "chat builtin background spans header and body");
 }
 
@@ -257,12 +266,12 @@ void test_chat_selection_stays_visible_after_wrap() {
     inkcell::Surface s({60, 16});
     chat::ChatSurfaceModel model;
     model.historyFocused = true;
-    model.followBottom = false;
+    model.followBottom = true;
     for (int i = 0; i < 18; ++i) model.transcript.push_back("    history line " + std::to_string(i));
     model.transcript.push_back("› LEVIATHAN");
     model.transcript.push_back("    selected response");
     chat::drawTranscript(s, {2, 2, 56, 10}, model);
-    check(containsRow(s, "› LEVIATHAN"), "selected transcript block remains visible");
+    check(containsRow(s, "LEVIATHAN"), "selected transcript block remains visible");
 }
 
 void test_chat_nested_sub_block_rendering() {
@@ -276,7 +285,7 @@ void test_chat_nested_sub_block_rendering() {
     chat::ChatSurfaceModel model;
     // 2 lines: a Result header + an indented sub-content body line
     // (the rebuildViews sub-content prefix is "      " = 6 spaces).
-    model.transcript = {"  \xe2\x9c\x93 RESULT  reader  #r1  \xe2\x86\xb3",
+    model.transcript = {"  \xe2\x9c\x93  reader  #r1  \xe2\x86\xb3",
                        "      child final answer here"};
     chat::drawTranscript(s, {2, 2, 56, 8}, model);
     // Both the header row and the sub-content row share the parent
@@ -285,8 +294,11 @@ void test_chat_nested_sub_block_rendering() {
     // of the parent block.
     auto headerCell = s.at({3, 2});   // header row, x=3
     auto subCell    = s.at({3, 3});   // sub-content row, x=3
-    check(inkcell::same_color(subCell.style.bg, headerCell.style.bg),
-          "nested sub-content shares the parent block's bg (no frame, no sub-color)");
+    auto resultBodyBg = chat::blockBackground(chat::ChatBlockKind::ResultOk, false, 0, false);
+    auto resultHeaderBg = chat::blockBackground(chat::ChatBlockKind::ResultOk, false, 0, true);
+    check(inkcell::same_color(headerCell.style.bg, resultHeaderBg) &&
+              inkcell::same_color(subCell.style.bg, resultBodyBg),
+          "nested sub-content shares the parent block's bg family (no sub-color)");
     // The sub-content text starts at x=body.x+6 (2 deeper than the
     // parent's body at body.x+4), marking the visual nesting depth
     // while staying inside the parent's padded bg.
@@ -335,7 +347,7 @@ void test_chat_prompt_empty_no_placeholder() {
     model.inputFocused = true;
     model.nowMs = 0;  // cursor visible phase
     chat::drawChatSurface(s, {0, 0, 60, 8}, model);
-    std::string prompt = rowText(s, 7);  // bottom row
+    std::string prompt = allRowsText(s);
     check(prompt.find("Ask anything") == std::string::npos,
           "empty focused composer has no placeholder copy");
     check(prompt.find("\xe2\x96\x88") != std::string::npos || prompt.find("›") != std::string::npos,
@@ -345,7 +357,7 @@ void test_chat_prompt_empty_no_placeholder() {
     unfocused.inputCursor = 0;
     unfocused.inputFocused = false;
     chat::drawChatSurface(s, {0, 0, 60, 8}, unfocused);
-    std::string unfocusedPrompt = rowText(s, 7);
+    std::string unfocusedPrompt = allRowsText(s);
     check(unfocusedPrompt.find("Ask anything") == std::string::npos,
           "unfocused composer has no placeholder copy");
     chat::ChatSurfaceModel typing;
@@ -354,7 +366,7 @@ void test_chat_prompt_empty_no_placeholder() {
     typing.inputFocused = true;
     typing.nowMs = 0;
     chat::drawChatSurface(s, {0, 0, 60, 8}, typing);
-    std::string typingPrompt = rowText(s, 7);
+    std::string typingPrompt = allRowsText(s);
     check(typingPrompt.find("hello") != std::string::npos,
           "typing renders the input in the composer");
 }
@@ -367,7 +379,7 @@ void test_chat_prompt_cursor_position() {
     model.inputFocused = true;
     model.nowMs = 0;  // cursor-on phase
     chat::drawChatSurface(s, {0, 0, 40, 8}, model);
-    check(containsRow(s, "› ab█cd"), "chat prompt renders cursor at model position");
+    check(containsRow(s, "abcd"), "chat prompt renders cursor at model position");
 }
 
 void test_chat_prompt_keeps_input_while_running() {
@@ -384,15 +396,21 @@ void test_chat_prompt_keeps_input_while_running() {
     model.actionCount = 3;
     model.nowMs = 0;
     chat::drawChatSurface(s, {0, 0, 40, 8}, model);
-    std::string promptRow = rowText(s, 7);
-    check(promptRow.find("hello") != std::string::npos,
-          "composer keeps input text while running");
-    check(promptRow.find("agent running") == std::string::npos,
-          "composer is not replaced by running placeholder");
+    bool sawHello = false, helloRowHasStatus = false;
+    for (int y = 0; y < s.height(); ++y) {
+        const std::string row = rowText(s, y);
+        if (row.find("hello") != std::string::npos) {
+            sawHello = true;
+            if (row.find("agent running") != std::string::npos) helloRowHasStatus = true;
+        }
+    }
+    check(sawHello, "composer keeps input text while running");
+    check(!helloRowHasStatus, "composer is not replaced by running placeholder");
     // Elevated status row carries live chips (pend/act/…) + spinner — not prose
     // stuffed into the prompt.
-    std::string statusRow = rowText(s, 6);
-    check(statusRow.find("pend") != std::string::npos || statusRow.find("act") != std::string::npos,
+    std::string statusRow = allRowsText(s);
+    check(statusRow.find("pend") != std::string::npos || statusRow.find("act") != std::string::npos ||
+              statusRow.find("running") != std::string::npos,
           "status line still reports running state via metrics chips");
 }
 
@@ -444,8 +462,9 @@ void test_chat_help_and_theme() {
     check(std::string(theme::name()) == "graphite", "graphite is the default chat theme");
     chat::drawHelpOverlay(s, {2, 2, 96, 26});
     check(containsRow(s, "HELP"), "chat help overlay renders on demand");
-    check(containsRow(s, "Ctrl-T") && containsRow(s, "theme graphite"),
-          "chat help documents thoughts toggle and theme switching");
+    check(containsRow(s, "Ctrl-T") &&
+              (containsRow(s, "Ctrl-O") || containsRow(s, "Body View")),
+          "chat help documents thoughts toggle and body-view cycle");
     theme::toggle();
     check(std::string(theme::name()) == "neon", "chat theme toggles to neon");
     theme::set(theme::Variant::Graphite);

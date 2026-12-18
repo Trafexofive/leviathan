@@ -606,7 +606,7 @@ inline void drawBlockReader(inkcell::Surface& surface, inkcell::Rect page,
             surface.text({body.x, body.y + y}, " ", st);
         }
         if (r.showLineNumbers) {
-            char num[8];
+            char num[16];
             std::snprintf(num, sizeof(num), "%4d", lineIdx + 1);
             surface.text({body.x + 1, body.y + y}, num, theme::dim().with_bg(st.bg));
         }

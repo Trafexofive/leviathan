@@ -1276,3 +1276,25 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   code verified by footer tests; retry footer explicit state remains backlog.
 - ask_tool stdin timeout regression test added via open pipe fd0 + timeout_sec=1;
   test-ask-cards now 22/22.
+
+## 2026-12-18 08:40 UTC — round-2 pages/debug eval triage
+- EVAL2-PAGES-001 P0 fixed: chat_view.hpp includes markdown_spans.hpp; `test-ui-view`
+  compiles and passes.
+- EVAL2-PAGES-002 fixed: Agent debug lines use explicit scalar formatting (jval)
+  instead of Json::toStyledString() (no embedded newlines).
+- EVAL2-PAGES-003 fixed: Agent debug page scroll state (ShellModel.agentDebugScroll/
+  agentDebugMaxScroll), j/k/PgUp/PgDn/g/G when debug page focused; draw windows lines
+  with [start–end/total] header + position/scroll hint; writeback clamps.
+- EVAL2-PAGES-004/005 fixed: duplicate Ctrl-O `chat.view` help entry removed;
+  stale app_assembly Ctrl-O truncate comment fixed; debug page self-hint removed.
+- EVAL2-PAGES-011 fixed: chat_body_views handles TimelineKind::Ledger.
+- EVAL2-PAGES-012 fixed: block_reader line-number buffer 8→16 (format warning).
+- Ask chainTitle legacy alias fixed in normalizeAskParams (parseDialogState title
+  fallback now works; ask overlay chain-title test passes).
+- Updated stale ui_view tests to current prefix/block/header/help/prompt design;
+  test-ui-view all pass (was 14 stale failures after compile unblocked). All current
+  suites: ui-view/ui-model/chat-scene/ask-cards 22/22.
+- Remaining from pages eval: Feeds dedicated hub page (currently manifest kind facet
+  + FeedScene active route; F1 in overhaul plan), legend visibility/help polish
+  (sectionHead intentionally suppresses static legends; keys live in ? help sheet,
+  updated Sessions help with v/V archive), Workflows/Sessions richer chrome.

@@ -47,7 +47,8 @@ inline ChatBlockKind kindFromTimeline(TimelineKind k, bool ok,
         case TK::Error: return ChatBlockKind::Error;
         case TK::Status: return ChatBlockKind::Notice;
         case TK::Stream: return ChatBlockKind::Raw;
-        case TK::Log: return ChatBlockKind::Notice;
+        case TK::Log:
+        case TK::Ledger: return ChatBlockKind::Notice;
         case TK::Result:
             return ok ? ChatBlockKind::ResultOk : ChatBlockKind::ResultError;
         case TK::Action:

@@ -28,7 +28,7 @@ inline Json::Value normalizeAskParams(Json::Value p) {
 
     std::string title = p.get("title", "").asString();
     if (title.empty())
-        title = p.get("question", p.get("prompt", "")).asString();
+        title = p.get("question", p.get("prompt", p.get("chainTitle", ""))).asString();
     if (!title.empty())
         p["title"] = title;
 

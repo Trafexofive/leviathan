@@ -40,7 +40,7 @@ inline inkcell::App makeInkcellApp(const InkcellAppConfig &cfg,
         .bind("t", "shell.toggle_thoughts", "Toggle thoughts")
         // Ctrl chords are handled in AgentScene::on_key so they work while
         // typing:
-        //   Ctrl-T thoughts · Ctrl-O truncate · Ctrl-R raw · Ctrl-X stop
+        //   Ctrl-T thoughts · Ctrl-O cycle body view · Ctrl-R raw · Ctrl-X stop
         //   Ctrl-J/K fine transcript scroll (±1 line; Home/End jump ends)
         .bind("i", "shell.focus_composer", "Focus composer")
         .bind("m", "scene.main", "Dashboard")
