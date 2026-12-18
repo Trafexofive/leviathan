@@ -1469,3 +1469,9 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   filtered blocks; inspector/timeline use filtered selection; empty filter
   falls back to all to avoid void. Tests ui-view filter action/result + INPUT;
   all pass. Build/install.
+
+## 2026-12-18 18:00 UTC — footer retry/failover truth row
+- Footer statusHint now treats RETRY/ALT/PRIMARY/FALLBACK/TIMEOUT/CANCEL/403 as
+  live truth status: agent_scene keeps the status hint (doesn't hide behind stale
+  result) and chat_footer displays it; retry attempt/backoff and failover ring
+  transitions are visible in the footer strip. chat-scene/footer pass.

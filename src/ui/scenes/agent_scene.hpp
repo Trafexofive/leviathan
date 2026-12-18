@@ -1990,6 +1990,9 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                     if (foot.lastResultLine.empty() &&
                         (s.find('[') != std::string::npos || s.rfind("LIMIT", 0) == 0 ||
                          s.find("FALLBACK") != std::string::npos ||
+                         s.find("RETRY") != std::string::npos ||
+                         s.find("ALT") != std::string::npos ||
+                         s.find("PRIMARY") != std::string::npos ||
                          s.find("TIMEOUT") != std::string::npos))
                         break;
                     continue;
@@ -1998,6 +2001,9 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             // Prefer fresh status over stale result when live fallback/timeout.
             if (!foot.statusHint.empty() &&
                 (foot.statusHint.find("FALLBACK") != std::string::npos ||
+                 foot.statusHint.find("RETRY") != std::string::npos ||
+                 foot.statusHint.find("ALT") != std::string::npos ||
+                 foot.statusHint.find("PRIMARY") != std::string::npos ||
                  foot.statusHint.find("TIMEOUT") != std::string::npos ||
                  foot.statusHint.find("CANCEL") != std::string::npos ||
                  foot.statusHint.find("403") != std::string::npos))

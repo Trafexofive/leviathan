@@ -594,6 +594,9 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
             }
         } else if (!f.statusHint.empty() &&
                    (f.statusHint.find("FALLBACK") != std::string::npos ||
+                    f.statusHint.find("RETRY") != std::string::npos ||
+                    f.statusHint.find("ALT") != std::string::npos ||
+                    f.statusHint.find("PRIMARY") != std::string::npos ||
                     f.statusHint.find("TIMEOUT") != std::string::npos ||
                     f.statusHint.find("CANCEL") != std::string::npos ||
                     f.statusHint.find("403") != std::string::npos)) {
