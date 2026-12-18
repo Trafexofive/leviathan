@@ -250,3 +250,7 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
 - Chat → Workflows → Tools → Relics → Feeds → Chat.
 - `Enter` on kind list opens item detail; `Backspace` in detail returns to kind
   list; `Backspace` on kind list returns to Chat; `Esc`/`m` return to hub.
+
+### Sessions tree overlay
+- `t` on Sessions opens fork/subagent lineage (├─/└─, active ●).
+- `j/k` select · `g/G` ends · `Enter` resume selected · `y` yank id · `r` refresh · `Esc/q/t` close.

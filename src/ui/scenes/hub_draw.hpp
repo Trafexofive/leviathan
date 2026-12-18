@@ -179,6 +179,10 @@ inline void MainScene::drawContent(inkcell::Surface& surface, inkcell::Rect fram
         drawGitGraph(surface, frame);
         return;
     }
+    if (model_->sessionTreeOpen) {
+        drawSessionTree(surface, frame);
+        return;
+    }
     switch (model_->dashboard.section) {
         case model::DashboardSection::Home: drawHome(surface, frame); break;
         case model::DashboardSection::Sessions: drawSessions(surface, frame); break;
@@ -302,6 +306,54 @@ inline void MainScene::drawGitGraph(inkcell::Surface& surface, inkcell::Rect fra
         if (total > bodyH)
             foot += "  [" + std::to_string(scroll) + "/" + std::to_string(maxScroll) + "]";
         if (!model_->gitGraphFlash.empty()) foot += "  ·  " + model_->gitGraphFlash;
+        surface.text({frame.x, fy}, inkcell::text::truncate(foot, width), theme::dim());
+    }
+}
+
+inline void MainScene::drawSessionTree(inkcell::Surface& surface, inkcell::Rect frame) const {
+    detail::ScopedProbe probe("sessions.tree");
+    surface.fill(frame, " ", theme::panel_bg());
+    const int width = std::max(10, frame.w);
+    int y = frame.y;
+    surface.text({frame.x, y}, "SESSION TREE  ·  forks / subagents (J/K lineage)", theme::bright());
+    surface.text({frame.right() - 7, y}, "SESSIONS", theme::dim());
+    ++y;
+    surface.fill({frame.x, y, frame.w, 1}, " ", theme::panel_2());
+    ++y;
+    const int footerH = 1;
+    const int bodyH = std::max(1, frame.bottom() - y - footerH);
+    const int total = static_cast<int>(model_->sessionTreeLines.size());
+    const int maxScroll = std::max(0, total - bodyH);
+    int sel = model_->sessionTreeSel;
+    if (sel < 0) sel = 0;
+    if (sel >= total) sel = std::max(0, total - 1);
+    model_->sessionTreeSel = sel;
+    int scroll = model_->sessionTreeScroll;
+    if (sel < scroll) scroll = sel;
+    if (sel >= scroll + bodyH) scroll = sel - bodyH + 1;
+    if (scroll < 0) scroll = 0;
+    if (scroll > maxScroll) scroll = maxScroll;
+    model_->sessionTreeScroll = scroll;
+    for (int row = 0; row < bodyH; ++row) {
+        const int idx = scroll + row;
+        if (idx >= total) break;
+        const bool isSel = idx == sel;
+        if (isSel)
+            surface.fill({frame.x, y + row, frame.w, 1}, " ", theme::panel_3());
+        const std::string& line = model_->sessionTreeLines[static_cast<size_t>(idx)];
+        std::string text = std::string(isSel ? "▌ " : "  ") + line;
+        surface.text({frame.x, y + row}, inkcell::text::truncate(text, width),
+                     isSel ? theme::bright()
+                           : (line.find("● ") != std::string::npos ? theme::green()
+                                                                   : theme::text()));
+    }
+    const int fy = y + bodyH;
+    if (fy < frame.bottom()) {
+        surface.fill({frame.x, fy, frame.w, 1}, " ", theme::panel_2());
+        std::string foot = "j/k select · Enter resume · y yank id · r refresh · Esc/q/t close";
+        if (total > bodyH)
+            foot += "  [" + std::to_string(sel + 1) + "/" + std::to_string(total) + "]";
+        if (!model_->sessionTreeFlash.empty()) foot += "  ·  " + model_->sessionTreeFlash;
         surface.text({frame.x, fy}, inkcell::text::truncate(foot, width), theme::dim());
     }
 }

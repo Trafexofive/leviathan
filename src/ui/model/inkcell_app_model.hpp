@@ -182,6 +182,13 @@ struct ShellModel : TimelineStore {
     int gitGraphMaxScroll = 0;
     std::string gitGraphFlash;
     std::vector<std::string> gitGraphLines;
+    // Sessions hub tree overlay (fork/subagent lineage, selectable).
+    bool sessionTreeOpen = false;
+    int sessionTreeSel = 0;
+    int sessionTreeScroll = 0;
+    std::string sessionTreeFlash;
+    std::vector<std::string> sessionTreeLines;
+    std::vector<std::string> sessionTreeIds;
     int altInspectorScroll = 0;
     int altInspectorMaxScroll = 0;
     int altBlockFilter = 0;  // 0 all · 1 you · 2 thought · 3 action · 4 result · 5 reply · 6 status

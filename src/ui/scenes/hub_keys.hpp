@@ -51,6 +51,72 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         return true;
     }
 
+    // ── Session tree overlay (Sessions page t) ──
+    auto refreshSessionTree = [&]() {
+        auto info = model::buildSessionTree(model_->activeSessionId);
+        model_->sessionTreeLines = std::move(info.lines);
+        model_->sessionTreeIds = std::move(info.ids);
+        if (model_->sessionTreeSel >= static_cast<int>(model_->sessionTreeLines.size()))
+            model_->sessionTreeSel = std::max(0, static_cast<int>(model_->sessionTreeLines.size()) - 1);
+    };
+    if (model_->sessionTreeOpen) {
+        const int total = static_cast<int>(model_->sessionTreeLines.size());
+        if (event.code == KeyCode::Escape ||
+            (event.code == KeyCode::Character && !event.ctrl() &&
+             (event.ch == 'q' || event.ch == 'Q' || event.ch == 't' || event.ch == 'T'))) {
+            model_->sessionTreeOpen = false;
+            model_->sessionTreeFlash.clear();
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() &&
+            (event.ch == 'j' || event.ch == 'J' || event.ch == 'k' || event.ch == 'K')) {
+            if (total > 0) {
+                int ns = model_->sessionTreeSel + ((event.ch == 'j' || event.ch == 'J') ? 1 : -1);
+                model_->sessionTreeSel = std::max(0, std::min(total - 1, ns));
+            }
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() &&
+            (event.ch == 'g' || event.ch == 'G')) {
+            model_->sessionTreeSel = event.ch == 'g' ? 0 : std::max(0, total - 1);
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() &&
+            (event.ch == 'r' || event.ch == 'R')) {
+            refreshSessionTree();
+            model_->sessionTreeFlash = "refreshed";
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() &&
+            (event.ch == 'y' || event.ch == 'Y')) {
+            const int idx = model_->sessionTreeSel;
+            if (idx >= 0 && idx < static_cast<int>(model_->sessionTreeIds.size())) {
+                const std::string id = model_->sessionTreeIds[static_cast<size_t>(idx)];
+                auto copied = chat::copyText(id, "/tmp/leviathan-yank.txt");
+                model_->sessionTreeFlash = copied.copied ? "yanked " + id
+                                                         : ("saved " + copied.destination);
+            }
+            return true;
+        }
+        if (event.code == KeyCode::Enter) {
+            const int idx = model_->sessionTreeSel;
+            if (idx >= 0 && idx < static_cast<int>(model_->sessionTreeIds.size())) {
+                const std::string id = model_->sessionTreeIds[static_cast<size_t>(idx)];
+                for (int i = 0; i < static_cast<int>(dash.sessions.size()); ++i) {
+                    if (dash.sessions[static_cast<size_t>(i)].id == id) {
+                        dash.sessionIndex = i;
+                        model_->sessionTreeOpen = false;
+                        resumeSelectedSession();
+                        return true;
+                    }
+                }
+                model_->sessionTreeFlash = "session hidden/filtered: " + id + " (u show subs / v archived)";
+            }
+            return true;
+        }
+        return true;
+    }
+
     // ── Git graph overlay (Ctrl-G / palette) ──
     auto openGitGraph = [&]() {
         auto info = model::buildGitGraph();
@@ -762,9 +828,15 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 bumpNotice();
                 return true;
             case 't':
-                // Sessions: retitle (legacy). Elsewhere: Tools pill page.
+                // Sessions: fork/subagent tree overlay. Elsewhere: Tools pill.
                 if (dash.section == model::DashboardSection::Sessions) {
-                    retitleSelectedSession();
+                    auto info = model::buildSessionTree(model_->activeSessionId);
+                    model_->sessionTreeOpen = true;
+                    model_->sessionTreeLines = std::move(info.lines);
+                    model_->sessionTreeIds = std::move(info.ids);
+                    model_->sessionTreeSel = 0;
+                    model_->sessionTreeScroll = 0;
+                    model_->sessionTreeFlash.clear();
                     return true;
                 }
                 dash.select(model::DashboardSection::Tools);

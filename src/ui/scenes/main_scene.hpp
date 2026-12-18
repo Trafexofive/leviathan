@@ -42,6 +42,7 @@
 #include "src/ui/model/workflow_runner.hpp"
 #include "src/ui/model/manifest_debug_model.hpp"
 #include "src/ui/model/git_graph_model.hpp"
+#include "src/ui/model/session_tree_model.hpp"
 #include "src/workflows/workflow_engine.hpp"
 
 namespace leviathan::ui::scenes {
@@ -267,6 +268,7 @@ class MainScene final : public BaseScene {
     void drawWorkflows(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawManifestDebug(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawGitGraph(inkcell::Surface& surface, inkcell::Rect frame) const;
+    void drawSessionTree(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawEvals(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const;
     // Shared kind-list helper for Tools / Relics hub pages.

@@ -1680,3 +1680,13 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   plus manifest_self/reload/vcs mutating actions (list/read/validate/show/log/
   status/diff still allowed). fs_read/list/grep remain allowed. New
   sandbox-context test 11/11; installed; EVAL2-SANDBOX-002 updated.
+
+## 2026-12-18 22:45 UTC — Sessions tree overlay (interactive lineage)
+- New src/ui/model/session_tree_model.hpp builds fork/subagent lineage tree
+  (forked_from + subagent parentId, sorted siblings, └─/├─ connectors, active ●).
+- Hub Sessions page: `t` opens scrollable/selectable tree overlay; j/k select,
+  g/G ends, Enter resumes selected session (if visible in list; flash otherwise),
+  y yanks session id, r refresh, Esc/q/t close; footer position + flash.
+  sessionTree* fields in ShellModel; drawSessionTree in hub_draw; section help
+  updated (t replaced legacy retitle; rename remains r). chat-scene pass;
+  build/install OK.
