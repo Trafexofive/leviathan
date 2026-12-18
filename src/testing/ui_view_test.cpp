@@ -187,7 +187,7 @@ void test_chat_wrap_cache() {
     model.transcriptCache = &cache;
     model.transcriptVersion = 7;
     chat::drawTranscript(surface, {2, 2, 56, 8}, model);
-    check(cache.sourceVersion == 7 && cache.width == 55 && !cache.lines.empty(),
+    check(cache.sourceVersion == 7 && cache.width == 54 && !cache.lines.empty(),
           "chat wrap cache records source version and width");
     const auto* storage = cache.lines.data();
     chat::drawTranscript(surface, {2, 2, 56, 8}, model);

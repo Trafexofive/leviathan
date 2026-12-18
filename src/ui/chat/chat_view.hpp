@@ -926,7 +926,10 @@ inline void materializeViewport(TranscriptWrapCache& cache, const std::vector<st
 inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const ChatSurfaceModel& m) {
     if (body.w <= 0 || body.h <= 0) return;
     const auto& source = m.transcriptSource ? *m.transcriptSource : m.transcript;
-    int wrapWidth = std::max(1, body.w - 1);
+    // Rail column + scrollbar column are both reserved. Wrapping at body.w-1
+    // let a full-width line collide with the scrollbar, and fit_left then
+    // clipped it with "…" mid-word ("cod…" / "g work": characters lost).
+    int wrapWidth = std::max(1, body.w - 2);
     const bool virtualize =
         m.transcriptCache && source.size() >= kViewportVirtualizeSourceThreshold;
 
