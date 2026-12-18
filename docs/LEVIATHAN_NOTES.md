@@ -1413,3 +1413,11 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
 - Palette extra: Default Category filter (All/NAV/ACTION/CHAT/PROMPT/SLASH/SYSTEM)
   persisted ui.json + Settings·PALETTE; refilter scopes empty-query source through
   group; test verifies NAV shows only NAV command. Docs updated.
+
+## 2026-12-18 13:35 UTC — ask_tool S5 tests + chat truncation hint
+- ask_tool remediation complete S0-S5: added ui-model tests for multi_choice
+  min/max, ranker ordering, key_value parsing, optional empty accepted + counted
+  as answered key, required empty rejected, secret capture; all pass (22/22
+  helper tests unchanged). TODO ask item marked DONE.
+- Chat C2 hint clarified: truncated body footers now say `… N more lines ·
+  NB · Enter reader / /truncate` (removes ambiguous shorthand); ui-model pass.

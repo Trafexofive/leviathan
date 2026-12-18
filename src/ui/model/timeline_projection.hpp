@@ -442,7 +442,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
         if (truncateBodies && more && total > shown) {
             transcriptView.lines.push_back(
                 "    … " + std::to_string(total - shown) + " more lines · " +
-                std::to_string(body.size()) + "B · /truncate toggles");
+                std::to_string(body.size()) + "B · Enter reader / /truncate");
         }
     }
     transcriptView.lines.push_back("");

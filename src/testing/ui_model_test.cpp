@@ -852,6 +852,73 @@ void test_chat_ask_dialog_channel() {
           "ask timeout event drops overlay and marks DialogState.timed_out");
 }
 
+void test_ask_s5_card_types_and_empty_optional() {
+    auto parseOne = [](const Json::Value& card) {
+        Json::Value params;
+        params["cards"].append(card);
+        return chat::parseDialogState(params);
+    };
+    {
+        Json::Value c;
+        c["id"] = "tags"; c["type"] = "multi_choice"; c["title"] = "Tags";
+        c["options"].append("a"); c["options"].append("b"); c["options"].append("c");
+        c["minSelect"] = 1; c["maxSelect"] = 2;
+        auto st = parseOne(c);
+        check(chat::handleDialogLine(st, "1,3") && st.completed &&
+                  st.results["tags"].isArray() && st.results["tags"].size() == 2 &&
+                  st.results["tags"][0].asString() == "a" &&
+                  st.results["tags"][1].asString() == "c",
+              "ask multi_choice accepts within min/max selection");
+        auto st2 = parseOne(c);
+        check(!chat::handleDialogLine(st2, "1,2,3") && !st2.error.empty(),
+              "ask multi_choice rejects over maxSelect");
+    }
+    {
+        Json::Value c;
+        c["id"] = "order"; c["type"] = "ranker"; c["title"] = "Rank";
+        c["options"].append("x"); c["options"].append("y"); c["options"].append("z");
+        auto st = parseOne(c);
+        check(chat::handleDialogLine(st, "3,1,2") && st.completed &&
+                  st.results["order"].isArray() &&
+                  st.results["order"][0].asString() == "z" &&
+                  st.results["order"][2].asString() == "y",
+              "ask ranker preserves chosen order");
+    }
+    {
+        Json::Value c;
+        c["id"] = "kv"; c["type"] = "key_value"; c["title"] = "Vars";
+        auto st = parseOne(c);
+        check(chat::handleDialogLine(st, "a=1, b=two") && st.completed &&
+                  st.results["kv"]["a"].asString() == "1" &&
+                  st.results["kv"]["b"].asString() == "two",
+              "ask key_value parses key=value pairs");
+    }
+    {
+        Json::Value c;
+        c["id"] = "opt"; c["type"] = "text"; c["title"] = "Optional"; c["required"] = false;
+        auto st = parseOne(c);
+        check(chat::handleDialogLine(st, "") && st.completed &&
+                  st.results["opt"].asString().empty(),
+              "ask optional text accepts empty string");
+        Json::Value res = leviathan::tools::askResult(true, false, false, st.results);
+        check(res["success"].asBool() && res["count"].asInt() == 1 &&
+                  res["answered"][0].asString() == "opt",
+              "ask optional empty answer still counts as answered key");
+        c["required"] = true;
+        auto req = parseOne(c);
+        check(!chat::handleDialogLine(req, "") && !req.error.empty(),
+              "ask required text rejects empty answer");
+    }
+    {
+        Json::Value c;
+        c["id"] = "pw"; c["type"] = "secret"; c["title"] = "Token";
+        auto st = parseOne(c);
+        check(chat::handleDialogLine(st, "s3cret") && st.completed &&
+                  st.results["pw"].asString() == "s3cret",
+              "ask secret captures masked input value");
+    }
+}
+
 void test_classic_vs_progressive_streaming() {
     auto makeAction = [](bool partial) {
         ProtocolEvent pe;
@@ -1606,6 +1673,7 @@ int main() {
     test_composer_batch_parse_and_compose();
     test_chat_ask_dialog_channel();
     test_chat_commands();
+    test_ask_s5_card_types_and_empty_optional();
     test_classic_vs_progressive_streaming();
     test_chat_prompt_history();
     test_chat_protocol_reducer_updates_in_place();

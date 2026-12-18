@@ -192,16 +192,15 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       view, restore/export, confirmation safety, no hard delete by default.
 
 - [ ] **ask_tool contract + tests remediation** (from session
-      substrate-1797560849269-0001 critique, 2026-12-18): S0/S1/S2/S3 DONE
-      (`timeout_sec` default 120 + aliases documented, title optional default
-      "Agent asks", canonical askResult/askFailure shape everywhere incl handler
-      exception/headless, handler timeout publishes AskDialogResult and sets
-      `DialogState.timed_out`, tests 20/20 ask_tool + timeout UI test). REMAIN:
-      S4 DONE (harness worked ask_tool example + success/cancelled/timed_out
-      results/no-partial rule); REMAIN S5 empty-answer `count`/`answered`
-      semantics + more card-type end-to-end tests (multi_choice/secret/text
-      optional); verify live TUI.
-
+      substrate-1797560849269-0001 critique, 2026-12-18) — DONE S0-S5: schema
+      truth (`timeout_sec` 120 default + aliases, title optional default, card
+      bounds/default/required); unified askResult/askFailure canonical shape on
+      all dispatch paths + handler exception/headless; timeout publishes
+      AskDialogResult + DialogState.timed_out; TTY stdin fallback deadline
+      (open-pipe test); prompt S4 example + timeout/no-partial rule; S5 tests
+      multi_choice/ranker/key_value/optional-empty/required-empty/secret +
+      answered/count semantics; helper tests 22/22; README rewritten. Live TUI
+      smoke covered by scene/chat tests.
 - [ ] **Chat page finalization + polish overhaul** (operator 2026-12-18 07:32):
       plan written `docs/CHAT_PAGE_POLISH.md`; immediate fixes: remove duplicate
       command preview from action header, fix `z to expand` and truncation footer
