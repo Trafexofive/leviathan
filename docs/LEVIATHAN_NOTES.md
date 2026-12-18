@@ -1298,3 +1298,6 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   + FeedScene active route; F1 in overhaul plan), legend visibility/help polish
   (sectionHead intentionally suppresses static legends; keys live in ? help sheet,
   updated Sessions help with v/V archive), Workflows/Sessions richer chrome.
+- Sessions page header now shows dim key hint row (j/k/Enter/n/r/i/f/V archive/v
+  archived/d/y/search/? help) and ARCHIVED VIEW status; agent debug view test
+  added (position header, scroll clamp writeback, window bottom).

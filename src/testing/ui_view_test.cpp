@@ -490,6 +490,33 @@ void test_ask_dialog_overlay() {
 }
 }  // namespace
 
+void test_agent_debug_view_scroll_and_lines() {
+    chat::ChatSurfaceModel model;
+    model.agentName = "default";
+    for (int i = 0; i < 40; ++i)
+        model.agentDebugLines.push_back("§ SECTION " + std::to_string(i) + "\nline " + std::to_string(i));
+    // Section lines have no embedded newline in real builder; make clean lines.
+    model.agentDebugLines.clear();
+    for (int i = 0; i < 12; ++i) {
+        model.agentDebugLines.push_back("§ SECTION " + std::to_string(i));
+        model.agentDebugLines.push_back("line " + std::to_string(i));
+    }
+    inkcell::Surface s({60, 10});
+    model.agentDebugScroll = 0;
+    int scrollOut = -1, maxOut = -1;
+    model.agentDebugScrollWriteback = &scrollOut;
+    model.agentDebugMaxScrollWriteback = &maxOut;
+    chat::drawAgentDebugView(s, {0, 0, 60, 10}, model);
+    check(containsRow(s, "AGENT DEBUG") && containsRow(s, "[1–8/"),
+          "agent debug header shows position window");
+    check(containsRow(s, "SECTION 0"), "agent debug first window shows top section");
+    model.agentDebugScroll = 100;
+    chat::drawAgentDebugView(s, {0, 0, 60, 10}, model);
+    check(maxOut > 0 && scrollOut == maxOut, "agent debug scroll clamps to max and writes back");
+    check(!containsRow(s, "SECTION 0"), "agent debug scrolled window hides top section");
+    check(containsRow(s, "SECTION 11"), "agent debug scrolled window reaches bottom section");
+}
+
 int main() {
     std::cout << "UI view tests\n";
     test_empty_state();
@@ -508,6 +535,7 @@ int main() {
     test_chat_subagent_scope_chrome();
     test_chat_help_and_theme();
     test_ask_dialog_overlay();
+    test_agent_debug_view_scroll_and_lines();
     std::cout << "\n" << (failures == 0 ? "all passed" : "failures: " + std::to_string(failures)) << "\n";
     return failures == 0 ? 0 : 1;
 }

@@ -1695,8 +1695,16 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         if (armed > 0) stat += "  \u00b7  " + std::to_string(armed) + " armed";
         if (!dash.showSubSessions) stat += "  \u00b7  subs hidden (u)";
         if (!liveId.empty()) stat += liveTurn ? "  \u00b7  1 live" : "  \u00b7  1 open";
+        if (dash.showArchivedSessions) stat += "  \u00b7  ARCHIVED VIEW (V restores, v back)";
         surface.text({frame.x + 9, frame.y},
                      inkcell::text::truncate(stat, frame.w - 9), theme::italic_dim());
+        // Compact key hint row (row 1 is otherwise unused); full registry in ?.
+        surface.text({frame.x, frame.y + 1},
+                     inkcell::text::truncate(
+                         "j/k move · Enter resume · n new · r rename · i describe · f fork · "
+                         "V archive/restore · v archived · d delete · y yank · / search · ? help",
+                         frame.w),
+                     theme::dim());
     }
 
     int y = frame.y + 2;
