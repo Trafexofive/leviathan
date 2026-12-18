@@ -7,7 +7,9 @@
   - `python3 evals/snap_smoke.py`: PASS (codec, mock live Snap, offline fallback, budget/pin set).
   - `python3 evals/context_smoke.py`: PASS (Savant provider preset/4M listing, dry-runs, streaming usage/cached tokens, HTTP 429 backoff, context fixtures, discovery CLI/unit tests).
   - `make all-tests`: PASS; iteration-cap 1/1, manifest-semantics 16/16, completion-policy 85/85.
-- **Live Savant evidence already captured:** `session_bundle` + `context_analyze` (mode both) on saved session `substrate-1797539193025` — Snap quality 2.25/4 + 64k-token Savant 4M audit producing ranked root causes; full record in `docs/SESSION_1797539193025_ANALYSIS.md`.
+- **Live Savant evidence already captured:**
+  - Demo 1 whole-repo X-Ray: `demo/WHOLE_REPO_XRAY.md` + `demo/WHOLE_REPO_XRAY.json` — one Savant request over 943 files (~1.65M est tokens; actual 1,737,013 prompt tokens / 16,082 completion tokens) produced an HTTP/WS entrypoint map + auth summary + ranked risk list with explicit confidence/caveats (~16 min wall).
+  - Uncompacted session audit: `session_bundle` + `context_analyze` (mode both) on saved session `substrate-1797539193025` — Snap quality 2.25/4 + 64k-token Savant 4M audit producing ranked root causes; full record in `docs/SESSION_1797539193025_ANALYSIS.md`.
 - **Still pending (operator/agent):** live whole-repo Demo 1 X-Ray run, uncompacted agent Demo 2 forensic Q&A capture, Demo 3 contradiction corpus, Demo 4 live TUI Snap capture; 2-min video record/screenshots + X post/form are operator-gated.
 
 Each demo is designed around a question class that **retrieval + short context
@@ -52,7 +54,7 @@ auth paths break at chunk boundaries.
 - Also report: prompt tokens sent, cached tokens, wall-clock latency, cost.
 
 **Demo artifact:** terminal capture of the TUI footers/report + result table +
-the JSON findings. **Status:** ⬜
+the JSON findings. **Status:** 🟡 live Savant run captured (`demo/WHOLE_REPO_XRAY.md`), symbol-anchored findings; exact numbered-line/proof-of-absence + retrieval baseline pending.
 
 ---
 
