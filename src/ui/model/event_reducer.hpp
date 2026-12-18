@@ -27,6 +27,7 @@ struct TurnState {
     std::string finalText{};
     int64_t turnStartMs = 0;
     int64_t lastTurnElapsedMs = 0;
+    bool classicStream = false;  // streamingMode == 0: snapshot-only partial rows
 };
 
 struct ReduceEffects {
@@ -158,6 +159,13 @@ inline ReduceEffects reduceUiEvent(TimelineStore& store, TurnState& turn, const 
                 store.clearProtocolEpoch();
                 break;
             }
+            // Classic streaming mode = snapshot/event rows: suppress live
+            // partial ACTION/RESULT updates so cards appear only when closed.
+            const bool classicStream = turn.classicStream;
+            if (classicStream && pe.kind == ProtocolEventKind::ACTION && pe.action.partial)
+                break;
+            if (classicStream && pe.kind == ProtocolEventKind::RESULT && pe.result.partial)
+                break;
             TimelineRow row = rowFromProtocol(pe);
             if (row.kind == TimelineKind::Log && row.title == "noise") break;
 

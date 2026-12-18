@@ -11,6 +11,7 @@
 
 #include "src/ui/chat/chat_commands.hpp"
 #include "src/ui/chat/prompt_history.hpp"
+#include "src/ui/model/protocol_event_diff.hpp"
 #include "src/ui/model/adapters/agent_tree.hpp"
 #include "src/ui/model/adapters/protocol_to_timeline.hpp"
 #include "src/ui/model/command_model.hpp"
@@ -851,6 +852,74 @@ void test_chat_ask_dialog_channel() {
           "ask timeout event drops overlay and marks DialogState.timed_out");
 }
 
+void test_classic_vs_progressive_streaming() {
+    auto makeAction = [](bool partial) {
+        ProtocolEvent pe;
+        pe.kind = ProtocolEventKind::ACTION;
+        pe.action.type = "tool";
+        pe.action.name = "grep";
+        pe.action.id = "a1";
+        pe.action.mode = "sync";
+        pe.action.body = "{\"pattern\":\"x\"}";
+        pe.action.partial = partial;
+        return pe;
+    };
+    auto makeResult = [](bool partial) {
+        ProtocolEvent pe;
+        pe.kind = ProtocolEventKind::RESULT;
+        pe.result.id = "a1";
+        pe.result.ok = true;
+        pe.result.toolName = "grep";
+        pe.result.summary = partial ? "live partial" : "final output";
+        pe.result.partial = partial;
+        return pe;
+    };
+    auto countKind = [](const ShellModel& m, TimelineKind k) {
+        int n = 0;
+        for (const auto& r : m.rootRows) if (r.kind == k) ++n;
+        return n;
+    };
+    {
+        ShellModel m;
+        m.streamingMode = 0;  // classic snapshot mode
+        m.apply(UiEvent::protocolEvent(makeAction(true), 0));
+        check(countKind(m, TimelineKind::Action) == 0,
+              "classic mode suppresses partial action row");
+        m.apply(UiEvent::protocolEvent(makeAction(false), 0));
+        check(countKind(m, TimelineKind::Action) == 1,
+              "classic mode shows action once closed");
+        m.apply(UiEvent::protocolEvent(makeResult(true), 1));
+        check(countKind(m, TimelineKind::Result) == 0,
+              "classic mode suppresses partial result row");
+        m.apply(UiEvent::protocolEvent(makeResult(false), 1));
+        check(countKind(m, TimelineKind::Result) == 1,
+              "classic mode shows result once final");
+    }
+    {
+        ShellModel m;
+        m.streamingMode = 1;  // progressive live mode
+        m.apply(UiEvent::protocolEvent(makeAction(true), 0));
+        m.apply(UiEvent::protocolEvent(makeResult(true), 1));
+        check(countKind(m, TimelineKind::Action) == 1 &&
+                  countKind(m, TimelineKind::Result) == 1,
+              "progressive mode shows partial action + partial result live");
+    }
+    {
+        ProtocolEvent a = makeAction(false);
+        ProtocolEvent b = a;
+        b.action.body = a.action.body;  // same-size body mutation check
+        b.action.body[0] = ' ';
+        check(!sameProtocolEvent(a, b),
+              "same-size action body rewrite is dirty (no append-only assumption)");
+        ProtocolEvent t1;
+        t1.kind = ProtocolEventKind::THOUGHT;
+        t1.text = std::string(120, 'a');
+        ProtocolEvent t2 = t1;
+        t2.text[60] = 'b';
+        check(!sameProtocolEvent(t1, t2), "same-size thought rewrite is dirty");
+    }
+}
+
 void test_chat_commands() {
     auto help = chat::executeChatCommand("/help");
     check(help.handled && help.title == "commands" && help.lines.size() >= 6,
@@ -1537,6 +1606,7 @@ int main() {
     test_composer_batch_parse_and_compose();
     test_chat_ask_dialog_channel();
     test_chat_commands();
+    test_classic_vs_progressive_streaming();
     test_chat_prompt_history();
     test_chat_protocol_reducer_updates_in_place();
     test_chat_turn_start_timestamp_lifecycle();

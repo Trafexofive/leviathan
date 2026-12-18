@@ -3,8 +3,10 @@
 // =============================================================================
 #include <json/json.h>
 
+#include <chrono>
 #include <iostream>
 #include <sstream>
+#include <unistd.h>
 
 #include "../tools/ask_protocol.hpp"
 #include "../tools/registry.hpp"
@@ -97,6 +99,46 @@ int main() {
               timedOut["timed_out"].asBool() && timedOut["count"].asInt() == 0 &&
               timedOut["error"].asString() == "timed out",
           "askResult timeout shape: success=false, cancelled=false, timed_out=true, error");
+    // TTY stdin fallback timeout: fd 0 is an open pipe with no data; timeout_sec=1
+    // must return canonical timed_out in ~1s instead of blocking on getline.
+    {
+        int fds[2] = {-1, -1};
+        if (::pipe(fds) == 0) {
+            const int saved = ::dup(STDIN_FILENO);
+            ::dup2(fds[0], STDIN_FILENO);
+            std::cin.clear();
+            Json::Value tp;
+            tp["title"] = "Timeout test";
+            tp["timeout_sec"] = 1;
+            Json::Value tc(Json::arrayValue);
+            Json::Value c;
+            c["id"] = "q";
+            c["type"] = "text";
+            c["title"] = "Answer?";
+            tc.append(c);
+            tp["cards"] = tc;
+            auto t0 = std::chrono::steady_clock::now();
+            std::string tout = fn(tp);
+            auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - t0)
+                          .count();
+            Json::Value tr;
+            std::istringstream ts(tout);
+            Json::CharReaderBuilder tbr;
+            std::string terr;
+            const bool parsed = Json::parseFromStream(tbr, ts, &tr, &terr);
+            ::dup2(saved, STDIN_FILENO);
+            ::close(saved);
+            ::close(fds[0]);
+            ::close(fds[1]);
+            check(parsed && tr["timed_out"].asBool() && !tr["success"].asBool() &&
+                      !tr["cancelled"].asBool() && tr["count"].asInt() == 0 &&
+                      tr.isMember("error"),
+                  "stdin fallback respects timeout_sec and returns timed_out shape");
+            check(ms >= 800 && ms < 4000, "stdin timeout returned near deadline");
+            std::cin.clear();
+        }
+    }
     auto fail = leviathan::tools::askFailure("boom");
     check(fail.isMember("timed_out") && !fail["timed_out"].asBool() &&
               !fail["success"].asBool() && fail["error"].asString() == "boom",

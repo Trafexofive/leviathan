@@ -26,6 +26,7 @@ inline void ShellModel::apply(const UiEvent& e) {
     turn.finalText = finalText;
     turn.turnStartMs = turnStartMs;
     turn.lastTurnElapsedMs = lastTurnElapsedMs;
+    turn.classicStream = (streamingMode == 0);
 
     ReduceEffects fx = reduceUiEvent(*this, turn, e, rootAgent, atRoot(), running, selectedBlock);
 

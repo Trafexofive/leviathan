@@ -1261,3 +1261,18 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   fallback, fallback success, and broken alt tier skipped to fallback. Caught real bug:
   setProvider mutates config_.provider/model, so primary revisit was targeting the alt
   provider; fixed with saved fallbackSavedProviderName_/Model_. completion-policy 101/101.
+
+## 2026-12-18 08:00 UTC — round-2 eval (streaming/render) triage
+- EVAL2-STREAM-001 fixed: Classic streaming mode now truly snapshot-only for
+  partial ACTION/RESULT rows (event_reducer checks TurnState.classicStream set
+  from ShellModel.streamingMode in shell_events); progressive mode keeps live
+  partial action/result. Added `test_classic_vs_progressive_streaming` (classic
+  suppresses partial action/result until closed; progressive shows both live).
+- EVAL2-STREAM-003 fixed: `sameProtocolEvent` no longer assumes same-size
+  large thought/response/action/result payloads are equal — full compare on
+  same-size rewrites; tests cover same-size action/thought mutation dirty.
+- EVAL2-STREAM-002 partial badges already present in projection (`· streaming`,
+  `· live`) per code; verified existing progressive tests. STREAM-004 stall
+  code verified by footer tests; retry footer explicit state remains backlog.
+- ask_tool stdin timeout regression test added via open pipe fd0 + timeout_sec=1;
+  test-ask-cards now 22/22.

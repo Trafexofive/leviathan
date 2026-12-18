@@ -20,16 +20,17 @@ inline bool sameProtocolEvent(const ProtocolEvent& a, const ProtocolEvent& b) {
     if (a.kind == ProtocolEventKind::THOUGHT || a.kind == ProtocolEventKind::STATUS ||
         a.kind == ProtocolEventKind::RESPONSE || a.kind == ProtocolEventKind::RETRY) {
         if (a.text.size() != b.text.size()) return false;
-        // Cheap equality: size-matched stream chunks are identical in practice.
-        // Full compare only for tiny payloads (avoids false-stable on replace).
-        if (a.text.size() <= 96) return a.text == b.text;
-        return true;
+        // Same-size rewrites (cleaned thought/response snapshots) must still
+        // count as dirty; never assume append-only here.
+        return a.text == b.text;
     }
     if (a.kind == ProtocolEventKind::ACTION) {
         return a.action.type == b.action.type && a.action.name == b.action.name &&
                a.action.id == b.action.id && a.action.body.size() == b.action.body.size() &&
                a.action.mode == b.action.mode && a.action.modifiers == b.action.modifiers &&
-               (a.action.body.size() <= 96 ? a.action.body == b.action.body : true);
+               (a.action.body.size() == b.action.body.size()
+                    ? a.action.body == b.action.body
+                    : false);
     }
     if (a.kind == ProtocolEventKind::RESULT) {
         return a.result.id == b.result.id && a.result.ok == b.result.ok &&
@@ -38,7 +39,7 @@ inline bool sameProtocolEvent(const ProtocolEvent& a, const ProtocolEvent& b) {
                a.result.toolName == b.result.toolName &&
                a.result.exitCode == b.result.exitCode && a.result.elapsedMs == b.result.elapsedMs &&
                a.result.outputBytes == b.result.outputBytes &&
-               (a.result.summary.size() <= 96 ? a.result.summary == b.result.summary : true);
+               a.result.summary == b.result.summary;
     }
     return a.text.size() == b.text.size();
 }
