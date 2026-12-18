@@ -1013,3 +1013,11 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   included), test-iteration-cap 1/1, manifest-semantics 16/16, completion-policy
   85/85; `make install` OK.
 - Bench prompts committed 9770e71 (maintainer-redteam + cmus-reinvent).
+
+## 2026-12-18 03:00 UTC — protocol nuisance fixes (unterminated tail + auto-name inference)
+- Unterminated `<action>` at EOF error now includes offending tail (≤180 chars)
+  and close-tag hint in result/error + metadata tail, so model can correct.
+- Missing-name generated `__auto_action_N` dispatches infer from params
+  (url→web_fetch, pattern→grep, path→list/fs_read or fs_write if content,
+  command/cmd/argv→exec, content→fs_write) when inferred tool is imported.
+- Parser tests 31/31, install OK.

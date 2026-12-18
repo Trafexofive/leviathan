@@ -185,6 +185,29 @@ void Agent::pushPartialToolResult(const std::string& id, const std::string& tool
 Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool streamLive,
                                 const std::function<void()>& nudge) {
     protocol::ParsedAction normalized = action;
+    // Generated missing-name fallback: infer a sensible tool from params
+    // instead of failing with "__auto_action_N not imported". Optional
+    // metadata leniency — only when the model omitted name entirely.
+    if (normalized.name.rfind("__auto_action_", 0) == 0 &&
+        normalized.params.isObject()) {
+        const Json::Value& p = normalized.params;
+        auto has = [&](const char* k) {
+            return p.isMember(k) && !p[k].isNull() &&
+                   (!p[k].isString() || !p[k].asString().empty());
+        };
+        std::string guess;
+        if (has("url")) guess = "web_fetch";
+        else if (has("pattern") || has("regex")) guess = "grep";
+        else if (has("path") || has("file")) {
+            std::string pth = p.get("path", p.get("file", "").asString()).asString();
+            std::error_code ec;
+            if (!pth.empty() && std::filesystem::is_directory(pth, ec)) guess = "list";
+            else if (has("content")) guess = "fs_write";
+            else guess = "fs_read";
+        } else if (has("command") || has("cmd") || has("argv")) guess = "exec";
+        else if (has("content")) guess = "fs_write";
+        if (!guess.empty() && tools_.count(guess)) normalized.name = guess;
+    }
     auto toolIt = tools_.find(action.name);
     if (action.type == protocol::ActionType::TOOL && toolIt != tools_.end() &&
         !action.content.empty()) {

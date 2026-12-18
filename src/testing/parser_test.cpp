@@ -853,12 +853,17 @@ void test_flush_truncated_response_and_action() {
         Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
         parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
         parser.feed("<action type=\"tool\" name=\"exec\" id=\"trunc\">{\"comm", true);
-        bool sawErr = false;
+        bool sawErr = false, sawTail = false;
         for (const auto& ev : h.events)
             if (ev.type == TokenEvent::ERROR &&
-                ev.metadata.count("reason") && ev.metadata.at("reason") == "unterminated_action")
+                ev.metadata.count("reason") && ev.metadata.at("reason") == "unterminated_action") {
                 sawErr = true;
+                if (ev.content.find("tail:") != std::string::npos &&
+                    ev.metadata.count("tail") && !ev.metadata.at("tail").empty())
+                    sawTail = true;
+            }
         CHECK(sawErr, "unterminated action emits ERROR");
+        CHECK(sawTail, "unterminated action error includes offending tail + hint");
         CHECK(h.actions.empty(), "truncated action not executed");
     }
     PASS();

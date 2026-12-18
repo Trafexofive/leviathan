@@ -79,16 +79,26 @@ void Parser::flush() {
             size_t end = buffer_.find('"', idPos + 4);
             if (end != std::string::npos) id = buffer_.substr(idPos + 4, end - idPos - 4);
         }
+        // Include the offending tail + corrective hint so the next generation
+        // can fix the malformed/truncated action instead of re-emitting it.
+        std::string tail = buffer_.substr(actionPos, std::min<size_t>(buffer_.size() - actionPos, 240));
+        for (char& c : tail)
+            if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+        while (tail.size() > 1 && tail.back() == ' ') tail.pop_back();
+        if (tail.size() > 180) tail = tail.substr(0, 177) + "…";
+        std::string msg = "unterminated <action> id=\"" + id +
+                          "\" at end of stream — close </action> (or reduce body); tail: " + tail;
         Json::Value err;
         err["success"] = false;
         err["protocol_error"] = true;
-        err["error"] = "unterminated <action> at end of stream";
+        err["error"] = msg;
+        err["tail"] = tail;
         emit({TokenEvent::ACTION_RESULT,
               Json::writeString(Json::StreamWriterBuilder(), err),
               nullptr,
               {{"id", id}, {"reason", "unterminated_action"}}});
-        emit({TokenEvent::ERROR, err["error"].asString(), nullptr,
-              {{"id", id}, {"reason", "unterminated_action"}}});
+        emit({TokenEvent::ERROR, msg, nullptr,
+              {{"id", id}, {"reason", "unterminated_action"}, {"tail", tail}}});
         hasProvisionalAction_ = false;
         provisionalActionId_.clear();
         readPos_ = buffer_.size();
