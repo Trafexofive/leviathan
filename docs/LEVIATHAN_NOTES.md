@@ -1673,3 +1673,10 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   detects self-closing `/>` even with trailing whitespace before `>`
   (`<action ... / >`) and attributes the opening tag correctly; unterminated
   hint now says use `<action .../>` for attribute-only. Parser 32/32; installed.
+
+## 2026-12-18 22:15 UTC — Sandbox read-only fail-closed mutators
+- Read-only sandbox now blocks apply_patch/patch and all known fs mutators
+  (append/delete/remove/mkdir/rmdir/move/copy/edit/write/create/rename/delete)
+  plus manifest_self/reload/vcs mutating actions (list/read/validate/show/log/
+  status/diff still allowed). fs_read/list/grep remain allowed. New
+  sandbox-context test 11/11; installed; EVAL2-SANDBOX-002 updated.

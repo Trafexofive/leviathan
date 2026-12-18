@@ -79,6 +79,34 @@ struct SandboxPolicy {
             }
         }
 
+        // Read-only mode is fail-closed for every known filesystem mutator,
+        // not only fs_write (EVAL2-SANDBOX-002 / bench audit).
+        if (readOnly) {
+            static const std::vector<std::string> kMutators = {
+                "apply_patch", "patch", "fs_append", "fs_delete", "fs_remove",
+                "fs_mkdir", "fs_rmdir", "fs_move", "fs_copy", "fs_edit",
+                "write_file", "edit_file", "multi_edit", "create_file",
+                "delete_file", "rename_file", "move_file", "copy_file"};
+            for (const auto& m : kMutators) {
+                if (toolName == m)
+                    return "sandbox: " + toolName + " blocked (read-only mode)";
+            }
+            if (toolName == "manifest_self" || toolName == "manifest_reload" ||
+                toolName == "manifest_vcs") {
+                Json::Value mp;
+                if (!parseJsonObject(paramsJson, mp))
+                    return "sandbox: " + toolName + " blocked (read-only mode)";
+                std::string act = mp.get("action", mp.get("op", "read")).asString();
+                std::string a;
+                for (char c : act) a.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+                bool readonlyAct = (a.empty() || a == "list" || a == "read" ||
+                                    a == "validate" || a == "show" || a == "log" ||
+                                    a == "status" || a == "diff");
+                if (!readonlyAct)
+                    return "sandbox: " + toolName + " action '" + act +
+                           "' blocked (read-only mode)";
+            }
+        }
         if (toolName == "fs_write") {
             auto path = extractPath(paramsJson);
             if (readOnly) {

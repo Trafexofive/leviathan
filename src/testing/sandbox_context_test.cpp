@@ -280,6 +280,27 @@ static void test_timeout_kills_process_group() {
     PASS();
 }
 
+static void test_readonly_mutators_blocked() {
+    TEST("read-only blocks apply_patch/delete/move/manifest_self writes, allows reads");
+    sandbox::SandboxPolicy p;
+    p.enabled = true;
+    p.readOnly = true;
+    p.workspace = g_workspace.string();
+    CHECK(!p.validate("apply_patch", R"({"patch":"--- a\n+++ b\n"})").empty(),
+          "apply_patch blocked in read-only");
+    CHECK(!p.validate("fs_delete", R"({"path":"ok.txt"})").empty(),
+          "fs_delete blocked in read-only");
+    CHECK(!p.validate("fs_move", R"({"src":"ok.txt","dst":"x.txt"})").empty(),
+          "fs_move blocked in read-only");
+    CHECK(!p.validate("manifest_self", R"({"action":"write","path":"agent.yml"})").empty(),
+          "manifest_self write blocked in read-only");
+    CHECK(p.validate("manifest_self", R"({"action":"read","path":"agent.yml"})").empty(),
+          "manifest_self read allowed in read-only");
+    CHECK(p.validate("fs_read", R"({"path":"ok.txt"})").empty(),
+          "fs_read allowed in read-only");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -304,6 +325,7 @@ int main() {
     test_jsoncpp_policy_and_unknown_tools();
     test_bwrap_process_confinement();
     test_timeout_kills_process_group();
+    test_readonly_mutators_blocked();
 
     fs::remove_all(g_tmpDir);
 
