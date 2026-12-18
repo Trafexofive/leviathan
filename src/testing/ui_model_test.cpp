@@ -1703,9 +1703,40 @@ void test_git_graph_model() {
     check(joined.find("ACTIONS") != std::string::npos, "git graph has actions section");
 }
 
+void test_tool_card_projection() {
+    ShellModel model;
+    AgentBridge bridge;
+    model.truncateBodies = true;
+    size_t seq = 0;
+    auto pub = [&](ProtocolEvent pe) { bridge.publish(UiEvent::protocolEvent(std::move(pe), seq++)); };
+    pub(actionEvent("tool", "exec", "x1", "{\"command\":\"printf red\"}"));
+    pub(resultEvent("x1", true, "\x1b[31mred\x1b[0m line\r\n\tindented " +
+                                    std::string(300, 'x')));
+    model.drain(bridge);
+    std::string all;
+    for (const auto& l : model.transcriptView.lines) all += l + "\n";
+    check(all.find('\x1b') == std::string::npos && all.find("[31m") == std::string::npos,
+          "ANSI escapes never reach chat lines");
+    check(all.find("red line") != std::string::npos, "ANSI-stripped text intact");
+    check(all.find('\t') == std::string::npos && all.find('\r') == std::string::npos,
+          "tabs/CR normalized");
+    check(all.find(std::string(120, 'x')) == std::string::npos &&
+              all.find("xxx\xE2\x80\xA6xxx") != std::string::npos,
+          "300-col token is middle-ellipsized");
+    int resIdx = -1;
+    for (size_t i = 0; i < model.transcriptView.lines.size(); ++i)
+        if (model.transcriptView.lines[i].find("\xE2\x9C\x93") != std::string::npos) resIdx = int(i);
+    check(resIdx > 0 && !model.transcriptView.lines[size_t(resIdx) - 1].empty(),
+          "result header directly follows its action (one card)");
+    check(all.find("TOOL") == std::string::npos && all.find("RESULT") == std::string::npos &&
+              all.find("ACTION") == std::string::npos,
+          "no TOOL/RESULT/ACTION word prefixes");
+}
+
 int main() {
     std::cout << "UI model tests\n";
     test_tool_action_result();
+    test_tool_card_projection();
     test_manifest_import_ownership_tree();
     test_persist_manifest_scalar();
     test_agent_drillability();

@@ -22,6 +22,51 @@ inline std::vector<std::string> splitDisplayLines(const std::string& text) {
     return out;
 }
 
+// Removes ANSI/VT escape sequences (CSI, OSC, 2-byte ESC) plus stray CR, and
+// expands tabs. Tool output routinely carries SGR colors; stripping only the
+// ESC byte left "[31m" debris that the YAML/JSON renderer then parsed as an array.
+inline std::string stripAnsiEscapes(const std::string& in) {
+    if (in.find_first_of("\x1b\r\t") == std::string::npos) return in;
+    std::string out;
+    out.reserve(in.size());
+    for (size_t i = 0; i < in.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(in[i]);
+        if (c == 0x1B) {
+            if (i + 1 >= in.size()) break;
+            const char k = in[i + 1];
+            if (k == '[') {  // CSI: params 0x30-0x3F, intermediates 0x20-0x2F, final 0x40-0x7E
+                size_t j = i + 2;
+                while (j < in.size() && static_cast<unsigned char>(in[j]) >= 0x20 &&
+                       static_cast<unsigned char>(in[j]) <= 0x3F)
+                    ++j;
+                i = (j < in.size()) ? j : in.size();
+            } else if (k == ']') {  // OSC: until BEL or ST
+                size_t j = i + 2;
+                while (j < in.size() && in[j] != '\x07' &&
+                       !(in[j] == '\x1b' && j + 1 < in.size() && in[j + 1] == '\\'))
+                    ++j;
+                if (j < in.size() && in[j] == '\x1b') ++j;
+                i = (j < in.size()) ? j : in.size();
+            } else {
+                ++i;  // two-byte escape
+            }
+            continue;
+        }
+        if (c == '\r') {
+            // CRLF -> LF; bare CR (progress bars) acts as a line break.
+            if (i + 1 < in.size() && in[i + 1] == '\n') continue;
+            out += '\n';
+            continue;
+        }
+        if (c == '\t') {
+            out += "    ";
+            continue;
+        }
+        out += in[i];
+    }
+    return out;
+}
+
 // Terminal-safe display sanitizer.
 // - Strips C0 controls (keeps \n)
 // - Validates UTF-8; replaces invalid / overlong / surrogate sequences with U+FFFD
@@ -30,7 +75,8 @@ inline std::vector<std::string> splitDisplayLines(const std::string& text) {
 //   one-line binary marker so ELF/symbol dumps never paint the chat surface.
 // - Collapses printable nm/c++filt symbol tables (Itanium mangling / libstdc++
 //   dumps) — they pass the binary gate but stall the chat renderer.
-inline std::string sanitizeForDisplay(const std::string& text) {
+inline std::string sanitizeForDisplay(const std::string& rawText) {
+    const std::string text = stripAnsiEscapes(rawText);
     constexpr std::size_t kCap = 16 * 1024;
     constexpr std::size_t kHead = 8 * 1024;
     constexpr std::size_t kTail = 4 * 1024;

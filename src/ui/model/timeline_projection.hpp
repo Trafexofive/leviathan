@@ -43,6 +43,53 @@ inline int countSourceDisplaySpan(const std::string& original, int width) {
     return std::max(1, lines);
 }
 
+// Middle-ellipsize any unbroken token (path, URL, hash, minified blob) longer
+// than `maxTok` columns so one giant line cannot wall the card; the reader and
+// /truncate off still show the full text. UTF-8 safe (cuts on code points).
+inline std::string ellipsizeLongToken(const std::string& line, int maxTok = 96) {
+    if (static_cast<int>(line.size()) <= maxTok) return line;
+    std::string out;
+    size_t i = 0;
+    while (i < line.size()) {
+        if (line[i] == ' ') { out += line[i++]; continue; }
+        size_t j = i;
+        while (j < line.size() && line[j] != ' ') ++j;
+        std::string tok = line.substr(i, j - i);
+        int w = inkcell::text::display_width(tok);
+        if (w > maxTok) {
+            const int keepH = maxTok / 2, keepT = maxTok - keepH - 1;
+            size_t a = 0;
+            int cols = 0;
+            while (a < tok.size()) {
+                size_t len = 1;
+                unsigned char ch = static_cast<unsigned char>(tok[a]);
+                if ((ch & 0xE0) == 0xC0) len = 2;
+                else if ((ch & 0xF0) == 0xE0) len = 3;
+                else if ((ch & 0xF8) == 0xF0) len = 4;
+                if (a + len > tok.size()) len = 1;
+                int gw = std::max(1, inkcell::text::display_width(tok.substr(a, len)));
+                if (cols + gw > keepH) break;
+                cols += gw;
+                a += len;
+            }
+            size_t b = tok.size();
+            cols = 0;
+            while (b > a) {
+                size_t st = b - 1;
+                while (st > a && (static_cast<unsigned char>(tok[st]) & 0xC0) == 0x80) --st;
+                int gw = std::max(1, inkcell::text::display_width(tok.substr(st, b - st)));
+                if (cols + gw > keepT) break;
+                cols += gw;
+                b = st;
+            }
+            tok = tok.substr(0, a) + "…" + tok.substr(b);
+        }
+        out += tok;
+        i = j;
+    }
+    return out;
+}
+
 // Compact well under a spawned child.
 // Live  → tool tail. Done → final reply (responseOutput / row body), not empty stats.
 // Height budget matches truncated results (~14). Drill for the full chat.
@@ -227,6 +274,18 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
     }
 
     bool selected = timelineFocus && (focusIdx == selectedBlock);
+    // A result directly under its own action is one IN/OUT card: drop the
+    // separator row the action left behind so the pair reads as a unit.
+    if (row.kind == TimelineKind::Result && !row.actionId.empty() && ri > 0) {
+        const auto& all = activeRows();
+        if (ri <= static_cast<int>(all.size())) {
+            const TimelineRow& prev = all[static_cast<size_t>(ri - 1)];
+            if (prev.kind == TimelineKind::Action && prev.actionId == row.actionId &&
+                !prev.collapsed && !transcriptView.lines.empty() &&
+                transcriptView.lines.back().empty())
+                transcriptView.lines.pop_back();
+        }
+    }
     if (recordRootLineStart)
         rootRowLineStart.push_back(static_cast<int>(transcriptView.lines.size()));
     blockRowIndex.push_back(ri);
@@ -408,6 +467,12 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
                 renderedBody = formatStoredResultBody(row.body, resultBodyMode,
                                                       streamingMode == 1);
         }
+        // Trailing blank lines (tool output ends in "\n") would stack on the
+        // card separator; the separator alone spaces blocks.
+        if (row.kind != TimelineKind::Response && row.kind != TimelineKind::Final)
+            while (!renderedBody.empty() &&
+                   (renderedBody.back() == '\n' || renderedBody.back() == ' '))
+                renderedBody.pop_back();
         int shown = 0;
         int total = 0;
         bool more = false;
@@ -420,7 +485,9 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             if (!(start == 0 && end == 0 && body.empty())) {
                 ++total;
                 if (!truncateBodies || shown < bodyCap) {
-                    transcriptView.lines.push_back("    " + body.substr(start, end - start));
+                    std::string ln = body.substr(start, end - start);
+                    if (truncateBodies) ln = ellipsizeLongToken(ln);
+                    transcriptView.lines.push_back("    " + ln);
                     ++shown;
                 } else {
                     more = true;
@@ -441,8 +508,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
         }
         if (truncateBodies && more && total > shown) {
             transcriptView.lines.push_back(
-                "    … " + std::to_string(total - shown) + " more lines · " +
-                std::to_string(body.size()) + "B · Enter reader / /truncate");
+                "    … " + std::to_string(total - shown) + " more lines · Enter reader · /truncate");
         }
     }
     transcriptView.lines.push_back("");
