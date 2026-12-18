@@ -41,9 +41,84 @@ struct OpenAIProviderConfig {
     std::string modelsEndpoint = "/models";
     std::string reasoningEffort;  // OpenAI/Codex reasoning models: low|medium|high|xhigh
     int defaultMaxTokens = 65536;
-    std::string apiMode = "chat-completions";  // chat-completions | openai-codex-responses
+    std::string apiMode = "chat-completions";  // chat-completions | openai-codex-responses | anthropic-messages
 
     std::string resolveApiKey() const {
+        auto readShellSecret = [](const char* var) -> std::string {
+            const char* home = std::getenv("HOME");
+            if (!home || !home[0]) return "";
+            std::ifstream f(std::string(home) + "/.config/zsh/secrets.zsh");
+            if (!f.good()) return "";
+            std::string line;
+            const std::string key = std::string(var) + "=";
+            while (std::getline(f, line)) {
+                size_t p = line.find(key);
+                if (p == std::string::npos) continue;
+                std::string pre = line.substr(0, p);
+                bool ok = pre.empty();
+                if (!ok) {
+                    while (!pre.empty() && (pre.back() == ' ' || pre.back() == '\t')) pre.pop_back();
+                    ok = pre == "export" || pre == "typeset -x" || pre == "declare -x";
+                }
+                if (!ok) continue;
+                std::string v = line.substr(p + key.size());
+                while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r')) v.pop_back();
+                if (v.size() >= 2 && ((v.front() == '"' && v.back() == '"') ||
+                                      (v.front() == '\'' && v.back() == '\'')))
+                    v = v.substr(1, v.size() - 2);
+                return v;
+            }
+            return "";
+        };
+        auto readPiAuthToken = [](const std::vector<std::string>& providers) -> std::string {
+            const char* home = std::getenv("HOME");
+            if (!home || !home[0]) return "";
+            std::ifstream f(std::string(home) + "/.pi/agent/auth.json");
+            if (!f.good()) return "";
+            Json::Value root;
+            Json::CharReaderBuilder reader;
+            std::string errs;
+            if (!Json::parseFromStream(reader, f, &root, &errs)) return "";
+            for (const auto& prov : providers) {
+                if (!root.isMember(prov) || !root[prov].isObject()) continue;
+                const auto& o = root[prov];
+                if (o.isMember("access") && o["access"].isString() &&
+                    !o["access"].asString().empty())
+                    return o["access"].asString();
+                if (o.isMember("key") && o["key"].isString() &&
+                    !o["key"].asString().empty())
+                    return o["key"].asString();
+                if (o.isMember("access_token") && o["access_token"].isString() &&
+                    !o["access_token"].asString().empty())
+                    return o["access_token"].asString();
+            }
+            return "";
+        };
+        if (name == "anthropic" || apiKeyEnvVar == "ANTHROPIC_API_KEY") {
+            const char* ak = std::getenv("ANTHROPIC_API_KEY");
+            if (ak && ak[0]) return ak;
+            const char* at = std::getenv("ANTHROPIC_AUTH_TOKEN");
+            if (at && at[0]) return at;
+            std::string tok = readPiAuthToken({"anthropic", "claude"});
+            if (!tok.empty()) return tok;
+            tok = readShellSecret("ANTHROPIC_API_KEY");
+            if (!tok.empty()) return tok;
+            return "";
+        }
+        if (name == "gemini" || name == "google" || name == "google-gemini" ||
+            apiKeyEnvVar == "GEMINI_API_KEY") {
+            const char* gk = std::getenv("GEMINI_API_KEY");
+            if (gk && gk[0]) return gk;
+            const char* gg = std::getenv("GOOGLE_API_KEY");
+            if (gg && gg[0]) return gg;
+            std::string tok = readPiAuthToken({"gemini", "google"});
+            if (!tok.empty() && tok.find("ya29.") == std::string::npos) return tok;
+            tok = readShellSecret("GEMINI_API_KEY");
+            if (!tok.empty()) return tok;
+            tok = readShellSecret("GOOGLE_API_KEY");
+            if (!tok.empty()) return tok;
+            return "";
+        }
         if (!apiKeyEnvVar.empty()) {
             // OpenCode ships two distinct credentials: OPENCODE_API_KEY (Zen
             // free tier) and OPENCODE_GO_API_KEY (Go subscription). The Go
@@ -322,6 +397,7 @@ class GenericOpenAIClient : public ILlmProvider {
         std::string buffer;
         std::string lastErrorBody;  // preserved for HTTP error responses
         bool codexResponses = false;
+        bool anthropicMessages = false;
         bool codexSawTextDelta = false;
         bool anyContent = false;   // true if any non-thinking token reached cb
         std::string finishReason;  // last finish_reason seen in SSE deltas
@@ -709,6 +785,37 @@ inline OpenAIProviderConfig llamacppConfig() {
             "",
             8192,
             "chat-completions"};
+}
+
+inline OpenAIProviderConfig anthropicConfig() {
+    OpenAIProviderConfig cfg;
+    cfg.name = "anthropic";
+    cfg.baseUrl = "https://api.anthropic.com";
+    cfg.apiKeyEnvVar = "ANTHROPIC_API_KEY";
+    cfg.defaultModel = "claude-sonnet-5-5";
+    cfg.supportsTools = true;
+    cfg.supportsTopK = false;
+    cfg.chatEndpoint = "/v1/messages";
+    cfg.modelsEndpoint = "/v1/models";
+    cfg.defaultMaxTokens = 32000;
+    cfg.apiMode = "anthropic-messages";
+    cfg.extraHeaders["anthropic-version"] = "2023-06-01";
+    return cfg;
+}
+
+inline OpenAIProviderConfig geminiConfig() {
+    OpenAIProviderConfig cfg;
+    cfg.name = "gemini";
+    cfg.baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai";
+    cfg.apiKeyEnvVar = "GEMINI_API_KEY";
+    cfg.defaultModel = "gemini-3.5-flash";
+    cfg.supportsTools = true;
+    cfg.supportsTopK = false;
+    cfg.chatEndpoint = "/chat/completions";
+    cfg.modelsEndpoint = "/models";
+    cfg.defaultMaxTokens = 65536;
+    cfg.apiMode = "chat-completions";
+    return cfg;
 }
 
 }  // namespace leviathan::providers

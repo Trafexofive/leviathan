@@ -35,7 +35,10 @@ not its architecture or identity.
   live steering and cooperative cancel.
 - **Multi-provider support** — OpenAI-compatible backends, SubQ Savant/Snap,
   local models and hosted providers through a shared `ILlmProvider` interface
-  and provider factory.
+  and provider factory. Includes **Anthropic Claude** (subscription OAuth from
+  pi auth or ANTHROPIC_API_KEY; native Messages streaming/usage) and **Google
+  Gemini** (AI Studio OpenAI-compatible endpoint via GEMINI_API_KEY with daily
+  quota).
 - **Tools and sub-agents** — shell/filesystem/search/context tools, background
   exec sessions (`exec background` + `exec_output`/`exec_kill`/`exec_sessions`),
   multi-file `apply_patch`, named `context_yank` (``${yank_name}`` repaste),

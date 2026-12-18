@@ -1519,3 +1519,23 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   and last protocol event (action/result/status/thought).
 - harness/default.md documents ops; delegate tests 8/8 (status/steer/cancel
   without model call); full build OK.
+
+## 2026-12-18 16:30 UTC — Claude (Anthropic OAuth/subscription) + Gemini AI Studio providers
+- New provider presets in generic OpenAI layer + factory/CLI:
+  - `anthropic` / aliases `claude`, `claude-code`: base https://api.anthropic.com,
+    /v1/messages, Anthropic Messages request/stream parser (text_delta,
+    thinking_delta with SOH prefix, message_start/delta usage, message_stop,
+    stop_reason mapping, cache read/write usage). Credentials: ANTHROPIC_API_KEY
+    or ANTHROPIC_AUTH_TOKEN env, else pi `~/.pi/agent/auth.json` anthropic.access
+    (OAuth sk-ant-oat → Bearer + `anthropic-beta: claude-code-20250219,oauth-2025-04-20`;
+    plain key → x-api-key), else secrets.zsh. Default model claude-sonnet-5-5.
+    Live smoke: pi OAuth token returned HTTP 200 on claude-haiku-4-5 (verified).
+  - `gemini` / aliases `google`, `google-gemini`: AI Studio OpenAI-compatible
+    endpoint https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+    using GEMINI_API_KEY (env → secrets.zsh fallback), reasoning_effort/top_k
+    omitted for compat, default model gemini-3.5-flash, max_tokens 65536.
+    Live check: current GEMINI_API_KEY project returns HTTP 403 "Consumer
+    projects/443444087920 has been suspended" — provider code is ready, key/
+    project must be replaced/unsuspended on AI Studio.
+- `list --providers` updated; CLI provider-token recognition adds gemini/claude;
+  light web searches should use `antigravity -p` (operator note).

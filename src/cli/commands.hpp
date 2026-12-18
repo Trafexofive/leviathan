@@ -89,6 +89,10 @@ static int cmdList(const CliConfig& cli) {
             {"ollama", "Ollama (local, http://localhost:11434)"},
             {"llamacpp", "llama.cpp (local, http://localhost:8080)"},
             {"subq", "SubQ Savant 4M / Snap (SUBQ_API_KEY)"},
+            {"anthropic", "Anthropic Claude    (pi OAuth subscription or ANTHROPIC_API_KEY)"},
+            {"claude", "Claude (alias→anthropic)"},
+            {"gemini", "Google Gemini AI Studio (GEMINI_API_KEY; daily quota)"},
+            {"google", "Google (alias→gemini)"},
         };
         // Only show providers the factory actually knows about.
         auto avail = providers::availableProviders();

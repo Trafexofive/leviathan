@@ -551,7 +551,8 @@ static CliConfig parseArgs(int argc, char* argv[]) {
                 "deepseek",    "openrouter", "xai",         "x-ai",
                 "openai-codex","openai",     "groq",        "zen",
                 "together",    "fireworks",  "opencode",    "opencode-go",
-                "minimax",     "anthropic",  "google",      "ollama",
+                "minimax",     "anthropic",  "claude",      "gemini",
+                "google",      "google-gemini", "ollama",
                 "llamacpp",    nullptr};
             for (int i = 0; kKnown[i]; ++i)
                 if (t == kKnown[i]) return true;

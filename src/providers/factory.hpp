@@ -34,6 +34,10 @@ inline std::shared_ptr<ILlmProvider> createProvider(const std::string& name,
         cfg = opencodeGoConfig();
     else if (name == "subq")
         cfg = subqConfig();
+    else if (name == "anthropic" || name == "claude" || name == "claude-code")
+        cfg = anthropicConfig();
+    else if (name == "gemini" || name == "google" || name == "google-gemini")
+        cfg = geminiConfig();
     else if (name == "opencode")
         cfg = zenConfig();  // opencode = zen (free tier)
     else if (name == "fireworks")
@@ -66,7 +70,8 @@ inline std::shared_ptr<ILlmProvider> createProvider(const std::string& name,
 inline std::vector<std::string> availableProviders() {
     return {"deepseek",     "openrouter",     "xai",       "x-ai",     "xai-auth",    "grok",
             "openai-codex", "codex-provider", "groq",      "zen",      "opencode-go", "opencode",
-            "subq",         "together",       "fireworks", "sambanova", "cerebras",   "hyperbolic",
+            "subq",         "anthropic",      "claude",    "gemini",   "google",
+            "together",     "fireworks",      "sambanova", "cerebras", "hyperbolic",
             "llm7",         "nvidia",         "ollama",    "ollama-cloud", "llamacpp"};
 }
 
@@ -89,6 +94,10 @@ inline std::string defaultProviderModel(const std::string& name) {
         return "deepseek-v4.1-flash";
     if (name == "subq")
         return "subq-savant-1.4";
+    if (name == "anthropic" || name == "claude" || name == "claude-code")
+        return "claude-sonnet-5-5";
+    if (name == "gemini" || name == "google" || name == "google-gemini")
+        return "gemini-3.5-flash";
     if (name == "fireworks")
         return "accounts/fireworks/models/llama-v3p1-70b-instruct";
     if (name == "sambanova")

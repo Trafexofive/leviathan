@@ -49,6 +49,16 @@ static bool parseUsageJson(const Json::Value& u, long long& prompt, long long& c
             any = true;
         }
     }
+    // Anthropic usage fields (messages API): cache read/write are reported
+    // separately from input_tokens; count them toward prompt/cached totals.
+    if (u.isMember("cache_read_input_tokens") && u["cache_read_input_tokens"].isNumeric()) {
+        cached = u["cache_read_input_tokens"].asInt64();
+        any = true;
+    }
+    if (u.isMember("cache_creation_input_tokens") && u["cache_creation_input_tokens"].isNumeric()) {
+        prompt += u["cache_creation_input_tokens"].asInt64();
+        any = true;
+    }
     if (total == 0) total = prompt + completion;
     return any;
 }
@@ -179,6 +189,47 @@ GenericOpenAIClient::GenericOpenAIClient(const OpenAIProviderConfig& cfg)
 // Build OpenAI-compatible JSON request body
 // ---------------------------------------------------------------------------
 Json::Value GenericOpenAIClient::buildRequestBody(const ChatMessages& msgs, bool stream) const {
+    if (config_.apiMode == "anthropic-messages") {
+        Json::Value body;
+        body["model"] = model_;
+        body["max_tokens"] = maxTokens_;
+        body["stream"] = stream;
+        if (temperature_ >= 0.0 && temperature_ <= 1.0) body["temperature"] = temperature_;
+        if (topP_ > 0.0 && topP_ < 1.0) body["top_p"] = topP_;
+        if (topK_ > 0) body["top_k"] = topK_;
+        std::string system;
+        Json::Value msgsJ(Json::arrayValue);
+        bool anyMessage = false;
+        for (const auto& m : msgs) {
+            if (m.role == ChatRole::SYSTEM) {
+                if (!system.empty()) system += "\n\n";
+                system += m.content;
+                continue;
+            }
+            std::string role = (m.role == ChatRole::ASSISTANT) ? "assistant" : "user";
+            std::string text = m.content;
+            if (m.role == ChatRole::TOOL) {
+                role = "user";
+                text = "[tool result " + (m.name.empty() ? std::string("tool") : m.name) +
+                       (m.toolCallId.empty() ? "" : " #" + m.toolCallId) + "] " + text;
+            }
+            if (text.empty()) continue;
+            Json::Value item;
+            item["role"] = role;
+            item["content"] = text;
+            msgsJ.append(item);
+            anyMessage = true;
+        }
+        if (!anyMessage) {
+            Json::Value item;
+            item["role"] = "user";
+            item["content"] = "Continue.";
+            msgsJ.append(item);
+        }
+        if (!system.empty()) body["system"] = system;
+        body["messages"] = msgsJ;
+        return body;
+    }
     if (config_.apiMode == "openai-codex-responses") {
         Json::Value body;
         body["model"] = model_;
@@ -258,11 +309,12 @@ Json::Value GenericOpenAIClient::buildRequestBody(const ChatMessages& msgs, bool
     auto topKIt = modelTopKSupport_.find(model_);
     if (topKIt != modelTopKSupport_.end())
         allowTopK = topKIt->second;
-    if (topK_ > 0 && allowTopK)
+    if (topK_ > 0 && allowTopK && config_.name != "gemini")
         body["top_k"] = topK_;
-    // Test-time compute / reasoning — default to high for all providers.
-    // DeepSeek, Grok, Gemini, Qwen etc. all support reasoning_effort.
-    {
+    // Test-time compute / reasoning — default to high for OpenAI-compatible
+    // providers that support it. Gemini AI Studio's OpenAI compat endpoint
+    // rejects unknown reasoning_effort on some models; omit it there.
+    if (config_.name != "gemini") {
         std::string effort =
             config_.reasoningEffort.empty() ? "high" : config_.reasoningEffort;
         if (config_.name == "subq" && effort == "none") effort = "minimal";
@@ -343,6 +395,23 @@ std::string GenericOpenAIClient::generate(const ChatMessages& msgs) {
         parseUsageJson(root["usage"], lastStats_.promptTokens,
                        lastStats_.completionTokens, lastStats_.cachedTokens,
                        lastStats_.totalTokens);
+    if (config_.apiMode == "anthropic-messages") {
+        std::string content;
+        if (root.isMember("content") && root["content"].isArray()) {
+            for (const auto& blk : root["content"]) {
+                if (blk.isObject() && blk.get("type", "").asString() == "text" &&
+                    blk.isMember("text") && blk["text"].isString()) {
+                    if (!content.empty()) content += "\n";
+                    content += blk["text"].asString();
+                }
+            }
+        }
+        lastStats_.anyContent = !content.empty();
+        std::string stop = root.get("stop_reason", "").asString();
+        lastStats_.finishReason = stop.empty() ? (content.empty() ? "empty" : "stop") : stop;
+        lastStats_.lastError.clear();
+        return content;
+    }
     auto& choices = root["choices"];
     if (choices.size() > 0) {
         auto& msg = choices[0]["message"];
@@ -371,8 +440,9 @@ void GenericOpenAIClient::generateStream(const ChatMessages& msgs, StreamCallbac
     Json::Value body = buildRequestBody(msgs, true);
     // Ask OpenAI-compatible gateways that support it to include the usage
     // object in the final streamed chunk (cost/token accounting).
-    if (config_.name == "deepseek" || config_.name == "openrouter" ||
-        config_.name == "subq" || config_.name == "opencode-go") {
+    if (config_.apiMode != "anthropic-messages" && config_.name != "gemini" &&
+        (config_.name == "deepseek" || config_.name == "openrouter" ||
+         config_.name == "subq" || config_.name == "opencode-go")) {
         body["stream_options"] = Json::Value(Json::objectValue);
         body["stream_options"]["include_usage"] = true;
     }
@@ -406,6 +476,7 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
                       {},
                       {},
                       config_.apiMode == "openai-codex-responses",
+                      config_.apiMode == "anthropic-messages",
                       false,
                       /*anyContent=*/false,
                       /*finishReason=*/{},
@@ -428,8 +499,21 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
 
         struct curl_slist* headers = nullptr;
         headers = curl_slist_append(headers, "Content-Type: application/json");
-        std::string authHeader = "Authorization: Bearer " + apiKey_;
-        headers = curl_slist_append(headers, authHeader.c_str());
+        if (config_.apiMode == "anthropic-messages") {
+            bool oauth = apiKey_.rfind("sk-ant-oat", 0) == 0;
+            if (oauth) {
+                std::string authHeader = "Authorization: Bearer " + apiKey_;
+                headers = curl_slist_append(headers, authHeader.c_str());
+                headers = curl_slist_append(
+                    headers, "anthropic-beta: claude-code-20250219,oauth-2025-04-20");
+            } else {
+                std::string keyHeader = "x-api-key: " + apiKey_;
+                headers = curl_slist_append(headers, keyHeader.c_str());
+            }
+        } else {
+            std::string authHeader = "Authorization: Bearer " + apiKey_;
+            headers = curl_slist_append(headers, authHeader.c_str());
+        }
         if (config_.apiMode == "openai-codex-responses") {
             std::string accountHeader = "chatgpt-account-id: " + resolveCodexAccountId(apiKey_);
             headers = curl_slist_append(headers, "Accept: text/event-stream");
@@ -713,6 +797,58 @@ size_t GenericOpenAIClient::streamCb(void* ptr, size_t sz, size_t nmemb, void* u
             parseUsageJson(root["response"]["usage"], ctx->promptTokens,
                            ctx->completionTokens, ctx->cachedTokens, ctx->totalTokens);
 
+        if (ctx->anthropicMessages) {
+            std::string type = root.get("type", "").asString();
+            if (type == "message_start" && root.isMember("message") &&
+                root["message"].isObject() && root["message"].isMember("usage")) {
+                const auto& u = root["message"]["usage"];
+                if (u.isMember("input_tokens") && u["input_tokens"].isNumeric())
+                    ctx->promptTokens = u["input_tokens"].asInt64();
+                if (u.isMember("cache_read_input_tokens") &&
+                    u["cache_read_input_tokens"].isNumeric())
+                    ctx->cachedTokens = u["cache_read_input_tokens"].asInt64();
+                if (u.isMember("cache_creation_input_tokens") &&
+                    u["cache_creation_input_tokens"].isNumeric())
+                    ctx->promptTokens += u["cache_creation_input_tokens"].asInt64();
+                if (ctx->promptTokens > 0) ctx->totalTokens = ctx->promptTokens;
+            } else if (type == "content_block_delta" && root.isMember("delta") &&
+                       root["delta"].isObject()) {
+                const auto& d = root["delta"];
+                std::string dtype = d.get("type", "").asString();
+                std::string text;
+                bool thinking = false;
+                if (dtype == "text_delta") {
+                    text = d.get("text", "").asString();
+                } else if (dtype == "thinking_delta") {
+                    text = d.get("thinking", "").asString();
+                    thinking = true;
+                }
+                if (!text.empty()) {
+                    if (!thinking) ctx->anyContent = true;
+                    ctx->cb(thinking ? std::string("\x01") + text : text, false);
+                }
+            } else if (type == "message_delta") {
+                if (root.isMember("delta") && root["delta"].isObject()) {
+                    const auto& d = root["delta"];
+                    std::string stop = d.get("stop_reason", "").asString();
+                    if (!stop.empty()) ctx->finishReason = stop;
+                }
+                if (root.isMember("usage") && root["usage"].isObject()) {
+                    const auto& u = root["usage"];
+                    if (u.isMember("output_tokens") && u["output_tokens"].isNumeric())
+                        ctx->completionTokens = u["output_tokens"].asInt64();
+                    if (u.isMember("input_tokens") && u["input_tokens"].isNumeric())
+                        ctx->promptTokens = u["input_tokens"].asInt64();
+                    ctx->totalTokens = ctx->promptTokens + ctx->completionTokens;
+                }
+            } else if (type == "message_stop") {
+                ctx->cb("", true);
+            } else if (type == "error" || root.isMember("error")) {
+                ctx->lastErrorBody += data;
+                ctx->finishReason = "error";
+            }
+            continue;
+        }
         if (ctx->codexResponses) {
             std::string type =
                 root.isMember("type") && root["type"].isString() ? root["type"].asString() : "";
