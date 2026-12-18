@@ -1000,3 +1000,16 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - Empty upstream autonomous retry also feeds the same streak/escalation path.
 - Tests: completion-policy 85/85 incl consecutive-stall escalation reaching final
   without stopping. Install OK.
+
+## 2026-12-18 02:40 UTC — release test gate green
+- Fixed stale semantic tests + runtime consistency:
+  * duplicate-id replay now emits INFO TokenEvent (not ERROR) per bench feedback;
+    protocol test 27 updated to INFO; protocol 29/29, parser 31/31.
+  * iteration-cap test accepts current runtime harness format; PASS.
+  * manifest semantics: full schema XML flags in test; coder path updated to
+    manifests-lab; sub-agent slim-card contract asserted; 16/16 PASS.
+  * drawEvals hairline UTF-8 rule fix (no char overflow warning).
+- Gate: `make -j all-tests` green (ui-smoke chat-scene/ui-model/session-controller
+  included), test-iteration-cap 1/1, manifest-semantics 16/16, completion-policy
+  85/85; `make install` OK.
+- Bench prompts committed 9770e71 (maintainer-redteam + cmus-reinvent).

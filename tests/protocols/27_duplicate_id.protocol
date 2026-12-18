@@ -1,11 +1,11 @@
-# Test 27: Duplicate action id → protocol error, second action not executed as tool
-# First action runs; second with same id is rejected (CANON §7).
+# Test 27: Duplicate action id → idempotent INFO replay, second action not executed as tool
+# First action runs; second with same id returns retained result (INFO, not ERROR).
 
 <action type="tool" name="list" id="dup1" mode="sync">{"path":"."}</action>
 <action type="tool" name="list" id="dup1" mode="sync">{"path":"/tmp"}</action>
 <response final="true">done</response>
 ---EXPECTATIONS---
-events: ACTION, ERROR, RESPONSE
+events: ACTION, INFO, RESPONSE
 actions:
   - name: list
 complete: true

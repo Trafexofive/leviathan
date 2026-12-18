@@ -47,7 +47,7 @@ struct ParsedResponse {
 // Token events emitted during parsing
 // ---------------------------------------------------------------------------
 struct TokenEvent {
-    enum Type { TEXT, THOUGHT, ACTION_START, ACTION_RESULT, RESPONSE, CONTEXT_FEED, ERROR };
+    enum Type { TEXT, THOUGHT, ACTION_START, ACTION_RESULT, RESPONSE, CONTEXT_FEED, ERROR, INFO };
     Type type;
     std::string content;
     std::shared_ptr<ParsedAction> action;

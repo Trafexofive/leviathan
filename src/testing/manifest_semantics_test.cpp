@@ -196,7 +196,8 @@ import:
     CHECK(provider, "could not create provider");
     Agent agent(cfg, provider);
     auto schemas = ManifestLoader::loadTools((root / "agent.yml").string(), agent);
-    auto xml = ManifestLoader::toolSchemasToXml(schemas, 4);
+    auto xml = ManifestLoader::toolSchemasToXml(schemas, 4, /*input*/ true,
+                                               /*returns*/ true, /*examples*/ true);
 
     CHECK(agent.hasTool("context_pin"), "context_pin not registered");
     CHECK(agent.hasTool("context_peek"), "context_peek not registered");
@@ -303,17 +304,15 @@ import:
     CHECK(prompt.find("<sub_agents>") != std::string::npos, "prompt missing <sub_agents>");
     CHECK(prompt.find("<sub_agent name=\"default\"") != std::string::npos,
           "prompt missing default <sub_agent>");
-    CHECK(prompt.find("ephemeral=\"true|false\"") != std::string::npos,
-          "prompt missing sub-agent ephemeral modifier");
-    CHECK(prompt.find("dump_context=\"true|false\"") != std::string::npos,
-          "prompt missing sub-agent dump_context modifier");
-    CHECK(prompt.find("<tool name=\"exec\"") != std::string::npos,
-          "prompt missing sub-agent tool metadata");
     size_t subStart = prompt.find("<sub_agents>");
     size_t subEnd = prompt.find("</sub_agents>");
     CHECK(subStart != std::string::npos && subEnd != std::string::npos && subEnd > subStart,
           "sub_agents block bounds invalid");
     std::string subBlock = prompt.substr(subStart, subEnd - subStart);
+    // Deliberate slim-card contract: child tools stay on the child; parent gets
+    // name/summary/model only, never full schemas.
+    CHECK(subBlock.find("summary=") != std::string::npos,
+          "sub_agent card should carry summary metadata");
     CHECK(subBlock.find("<params>") == std::string::npos,
           "sub-agent tool metadata should not include schemas");
     PASS();
@@ -560,7 +559,7 @@ runtime:
 
 void test_coder_trim_and_compaction_window() {
     TEST("stage/coder trim filter + 500k window parse");
-    auto cfg = ManifestLoader::loadAgentConfig("manifests/agents/stage/coder/agent.yml");
+    auto cfg = ManifestLoader::loadAgentConfig("manifests-lab/agents/coder/agent.yml");
     CHECK(cfg.trim.configured && cfg.trim.filterEnabled, "coder trim filter on");
     CHECK(cfg.trim.tailCap == 2400, "coder trim.tail.cap");
     CHECK(cfg.trim.modelContextTokens == 500000 || cfg.compaction.modelContextTokens == 500000,

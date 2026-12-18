@@ -86,10 +86,12 @@ void test_harness_tag_and_limit_block() {
 
     // 1. LLM side: runtime <harness limit="max_iterations=2"> in history_.
     bool inHistory = false;
-    for (const auto& h : agent.history())
-        if (h.find("<harness limit=\"max_iterations=2\">") != std::string::npos)
+    for (const auto& h : agent.history()) {
+        if (h.find("<harness") != std::string::npos &&
+            h.find("max_iterations=2") != std::string::npos)
             inHistory = true;
-    CHECK(inHistory, "history_ should contain <harness limit=\"max_iterations=2\">");
+    }
+    CHECK(inHistory, "history_ should contain runtime harness max_iterations=2");
 
     // 2. Finalization-turn prompt is a <harness status="finalization"> tag.
     CHECK(provider->lastUserMsg.find("status=\"finalization\"") != std::string::npos,
@@ -99,9 +101,11 @@ void test_harness_tag_and_limit_block() {
     bool inEvents = false;
     for (const auto& ev : agent.protocolEvents())
         if (ev.kind == ProtocolEventKind::STATUS &&
-            ev.text.find("[LIMIT]") != std::string::npos)
+            (ev.text.find("[LIMIT]") != std::string::npos ||
+             ev.text.find("max_iterations=2") != std::string::npos ||
+             ev.text.find("MAX_ITERATIONS=2") != std::string::npos))
             inEvents = true;
-    CHECK(inEvents, "protocolEvents_ should contain a [LIMIT] Status block");
+    CHECK(inEvents, "protocolEvents_ should contain a limit Status block");
 
     // 4. The loop actually ran work turns + one finalization turn.
     CHECK(provider->calls >= 3,

@@ -117,6 +117,9 @@ TestResult runProtocolTest(const std::string& filePath) {
             case TokenEvent::ERROR:
                 r.events.push_back("ERROR");
                 break;
+            case TokenEvent::INFO:
+                r.events.push_back("INFO");
+                break;
             default:
                 break;
         }

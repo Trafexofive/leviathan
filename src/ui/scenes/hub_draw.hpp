@@ -2706,9 +2706,12 @@ inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame)
         ++y;
     }
     // Hairline rule.
-    if (frame.w > 1)
-        surface.text({frame.x, y++}, std::string(static_cast<size_t>(frame.w - 1), '─'),
-                     theme::dim());
+    if (frame.w > 1) {
+        std::string rule;
+        rule.reserve(static_cast<size_t>(frame.w) * 3);
+        for (int i = 0; i < frame.w - 1; ++i) rule += "─";
+        surface.text({frame.x, y++}, rule, theme::dim());
+    }
 
     if (dash.evals.empty()) {
         surface.text({frame.x, y + 1}, "No evals found.", theme::text());
@@ -2810,8 +2813,11 @@ inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame)
                 }
             }
             if (dy < dy0 + dh - 1) {
-                surface.text({dx, dy++}, std::string(static_cast<size_t>(std::max(0, dw - 1)), '─'),
-                             theme::dim());
+                {
+                    std::string rule;
+                    for (int i = 0; i < std::max(0, dw - 1); ++i) rule += "─";
+                    surface.text({dx, dy++}, rule, theme::dim());
+                }
             }
             // Preview pane with scroll + key/value tinting.
             std::vector<std::string> plines;
