@@ -941,6 +941,36 @@ void test_missing_action_name_is_lenient() {
     PASS();
 }
 
+void test_stray_quote_after_lt_in_prose() {
+    TEST("stray '\"' after '<' in prose does not stall the tag scan");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("note: a <b \"hi> ok\n"
+                "<action type=\"tool\" name=\"exec\" id=\"sq1\" command=\"echo x\"/>", true);
+    CHECK(h.actions.size() == 1, "action after prose with stray quote still executes");
+    PASS();
+}
+
+void test_action_attr_gt_in_quoted_value() {
+    TEST("quoted '>' in action attrs does not truncate the opening tag");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<action type=\"tool\" name=\"exec\" id=\"gt1\" "
+                "command=\"ls 2>/dev/null | head\" timeout_ms=\"15000\"/>", true);
+    CHECK(h.actions.size() == 1, "self-closing action with '>' in attr executed");
+    CHECK(h.actions[0].params["command"].asString() == "ls 2>/dev/null | head",
+          "command attr preserved verbatim");
+    bool sawErr = false;
+    for (const auto& ev : h.events)
+        if (ev.type == TokenEvent::ERROR && ev.metadata.count("reason") &&
+            ev.metadata.at("reason") == "unterminated_action")
+            sawErr = true;
+    CHECK(!sawErr, "no unterminated_action at EOF");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -978,6 +1008,8 @@ int main() {
     test_xml_parameter_tags();
     test_self_closing_action_attrs();
     test_self_closing_action_trailing_ws();
+    test_action_attr_gt_in_quoted_value();
+    test_stray_quote_after_lt_in_prose();
     test_missing_action_name_is_lenient();
 
     std::cout << "\n──────────────────────────────────────────\n";

@@ -257,8 +257,33 @@ void Parser::processBuffer() {
             readPos_ = tagStart;
         }
 
-        // Wait until we have a complete opening tag (<...>)
-        size_t gt = buffer_.find('>', readPos_);
+        // Wait until we have a complete opening tag (<...>). The scan MUST be
+        // quote-aware: attribute values routinely contain '>' (shell redirects
+        // like 2>/dev/null, `echo --->`, comparisons). Stopping at the first raw
+        // '>' truncated the opening tag mid-attribute, so the closing scan
+        // started inside a quoted value, never found </action>, and EOF flush
+        // reported unterminated_action (382 occurrences in recorded sessions).
+        size_t gt = std::string::npos;
+        {
+            bool inQuote = false;
+            for (size_t k = readPos_ + 1; k < buffer_.size(); ++k) {
+                const char c = buffer_[k];
+                if (inQuote) {
+                    if (c == '"') inQuote = false;
+                } else if (c == '"') {
+                    // Only a quote that opens an attribute value (after '=',
+                    // spaces allowed) starts a quoted span; a stray '"' in
+                    // prose after a '<' must not swallow the stream.
+                    size_t q = k;
+                    while (q > readPos_ + 1 && (buffer_[q - 1] == ' ' || buffer_[q - 1] == '\t'))
+                        --q;
+                    if (q > readPos_ + 1 && buffer_[q - 1] == '=') inQuote = true;
+                } else if (c == '>') {
+                    gt = k;
+                    break;
+                }
+            }
+        }
         if (gt == std::string::npos)
             return;
 
