@@ -522,6 +522,7 @@ struct Live {
     bool wired = false;
     double cost = 0.0, maxCost = 0.0;
     long long tokens = 0;
+    long long promptTokens = 0, cachedTokens = 0;
     int ctxUsed = 0, ctxMax = 0;
     int compactAt = 0;   // nearest live trigger (trim first, like the footer)
     int iterCur = 0, iterCap = 0;
@@ -540,6 +541,8 @@ inline Live liveSnapshot(const Agent* ra) {
     lv.cost = ra->sessionCostUsd();
     lv.maxCost = ra->maxCostUsd();
     lv.tokens = ra->sessionTotalTokens();
+    lv.promptTokens = ra->sessionPromptTokens();
+    lv.cachedTokens = ra->sessionCachedTokens();
     lv.ctxUsed = ra->estimatedPromptTokens();
     lv.iterCur = ra->liveIteration();
     if (lv.iterCur <= 0) lv.iterCur = ra->lastIteration();
@@ -642,6 +645,8 @@ struct Snap {
     int labCount = 0;
     int allManifests = 0;
     std::vector<int> recents;
+    std::vector<int> activity;  // sessions touched per day, oldest first
+    int maxTurns = 1;           // busiest recent session (turn-bar scale)
 };
 
 inline std::string bodySnippet(const std::string& body, int maxChars) {
@@ -776,30 +781,86 @@ inline inkcell::Style phaseStyle(HPhase p) {
     return theme::muted();
 }
 
+// Live token-rate strip. Only ever drawn from real stream samples; idle
+// surfaces use the activity strip instead of a synthetic waveform.
 inline void waveformStrip(inkcell::Surface& s, int x, int y, int w, const Snap& S) {
-    if (w < 4) return;
+    if (w < 4 || !S.live) return;
     static const char* kBlocks[] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
     const auto& ring = tokenRing(*S.m, S.live, S.now);
     int maxV = 1;
     for (int v : ring) maxV = std::max(maxV, v);
     const int n = static_cast<int>(ring.size());
-    const int shift = S.live ? static_cast<int>((S.now / 160) % n) : 0;
     for (int i = 0; i < w; ++i) {
-        int v;
-        if (S.live) {
-            v = ring[static_cast<size_t>((i + shift) % n)];
-        } else {
-            // Idle: deterministic cadence from session/action counts (no clock).
-            const int a = (i * 7 + S.actionCount * 3 + S.resultCount * 5 +
-                           static_cast<int>(S.recents.size()) * 2) % 17;
-            v = (a * a) % 23;
-        }
-        int lvl = maxV > 0 ? v * 7 / maxV : 0;
-        lvl = std::max(0, std::min(7, lvl));
-        const inkcell::Style st = S.live ? theme::cyan_soft()
-                                         : (lvl > 3 ? theme::muted() : theme::dim());
-        s.put({x + i, y}, kBlocks[lvl], st);
+        const int v = ring[static_cast<size_t>((i + std::max(0, n - w)) % n)];
+        const int lvl = std::max(0, std::min(7, v * 7 / maxV));
+        s.put({x + i, y}, kBlocks[lvl], theme::cyan_soft());
     }
+}
+
+// Days since an ISO-8601 UTC timestamp (-1 on garbage).
+inline int daysAgo(const std::string& iso, std::time_t nowT) {
+    if (iso.size() < 19) return -1;
+    std::tm tm{};
+    tm.tm_year = std::atoi(iso.substr(0, 4).c_str()) - 1900;
+    tm.tm_mon = std::atoi(iso.substr(5, 2).c_str()) - 1;
+    tm.tm_mday = std::atoi(iso.substr(8, 2).c_str());
+    tm.tm_hour = std::atoi(iso.substr(11, 2).c_str());
+    tm.tm_min = std::atoi(iso.substr(14, 2).c_str());
+    tm.tm_sec = std::atoi(iso.substr(17, 2).c_str());
+    const std::time_t then = timegm(&tm);
+    if (then <= 0 || then > nowT + 86400) return -1;
+    return static_cast<int>((nowT - then) / 86400);
+}
+
+// Sessions touched per day over the last `days` days, oldest first. Cached
+// per minute so the draw loop never re-parses timestamps every frame.
+inline const std::vector<int>& activityBuckets(const std::vector<session::SessionManager::SessionInfo>& sessions,
+                                               int days, int64_t nowMs) {
+    static std::vector<int> out;
+    static int64_t stamp = -1;
+    static size_t cnt = 0;
+    static int cachedDays = 0;
+    const int64_t minute = nowMs / 60000;
+    if (minute != stamp || cnt != sessions.size() || cachedDays != days) {
+        stamp = minute;
+        cnt = sessions.size();
+        cachedDays = days;
+        out.assign(static_cast<size_t>(days), 0);
+        const std::time_t nowT = std::time(nullptr);
+        for (const auto& se : sessions) {
+            if (se.isSubagent()) continue;
+            const int d = daysAgo(se.updated, nowT);
+            if (d >= 0 && d < days) ++out[static_cast<size_t>(days - 1 - d)];
+        }
+    }
+    return out;
+}
+
+// `label  ▁▃·█▅  N` heat strip of sessions per day (right edge = today).
+inline void activityStrip(inkcell::Surface& s, int x, int y, int w, const Snap& S,
+                          const char* label) {
+    if (w < 12) return;
+    static const char* kBlocks[] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
+    const int lw = inkcell::text::display_width(label);
+    int total = 0;
+    const int cells = std::max(4, std::min(28, w - lw - 8));
+    const auto& act = activityBuckets(S.d->sessions, cells, S.now);
+    int maxV = 1;
+    for (int v : act) { maxV = std::max(maxV, v); total += v; }
+    s.text({x, y}, label, theme::dim());
+    for (int i = 0; i < cells; ++i) {
+        const int v = act[static_cast<size_t>(i)];
+        if (v <= 0) {
+            s.put({x + lw + 1 + i, y}, "·", theme::muted());
+        } else {
+            const int lvl = std::max(0, std::min(7, (v * 7 + maxV - 1) / maxV));
+            s.put({x + lw + 1 + i, y}, kBlocks[lvl],
+                  i == cells - 1 ? theme::cyan() : theme::violet_soft());
+        }
+    }
+    s.text({x + lw + 2 + cells, y},
+           inkcell::text::truncate(std::to_string(total) + " sess", std::max(1, w - lw - cells - 2)),
+           theme::italic_dim());
 }
 
 inline void drawIdentityPanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) {
@@ -843,9 +904,6 @@ inline void drawIdentityPanel(inkcell::Surface& s, inkcell::Rect r, const Snap& 
         putRight(s, right, y, S.clockStr, theme::text(), x + 10);
         ++y;
         s.text({x, y}, inkcell::text::truncate(S.name, w), theme::bright());
-        if (S.tags.size() && r.h >= 2) {
-            // tags go on next row for vertical layout
-        }
         ++y;
         if (!S.tags.empty()) {
             s.text({x, y}, inkcell::text::truncate(S.tags, w), theme::muted());
@@ -869,12 +927,9 @@ inline void drawIdentityPanel(inkcell::Surface& s, inkcell::Rect r, const Snap& 
             ++y;
         }
         if (y < r.y + r.h) {
-            s.text({x, y}, inkcell::text::truncate("ws " + S.workspace + "  ·  " + S.build, w),
+            s.text({x, y},
+                   inkcell::text::truncate(S.workspace + "  ·  " + S.build + "  ·  up " + S.uptime, w),
                    theme::dim());
-            ++y;
-        }
-        if (y < r.y + r.h) {
-            s.text({x, y}, inkcell::text::truncate("up " + S.uptime, w), theme::dim());
             ++y;
         }
         if (y < r.y + r.h) {
@@ -932,7 +987,7 @@ inline void drawIdentityPanel(inkcell::Surface& s, inkcell::Rect r, const Snap& 
     ++y;
 
     if (r.h >= 3 && y < r.y + r.h) {
-        std::string line = "ws " + S.workspace + "  ·  " + S.build + "  ·  up " + S.uptime;
+        std::string line = S.workspace + "  ·  " + S.build + "  ·  up " + S.uptime;
         if (S.live) {
             line += "  ·  turn " + fmtDur(std::max<int64_t>(0, S.now - S.turnStartMs));
             if (S.iterCap > 0)
@@ -946,8 +1001,8 @@ inline void drawIdentityPanel(inkcell::Surface& s, inkcell::Rect r, const Snap& 
                S.live ? theme::text() : theme::dim());
         ++y;
     }
-    if (r.h >= 4 && y < r.y + r.h) {
-        // Waveform strip on the spare row.
+    if (r.h >= 4 && y < r.y + r.h && S.live) {
+        // Live token-rate strip on the spare row.
         waveformStrip(s, x, y, w, S);
         ++y;
     }
@@ -1013,110 +1068,48 @@ inline void drawStagePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) 
             ++y;
         }
         if (lineBudget >= 2) {
-            s.text({x, y}, "arm an agent, then type the first prompt  ·  n new  ·  m agents",
+            s.text({x, y}, "arm an agent, then type the first prompt",
                    theme::muted());
             ++y;
         }
-        int shown = 0;
-        for (int idx : S.recents) {
-            if (y >= bodyBottom) break;
-            const auto& sess = S.d->sessions[static_cast<size_t>(idx)];
-            const std::string lab = !sess.title.empty() ? sess.title : idSuffix(sess.id);
-            s.text({x, y},
-                   inkcell::text::truncate("↩ " + lab + "  ·  " +
-                                               model::relativeTimeAgo(sess.updated),
-                                           w),
-                   theme::text());
-            ++y;
-            if (++shown >= 3) break;
-        }
-        // Fill the empty stage with useful launch context instead of blank rows:
-        // ready agents (prod first), recent prompts (when any), and starting hints.
+        // Ready agents (prod first) with their engine; real manifests only.
         if (y + 1 < bodyBottom) ++y;
-        if (y < bodyBottom && S.d->agents.size() > 0 && (bodyBottom - y) >= 4) {
-            s.text({x, y}, "READY AGENTS", theme::violet_soft());
-            putRight(s, right, y, "m browse all", theme::dim(), x + 14);
+        if (y < bodyBottom && !S.d->agents.empty() && (bodyBottom - y) >= 3) {
+            int prod = 0;
+            for (const auto& a : S.d->agents)
+                if (a.source != "lab") ++prod;
+            s.text({x, y}, "READY", theme::violet_soft());
+            putRight(s, right, y, std::to_string(prod) + " agents  ·  m browse", theme::dim(),
+                     x + 7);
             ++y;
-            int agShown = 0;
+            // Preferred agents first, then the rest of the prod registry, as
+            // many rows as the stage can actually hold.
+            std::vector<const catalog::AgentEntry*> order;
             static const char* kPrefAgents[] = {"default", "deepsearch", "brainstormer"};
-            for (const char* want : kPrefAgents) {
-                if (y >= bodyBottom - 2 || agShown >= 3) break;
-                for (const auto& a : S.d->agents) {
-                    if (a.source == "lab" || a.name != want) continue;
-                    std::string engine = a.provider.empty() && a.model.empty()
-                                             ? std::string()
-                                             : "  ·  " + nonempty(a.provider, "?") + "/" +
-                                                   nonempty(a.model, "?");
-                    s.text({x, y},
-                           inkcell::text::truncate("▸ " + a.name + engine, w),
-                           agShown == 0 ? theme::text() : theme::muted());
-                    ++y;
-                    ++agShown;
-                    break;
-                }
+            for (const char* want : kPrefAgents)
+                for (const auto& a : S.d->agents)
+                    if (a.source != "lab" && a.name == want) order.push_back(&a);
+            for (const auto& a : S.d->agents) {
+                if (a.source == "lab") continue;
+                bool seen = false;
+                for (const auto* o : order) seen = seen || o == &a;
+                if (!seen) order.push_back(&a);
             }
-        }
-        if (y < bodyBottom && S.m && !S.m->promptHistory.empty()) {
-            s.text({x, y}, "RECENT PROMPTS", theme::violet_soft());
-            ++y;
-            int histShown = 0;
-            for (auto it = S.m->promptHistory.rbegin();
-                 it != S.m->promptHistory.rend() && y < bodyBottom - 1 && histShown < 2;
-                 ++it) {
-                if (it->empty()) continue;
-                s.text({x, y},
-                       inkcell::text::truncate("↩ " + *it, w), theme::muted());
+            int agShown = 0;
+            for (const auto* ap : order) {
+                if (y >= bodyBottom - 1) break;
+                const auto& a = *ap;
+                s.text({x, y}, "▸", agShown == 0 ? theme::cyan() : theme::muted());
+                s.text({x + 2, y}, inkcell::text::truncate(a.name, 16),
+                       agShown == 0 ? theme::text() : theme::muted());
+                if (!a.provider.empty() || !a.model.empty())
+                    s.text({x + 19, y},
+                           inkcell::text::truncate(nonempty(a.provider, "?") + "/" +
+                                                       nonempty(a.model, "?"),
+                                                   std::max(1, w - 19)),
+                           theme::italic_dim());
                 ++y;
-                ++histShown;
-            }
-        }
-        if (y < bodyBottom) {
-            s.text({x, y},
-                   inkcell::text::truncate(
-                       "try: audit this repo  ·  plan a workflow  ·  summarize branch  ·  /help",
-                       w),
-                   theme::dim());
-            ++y;
-        }
-        // Remaining stage rows: registry composition + workflow launch list so
-        // a fresh Home stays a dashboard, not a half-empty well.
-        if (y < bodyBottom && !S.kinds.empty() && (bodyBottom - y) >= 3) {
-            if (y > r.y + 2) ++y;
-            if (y < bodyBottom) {
-                s.text({x, y}, "REGISTRY", theme::violet_soft());
-                putRight(s, right, y, std::to_string(S.allManifests) + " total  ·  " +
-                                              std::to_string(S.labCount) + " lab",
-                         theme::dim(), x + 10);
-                ++y;
-            }
-            if (y < bodyBottom) {
-                std::string line;
-                for (const auto& kv : S.kinds) {
-                    std::string part = kv.first + " " + std::to_string(kv.second);
-                    if (!line.empty() && inkcell::text::display_width(line) +
-                                                inkcell::text::display_width(part) + 3 > w)
-                        break;
-                    if (!line.empty()) line += "  ·  ";
-                    line += part;
-                }
-                s.text({x, y}, inkcell::text::truncate(line, w), theme::muted());
-                ++y;
-            }
-        }
-        if (y + 1 < bodyBottom && (bodyBottom - y) >= 4) {
-            s.text({x, y}, "WORKFLOWS", theme::violet_soft());
-            putRight(s, right, y, "w open  ·  r resume", theme::dim(), x + 11);
-            ++y;
-            int shownWf = 0;
-            for (const auto& m : S.d->manifests) {
-                if (m.kind != "workflow") continue;
-                if (y >= bodyBottom - 1 || shownWf >= 3) break;
-                std::string line = "▸ " + m.name;
-                if (!m.summary.empty())
-                    line += "  ·  " + bodySnippet(m.summary, std::max(12, w - (int)m.name.size() - 8));
-                s.text({x, y}, inkcell::text::truncate(line, w), theme::muted());
-                ++y;
-                ++shownWf;
+                ++agShown;
             }
         }
     } else {
@@ -1145,7 +1138,7 @@ inline void drawStagePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) 
             s.text({x, y}, inkcell::text::truncate(st + "…", w), theme::italic_dim());
             ++y;
         } else if (S.phase == HPhase::Ready) {
-            s.text({x, y}, "idle — press c to open chat or n for a new session",
+            s.text({x, y}, "idle  ·  c chat  ·  n new",
                    theme::muted());
             ++y;
         }
@@ -1309,50 +1302,77 @@ inline void drawMetersPanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S)
             }
         }
     };
-    auto drawHistory = [&](int mx, int my, int mw) {
+    // Prompt-cache hit rate for this session: cached / prompt tokens.
+    auto drawCache = [&](int mx, int my, int mw) {
         if (mw < 14 || my >= bottom) return;
-        std::string h = "hist " + std::to_string(S.lv.historyCap);
-        h += "  tail " + std::to_string(S.lv.tailCap);
-        if (S.lv.trimOn) h += "  trim" + std::string(S.lv.trimFilter ? "+" : "");
-        if (!S.lv.compProfile.empty()) h += "  cmp " + S.lv.compProfile;
-        if (S.comp && mw > 40) h += "  ·  " + *S.comp;
-        s.text({mx, my}, inkcell::text::truncate(h, mw), theme::muted());
+        if (S.lv.promptTokens <= 0) {
+            s.text({mx, my}, "cache", theme::dim());
+            s.text({mx + 6, my}, "no calls yet", theme::muted());
+            return;
+        }
+        const float f = clamp01(static_cast<float>(S.lv.cachedTokens) /
+                                static_cast<float>(S.lv.promptTokens));
+        char v[16];
+        std::snprintf(v, sizeof(v), "%d%%", static_cast<int>(f * 100.f + 0.5f));
+        const auto st = f >= 0.6f ? theme::green_soft()
+                                  : (f >= 0.25f ? theme::amber_soft() : theme::red());
+        meter(s, mx, my, mw, "cache", v, f, st, -1.f, -1);
+    };
+    // Compaction state as glyphs: trim/filter/compaction armed + last event.
+    auto drawGuards = [&](int mx, int my, int mw) {
+        if (mw < 14 || my >= bottom || !S.lv.wired) return;
+        int cx = mx;
+        auto chip = [&](const char* name, bool on) {
+            const int cw = inkcell::text::display_width(name) + 3;
+            if (cx + cw > mx + mw) return;
+            s.text({cx, my}, on ? "●" : "○", on ? theme::green_soft() : theme::muted());
+            s.text({cx + 2, my}, name, on ? theme::muted() : theme::dim());
+            cx += cw;
+        };
+        chip("trim", S.lv.trimOn);
+        chip("filter", S.lv.trimFilter);
+        chip("compact", !S.lv.compProfile.empty());
+        if (S.comp && cx + 8 < mx + mw)
+            s.text({cx + 1, my}, inkcell::text::truncate("· " + *S.comp, mx + mw - cx - 1),
+                   theme::italic_dim());
     };
 
     if (r.w >= 72 && r.h >= 2) {
         const int cw = (w - 1) / 2;
-        drawCtx(x, y, cw);
+        drawCtx(x, y, cw - 1);
         drawSpend(x + cw + 1, y, w - cw - 1);
         ++y;
         if (y < bottom) {
             drawThroughput(x, y, cw);
+            drawCache(x + cw + 1, y, w - cw - 1);
+            ++y;
+        }
+        if (y < bottom) {
             const int r2 = x + cw + 1;
             if (S.live && S.iterCap > 0) {
                 const float itf = static_cast<float>(std::max(1, S.iterCur)) /
                                   static_cast<float>(S.iterCap);
-                meter(s, r2, y, w - cw - 1, "iter",
-                      std::to_string(std::max(1, S.iterCur)) + "/" +
-                          std::to_string(S.iterCap),
+                meter(s, x, y, cw, "iter",
+                      std::to_string(std::max(1, S.iterCur)) + "/" + std::to_string(S.iterCap),
                       itf, theme::violet_soft(), -1.f, S.now);
             } else {
-                s.text({r2, y}, "act", theme::dim());
-                s.text({r2 + 4, y},
-                       std::to_string(S.actionCount) + " / " +
-                           std::to_string(S.resultCount) + " res",
+                s.text({x, y}, "act", theme::dim());
+                s.text({x + 4, y},
+                       inkcell::text::truncate(std::to_string(S.actionCount) + " actions  " +
+                                                   std::to_string(S.resultCount) + " results",
+                                               std::max(1, cw - 4)),
                        theme::muted());
             }
-            ++y;
-        }
-        if (y < bottom) {
-            drawHistory(x, y, w);
+            drawGuards(r2, y, w - cw - 1);
             ++y;
         }
     } else {
         drawCtx(x, y, w);
         ++y;
         if (y < bottom) { drawSpend(x, y, w); ++y; }
+        if (y < bottom) { drawCache(x, y, w); ++y; }
         if (y < bottom) { drawThroughput(x, y, w); ++y; }
-        if (y < bottom) { drawHistory(x, y, w); ++y; }
+        if (y < bottom) { drawGuards(x, y, w); ++y; }
     }
 }
 
@@ -1409,24 +1429,40 @@ inline void drawRecentsPanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S
                                                                           : sess.agentName);
         if (fav) title = "★ " + title;
         const std::string mark = on ? "▸ " : ((cur && S.live) ? "● " : (cur ? "◉ " : "  "));
-        std::string meta = "  ·  " + nonempty(sess.agentName, "?") + "  ·  " +
-                           std::to_string(sess.turnCount) + "t  ·  " +
-                           model::relativeTimeAgo(sess.updated);
-        if (cur && S.live) meta += "  ·  live";
+        // Right block: agent, turn-weight bar (scaled to the busiest listed
+        // session), relative age. Fixed columns so rows align.
+        const std::string age = model::relativeTimeAgo(sess.updated);
+        const int barW = 5;
+        const int ageW = 8;
+        const int agentW = std::min(12, std::max(0, w / 4));
+        const bool showRight = w >= 44;
+        const int rightW = showRight ? agentW + 1 + barW + 1 + ageW : 0;
         const int availW = w - 2;
-        const int metaW = inkcell::text::display_width(meta);
-        std::string line;
-        if (availW > metaW + 8) {
-            line = mark + inkcell::text::truncate(title, availW - metaW) + meta;
-        } else {
-            line = mark + inkcell::text::truncate(title, availW);
-        }
+        std::string label = mark + inkcell::text::truncate(title, std::max(1, availW - rightW - 2 - (showRight ? 1 : 0)));
         auto st = (on ? theme::bright()
                       : (cur && S.live ? theme::green()
                                        : (cur ? theme::text() : theme::muted())))
                       .with_bg(bg.bg);
         if (on) st.bold = true;
-        s.text({x, y}, inkcell::text::truncate(line, availW), st);
+        s.text({x, y}, label, st);
+        if (showRight) {
+            const int rx0 = x + availW - rightW;
+            s.text({rx0, y},
+                   inkcell::text::truncate(nonempty(sess.agentName, "?"), agentW),
+                   theme::dim().with_bg(bg.bg));
+            const int fillN = sess.turnCount == 0
+                                  ? 0
+                                  : std::max(1, static_cast<int>(sess.turnCount) * barW /
+                                                    std::max(1, S.maxTurns));
+            for (int i = 0; i < barW; ++i)
+                s.put({rx0 + agentW + 1 + i, y}, i < fillN ? "▰" : "▱",
+                      (i < fillN ? (cur && S.live ? theme::green_soft() : theme::violet_soft())
+                                 : theme::muted())
+                          .with_bg(bg.bg));
+            putRight(s, x + availW, y, (cur && S.live) ? std::string("live") : age,
+                     (cur && S.live ? theme::green() : theme::italic_dim()).with_bg(bg.bg),
+                     rx0 + agentW + barW + 2);
+        }
         ++y;
     }
 }
@@ -1440,15 +1476,8 @@ inline void drawPulsePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) 
     int y = r.y;
     const int bottom = r.y + r.h;
 
-    auto kindIt = [&](const char* k) -> int {
-        for (const auto& kv : S.kinds)
-            if (kv.first == k) return kv.second;
-        return 0;
-    };
-
     if (r.w >= 56 && r.h <= 5) {
         // Compact chip strip (M / short / wide short pulse).
-        std::string line = "REG";
         int cx = x;
         s.text({cx, y}, "REG", theme::dim());
         cx += 4;
@@ -1472,14 +1501,10 @@ inline void drawPulsePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) 
             }
         }
         if (y < bottom) {
-            std::string st = "sessions " + std::to_string(S.d->sessions.size()) +
-                             "  manifests " + std::to_string(S.allManifests) +
-                             "  lab " + std::to_string(S.labCount);
-            if (S.comp) st += "  compact " + *S.comp;
-            s.text({x, y}, inkcell::text::truncate(st, w), theme::italic_dim());
+            activityStrip(s, x, y, w, S, "activity");
             ++y;
         }
-        if (y < bottom) {
+        if (y < bottom && S.live) {
             waveformStrip(s, x, y, w, S);
             ++y;
         }
@@ -1494,7 +1519,7 @@ inline void drawPulsePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) 
     int maxN = 1;
     for (const auto& kv : S.kinds) maxN = std::max(maxN, kv.second);
     int kindRows = 0;
-    const int reserved = 7;  // workflow/relic/feed/compact/store/waveform headroom
+    const int reserved = 5;  // workflow/relic/activity/waveform headroom
     const int maxKindRows = std::max(2, (bottom - y) - reserved);
     for (const auto& kv : S.kinds) {
         if (y >= bottom || kindRows >= maxKindRows) break;
@@ -1515,12 +1540,9 @@ inline void drawPulsePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) 
         ++y;
         ++kindRows;
     }
-    if (y < bottom) {
-        s.text({x, y}, "──", theme::muted());
-        ++y;
-    }
+    if (y < bottom) ++y;
     const auto& wf = S.wf;
-    if (y < bottom) {
+    if (y < bottom && (wf.live || wf.status != model::RunStatus::Idle || !wf.path.empty())) {
         workflowRail(s, x, y, w, S.now, wf);
         ++y;
     }
@@ -1546,37 +1568,13 @@ inline void drawPulsePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S) 
         ++y;
     }
     if (y < bottom) {
-        int feeds = kindIt("feed");
-        s.text({x, y}, "feeds", theme::dim());
-        s.text({x + 7, y},
-               inkcell::text::truncate(std::to_string(feeds) + " loaded", right - x - 7),
-               theme::amber_soft());
+        activityStrip(s, x, y, w, S, "activity");
         ++y;
     }
-    if (y < bottom && S.comp) {
-        s.text({x, y}, "compact", theme::dim());
-        s.text({x + 8, y}, inkcell::text::truncate(*S.comp, std::max(1, w - 8)),
-               theme::violet_soft());
-        ++y;
-    }
-    if (y < bottom) {
-        std::string st = "sessions " + std::to_string(S.d->sessions.size()) +
-                         "  ·  manifests " + std::to_string(S.allManifests);
-        s.text({x, y}, inkcell::text::truncate(st, w), theme::muted());
-        ++y;
-    }
-    if (y < bottom) {
-        std::string st = "lab " + std::to_string(S.labCount) +
-                         "  ·  feeds " + std::to_string(kindIt("feed")) +
-                         "  ·  commands " + std::to_string(kindIt("command"));
-        s.text({x, y}, inkcell::text::truncate(st, w), theme::dim());
-        ++y;
-    }
-    if (y < bottom) {
+    if (y < bottom && S.live) {
         waveformStrip(s, x, y, w, S);
         ++y;
     }
-    (void)reserved;
 }
 
 inline void drawContinuePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& S,
@@ -1634,16 +1632,10 @@ inline void drawContinuePanel(inkcell::Surface& s, inkcell::Rect r, const Snap& 
             ++y;
         }
     } else if (r.h >= 2) {
-        s.text({x, y}, "STORE", theme::dim());
+        activityStrip(s, x, y, w, S, "activity");
         ++y;
     }
-    // Ambient waveform fills remaining bottom rows.
-    if (y < bottom) {
-        const int wy = bottom - 1;
-        waveformStrip(s, x, wy, w, S);
-        y = wy;
-    }
-    (void)y;
+    (void)right;
 }
 
 
@@ -1771,6 +1763,8 @@ inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) 
 
     S.wf = model_->workflowRun.snapshot();
     S.recents = homeui::recentIdx(dash, liveId, 6);
+    for (int idx : S.recents)
+        S.maxTurns = std::max<int>(S.maxTurns, static_cast<int>(dash.sessions[static_cast<size_t>(idx)].turnCount));
 
     // ── Responsive layout ────────────────────────────────────────────────
     const bool wfExists = !S.wf.path.empty() || S.wf.status != model::RunStatus::Idle;
