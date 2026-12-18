@@ -12,6 +12,8 @@
 
 #include <unistd.h>
 
+#include <cerrno>
+#include <csignal>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -252,6 +254,32 @@ static void test_bwrap_process_confinement() {
     PASS();
 }
 
+static void test_timeout_kills_process_group() {
+    TEST("process timeout kills grandchildren (process group), not only shell");
+    std::string pidFile = (g_tmpDir / "grandchild.pid").string();
+    process::Spec spec;
+    spec.shell = true;
+    spec.command = "sleep 30 & echo $! > '" + pidFile + "'; wait";
+    spec.timeoutMs = 250;
+    auto r = process::run(spec);
+    CHECK(r.timedOut, "process must report timed_out");
+    std::ifstream pf(pidFile);
+    long gpid = 0;
+    pf >> gpid;
+    CHECK(gpid > 0, "grandchild pid captured");
+    bool alive = true;
+    for (int i = 0; i < 20; ++i) {
+        if (kill(static_cast<pid_t>(gpid), 0) != 0 && errno == ESRCH) {
+            alive = false;
+            break;
+        }
+        usleep(50000);
+    }
+    if (alive) kill(static_cast<pid_t>(gpid), SIGKILL);
+    CHECK(!alive, "grandchild must be dead after timeout");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -275,6 +303,7 @@ int main() {
     test_sandbox_aliases_relative_argv_symlink();
     test_jsoncpp_policy_and_unknown_tools();
     test_bwrap_process_confinement();
+    test_timeout_kills_process_group();
 
     fs::remove_all(g_tmpDir);
 

@@ -130,15 +130,17 @@ Result run(const Spec& spec) {
             const bool stopRequested = spec.shouldStop && spec.shouldStop();
             kill(-pid, SIGTERM);
             usleep(100000);
-            if (waitpid(pid, &status, WNOHANG) == 0) {
-                kill(-pid, SIGKILL);
-                // Bounded reap — D-state / uninterruptible NFS must not hang us.
-                for (int i = 0; i < 20; ++i) {
-                    if (waitpid(pid, &status, WNOHANG) == pid)
-                        break;
-                    usleep(50000);
-                }
+            // Always SIGKILL the whole process group even if the leader already
+            // exited on SIGTERM: grandchildren (make/g++ etc.) would otherwise
+            // survive a timed-out tool call and keep running in the background.
+            kill(-pid, SIGKILL);
+            // Bounded reap — D-state / uninterruptible NFS must not hang us.
+            pid_t w = waitpid(pid, &status, WNOHANG);
+            for (int i = 0; i < 20 && w == 0; ++i) {
+                usleep(50000);
+                w = waitpid(pid, &status, WNOHANG);
             }
+            if (w <= 0) status = 0;
             if (stopRequested) result.cancelled = true;
             else result.timedOut = true;
             childDone = true;

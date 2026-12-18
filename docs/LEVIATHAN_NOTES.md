@@ -1650,3 +1650,13 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   path. Notes copied to demo/BENCH_CMUS_NOTES.md, report demo/BENCH_CMUS.md;
   TODO updated. Eval4 audit subagent timed out; bench itself surfaced harness
   observations in notes.
+
+## 2026-12-18 21:35 UTC — Bench-reported timeout leak fixed (process group SIGKILL)
+- cmus bench reported a timed-out `make -j8` kept running minutes later.
+  Root cause: process::run sent SIGTERM to `-pid`, waited 100ms, and only sent
+  SIGKILL when the leader was still alive; if the shell exited on SIGTERM but
+  grandchildren (make/g++) survived, the group was never SIGKILLed.
+- Now always SIGKILLs the process group after the TERM grace window, then
+  bounded-reaps the leader; new sandbox-context test spawns a grandchild
+  (`sleep 30 & echo $! ...; wait`) with 250ms timeout and verifies the grandchild
+  is dead (ESRCH). sandbox-context 10/10; installed.
