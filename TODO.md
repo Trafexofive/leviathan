@@ -212,6 +212,11 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
 - [x] **Context discover agnostic/reusable** (operator 2026-12-18 07:29): reframed
       tool/README/renderers as task→context discovery/selection; added generic
       `selected_set`/`selection` aliases; `pin_set`/`pin_tree` legacy aliases.
+- [x] **Feeds dedicated hub page** (overlooked pages): DashboardSection::Feeds
+      (9-slot pill: Manifests·Tools·Relics·Feeds·Home·Sessions·Workflows·Evals·
+      Settings), `f` jump on non-context pages, manifestFilter=feed, Enter→
+      FeedScene, export/import/archive/tree/all, action strip + feed empty state,
+      help registry, palette NAV entry, ui-model tests updated; all-tests PASS.
 - [ ] **Manifest debug views + page overhaul plan** (operator 2026-12-18 05:40):
       plan written `docs/MANIFEST_VIEWS_OVERHAUL.md`. **A0 done**: Agent debug
       page v1 inside chat Ctrl-O cycle (stream→compact→alt→agent debug) showing

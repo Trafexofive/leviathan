@@ -54,19 +54,24 @@ not its architecture or identity.
 - **Persistent sessions** — resumable sessions, fork lineage (`forked_from`),
   nested sub-agent tree, per-CWD or global prompt history, ui_prefs, exports.
 - **Terminal interface** — full-bleed inkcell hub (Home/Sessions/Manifests/
-  Tools/Relics/Workflows/Feeds/Evals/Settings) + chat instrument (progressive/
-  classic streaming modes, compact/alt views, block operators, stacked slash/arg
-  completion, animated contextual help) and a responsive Home solver across
-  sizes/aspects. Evals page browses cases/scenarios/results/scripts/docs with
-  kind filters, tinted scrollable preview and yank/refresh keys.
+  Tools/Relics/Feeds/Workflows/Evals/Settings) + chat instrument (progressive/
+  classic snapshot streaming modes; **Alt Session Observatory** with block
+  timeline, rich tool INPUT/OUTPUT inspector + scrolling, live context/cost/
+  activity telemetry; Agent Debug page; customizable command palette (Settings·PALETTE) for width/height/rows/density/match/backdrop/hints/animation;
+  block operators; stacked slash/arg completion; animated contextual help).
+  Evals page browses cases/scenarios/results/scripts/docs with kind filters,
+  tinted scrollable preview and yank/refresh keys.
 - **Operator controls** — `/doctor`, `/stats`, `/cost`, `/budget`, `/context`,
   `/compact`, `/trim`, `/pin`, `/peek`, `/refs`, `/new`, `/undo`, `/redo`,
   `/expand`, `/ask --refs`, `/voice`, `/debug`, settings with live runtime
   module toggles, CLI `sessions`/`manifest`/`voice`/`serve`.
 - **Server mode S1** — folded `leviathan serve` with REST `/api/v1/self`,
-  sessions CRUD/prompt/stream/cancel, OpenAI-compatible `/v1/chat/completions`,
-  bearer/`X-Api-Key` auth, plus `/ws/v1` (hello/welcome, attach+since replay,
-  async prompt worker, bounded queue, steer/cancel, idempotency, fan-out).
+  sessions CRUD/prompt/stream/cancel, real-time chunked SSE streaming (bounded
+  queues, disconnect abort), OpenAI-compatible `/v1/chat/completions` (unique
+  chatcmpl ids), constant-time bearer/`X-Api-Key` auth, explicit CORS allowlist
+  (wildcard opt-in), body/frame caps, plus `/ws/v1` (hello/welcome, attach+since
+  replay, async prompt worker, bounded queue, steer/cancel, idempotency,
+  fan-out; disconnect cancels active turns/queues).
 
 > **Competition:** [The Contextmaxxing Competition](https://subq.ai/contextmax)
 > · rules: <https://subq.ai/contextmax/rules> · deadline **Fri 2026-12-18 23:59 PT**
