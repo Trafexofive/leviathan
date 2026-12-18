@@ -912,6 +912,12 @@ class AgentScene final : public BaseScene {
                 model_->selectDelta(4);
                 return true;
             }
+            // F → fork the active session (deep copy, same as /fork; hub
+            // Sessions f does the same from the list).
+            if (event.code == KeyCode::Character && event.ch == 'F' && !event.ctrl()) {
+                forkActiveSession();
+                return true;
+            }
             // y → yank selected block body; Y → yank block REFERENCES
             // (stable block/action/ctx:// refs to paste into a prompt).
             if (event.code == KeyCode::Character && (event.ch == 'y' || event.ch == 'Y') &&
@@ -3342,6 +3348,34 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         model_->appendNotice("prompts", lines);
     }
 
+    void forkActiveSession() {
+        auto sfx = [](const std::string& id) {
+            return id.size() > 8 ? id.substr(id.size() - 8) : id;
+        };
+        const std::string src = model_->activeSessionId;
+        if (src.empty()) {
+            model_->appendNotice("fork", {"no active session to fork"});
+            return;
+        }
+        if (model_->running) {
+            model_->appendNotice("fork", {"turn live — stop (Ctrl-C / x) before fork"});
+            return;
+        }
+        try {
+            session::SessionManager sm;
+            std::string newId = session::mintSessionId();
+            auto title = std::string("fork of ") + sfx(src);
+            Session fork = session::forkSession(sm, src, newId, title);
+            model_->dashboard.refreshSessions(sm, model_->globalSessions);
+            model_->dashboard.flashNotice("forked " + sfx(src) + " → " + sfx(fork.id) +
+                                          " · resume from Sessions (f forks again)");
+            model_->appendNotice("fork", {"forked " + sfx(src) + " → " + sfx(fork.id),
+                                          "active session unchanged — resume the fork from Sessions"});
+        } catch (const std::exception& e) {
+            model_->appendNotice("fork", {std::string("fork failed: ") + e.what()});
+        }
+    }
+
     void stopAgentLoop(const char* reason) {
         if (model_->askActive) {
             model_->askDialog.cancelled = true;
@@ -3644,6 +3678,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 add("Enter", "Open", "read selected block / drill sub-agent");
                 add("z", "Collapse", "toggle selected block body");
                 add("y", "Yank", "copy selected block(s) text");
+                add("F", "Fork", "fork active session (deep copy; same as /fork)");
                 add("p", "Pipe", "stage selected block(s) into composer");
                 add("a", "Ask", "ask with selected block(s) as context");
                 add("Space", "Pick", "toggle block in multi-selection");
@@ -3694,6 +3729,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         addBlockHelp(reg, "z", row->collapsed ? "Expand" : "Collapse", "toggle block body collapse");
         addBlockHelp(reg, "y", "Yank", "copy selected block(s) text");
         addBlockHelp(reg, "Y", "Yank refs", "copy stable block/action/ctx:// references");
+        addBlockHelp(reg, "F", "Fork", "fork active session (deep copy; same as /fork)");
         addBlockHelp(reg, "x", "Delete", "delete selected block(s) (u undo)");
         addBlockHelp(reg, "J/K", "Move", "move selected block(s) down / up (u undo)");
         addBlockHelp(reg, "u/U", "Undo/Redo", "undo / redo block operator edits");

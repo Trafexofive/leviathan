@@ -83,6 +83,7 @@ canvas, `[`/`]` step nodes, `r` run.
 | `r` | Rename session (inline, Enter commit, Esc cancel) |
 | `i` | Describe session (inline) |
 | `f` | Fork session (deep copy, `forked_from`; forks nest under parent) |
+| `F` | Fork active session from chat timeline/block focus (same as `/fork`) |
 | `d`, `d` | Delete session (confirmation) |
 | `e` | Export session JSON |
 | `k` / `K` | Kill live session (stops turn, deletes record) |

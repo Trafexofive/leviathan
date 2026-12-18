@@ -1076,3 +1076,11 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   SUBQ_API_KEY; cleans temp build context/dockerfile after build.
 - chroot: CLI/dry-run now warn explicitly policy-only (no OS jail); docs updated.
 - Server security smoke PASS; install OK.
+
+## 2026-12-18 03:30 UTC — fork visible/actionable from chat help
+- Added chat key `F` (timeline/block focus) to fork the active session (deep
+  copy via session::forkSession, title "fork of <suffix>", notice with new id;
+  refuses while turn live; active session unchanged — resume fork from Sessions).
+- Added `F Fork` rows to both chat block/timeline help registries + TUI_KEYBINDS.
+  Existing `/fork` slash and Sessions `f` remain. test-chat-scene all passed;
+  install OK.
