@@ -120,6 +120,18 @@ struct UiPrefState {
     bool settingsShowYaml = true;
     bool settingsShowDefaults = true;
     bool settingsShowInspector = true;
+    // ── Command palette (Ctrl-P) customization ──────────────────────────
+    int paletteWidthPct = 57;   // 40..90% of page width
+    int paletteHeightPct = 60;  // 35..85% of page height
+    int paletteMaxRows = 16;    // 6..30 visible item rows (0 = auto/no cap)
+    int paletteDensity = 0;     // 0 comfortable · 1 compact
+    int paletteMatchMode = 0;   // 0 fuzzy · 1 prefix · 2 substring
+    bool paletteShowGroups = true;
+    bool paletteShowKeys = true;
+    bool paletteShowHints = true;
+    bool paletteShowDetail = true;
+    bool paletteShowHistory = true;
+    bool paletteAnimate = true;
 };
 
 // Expand ~ to $HOME on the given path. Empty / already-absolute / no-~
@@ -363,6 +375,17 @@ inline void loadUiPrefs() {
     shad.keepLiveOnCwdChange = jsonGetBool(body, "keep_live_on_cwd_change", false);
     shad.globalSessions = jsonGetBool(body, "global_sessions", false);
     shad.uiDevMode = jsonGetBool(body, "ui_dev_mode", false);
+    shad.paletteWidthPct = std::max(40, std::min(90, jsonGetInt(body, "palette_width_pct", 57)));
+    shad.paletteHeightPct = std::max(35, std::min(85, jsonGetInt(body, "palette_height_pct", 60)));
+    shad.paletteMaxRows = std::max(0, std::min(30, jsonGetInt(body, "palette_max_rows", 16)));
+    shad.paletteDensity = std::max(0, std::min(1, jsonGetInt(body, "palette_density", 0)));
+    shad.paletteMatchMode = std::max(0, std::min(2, jsonGetInt(body, "palette_match_mode", 0)));
+    shad.paletteShowGroups = jsonGetBool(body, "palette_show_groups", true);
+    shad.paletteShowKeys = jsonGetBool(body, "palette_show_keys", true);
+    shad.paletteShowHints = jsonGetBool(body, "palette_show_hints", true);
+    shad.paletteShowDetail = jsonGetBool(body, "palette_show_detail", true);
+    shad.paletteShowHistory = jsonGetBool(body, "palette_show_history", true);
+    shad.paletteAnimate = jsonGetBool(body, "palette_animate", true);
     shad.cursorSessionId = jsonGetString(body, "cursor_session_id");
     shad.sessionFilter = jsonGetString(body, "session_filter");
     shad.showSubSessions = jsonGetBool(body, "show_sub_sessions", true);
@@ -626,6 +649,17 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["settings_show_yaml"] = s.settingsShowYaml;
     root["settings_show_defaults"] = s.settingsShowDefaults;
     root["settings_show_inspector"] = s.settingsShowInspector;
+    root["palette_width_pct"] = s.paletteWidthPct;
+    root["palette_height_pct"] = s.paletteHeightPct;
+    root["palette_max_rows"] = s.paletteMaxRows;
+    root["palette_density"] = s.paletteDensity;
+    root["palette_match_mode"] = s.paletteMatchMode;
+    root["palette_show_groups"] = s.paletteShowGroups;
+    root["palette_show_keys"] = s.paletteShowKeys;
+    root["palette_show_hints"] = s.paletteShowHints;
+    root["palette_show_detail"] = s.paletteShowDetail;
+    root["palette_show_history"] = s.paletteShowHistory;
+    root["palette_animate"] = s.paletteAnimate;
     {
         std::string joined;
         for (size_t i = 0; i < s.favoriteSessionIds.size(); ++i) {

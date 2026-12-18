@@ -1,4 +1,7 @@
 #include <iostream>
+#include "src/ui/components/cmd_palette.hpp"
+#include "src/ui/model/ui_prefs.hpp"
+#include "src/ui/model/timeline_store.hpp"
 #include <string>
 #include <vector>
 
@@ -517,6 +520,105 @@ void test_agent_debug_view_scroll_and_lines() {
     check(containsRow(s, "SECTION 11"), "agent debug scrolled window reaches bottom section");
 }
 
+void test_alt_chat_observatory() {
+    std::deque<TimelineRow> rows;
+    TimelineRow user{TimelineKind::User, "YOU", "please inspect the web fetch tool", true};
+    TimelineRow act{TimelineKind::Action, "exec  #e1  sync", "{\"command\":\"ls -R web_fetch\",\"timeout_ms\":30000}",
+                    true};
+    act.actionType = "tool"; act.actionName = "exec"; act.actionId = "e1"; act.actionMode = "sync";
+    act.actionMeta = "30000ms";
+    TimelineRow res{TimelineKind::Result, "✓  exec  #e1", "run.sh\ntool.yml\nweb_fetch text",
+                    true};
+    res.actionType = "tool"; res.actionName = "exec"; res.actionId = "e1"; res.actionMeta = "9ms · 862B";
+    TimelineRow reply{TimelineKind::Response, "LEVIATHAN", "done", true};
+    rows.push_back(user); rows.push_back(act); rows.push_back(res); rows.push_back(reply);
+    chat::ChatSurfaceModel m;
+    m.timelineRows = &rows;
+    m.selectedRow = 2;  // result selected -> inspector must show linked tool INPUT too
+    m.bodyMode = 2;
+    m.agentName = "default";
+    m.provider = "subq";
+    m.model = "subq-savant-1.4";
+    m.actionCount = 1;
+    m.resultCount = 1;
+    m.tokenBytes = 2048;
+    chat::ChatFooterModel foot;
+    foot.ctxMaxTokens = 100000;
+    foot.ctxUsedTokens = 25000;
+    foot.iterCurrent = 3;
+    foot.iterMax = 100;
+    foot.costUsd = 0.0123;
+    inkcell::Surface s({130, 34});
+    chat::drawChatSurface(s, {0, 0, 130, 34}, m, &foot);
+    const std::string txt = allRowsText(s);
+    check(txt.find("BLOCKS") != std::string::npos, "alt view renders block list zone");
+    check(txt.find("INSPECTOR") != std::string::npos, "alt view renders inspector zone");
+    check(txt.find("SESSION TELEMETRY") != std::string::npos,
+          "alt view renders telemetry zone");
+    check(txt.find("INPUT") != std::string::npos &&
+              txt.find("ls -R web_fetch") != std::string::npos,
+          "alt inspector shows tool INPUT for selected result");
+    check(txt.find("OUTPUT") != std::string::npos &&
+              txt.find("tool.yml") != std::string::npos,
+          "alt inspector shows result OUTPUT");
+    check(txt.find("ctx ") != std::string::npos &&
+              txt.find("actions 1") != std::string::npos,
+          "alt telemetry shows context gauge + action counts");
+    // Narrow fallback still renders inspector input/output.
+    inkcell::Surface sn({60, 24});
+    chat::drawChatSurface(sn, {0, 0, 60, 24}, m, &foot);
+    const std::string ntxt = allRowsText(sn);
+    check(ntxt.find("INSPECTOR") != std::string::npos &&
+              ntxt.find("ls -R web_fetch") != std::string::npos,
+          "alt narrow layout keeps inspector + tool INPUT visible");
+}
+
+void test_command_palette_customization() {
+    auto& pp = uiPrefShadow();
+    const int w0 = pp.paletteWidthPct, h0 = pp.paletteHeightPct, rows0 = pp.paletteMaxRows;
+    const int dens0 = pp.paletteDensity, match0 = pp.paletteMatchMode;
+    const bool grp0 = pp.paletteShowGroups, keys0 = pp.paletteShowKeys;
+    const bool hints0 = pp.paletteShowHints, det0 = pp.paletteShowDetail;
+    const bool hist0 = pp.paletteShowHistory, anim0 = pp.paletteAnimate;
+    pp.paletteAnimate = false;
+    pp.paletteWidthPct = 70;
+    pp.paletteHeightPct = 70;
+    pp.paletteMaxRows = 8;
+    pp.paletteDensity = 1;
+    pp.paletteShowGroups = false;
+    pp.paletteShowKeys = false;
+    pp.paletteShowHints = true;
+    pp.paletteShowDetail = false;
+    pp.paletteShowHistory = false;
+
+    components::CmdPalette pal;
+    pal.show(components::hubCommands());
+    inkcell::Surface s({100, 30});
+    components::drawCmdPalette(s, {0, 0, 100, 30}, pal);
+    const std::string txt = allRowsText(s);
+    check(txt.find("COMMANDS") != std::string::npos && txt.find("Home") != std::string::npos,
+          "command palette renders commands with custom options");
+    check(txt.find("operator overview") != std::string::npos,
+          "palette keys-off shows description hints");
+    check(txt.find("NAV") == std::string::npos,
+          "palette group headers toggle hides NAV group header");
+
+    pp.paletteMatchMode = 1;  // Prefix
+    components::CmdPalette pal2;
+    pal2.show(components::chatCommands());
+    pal2.query = "tg";
+    pal2.refilter();
+    check(pal2.filtered.empty(), "palette Prefix match rejects fuzzy subsequence 'tg'");
+    pp.paletteMatchMode = 0;  // Fuzzy
+    pal2.refilter();
+    check(!pal2.filtered.empty(), "palette Fuzzy match accepts subsequence 'tg'");
+
+    pp.paletteWidthPct = w0; pp.paletteHeightPct = h0; pp.paletteMaxRows = rows0;
+    pp.paletteDensity = dens0; pp.paletteMatchMode = match0;
+    pp.paletteShowGroups = grp0; pp.paletteShowKeys = keys0; pp.paletteShowHints = hints0;
+    pp.paletteShowDetail = det0; pp.paletteShowHistory = hist0; pp.paletteAnimate = anim0;
+}
+
 int main() {
     std::cout << "UI view tests\n";
     test_empty_state();
@@ -536,6 +638,8 @@ int main() {
     test_chat_help_and_theme();
     test_ask_dialog_overlay();
     test_agent_debug_view_scroll_and_lines();
+    test_alt_chat_observatory();
+    test_command_palette_customization();
     std::cout << "\n" << (failures == 0 ? "all passed" : "failures: " + std::to_string(failures)) << "\n";
     return failures == 0 ? 0 : 1;
 }

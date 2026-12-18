@@ -14,12 +14,14 @@
 #include <vector>
 
 #include "inkcell/surface.hpp"
+#include "inkcell/input/key.hpp"
 #include "inkcell/text.hpp"
 #include "src/ui/chat/chat_command_catalog.hpp"
 #include "src/ui/gfx/blit.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/gfx/shaders_dedsec.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
+#include "src/ui/model/ui_prefs.hpp"
 
 namespace leviathan::ui::components {
 
@@ -139,6 +141,8 @@ struct CmdPalette {
     }
 
     float animT() const {
+        if (!uiPrefShadow().paletteAnimate)
+            return (open && !closing) ? 1.f : (closing ? 1.f : 0.f);
         if (animStartMs <= 0) return open && !closing ? 1.f : 0.f;
         int dur = closing ? closeMs : openMs;
         float t = static_cast<float>(nowMs() - animStartMs) / static_cast<float>(dur);
@@ -209,8 +213,49 @@ struct CmdPalette {
         filtered.clear();
         std::string q = query;
         for (char& c : q) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const int matchMode = uiPrefShadow().paletteMatchMode;  // 0 fuzzy 1 prefix 2 substring
         if (q.empty()) {
             filtered = all;
+        } else if (matchMode != 0) {
+            // Prefix / substring modes: preserve registry group order and
+            // label-first ranking (no fuzzy subsequence noise).
+            struct Scored2 { const CmdItem* it; int group; int score; };
+            std::map<std::string, int> groupRank;
+            for (auto& it : all)
+                if (!groupRank.count(it.group))
+                    groupRank[it.group] = static_cast<int>(groupRank.size());
+            std::vector<Scored2> scored;
+            for (const auto& it : all) {
+                auto lower = [](std::string v) {
+                    for (char& c : v)
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    return v;
+                };
+                std::string label = lower(it.label);
+                std::string hay = lower(it.label + " " + it.hint + " " + it.id + " " + it.group);
+                int score = -1;
+                if (matchMode == 1) {
+                    if (label.rfind(q, 0) == 0) score = 0;
+                    else if (hay.rfind(q, 0) == 0) score = 100;
+                    else {
+                        auto p = hay.find(q);
+                        if (p != std::string::npos) score = 200 + static_cast<int>(p);
+                    }
+                } else {
+                    auto p = label.find(q);
+                    if (p != std::string::npos) score = static_cast<int>(p);
+                    else {
+                        auto hp = hay.find(q);
+                        if (hp != std::string::npos) score = 100 + static_cast<int>(hp);
+                    }
+                }
+                if (score >= 0) scored.push_back({&it, groupRank[it.group], score});
+            }
+            std::stable_sort(scored.begin(), scored.end(), [](const Scored2& a, const Scored2& b) {
+                if (a.group != b.group) return a.group < b.group;
+                return a.score < b.score;
+            });
+            for (auto& s : scored) filtered.push_back(*s.it);
         } else {
             // Ranked fuzzy: substring-in-label < substring-anywhere <
             // subsequence (tighter span wins). Group order preserved
@@ -381,20 +426,26 @@ inline bool drawCmdPalette(inkcell::Surface& s, inkcell::Rect page, CmdPalette& 
     pal.finishCloseIfNeeded();
     if (!pal.active()) return false;
 
-    float vis = pal.visibility();
+    const auto& pp = uiPrefShadow();
+    const bool animate = pp.paletteAnimate;
+    float vis = animate ? pal.visibility() : ((pal.open && !pal.closing) ? 1.f : 0.f);
     if (vis <= 0.01f) return pal.animating();
 
     drawScrim(s, page, vis);
 
-    float scaleT = pal.closing ? cpSmoother(vis) : cpEaseOutBack(std::min(1.f, vis * 1.05f));
+    float scaleT = animate ? (pal.closing ? cpSmoother(vis) : cpEaseOutBack(std::min(1.f, vis * 1.05f))) : 1.f;
     scaleT = cpClamp01(scaleT);
 
-    int targetW = std::min(page.w - 8, std::max(52, page.w * 4 / 7));
-    int targetH = std::min(page.h - 8, std::max(14, page.h * 3 / 5));
+    const int wPct = std::max(40, std::min(90, pp.paletteWidthPct));
+    const int hPct = std::max(35, std::min(85, pp.paletteHeightPct));
+    int targetW = std::min(page.w - 8, std::max(44, page.w * wPct / 100));
+    int targetH = std::min(page.h - 8, std::max(12, page.h * hPct / 100));
     int boxW = std::max(28, static_cast<int>(std::lround(targetW * (0.78f + 0.22f * scaleT))));
     int boxH = std::max(10, static_cast<int>(std::lround(targetH * (0.62f + 0.38f * scaleT))));
+    const bool compactDensity = pp.paletteDensity == 1;
+    if (compactDensity && boxH > 8) boxH = std::max(8, boxH - 1);
 
-    int rise = static_cast<int>(std::lround((1.f - vis) * 5.f));
+    int rise = animate ? static_cast<int>(std::lround((1.f - vis) * 5.f)) : 0;
     int boxX = page.x + (page.w - boxW) / 2;
     int boxY = page.y + (page.h - boxH) / 3 + rise;
     inkcell::Rect box{boxX, boxY, boxW, boxH};
@@ -423,7 +474,7 @@ inline bool drawCmdPalette(inkcell::Surface& s, inkcell::Rect page, CmdPalette& 
         s.text({x, box.y}, "▀", ac);
     }
 
-    int y = box.y + 1;
+    int y = box.y + (compactDensity ? 0 : 1);
     s.text({box.x + 2, y}, "COMMANDS", theme::bright().with_bg(panel.bg));
     s.text({box.x + 12, y},
            inkcell::text::truncate(std::to_string(pal.filtered.size()) + " / " +
@@ -440,11 +491,14 @@ inline bool drawCmdPalette(inkcell::Surface& s, inkcell::Rect page, CmdPalette& 
     s.text({box.x + 1, y}, inkcell::text::truncate(qline, box.w - 2),
            theme::cyan().with_bg(qbg.bg));
     ++y;
-    ++y;  // air
+    if (!compactDensity) ++y;  // air
 
     int listTop = y;
-    int listBot = box.bottom() - 2;
+    const bool showDetail = pp.paletteShowDetail;
+    int listBot = box.bottom() - (showDetail ? 2 : 1);
     int visible = std::max(1, listBot - listTop);
+    if (pp.paletteMaxRows > 0)
+        visible = std::max(1, std::min(visible, pp.paletteMaxRows));
 
     // Count only item rows for scroll (headers still drawn)
     int start = 0;
@@ -453,23 +507,26 @@ inline bool drawCmdPalette(inkcell::Surface& s, inkcell::Rect page, CmdPalette& 
         start = std::max(0, pal.index - visible / 3);
     }
 
-    float rowGate = pal.closing ? 1.f : cpSmoother(std::min(1.f, (vis - 0.12f) / 0.88f));
+    float rowGate = (!animate || pal.closing) ? 1.f
+                                                : cpSmoother(std::min(1.f, (vis - 0.12f) / 0.88f));
     std::string lastGroup;
     int drawn = 0;
 
     for (int i = start; i < static_cast<int>(pal.filtered.size()) && drawn < visible; ++i) {
         const auto& it = pal.filtered[static_cast<size_t>(i)];
         if (it.group != lastGroup) {
-            if (drawn >= visible) break;
             lastGroup = it.group;
-            if (rowGate > 0.2f) {
-                auto gs = theme::violet_soft().with_bg(panel.bg);
-                gs.italic = true;
-                s.text({box.x + 2, listTop + drawn},
-                       inkcell::text::truncate(it.group, box.w - 4), gs);
+            if (pp.paletteShowGroups) {
+                if (drawn >= visible) break;
+                if (rowGate > 0.2f) {
+                    auto gs = theme::violet_soft().with_bg(panel.bg);
+                    gs.italic = true;
+                    s.text({box.x + 2, listTop + drawn},
+                           inkcell::text::truncate(it.group, box.w - 4), gs);
+                }
+                ++drawn;
+                if (drawn >= visible) break;
             }
-            ++drawn;
-            if (drawn >= visible) break;
         }
 
         float local = cpClamp01(rowGate * 1.15f - 0.035f * static_cast<float>(drawn));
@@ -526,8 +583,11 @@ inline bool drawCmdPalette(inkcell::Surface& s, inkcell::Rect page, CmdPalette& 
             }
         }
 
-        // Right: bind only (hint is redundant with label for most) — show hint if no keys
-        std::string right = !it.keys.empty() ? it.keys : it.hint;
+        // Right: configurable key hints / descriptions.
+        std::string right;
+        if (pp.paletteShowKeys && !it.keys.empty()) right = it.keys;
+        else if (pp.paletteShowHints && !it.hint.empty()) right = it.hint;
+        if (!pp.paletteShowKeys && !pp.paletteShowHints) right.clear();
         auto rs = (sel ? theme::italic_accent() : theme::italic_dim()).with_bg(rowBg.bg);
         int rw = inkcell::text::display_width(right);
         s.text({std::max(lx + 8, box.right() - 2 - rw), rowY},
@@ -543,15 +603,17 @@ inline bool drawCmdPalette(inkcell::Surface& s, inkcell::Rect page, CmdPalette& 
         } else {
             s.text({box.x + 3, listTop}, "no matches", theme::amber().with_bg(panel.bg));
         }
-    } else if (const auto* sel = pal.selected()) {
-        // Detail strip — one line of context for selection (no key dump)
-        std::string strip = std::string("▸ ") + sel->label +
-                            (sel->hint.empty() ? "" : "  —  " + sel->hint);
-        if (pal.query.empty() && !pal.history.empty())
-            strip += "  ·  ↑ recall: " + pal.history.back();
-        s.text({box.x + 2, box.bottom() - 1},
-               inkcell::text::truncate(strip, box.w - 4),
-               theme::italic_dim().with_bg(panel.bg));
+    } else if (showDetail) {
+        if (const auto* sel = pal.selected()) {
+            // Detail strip — one line of context for selection (no key dump)
+            std::string strip = std::string("▸ ") + sel->label +
+                                (sel->hint.empty() ? "" : "  —  " + sel->hint);
+            if (pp.paletteShowHistory && pal.query.empty() && !pal.history.empty())
+                strip += "  ·  ↑ recall: " + pal.history.back();
+            s.text({box.x + 2, box.bottom() - 1},
+                   inkcell::text::truncate(strip, box.w - 4),
+                   theme::italic_dim().with_bg(panel.bg));
+        }
     }
 
     return pal.animating();

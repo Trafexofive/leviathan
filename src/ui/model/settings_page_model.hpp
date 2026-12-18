@@ -16,7 +16,7 @@
 //     corrupting ms/percent fields on a YAML reload. Binds are only used
 //     where index == stored encoding (or on bools / strings).
 //
-// Sections: LOOK · CHAT · CONTEXT · MODEL · SESSION · OVERLAYS · KEYS ·
+// Sections: LOOK · CHAT · PALETTE · CONTEXT · MODEL · SESSION · OVERLAYS · KEYS ·
 // DEV · ACTIONS.
 
 #include <cstdlib>
@@ -489,6 +489,125 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
         .desc("Progressive: live partial args parsed as YAML + live tool output cards (Classic = event snapshots)")
         .on_change([&m](const inkcell::YamlValue& v) {
             m.streamingMode = v.as_string() == "Classic" ? 0 : 1;
+            persistUiPrefs();
+        });
+
+    // ═══════════════════════════════════════════════════════ PALETTE ══
+    // Command palette (Ctrl-P / space space) customization. All shadow-only
+    // prefs persisted to ui.json and read live by drawCmdPalette/refilter.
+    p.add_enum("PALETTE", "palette.width", "Palette Width",
+               {"40%", "50%", "57%", "65%", "75%", "85%"},
+               [] {
+                   const int w = uiPrefShadow().paletteWidthPct;
+                   if (w <= 44) return std::string("40%");
+                   if (w <= 53) return std::string("50%");
+                   if (w <= 61) return std::string("57%");
+                   if (w <= 70) return std::string("65%");
+                   if (w <= 80) return std::string("75%");
+                   return std::string("85%");
+               }())
+        .desc("Modal width as % of page (clamped 40..90)")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().paletteWidthPct = s == "40%" ? 40 : s == "50%" ? 50
+                                            : s == "57%" ? 57 : s == "65%" ? 65
+                                            : s == "75%" ? 75 : 85;
+            persistUiPrefs();
+        });
+    p.add_enum("PALETTE", "palette.height", "Palette Height",
+               {"40%", "50%", "60%", "70%", "80%"},
+               [] {
+                   const int h = uiPrefShadow().paletteHeightPct;
+                   if (h <= 45) return std::string("40%");
+                   if (h <= 55) return std::string("50%");
+                   if (h <= 65) return std::string("60%");
+                   if (h <= 75) return std::string("70%");
+                   return std::string("80%");
+               }())
+        .desc("Modal height as % of page (clamped 35..85)")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().paletteHeightPct = s == "40%" ? 40 : s == "50%" ? 50
+                                             : s == "60%" ? 60 : s == "70%" ? 70 : 80;
+            persistUiPrefs();
+        });
+    p.add_enum("PALETTE", "palette.max_rows", "Max Visible Rows",
+               {"8", "12", "16", "20", "24", "Auto"},
+               [] {
+                   const int r = uiPrefShadow().paletteMaxRows;
+                   if (r <= 0) return std::string("Auto");
+                   if (r <= 10) return std::string("8");
+                   if (r <= 14) return std::string("12");
+                   if (r <= 18) return std::string("16");
+                   if (r <= 22) return std::string("20");
+                   return std::string("24");
+               }())
+        .desc("Cap item rows visible at once (Auto = fit box height)")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().paletteMaxRows = s == "Auto" ? 0 : std::stoi(s);
+            persistUiPrefs();
+        });
+    p.add_enum("PALETTE", "palette.density", "Palette Density",
+               {"Comfortable", "Compact"},
+               uiPrefShadow().paletteDensity == 1 ? std::string("Compact")
+                                                   : std::string("Comfortable"))
+        .desc("Comfortable adds breathing room; Compact maximizes visible rows")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().paletteDensity = v.as_string() == "Compact" ? 1 : 0;
+            persistUiPrefs();
+        });
+    p.add_enum("PALETTE", "palette.match", "Match Mode",
+               {"Fuzzy", "Prefix", "Substring"},
+               uiPrefShadow().paletteMatchMode == 1 ? std::string("Prefix")
+               : uiPrefShadow().paletteMatchMode == 2 ? std::string("Substring")
+                                                       : std::string("Fuzzy"))
+        .desc("Fuzzy ranks subsequence matches; Prefix/Substring are literal and calmer")
+        .on_change([](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            uiPrefShadow().paletteMatchMode = s == "Prefix" ? 1 : s == "Substring" ? 2 : 0;
+            persistUiPrefs();
+        });
+    p.add_bool("PALETTE", "palette.groups", "Group Headers", uiPrefShadow().paletteShowGroups)
+        .bind(&uiPrefShadow().paletteShowGroups)
+        .desc("Show NAV/ACTION/CHAT/SLASH group dividers")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().paletteShowGroups = v.as_bool();
+            persistUiPrefs();
+        });
+    p.add_bool("PALETTE", "palette.keys", "Key Hints", uiPrefShadow().paletteShowKeys)
+        .bind(&uiPrefShadow().paletteShowKeys)
+        .desc("Show shortcut badges on the right of rows")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().paletteShowKeys = v.as_bool();
+            persistUiPrefs();
+        });
+    p.add_bool("PALETTE", "palette.hints", "Descriptions", uiPrefShadow().paletteShowHints)
+        .bind(&uiPrefShadow().paletteShowHints)
+        .desc("Fallback to command descriptions when no key hint is shown")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().paletteShowHints = v.as_bool();
+            persistUiPrefs();
+        });
+    p.add_bool("PALETTE", "palette.detail", "Detail Strip", uiPrefShadow().paletteShowDetail)
+        .bind(&uiPrefShadow().paletteShowDetail)
+        .desc("Bottom line describing the selected command")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().paletteShowDetail = v.as_bool();
+            persistUiPrefs();
+        });
+    p.add_bool("PALETTE", "palette.history", "History Hint", uiPrefShadow().paletteShowHistory)
+        .bind(&uiPrefShadow().paletteShowHistory)
+        .desc("Show last query recall hint (↑ history always works)")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().paletteShowHistory = v.as_bool();
+            persistUiPrefs();
+        });
+    p.add_bool("PALETTE", "palette.animate", "Animations", uiPrefShadow().paletteAnimate)
+        .bind(&uiPrefShadow().paletteAnimate)
+        .desc("Scale/slide/stagger open animation (off = instant)")
+        .on_change([](const inkcell::YamlValue& v) {
+            uiPrefShadow().paletteAnimate = v.as_bool();
             persistUiPrefs();
         });
 

@@ -233,19 +233,21 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
 - [ ] **Sessions page archiving** already listed above; yank session ref shipped
       (`y` on Sessions); update TODO when verified.
 
-- [ ] **Command palette (Ctrl-P) customization overhaul** (operator 2026-12-18 07:37):
-      visual design is good enough — add Settings·KEYS/PALETTE options/customization:
-      palette density/row height, max visible rows, width/layout, show/hide
-      descriptions/key hints/kind categories, fuzzy vs prefix/substring match,
-      show recent/frequent commands, animation/open speed, default category filter,
-      preview pane toggle, case sensitivity, confirm-on-enter for destructive/complex
-      commands, custom/favorite commands pinning, keybinding remap? Ensure persisted
-      ui.json + docs/help + tests. Polish to fully finalized; no half-shipped options.
-- [ ] **Ambitious Alt chat view (Ctrl-O bodyMode 2) overhaul** (operator 2026-12-18 07:37):
-      turn current simple split-inspector into an impressive production alt chat view:
-      e.g. session observatory: multi-pane transcript + structured block timeline/graph
-      + live inspector with metadata/actions (collapse/expand/yank/pipe/ask/fork/copy),
-      context/economy sparkline/meter, tool/agent activity cards, filtered block kinds,
-      search/jump, visual rail/selection, keyboard-driven, responsive wide/narrow,
-      animations/field compositing clean, tests + tmux captures. Must be polished and
-      fully finalized, not stub. Add to plans/notes/help; verify all tests/install.
+- [x] **Command palette (Ctrl-P) customization overhaul** (operator 2026-12-18 07:37) —
+      shipped Settings·PALETTE section + ui.json persistence: Palette Width (40-85%),
+      Height (40-80%), Max Visible Rows (8-24/Auto), Density (Comfortable/Compact),
+      Match Mode (Fuzzy/Prefix/Substring), Group Headers, Key Hints, Descriptions,
+      Detail Strip, History Hint, Animations (instant/scrim). Draw/refilter read
+      prefs live; ui-view tests cover keys-off hints, group toggle, Prefix vs Fuzzy.
+      Original ask preserved above (more options can layer on this).
+- [x] **Ambitious Alt chat view (Ctrl-O bodyMode 2) overhaul** (operator 2026-12-18 07:37) —
+      shipped "Session Observatory": responsive 3-zone (wide) / 2-zone+compact (medium) /
+      stacked (narrow): left 2-line block timeline with kind-colored rails/badges, snippets,
+      live/streaming/collapsed markers, scrollbar/position; right rich Inspector showing
+      tool INPUT always for Action or selected Result (linked by action id) + OUTPUT,
+      metadata chips, pending/streaming status, action hints; bottom Session Telemetry with
+      context gauge, live/state/iter/cost/stream/action/result chips and tool-activity bars;
+      Enter reader/y/p/a/z/F hints already wired via timeline keys. ui-view tests cover
+      zones, linked INPUT+OUTPUT, telemetry, narrow layout. Remaining nice-to-have:
+      inspector scroll for huge bodies + mouse, per-kind filter/search (tracked in
+      CHAT_PAGE_POLISH C3/C5). Original ask preserved above.

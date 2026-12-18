@@ -1367,3 +1367,21 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   animation, favorites/pinning, etc.). Alt chat view (Ctrl-O bodyMode 2) needs an
   ambitious, impressive, fully finalized redesign. Added both to TODO and notes;
   work in progress alongside chat polish plan.
+
+## 2026-12-18 11:45 UTC — Palette customization + Alt view Session Observatory shipped
+- Command palette: new Settings·PALETTE section (11 persisted ui.json prefs):
+  width/height pct, max visible rows, comfortable/compact density, fuzzy/prefix/
+  substring match, group headers, key hints, descriptions, detail strip, history
+  hint, open animation instant toggle. drawCmdPalette/refilter read uiPrefShadow
+  live; includes input/key for standalone compile. ui-view test covers keys-off
+  descriptions, group hide, Prefix rejects fuzzy subsequence / Fuzzy accepts.
+- Alt chat view (Ctrl-O mode 2) redesigned as Session Observatory: wide 3-zone
+  (BLOCKS timeline 2-line rows with kind rails/colors/snippets/live badges/
+  scrollbar, INSPECTOR rich selected block, SESSION TELEMETRY with context
+  gauge/live/iter/cost/count chips/tool activity bars), medium 2-zone compact
+  telemetry, narrow stacked inspector. Inspector always shows tool INPUT (for
+  selected Action OR Result linked by action id) + OUTPUT, metadata chips,
+  pending/streaming, hints. ui-view tests pass (zones, linked INPUT/OUTPUT,
+  telemetry, narrow). tmux capture opted 0 field ▀ (palette decorative accent
+  intentionally uses top stripe).
+- Built/installed; ui-view/ui-model/chat-scene all pass.

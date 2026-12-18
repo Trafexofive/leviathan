@@ -1532,6 +1532,474 @@ inline void drawAgentDebugView(inkcell::Surface& surface, inkcell::Rect body,
                      theme::dim());
 }
 
+inline std::string altSnippet(const std::string& body, int maxW) {
+    std::string s;
+    s.reserve(static_cast<size_t>(std::max(0, maxW)));
+    for (char c : body) {
+        if (c == '\n' || c == '\r') {
+            if (!s.empty()) break;
+            continue;
+        }
+        if (static_cast<unsigned char>(c) < 0x20) c = ' ';
+        s.push_back(c);
+        if (static_cast<int>(s.size()) >= maxW) break;
+    }
+    while (!s.empty() && s.back() == ' ') s.pop_back();
+    return inkcell::text::truncate(s, std::max(1, maxW));
+}
+
+inline std::string altKindLabel(const TimelineRow& r) {
+    switch (r.kind) {
+        case TimelineKind::User: return "YOU";
+        case TimelineKind::Thought: return "thought";
+        case TimelineKind::Action:
+            return r.actionName.empty() ? (r.actionType.empty() ? std::string("action")
+                                                                : r.actionType)
+                                        : r.actionName;
+        case TimelineKind::Result: return r.ok ? "result · ok" : "result · fail";
+        case TimelineKind::Response:
+        case TimelineKind::Final: return "response";
+        case TimelineKind::Status: return r.title.empty() ? "status" : r.title;
+        case TimelineKind::Error: return "error";
+        case TimelineKind::Log: return r.title.empty() ? "log" : r.title;
+        case TimelineKind::Stream: return "raw stream";
+        case TimelineKind::Ledger: return "ledger";
+    }
+    return "block";
+}
+
+// Ambitious Alt chat view (Ctrl-O): Session Observatory — block timeline +
+// rich selected-block inspector (always shows tool INPUT + OUTPUT) + live
+// session telemetry/activity bars. Responsive: wide = three zones,
+// medium = timeline + inspector with compact telemetry, narrow = inspector.
+inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
+                            const ChatSurfaceModel& m, const ChatFooterModel* footer) {
+    if (body.w <= 0 || body.h <= 0) return;
+    const auto& panelBg = theme::panel_bg();
+    surface.fill(body, " ", panelBg);
+    // Outer accent hairline
+    {
+        std::string rule;
+        rule.reserve(static_cast<size_t>(std::max(0, body.w)));
+        for (int i = 0; i < body.w - 1; ++i) rule += "─";
+        surface.text({body.x, body.y}, rule, theme::dim().with_bg(panelBg.bg));
+    }
+
+    std::vector<int> focusIdx;
+    if (m.timelineRows)
+        filterTimelineIdx(*m.timelineRows, m.showThoughts, m.showRaw, focusIdx);
+    const int totalBlocks = static_cast<int>(focusIdx.size());
+    int selBlock = totalBlocks > 0 ? std::max(0, std::min(m.selectedRow, totalBlocks - 1)) : -1;
+    const TimelineRow* sel = nullptr;
+    if (m.timelineRows && selBlock >= 0)
+        sel = &(*m.timelineRows)[static_cast<size_t>(focusIdx[static_cast<size_t>(selBlock)])];
+
+    // Find linked input/output by action id (so a selected Result still shows
+    // the tool INPUT that produced it, and an Action shows its result preview).
+    const TimelineRow* actionRow = nullptr;
+    const TimelineRow* resultRow = nullptr;
+    if (sel && !sel->actionId.empty() && m.timelineRows) {
+        for (size_t k = 0; k < focusIdx.size(); ++k) {
+            const auto& r = (*m.timelineRows)[static_cast<size_t>(focusIdx[k])];
+            if (r.actionId != sel->actionId) continue;
+            if (r.kind == TimelineKind::Action && !actionRow) actionRow = &r;
+            if (r.kind == TimelineKind::Result && !resultRow) resultRow = &r;
+        }
+    }
+    if (sel && sel->kind == TimelineKind::Action) actionRow = sel;
+    if (sel && sel->kind == TimelineKind::Result) resultRow = sel;
+
+    const bool wide = body.w >= 94 && body.h >= 14;
+    const bool medium = !wide && body.w >= 66 && body.h >= 11;
+    inkcell::Rect left{}, insp{}, telem{};
+    if (wide) {
+        const int leftW = std::max(28, std::min(48, body.w * 36 / 100));
+        const int rightW = body.w - leftW - 1;
+        const int telemH = std::max(6, std::min(8, body.h / 3));
+        left = {body.x, body.y + 1, leftW, body.h - 1};
+        insp = {body.x + leftW + 1, body.y + 1, rightW, std::max(4, body.h - 1 - telemH)};
+        telem = {body.x + leftW + 1, insp.bottom(), rightW, telemH};
+    } else if (medium) {
+        const int leftW = std::max(24, body.w * 38 / 100);
+        const int rightW = body.w - leftW - 1;
+        const int telemH = 4;
+        left = {body.x, body.y + 1, leftW, body.h - 1};
+        insp = {body.x + leftW + 1, body.y + 1, rightW, std::max(4, body.h - 1 - telemH)};
+        telem = {body.x + leftW + 1, insp.bottom(), rightW, telemH};
+    } else {
+        const int telemH = body.h >= 10 ? 4 : 0;
+        insp = {body.x, body.y + 1, body.w, std::max(3, body.h - 1 - telemH)};
+        telem = {body.x, insp.bottom(), body.w, telemH};
+    }
+
+    auto panelFrame = [&](inkcell::Rect r, const char* title, inkcell::Style accent) {
+        if (r.w <= 0 || r.h <= 0) return;
+        surface.fill(r, " ", panelBg);
+        surface.fill({r.x, r.y, r.w, 1}, " ", theme::panel_2());
+        surface.text({r.x + 1, r.y}, inkcell::text::truncate(title, r.w - 2),
+                     accent.with_bg(theme::panel_2().bg));
+        if (r.w > 2)
+            surface.put({r.x, r.y}, "▌", accent.with_bg(theme::panel_2().bg));
+    };
+
+    // ── Left: block timeline ───────────────────────────────────────────
+    if (wide || medium) {
+        if (left.w > 0) {
+            panelFrame(left, "BLOCKS", theme::cyan());
+            // column header
+            int ly = left.y + 1;
+            if (ly < left.bottom()) {
+                std::string cnt = std::to_string(totalBlocks) + " blocks · " +
+                                  (selBlock >= 0 ? std::to_string(selBlock + 1) + "/" +
+                                                       std::to_string(totalBlocks)
+                                                 : std::string("-"));
+                surface.text({left.x + 2, ly}, inkcell::text::truncate(cnt, left.w - 3),
+                             theme::dim().with_bg(panelBg.bg));
+                ++ly;
+            }
+            const int rowH = 2;
+            const int availRows = std::max(0, (left.bottom() - ly) / rowH);
+            int startRow = 0;
+            if (totalBlocks > availRows && selBlock >= 0)
+                startRow = std::max(0, std::min(selBlock - availRows / 2,
+                                                totalBlocks - availRows));
+            for (int vi = 0; vi < availRows; ++vi) {
+                int bi = startRow + vi;
+                if (bi >= totalBlocks || !m.timelineRows) break;
+                const auto& rw = (*m.timelineRows)[static_cast<size_t>(focusIdx[static_cast<size_t>(bi)])];
+                const bool selected = bi == selBlock;
+                auto kind = kindFromTimeline(rw.kind, rw.ok, rw.actionType, rw.actionName);
+                auto rowBg = selected ? blockBackground(kind, true, m.nowMs, true)
+                                      : theme::panel_bg().bg;
+                if (!selected && (vi % 2) == 1)
+                    rowBg = theme::panel_2().bg;
+                const int ry = ly + vi * rowH;
+                if (ry + 1 >= left.bottom()) break;
+                surface.fill({left.x, ry, left.w, rowH}, " ",
+                             inkcell::Style::normal().with_bg(rowBg));
+                if (selected)
+                    surface.text({left.x, ry}, "▌", theme::cyan().with_bg(rowBg));
+                else
+                    surface.text({left.x, ry},
+                                 blockRailGlyph(kind, true, false),
+                                 blockRailStyle(kind, true, false, m.nowMs).with_bg(rowBg));
+                // header line
+                auto headSt = blockStyle(kind, true, selected, m.nowMs);
+                headSt.bg = rowBg;
+                std::string head = std::string(kindGlyph(rw.kind, rw.ok)) + " " +
+                                   altKindLabel(rw);
+                if (rw.kind == TimelineKind::Action && !rw.actionId.empty())
+                    head += "  #" + rw.actionId;
+                if (rw.kind == TimelineKind::Result && !rw.actionId.empty())
+                    head += "  #" + rw.actionId;
+                if (rw.partial) head += rw.kind == TimelineKind::Result ? "  · live" : "  · stream";
+                if (!rw.actionMode.empty() && rw.kind == TimelineKind::Action)
+                    head += "  " + rw.actionMode;
+                if (rw.collapsed) head += "  ▸";
+                int headW = std::max(1, left.w - 3);
+                surface.text({left.x + 2, ry},
+                             inkcell::text::truncate(head, headW), headSt);
+                // snippet line
+                std::string snipSource = rw.body.empty() ? rw.title : rw.body;
+                if (rw.kind == TimelineKind::Action && !rw.body.empty()) {
+                    // Show a compact one-line argument preview (real input hint).
+                    std::string flat = formatActionBodyForChat(rw.body, BodyRenderMode::PrettyYaml, true);
+                    std::string one;
+                    for (char c : flat) {
+                        if (c == '\n' || c == '\r') { if (!one.empty()) one += " · "; continue; }
+                        if (c == ' ' && !one.empty() && one.back() == ' ') continue;
+                        one.push_back(c);
+                        if (one.size() > 100) break;
+                    }
+                    snipSource = one;
+                } else if (rw.kind == TimelineKind::User || rw.kind == TimelineKind::Response ||
+                           rw.kind == TimelineKind::Final || rw.kind == TimelineKind::Thought) {
+                    snipSource = rw.body.empty() ? rw.title : rw.body;
+                } else if (rw.kind == TimelineKind::Result) {
+                    snipSource = rw.actionMeta.empty() ? rw.body : rw.actionMeta + " · " + rw.body;
+                }
+                if (rw.collapsed) snipSource = "collapsed · z to expand";
+                std::string snip = altSnippet(snipSource, std::max(4, left.w - 4));
+                surface.text({left.x + 2, ry + 1},
+                             inkcell::text::truncate(snip, std::max(1, left.w - 3)),
+                             (selected ? theme::text() : theme::dim()).with_bg(rowBg));
+            }
+            if (selBlock >= 0 && totalBlocks > 0) {
+                // vertical position indicator
+                int barH = left.h - 3;
+                if (barH > 2) {
+                    int pos = static_cast<int>((static_cast<long long>(selBlock) * (barH - 1)) /
+                                               std::max(1, totalBlocks - 1));
+                    for (int i = 0; i < barH; ++i)
+                        surface.put({left.right() - 1, left.y + 2 + i},
+                                    i == pos ? "█" : "┆",
+                                    (i == pos ? theme::cyan() : theme::dim()).with_bg(panelBg.bg));
+                }
+            }
+        }
+    }
+
+    // ── Right top: selected block inspector ────────────────────────────
+    if (insp.w > 0) {
+        panelFrame(insp, "INSPECTOR", theme::cyan());
+        const int ix = insp.x + 2;
+        const int iw = std::max(8, insp.w - 3);
+        int iy = insp.y + 1;
+        auto line = [&](const std::string& s, inkcell::Style st) {
+            if (iy >= insp.bottom()) return;
+            surface.text({ix, iy++}, inkcell::text::truncate(s, iw), st.with_bg(panelBg.bg));
+        };
+        auto rule = [&](const char* label, inkcell::Style accent) {
+            if (iy >= insp.bottom()) return;
+            std::string l = std::string("─ ") + label + " ";
+            int lw = static_cast<int>(inkcell::text::display_width(l));
+            std::string rest;
+            for (int i = 0; i < std::max(0, iw - lw); ++i) rest += "─";
+            surface.text({ix, iy++}, inkcell::text::truncate(
+                                         l + rest, iw),
+                         accent.with_bg(panelBg.bg));
+        };
+        auto bodyLines = [&](const std::string& text, int maxLines, inkcell::Style st) {
+            if (iy >= insp.bottom() || maxLines <= 0) return;
+            int used = 0;
+            for (const auto& raw : wrapWordsLossless(text.empty() ? std::string("(empty)") : text, iw)) {
+                if (iy >= insp.bottom() || used >= maxLines) break;
+                surface.text({ix, iy++}, inkcell::text::truncate(raw, iw),
+                             st.with_bg(panelBg.bg));
+                ++used;
+            }
+        };
+        auto kvStyle = [&](const std::string& raw) -> inkcell::Style {
+            const bool keyish = raw.find(':') != std::string::npos &&
+                                raw.find_first_not_of(" \t") != std::string::npos &&
+                                raw[raw.find_first_not_of(" \t")] != '-' &&
+                                raw[raw.find_first_not_of(" \t")] != '#';
+            return keyish ? theme::cyan().with_bg(panelBg.bg) : theme::text().with_bg(panelBg.bg);
+        };
+        auto bodyStyledLines = [&](const std::string& text, int maxLines, bool keyValue) {
+            if (iy >= insp.bottom() || maxLines <= 0) return;
+            int used = 0;
+            for (const auto& raw : wrapWordsLossless(text.empty() ? std::string("(empty)") : text, iw)) {
+                if (iy >= insp.bottom() || used >= maxLines) break;
+                surface.text({ix, iy++}, inkcell::text::truncate(raw, iw),
+                             keyValue ? kvStyle(raw) : theme::text().with_bg(panelBg.bg));
+                ++used;
+            }
+        };
+
+        if (!sel) {
+            line("no block selected", theme::italic_dim());
+            line("j/k select a block · Enter open reader", theme::dim());
+            line("Ctrl-O cycles views", theme::dim());
+        } else {
+            const auto selKind = kindFromTimeline(sel->kind, sel->ok, sel->actionType, sel->actionName);
+            // Title/badge line
+            std::string head = std::string(kindGlyph(sel->kind, sel->ok)) + "  " +
+                               timelineKindName(sel->kind);
+            if (!sel->actionName.empty()) head += " · " + sel->actionName;
+            if (!sel->actionId.empty()) head += "  #" + sel->actionId;
+            if (sel->kind == TimelineKind::Result || sel->kind == TimelineKind::Action)
+                head += sel->ok ? "  ·  ok" : "  ·  fail";
+            if (sel->partial) head += sel->kind == TimelineKind::Result ? "  ·  live" : "  ·  streaming";
+            if (sel->collapsed) head += "  ·  collapsed";
+            line(head, blockStyle(selKind, true, true, m.nowMs));
+            // Meta chips line
+            {
+                std::string meta;
+                auto addm = [&](const std::string& v) {
+                    if (!v.empty()) meta += (meta.empty() ? "" : "  ·  ") + v;
+                };
+                if (!sel->actionType.empty()) addm(sel->actionType);
+                if (!sel->actionMode.empty()) addm(sel->actionMode);
+                if (!sel->actionMeta.empty()) addm(sel->actionMeta);
+                if (!sel->body.empty()) addm(std::to_string(sel->body.size()) + "B");
+                if (!meta.empty()) line(meta, theme::dim());
+            }
+            if (!sel->title.empty() && sel->title != sel->body && sel->body.empty()) {
+                bodyLines(sel->title, 2, theme::italic_dim());
+            }
+
+            // Determine what text to show per section.
+            const bool isAction = sel->kind == TimelineKind::Action;
+            const bool isResult = sel->kind == TimelineKind::Result;
+            const bool showInputOutput = isAction || isResult;
+            if (showInputOutput) {
+                // INPUT — always show tool input for Action OR Result selection.
+                rule("INPUT", theme::cyan());
+                const TimelineRow* inRow = actionRow;
+                if (isAction) inRow = sel;
+                if (inRow && (!inRow->body.empty() || !inRow->title.empty())) {
+                    std::string formatted =
+                        formatActionBodyForChat(inRow->body.empty() ? inRow->title : inRow->body,
+                                                BodyRenderMode::PrettyYaml, true);
+                    int maxIn = std::max(3, std::min(8, (insp.bottom() - iy) / 2));
+                    bodyStyledLines(formatted, maxIn, true);
+                } else if (isAction) {
+                    line("(empty input)", theme::italic_dim());
+                } else {
+                    line("(no matching action found)", theme::italic_dim());
+                }
+                if (sel->partial && isAction && iy < insp.bottom())
+                    line("· input still streaming…", theme::amber().with_bg(panelBg.bg));
+                // OUTPUT
+                rule("OUTPUT", theme::amber());
+                const TimelineRow* outRow = resultRow;
+                if (isResult) outRow = sel;
+                if (outRow) {
+                    std::string formatted = outRow->body;
+                    if (outRow->partial) {
+                        formatted = formatActionBodyForChat(outRow->body, BodyRenderMode::PrettyJson, true);
+                    } else if (!outRow->body.empty()) {
+                        formatted = formatStoredResultBody(outRow->body, BodyRenderMode::PrettyJson, true);
+                    }
+                    int remain = std::max(1, insp.bottom() - iy - 2);
+                    int maxOut = std::min(14, remain);
+                    bodyStyledLines(formatted, maxOut, false);
+                    if (outRow->partial && iy < insp.bottom())
+                        line("· output live…", theme::cyan().with_bg(panelBg.bg));
+                    int totalLines = 0;
+                    for (char c : formatted) if (c == '\n') ++totalLines;
+                    if (totalLines > maxOut && iy < insp.bottom())
+                        line("… +" + std::to_string(totalLines - maxOut + 1) +
+                                 " lines · Enter reader / z collapse", theme::dim().with_bg(panelBg.bg));
+                } else if (isAction) {
+                    line(sel->partial ? "· still streaming — no result yet"
+                                      : "· pending / no result yet",
+                         theme::amber().with_bg(panelBg.bg));
+                } else {
+                    line("(no output)", theme::italic_dim());
+                }
+            } else {
+                // Non-tool blocks: transcript text with kind label.
+                const char* sec = sel->kind == TimelineKind::User ? "PROMPT"
+                                  : sel->kind == TimelineKind::Thought ? "THOUGHT"
+                                  : sel->kind == TimelineKind::Response ||
+                                            sel->kind == TimelineKind::Final
+                                        ? "RESPONSE"
+                                        : "DETAIL";
+                rule(sec, theme::cyan());
+                int maxLines = std::max(3, insp.bottom() - iy - 2);
+                bodyStyledLines(sel->body.empty() ? sel->title : sel->body, maxLines, false);
+            }
+            if (iy < insp.bottom()) {
+                surface.text({ix, insp.bottom() - 1},
+                             inkcell::text::truncate(
+                                 "Enter read · y yank · p pipe · a ask · z collapse · F fork",
+                                 iw),
+                             theme::dim().with_bg(panelBg.bg));
+            }
+        }
+    }
+
+    // ── Right bottom: telemetry ─────────────────────────────────────────
+    if (telem.w > 0 && telem.h > 0) {
+        panelFrame(telem, "SESSION TELEMETRY", theme::violet_soft());
+        const int tx = telem.x + 2;
+        const int tw = std::max(8, telem.w - 3);
+        int ty = telem.y + 1;
+        auto putLine = [&](const std::string& s, inkcell::Style st) {
+            if (ty >= telem.bottom()) return;
+            surface.text({tx, ty++}, inkcell::text::truncate(s, tw), st.with_bg(panelBg.bg));
+        };
+        // Context gauge
+        int ctxMax = footer ? footer->ctxMaxTokens : 128000;
+        int ctxUsed = footer ? footer->ctxUsedTokens : std::max(0, m.tokenBytes / 3);
+        if (ctxMax <= 0) ctxMax = 128000;
+        float pct = std::max(0.f, std::min(1.f, static_cast<float>(ctxUsed) / static_cast<float>(ctxMax)));
+        auto ctxSt = pct >= 0.85f ? theme::red() : pct >= 0.6f ? theme::amber() : theme::cyan();
+        if (ty < telem.bottom()) {
+            std::string left = "ctx ";
+            surface.text({tx, ty}, left, theme::dim().with_bg(panelBg.bg));
+            auto val = fmtCompactBytes(ctxUsed) + "/" + fmtCompactBytes(ctxMax) + " " +
+                       std::to_string(static_cast<int>(pct * 100.f)) + "%";
+            surface.text({tx + 4, ty}, val, ctxSt.with_bg(panelBg.bg));
+            int vw = static_cast<int>(inkcell::text::display_width(val));
+            int barW = std::max(0, tw - 5 - vw);
+            int x0 = tx + 5 + vw;
+            int fillN = static_cast<int>(pct * static_cast<float>(barW));
+            for (int i = 0; i < barW; ++i)
+                surface.put({x0 + i, ty}, i < fillN ? "█" : "░",
+                            (i < fillN ? ctxSt : theme::dim()).with_bg(panelBg.bg));
+            ++ty;
+        }
+        std::string stats;
+        auto addStat = [&](const std::string& v) {
+            if (!stats.empty()) stats += "  ·  ";
+            stats += v;
+        };
+        if (m.running) addStat("● live");
+        else if (m.failed) addStat("✖ failed");
+        else addStat("○ ready");
+        if (footer) {
+            if (footer->iterMax > 0)
+                addStat("iter " + std::to_string(footer->iterCurrent) + "/" +
+                        std::to_string(footer->iterMax));
+            if (footer->costUsd > 0) addStat("$" + std::to_string(footer->costUsd).substr(0, 5));
+        }
+        addStat(std::to_string(m.tokenBytes) + "B stream");
+        addStat("actions " + std::to_string(m.actionCount));
+        addStat("results " + std::to_string(m.resultCount));
+        if (m.pendingOps > 0) addStat("pending " + std::to_string(m.pendingOps));
+        putLine(stats, m.running ? theme::green().with_bg(panelBg.bg)
+                                 : m.failed ? theme::red().with_bg(panelBg.bg)
+                                            : theme::text().with_bg(panelBg.bg));
+        // Activity bars by tool/name from timeline rows.
+        if (m.timelineRows && ty < telem.bottom()) {
+            std::vector<std::pair<std::string, int>> counts;
+            int thoughts = 0, actions = 0, results = 0, replies = 0;
+            for (const auto& r : *m.timelineRows) {
+                if (r.kind == TimelineKind::Thought) ++thoughts;
+                else if (r.kind == TimelineKind::Action) {
+                    ++actions;
+                    std::string n = r.actionName.empty() ? "action" : r.actionName;
+                    bool found = false;
+                    for (auto& [k, c] : counts)
+                        if (k == n) { ++c; found = true; break; }
+                    if (!found) counts.push_back({n, 1});
+                } else if (r.kind == TimelineKind::Result) ++results;
+                else if (r.kind == TimelineKind::Response || r.kind == TimelineKind::Final) ++replies;
+            }
+            std::sort(counts.begin(), counts.end(),
+                      [](const auto& a, const auto& b) { return a.second > b.second; });
+            int rowBudget = std::max(1, telem.bottom() - ty - 1);
+            if (counts.empty() || rowBudget < 1) {
+                putLine("activity: thought " + std::to_string(thoughts) + " · action " +
+                            std::to_string(actions) + " · result " + std::to_string(results) +
+                            " · reply " + std::to_string(replies),
+                        theme::dim().with_bg(panelBg.bg));
+            } else {
+                putLine("tool activity  (thought " + std::to_string(thoughts) + " · reply " +
+                            std::to_string(replies) + ")",
+                        theme::dim().with_bg(panelBg.bg));
+                int maxCount = std::max(1, counts[0].second);
+                int shown = 0;
+                for (const auto& [name, c] : counts) {
+                    if (shown >= rowBudget - 1 || ty >= telem.bottom()) break;
+                    std::string label = inkcell::text::truncate(name, 12);
+                    surface.text({tx, ty}, label, theme::text().with_bg(panelBg.bg));
+                    std::string num = std::to_string(c);
+                    int lw = static_cast<int>(inkcell::text::display_width(label));
+                    surface.text({tx + 13, ty}, num, theme::dim().with_bg(panelBg.bg));
+                    int barW = std::max(4, tw - 17);
+                    int fill = std::max(1, c * barW / maxCount);
+                    for (int i = 0; i < barW; ++i)
+                        surface.put({tx + 15 + i, ty}, i < fill ? "█" : "░",
+                                    (i < fill ? theme::cyan() : theme::dim()).with_bg(panelBg.bg));
+                    ++ty;
+                    ++shown;
+                }
+            }
+        }
+    }
+
+    // panel dividers
+    if (wide || medium) {
+        for (int y = body.y + 1; y < body.bottom(); ++y)
+            surface.put({insp.x - 1, y}, "│", theme::dim().with_bg(panelBg.bg));
+        // (telemetry header already owns its separator row)
+    }
+}
+
 inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, const ChatSurfaceModel& m,
                             const ChatFooterModel* footer = nullptr) {
     if (m.fieldEnabled)
@@ -1562,101 +2030,15 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
     const int statusY = promptY - legacyStatusH;
     const int bodyBottom = (footer && footerH > 0) ? promptY : std::min(menuY, statusY);
     inkcell::Rect body{frame.x, frame.y, frame.w, std::max(1, bodyBottom - frame.y)};
-    // Agent debug page (bodyMode 3): cycleable manifest debug view inside chat.
     if (m.bodyMode == 3) {
         drawAgentDebugView(surface, body, m);
     } else if (m.bodyMode == 2) {
-        // Alt view (bodyMode 2): transcript left, selected-block inspector right.
-        const int leftW = std::max(24, body.w * 55 / 100);
-        inkcell::Rect left{body.x, body.y, leftW, body.h};
-        drawTranscript(surface, left, m);
-        inkcell::Rect insp{body.x + leftW + 2, body.y,
-                           std::max(8, body.w - leftW - 2), body.h};
-        surface.fill(insp, " ", theme::panel_bg());
-        int iy = insp.y;
-        const int ix = insp.x + 1;
-        const int iw = std::max(4, insp.w - 2);
-        surface.text({ix, iy++}, inkcell::text::truncate("BLOCK INSPECTOR", iw), theme::dim());
-        if (iy < insp.bottom()) ++iy;
-        const TimelineRow* sel = nullptr;
-        if (m.timelineRows) {
-            std::vector<int> focusIdx;
-            filterTimelineIdx(*m.timelineRows, m.showThoughts, m.showRaw, focusIdx);
-            if (m.selectedRow >= 0 && m.selectedRow < (int)focusIdx.size())
-                sel = &(*m.timelineRows)[static_cast<size_t>(focusIdx[static_cast<size_t>(m.selectedRow)])];
-        }
-        if (sel) {
-            std::string head = std::string(kindGlyph(sel->kind, sel->ok)) + " " +
-                                 timelineKindName(sel->kind);
-            if (!sel->actionName.empty()) head += " \u00b7 " + sel->actionName;
-            if (!sel->actionId.empty()) head += " #" + sel->actionId;
-            if (sel->kind == TimelineKind::Result || sel->kind == TimelineKind::Action)
-                head += sel->ok ? " \u00b7 ok" : " \u00b7 fail";
-            surface.text({ix, iy++}, inkcell::text::truncate(head, iw), theme::bright());
-            if (!sel->title.empty() && sel->title != sel->body && iy < insp.bottom())
-                surface.text({ix, iy++}, inkcell::text::truncate(sel->title, iw), theme::italic_dim());
-            {
-                // Structured metadata line (same row data every view keys off).
-                std::string meta;
-                auto addm = [&](const std::string& v) {
-                    if (!v.empty()) meta += (meta.empty() ? "" : "  \u00b7  ") + v;
-                };
-                if (!sel->actionType.empty()) addm(sel->actionType);
-                if (!sel->actionMode.empty()) addm(sel->actionMode);
-                if (!sel->actionMeta.empty()) addm(sel->actionMeta);
-                addm(std::to_string(sel->body.size()) + "B");
-                if (!meta.empty() && iy < insp.bottom())
-                    surface.text({ix, iy++}, inkcell::text::truncate(meta, iw), theme::dim());
-            }
-            if (iy < insp.bottom()) ++iy;
-            const std::string& text = sel->body.empty() ? sel->title : sel->body;
-            if (m.markdownBackend != 0) {
-                const auto& parsed = parseMarkdownCached(
-                    text, m.markdownBackend == 2 ? MarkdownBackend::Plain
-                                                 : MarkdownBackend::Md4c);
-                for (const auto& ml : parsed) {
-                    if (iy >= insp.bottom() - 2) break;
-                    auto wrapped = wrapWordsLossless(ml.text, iw);
-                    if (wrapped.size() == 1 && !ml.spans.empty()) {
-                        int cx = ix;
-                        for (const auto& sp : ml.spans) {
-                            auto sst = theme::text();
-                            if (sp.flags & MdBold) sst.bold = true;
-                            if (sp.flags & MdItalic) sst.italic = true;
-                            if (sp.flags & MdCode) sst.fg = theme::cyan().fg;
-                            if (sp.flags & MdLink) { sst.fg = theme::cyan().fg; sst.italic = true; }
-                            if (sp.flags & MdStrike) sst.dim = true;
-                            int avail = std::max(0, ix + iw - cx);
-                            if (avail <= 0) break;
-                            surface.text({cx, iy},
-                                         inkcell::text::truncate(sp.text, avail), sst);
-                            cx += static_cast<int>(inkcell::text::display_width(sp.text));
-                            if (cx >= ix + iw) break;
-                        }
-                        ++iy;
-                    } else {
-                        for (const auto& line : wrapped) {
-                            if (iy >= insp.bottom() - 2) break;
-                            surface.text({ix, iy++}, line, theme::text());
-                        }
-                    }
-                }
-            } else {
-                for (const auto& line : wrapWordsLossless(text, iw)) {
-                    if (iy >= insp.bottom() - 2) break;
-                    surface.text({ix, iy++}, line, theme::text());
-                }
-            }
-            if (iy < insp.bottom())
-                surface.text({ix, iy}, inkcell::text::truncate("Enter read \u00b7 Space select \u00b7 p pipe \u00b7 a ask", iw), theme::dim());
-        } else if (iy < insp.bottom()) {
-            surface.text({ix, iy}, "no block selected", theme::italic_dim());
-        }
-    } else
-    if (m.bodyMode == 1)
+        drawAltChatView(surface, body, m, footer);
+    } else if (m.bodyMode == 1) {
         drawTranscriptCompact(surface, body, m);
-    else
+    } else {
         drawTranscript(surface, body, m);
+    }
     if (menuH > 0)
         drawCompletionMenu(surface, {frame.x, menuY, frame.w, menuH}, m);
     if (!footer)
