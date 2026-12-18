@@ -368,6 +368,7 @@ std::string GenericOpenAIClient::generate(const ChatMessages& msgs) {
     }
 
     Json::Value body = buildRequestBody(msgs, false);
+    applyPromptCacheKey(body);
     std::string response = httpPost(config_.baseUrl + config_.chatEndpoint, body);
 
     Json::Value root;
@@ -446,6 +447,7 @@ void GenericOpenAIClient::generateStream(const ChatMessages& msgs, StreamCallbac
         body["stream_options"] = Json::Value(Json::objectValue);
         body["stream_options"]["include_usage"] = true;
     }
+    applyPromptCacheKey(body);
     httpPost(config_.baseUrl + config_.chatEndpoint, body, cb, true);
     if (cb && !lastStats_.anyContent) {
         // Ensure the consumer's parser/loop sees a final flush even when the

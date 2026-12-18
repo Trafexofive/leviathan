@@ -370,6 +370,7 @@ class Agent {
             provider_->setModel(config_.model);
         }
         provider_->setTemperature(config_.temperature);
+        if (!lastCacheKey_.empty()) provider_->setPromptCacheKey(lastCacheKey_);
         provider_->setMaxTokens(config_.maxTokens > 0 ? config_.maxTokens
                                                       : provider_->getMaxTokens());
         if (retryHandler_) provider_->setRetryCallback(retryHandler_);
@@ -610,6 +611,8 @@ class Agent {
     RunControl runControl_;
     std::string thoughtOutput_;      // thought content (hidden in FULL)
     std::string lastPrompt_;         // last built prompt for /prompts
+    std::string cacheKeyFallback_;   // prompt_cache_key when no session id
+    std::string lastCacheKey_;       // re-applied when the provider is swapped
     std::vector<std::string>
         iterationPrompts_;  // full system prompt per iteration (for /prompts toggle)
     std::vector<std::string> iterationOutputs_;  // LLM response + results per iteration

@@ -66,6 +66,11 @@ class ILlmProvider {
     // Manifest-configurable stream stall cutoff (runtime.throttling). 0 = off.
     virtual void setStreamStallTimeoutSec(int /*sec*/) {
     }
+    // Session-scoped prompt-cache routing hint (SubQ prompt_cache_key: "send
+    // the same key on every turn so the shared prompt prefix is more likely
+    // to be served from cache"). Providers without such a hint ignore it.
+    virtual void setPromptCacheKey(const std::string& /*key*/) {
+    }
 
     // Getters
     virtual std::string getModel() const = 0;

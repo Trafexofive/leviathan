@@ -843,7 +843,10 @@ Json::Value Agent::manifestReload(const Json::Value& params) {
     if (old.provider != config_.provider && provider_) {
         try {
             auto np = providers::createProvider(config_.provider, config_.model);
-            if (np) provider_ = np;
+            if (np) {
+                provider_ = np;
+                if (!lastCacheKey_.empty()) provider_->setPromptCacheKey(lastCacheKey_);
+            }
         } catch (const std::exception& e) {
             provWarn = std::string("provider swap failed, kept old provider: ") + e.what();
             config_.provider = old.provider;

@@ -336,6 +336,7 @@ class GenericOpenAIClient : public ILlmProvider {
         if (maxBackoffMs > 0) retryMaxDelayMs_ = maxBackoffMs;
         if (multiplier > 0.0) retryMultiplier_ = multiplier;
     }
+    void setPromptCacheKey(const std::string& key) override { promptCacheKey_ = key; }
     // Manifest-configurable stream stall cutoff (runtime.throttling). 0 = off.
     void setStreamStallTimeoutSec(int sec) override {
         streamStallTimeoutSec_ = sec;
@@ -379,10 +380,17 @@ class GenericOpenAIClient : public ILlmProvider {
     double frequencyPenalty_ = 0.0;
     int maxTokens_ = 8192;
     int streamStallTimeoutSec_ = 0;  // runtime.throttling; 0 = off
+    std::string promptCacheKey_;     // per-session cache routing hint (SubQ)
     std::atomic<bool> abortGeneration_{false};
 
     // HTTP
     Json::Value buildRequestBody(const ChatMessages& msgs, bool stream) const;
+    // Only providers that document the field get it: strict OpenAI-compatible
+    // gateways may reject unknown body keys with a 400.
+    void applyPromptCacheKey(Json::Value& body) const {
+        if (!promptCacheKey_.empty() && config_.name == "subq")
+            body["prompt_cache_key"] = promptCacheKey_;
+    }
     std::string httpPost(const std::string& url, const Json::Value& body,
                          StreamCallback cb = nullptr, bool stream = false);
 

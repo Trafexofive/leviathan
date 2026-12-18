@@ -134,6 +134,17 @@ std::string Agent::runLoop(AgentContext &ctx) {
     // non-empty turn (so a TUI that crashes before prompt() runs still has
     // something on disk), but that gives the prompt path a duplicate User:
     // entry. Detect the trailing-equal-or-prefix and skip the second push.
+    // Cache routing key: stable for this agent across every call of the
+    // session (session id when persisted, else a per-instance id), and
+    // distinct per agent because sub-agents have different prefixes.
+    if (provider_) {
+        if (cacheKeyFallback_.empty())
+            cacheKeyFallback_ = "lev-" + std::to_string(
+                std::chrono::steady_clock::now().time_since_epoch().count());
+        lastCacheKey_ =
+            (ctx.sessionId.empty() ? cacheKeyFallback_ : ctx.sessionId) + ":" + config_.name;
+        provider_->setPromptCacheKey(lastCacheKey_);
+    }
     if (ctx.source == PromptSource::ParentAgent) {
         std::string from = ctx.sourceName.empty() ? "parent" : ctx.sourceName;
         history_.push_back("Parent(" + from + "): " + ctx.userInput);
