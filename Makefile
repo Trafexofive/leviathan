@@ -743,8 +743,10 @@ tune-cat:
 # ── Sandbox policy tests ──
 POLICY_TEST_SRC = tests/policy_test.cpp
 POLICY_TEST_BIN = $(BUILD_DIR)/policy-test
-$(POLICY_TEST_BIN): $(POLICY_TEST_SRC)
-	$(CXX) $(CXXFLAGS) -Isrc -Isrc/sandbox $(POLICY_TEST_SRC) -o $@
+# Depends on the sandbox headers it tests (header-only), and links jsoncpp
+# via LDFLAGS: without both, a stale binary hid a fresh-build link failure.
+$(POLICY_TEST_BIN): $(POLICY_TEST_SRC) $(wildcard src/sandbox/*.hpp)
+	$(CXX) $(CXXFLAGS) -Isrc -Isrc/sandbox $(POLICY_TEST_SRC) -o $@ $(LDFLAGS)
 test-policy: $(POLICY_TEST_BIN)
 	@./$(POLICY_TEST_BIN)
 
