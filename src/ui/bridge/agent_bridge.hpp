@@ -143,29 +143,42 @@ class AgentBridge {
         if (timeoutSec <= 0)
             timeoutSec = 120;
 
-        std::unique_lock<std::mutex> lock(askMu_);
-        bool answered = true;
-        if (timeoutSec > 0) {
-            answered = askCv_.wait_for(lock, std::chrono::seconds(timeoutSec), [&] {
-                return askComplete_ || askCancelled_;
-            });
-            if (!answered) {
-                askTimedOut_ = true;
-                askCancelled_ = true;  // unblock; treat like cancel for the loop
-            }
-        } else {
-            askCv_.wait(lock, [&] { return askComplete_ || askCancelled_; });
-        }
-
         Json::Value out;
-        out["success"] = askComplete_ && !askCancelled_ && !askTimedOut_;
-        out["cancelled"] = askCancelled_ && !askTimedOut_;
-        out["timed_out"] = askTimedOut_;
-        out["results"] = askTimedOut_ ? Json::Value(Json::objectValue) : askResult_;
-        if (askTimedOut_)
-            out["error"] = "ask_tool timed out waiting for operator (" +
-                           std::to_string(timeoutSec) + "s)";
-        askPending_ = false;
+        bool timedOutNow = false;
+        {
+            std::unique_lock<std::mutex> lock(askMu_);
+            bool answered = true;
+            if (timeoutSec > 0) {
+                answered = askCv_.wait_for(lock, std::chrono::seconds(timeoutSec), [&] {
+                    return askComplete_ || askCancelled_;
+                });
+                if (!answered) {
+                    askTimedOut_ = true;
+                    askCancelled_ = true;  // unblock; treat like cancel for the loop
+                    timedOutNow = true;
+                }
+            } else {
+                askCv_.wait(lock, [&] { return askComplete_ || askCancelled_; });
+            }
+
+            out["success"] = askComplete_ && !askCancelled_ && !askTimedOut_;
+            out["cancelled"] = askCancelled_ && !askTimedOut_;
+            out["timed_out"] = askTimedOut_;
+            out["results"] = askTimedOut_ ? Json::Value(Json::objectValue) : askResult_;
+            if (askTimedOut_)
+                out["error"] = "ask_tool timed out waiting for operator (" +
+                               std::to_string(timeoutSec) + "s)";
+            askPending_ = false;
+        }
+        if (timedOutNow) {
+            // Tell the UI to drop the stale ask overlay when the worker's
+            // timeout fires without an operator answer.
+            UiEvent ev;
+            ev.kind = UiEventKind::AskDialogResult;
+            ev.json = out;
+            ev.text = out["error"].asString();
+            publish(std::move(ev));
+        }
         return out;
     }
 

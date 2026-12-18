@@ -48,6 +48,7 @@ struct DialogState {
     std::string error;
     bool cancelled = false;
     bool completed = false;
+    bool timed_out = false;
     int selectedOption = 0;  // current highlight for choice/multi_choice/ranker
 
     bool done() const {
@@ -111,7 +112,7 @@ static inline DialogCard cardFromJson(const Json::Value& v) {
     card.title = v.get("title", card.id).asString();
     card.message = v.get("message", v.get("body", "")).asString();
     card.help = v.get("help", "").asString();
-    card.defaultValue = v.get("defaultValue", "").asString();
+    card.defaultValue = v.get("defaultValue", v.get("default", "")).asString();
     card.confirmWord = v.get("confirmWord", "CONFIRM").asString();
     card.required = v.get("required", true).asBool();
     card.numberMin = v.get("numberMin", 0).asInt();

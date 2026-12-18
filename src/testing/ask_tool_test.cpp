@@ -63,10 +63,44 @@ int main() {
     opts.append("a");
     opts.append("b");
     legacy["options"] = opts;
+    legacy["default"] = "a";
+    legacy["timeout"] = 7;
     auto n = leviathan::tools::normalizeAskParams(legacy);
     check(n["title"].asString() == "pick one", "legacy question → title");
     check(n["cards"][0]["type"].asString() == "choice", "legacy options → choice card");
     check(n["cards"][0]["id"].asString() == "response", "legacy card id=response");
+    check(n["cards"][0]["defaultValue"].asString() == "a", "legacy default → defaultValue");
+    check(n["timeout_sec"].asInt() == 7, "legacy timeout → timeout_sec");
+    check(n["timeout_sec"].isNumeric(), "normalize fills timeout_sec numeric");
+    Json::Value bare = leviathan::tools::normalizeAskParams(Json::Value(Json::objectValue));
+    check(bare["timeout_sec"].asInt() == 120, "timeout_sec defaults to 120");
+    check(bare["title"].asString() == "Agent asks", "title defaults to Agent asks");
+    Json::Value zero = leviathan::tools::normalizeAskParams(Json::Value(Json::objectValue));
+    zero["timeout_sec"] = 0;
+    check(leviathan::tools::normalizeAskParams(zero)["timeout_sec"].asInt() == 120,
+          "timeout_sec <= 0 normalizes to 120");
+
+    Json::Value res = Json::Value(Json::objectValue);
+    res["x"] = "y";
+    auto ok = leviathan::tools::askResult(true, false, false, res);
+    check(ok["success"].asBool() && !ok["cancelled"].asBool() && !ok["timed_out"].asBool() &&
+              ok["count"].asInt() == 1 && ok["answered"][0].asString() == "x" &&
+              !ok.isMember("error"),
+          "askResult ok shape: success/cancelled/timed_out/results/answered/count");
+    auto cancelled = leviathan::tools::askResult(true, true, false, res);
+    check(!cancelled["success"].asBool() && cancelled["cancelled"].asBool() &&
+              !cancelled["timed_out"].asBool(),
+          "askResult cancel wins over success and timed_out=false");
+    auto timedOut = leviathan::tools::askResult(true, true, true, Json::Value(Json::objectValue),
+                                               "timed out");
+    check(!timedOut["success"].asBool() && !timedOut["cancelled"].asBool() &&
+              timedOut["timed_out"].asBool() && timedOut["count"].asInt() == 0 &&
+              timedOut["error"].asString() == "timed out",
+          "askResult timeout shape: success=false, cancelled=false, timed_out=true, error");
+    auto fail = leviathan::tools::askFailure("boom");
+    check(fail.isMember("timed_out") && !fail["timed_out"].asBool() &&
+              !fail["success"].asBool() && fail["error"].asString() == "boom",
+          "askFailure emits canonical full shape");
 
     std::cout << "\n  " << passed << "/" << (passed + failed) << " passed\n";
     return failed == 0 ? 0 : 1;

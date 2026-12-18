@@ -20,6 +20,9 @@ namespace leviathan {
 Json::Value Agent::dispatchAskTool(const Json::Value& params) {
     const Json::Value norm = tools::normalizeAskParams(params);
     auto finalize = [](Json::Value result) -> Json::Value {
+        if (!result.isObject())
+            return tools::askResult(false, false, false, Json::Value(Json::objectValue),
+                                    "ask_tool handler returned non-object result");
         bool cancelled = result.get("cancelled", false).asBool();
         bool timedOut = result.get("timed_out", false).asBool();
         bool success = result.get("success", !cancelled && !timedOut).asBool();
@@ -34,30 +37,18 @@ Json::Value Agent::dispatchAskTool(const Json::Value& params) {
         try {
             return finalize(askToolHandler_(norm));
         } catch (const std::exception& e) {
-            Json::Value err;
-            err["success"] = false;
-            err["cancelled"] = false;
-            err["error"] = std::string("ask_tool handler failed: ") + e.what();
-            err["results"] = Json::Value(Json::objectValue);
-            err["answered"] = Json::Value(Json::arrayValue);
-            err["count"] = 0;
-            return err;
+            return tools::askResult(false, false, false, Json::Value(Json::objectValue),
+                                    std::string("ask_tool handler failed: ") + e.what());
         }
     }
 
-    // No interactive handler (headless / missing bridge). Prefer registry
-    // stdin path only when a TTY is present — otherwise fail loud.
+    // No interactive handler (headless / missing bridge). The registry
+    // stdin fallback is only valid on a TTY; fail loud with the canonical
+    // shape when stdin is not interactive.
     if (!::isatty(STDIN_FILENO)) {
-        Json::Value out;
-        out["success"] = false;
-        out["cancelled"] = false;
-        out["error"] =
-            "ask_tool requires interactive TUI (no ask handler and stdin is not a TTY)";
-        out["results"] = Json::Value(Json::objectValue);
-        out["answered"] = Json::Value(Json::arrayValue);
-        out["count"] = 0;
-        out["timed_out"] = false;
-        return out;
+        return tools::askResult(
+            false, false, false, Json::Value(Json::objectValue),
+            "ask_tool requires interactive TUI (no ask handler and stdin is not a TTY)");
     }
 
     auto fn = tools::ToolRegistry::instance().get("ask_tool");
@@ -69,16 +60,12 @@ Json::Value Agent::dispatchAskTool(const Json::Value& params) {
         std::istringstream ss(raw);
         if (Json::parseFromStream(reader, ss, &parsed, &errs))
             return finalize(parsed);
+        return tools::askResult(false, false, false, Json::Value(Json::objectValue),
+                                "ask_tool stdin fallback returned invalid JSON");
     }
 
-    Json::Value out;
-    out["success"] = false;
-    out["cancelled"] = false;
-    out["error"] = "ask_tool requires an interactive ask handler";
-    out["results"] = Json::Value(Json::objectValue);
-    out["answered"] = Json::Value(Json::arrayValue);
-    out["count"] = 0;
-    return out;
+    return tools::askResult(false, false, false, Json::Value(Json::objectValue),
+                            "ask_tool requires an interactive ask handler");
 }
 
 static bool parsedActionIsAskTool(const protocol::ParsedAction& action) {

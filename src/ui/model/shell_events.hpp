@@ -78,6 +78,12 @@ inline void ShellModel::apply(const UiEvent& e) {
         askActive = false;
         askInput.value.clear();
         askMultiSelected.clear();
+        if (e.json.isObject() && e.json.get("timed_out", false).asBool()) {
+            askDialog.timed_out = true;
+            askDialog.cancelled = true;
+            askDialog.error = e.json.get("error", "ask timed out").asString();
+            appendNotice("ask timed-out", {askDialog.error});
+        }
         closeModalFocus("ask");
     }
 

@@ -815,6 +815,36 @@ void test_chat_ask_dialog_channel() {
     Json::Value notesResult = notesFuture.get();
     check(notesResult["success"].asBool() && !notesBridge.askPending(),
           "model drain settleAsk completes notes-only ask_tool");
+
+    // Worker timeout must time out with canonical shape AND publish a result
+    // event so the TUI drops the stale overlay instead of showing it forever.
+    Json::Value timeoutParams;
+    timeoutParams["timeout_sec"] = 1;
+    timeoutParams["title"] = "Wait";
+    Json::Value timeoutCards(Json::arrayValue);
+    Json::Value timeoutCard;
+    timeoutCard["id"] = "q";
+    timeoutCard["type"] = "text";
+    timeoutCard["title"] = "Answer?";
+    timeoutCards.append(timeoutCard);
+    timeoutParams["cards"] = timeoutCards;
+    AgentBridge timeoutBridge;
+    auto timeoutFuture = std::async(std::launch::async,
+                                    [&] { return timeoutBridge.requestAsk(timeoutParams); });
+    for (int i = 0; i < 100 && !timeoutBridge.askPending(); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    ShellModel timeoutModel;
+    auto timeoutEvents = timeoutBridge.drain();
+    for (const auto& ev : timeoutEvents) timeoutModel.apply(ev);
+    check(timeoutModel.askActive, "timeout test opens ask overlay");
+    Json::Value timeoutResult = timeoutFuture.get();
+    check(timeoutResult["timed_out"].asBool() && !timeoutResult["success"].asBool() &&
+              !timeoutResult["cancelled"].asBool() && timeoutResult.isMember("error"),
+          "ask timeout returns timed_out shape");
+    auto closeEvents = timeoutBridge.drain();
+    for (const auto& ev : closeEvents) timeoutModel.apply(ev);
+    check(!timeoutModel.askActive && timeoutModel.askDialog.timed_out,
+          "ask timeout event drops overlay and marks DialogState.timed_out");
 }
 
 void test_chat_commands() {

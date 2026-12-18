@@ -1145,3 +1145,24 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 - Live narrow run on src/tools "ask_tool result contract and dispatch error paths"
   default HIGH: 6 HIGH files, ~5,727 tokens; delta excluding ask_tool.cpp +
   ask_protocol.hpp: 4 files, ~3,877 tokens.
+
+## 2026-12-18 05:35 UTC — ask_tool S0-S3 remediation
+- Schema truth (`manifests/built-in/tools/ask_tool/tool.yml`): `timeout_sec`
+  default 120 documented; legacy aliases `timeout`, `question`, `prompt`,
+  `default`, `options` declared; `title` optional default "Agent asks"
+  (required removed); card `default` alias, `required`, `confirmWord`,
+  number/select bounds declared; result/timeout/cancel semantics clarified.
+- Protocol (`ask_protocol.hpp`): normalize fills/clamps `timeout_sec` (<=0/missing
+  →120, timeout alias); canonical `askResult` terminal precedence + full shape;
+  new `askFailure`.
+- Dispatch (`agent_tool_dispatch.cpp`): handler exception, non-object handler
+  result, headless non-TTY, stdin invalid JSON, missing handler all route through
+  canonical `askResult/askFailure` (no missing `timed_out`, no duplicate success
+  derivation); headless comment.
+- Timeout UI: `AgentBridge::requestAsk` on timeout clears pending and publishes
+  `AskDialogResult`; `DialogState.timed_out` added; ShellModel drops stale
+  overlay, records error/timed_out, notices `ask timed-out`. `cardFromJson`
+  accepts card-level `default`; parseDialogState timeout field.
+- Tests: `test-ask-cards` 20/20 (normalize aliases/defaults/clamp, askResult
+  shape/precedence, askFailure; stdin fallback); ui-model timeout overlay test
+  passed (`timeout_sec=1`); chat-scene pass.

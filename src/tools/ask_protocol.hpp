@@ -15,8 +15,16 @@ inline Json::Value normalizeAskParams(Json::Value p) {
     if (!p.isObject())
         p = Json::Value(Json::objectValue);
 
-    if (!p.isMember("timeout_sec") && p.isMember("timeout") && p["timeout"].isNumeric())
-        p["timeout_sec"] = p["timeout"];
+    if (!p.isMember("timeout_sec")) {
+        if (p.isMember("timeout") && p["timeout"].isNumeric())
+            p["timeout_sec"] = p["timeout"];
+        else
+            p["timeout_sec"] = 120;
+    }
+    if (!p.isMember("timeout_sec") || !p["timeout_sec"].isNumeric())
+        p["timeout_sec"] = 120;
+    else if (p["timeout_sec"].asInt() <= 0)
+        p["timeout_sec"] = 120;
 
     std::string title = p.get("title", "").asString();
     if (title.empty())
@@ -57,6 +65,9 @@ inline Json::Value askResult(bool success, bool cancelled, bool timedOut,
     Json::Value answered(Json::arrayValue);
     for (const auto& key : results.getMemberNames())
         answered.append(key);
+    // Terminal states always win over a stale success flag. Every caller
+    // (TUI, stdin fallback, dispatch, exceptions, headless) emits this one
+    // shape so consumers can rely on all keys being present.
     Json::Value out;
     out["success"] = success && !cancelled && !timedOut;
     out["cancelled"] = cancelled && !timedOut;
@@ -67,6 +78,10 @@ inline Json::Value askResult(bool success, bool cancelled, bool timedOut,
     if (!error.empty())
         out["error"] = error;
     return out;
+}
+
+inline Json::Value askFailure(const std::string& error) {
+    return askResult(false, false, false, Json::Value(Json::objectValue), error);
 }
 
 }  // namespace leviathan::tools

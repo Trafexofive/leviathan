@@ -16,14 +16,36 @@ runtime: builtin
 
 input_schema:
   type: object
-  required: [title]
   properties:
     title:
       type: string
+      default: "Agent asks"
       description: >
         The main question or dialog title shown at the top. Make this specific
         and actionable. The user should understand what you need from them just
         from this title. Good: "Confirm production deployment". Bad: "Question".
+        Optional only for legacy compatibility; omitted defaults to "Agent asks".
+        Legacy aliases accepted by normalizeAskParams: question, prompt.
+    timeout_sec:
+      type: integer
+      default: 120
+      description: >
+        Seconds to wait before the ask times out (cancelled=true, timed_out=true).
+        <=0 or omitted uses the 120s default. Legacy alias: timeout.
+    question:
+      type: string
+      description: "Legacy alias for title (use title for new calls)."
+    prompt:
+      type: string
+      description: "Legacy alias for title (use title for new calls)."
+    default:
+      type: string
+      description: "Legacy alias for defaultValue on the synthesized single card."
+    options:
+      type: array
+      description: >
+        Legacy shorthand: when cards is omitted, options creates one choice
+        card with id "response". Prefer explicit cards for new calls.
     message:
       type: string
       description: >
@@ -37,12 +59,13 @@ input_schema:
       type: array
       description: >
         An ordered list of cards, each asking one question. Cards are shown to
-        the user sequentially. If the user submits an empty answer, the chain
-        stops immediately and remaining cards receive empty string values.
-        Each card has an id (used as the key in the results map), a type
-        (text for free-form, confirm for yes/no, choice for pick-one, number
-        for numeric), a title (the question text), an optional message (body
-        text), and an optional defaultValue (pre-filled answer).
+        the user sequentially in the TUI dialog. Each card has an id (used as
+        the key in the results map), a type (text/textarea/secret/number/
+        confirm/type_confirm/choice/multi_choice/ranker/key_value, plus
+        non-interactive note/info/section_header), a title (question text),
+        optional message/help, defaultValue (or legacy default), and optional
+        required (default true; required text rejects empty, optional accepts
+        empty string). Empty required answers never silently complete.
       items:
         type: object
         properties:
@@ -96,19 +119,34 @@ input_schema:
               it or type something different. Use this when you have a
               reasonable default: the current branch name, "staging" for
               environment, the detected project name.
+          default:
+            type: string
+            description: "Legacy alias for defaultValue."
+          required:
+            type: boolean
+            default: true
+            description: "For text/textarea/secret: reject empty when true; false accepts empty string."
+          confirmWord:
+            type: string
+            default: CONFIRM
+            description: "type_confirm exact word (case-sensitive)."
+          numberMin: { type: number, description: "number lower bound (inclusive)." }
+          numberMax: { type: number, description: "number upper bound (inclusive)." }
+          minSelect: { type: integer, description: "multi_choice minimum selected count." }
+          maxSelect: { type: integer, description: "multi_choice maximum selected count." }
 
 output_schema:
   type: object
   properties:
     success:
       type: boolean
-      description: true if the operator submitted; false on cancel or timeout.
+      description: true only when all cards were answered without cancel/timeout.
     cancelled:
       type: boolean
-      description: Operator hit Esc / cancelled. Do not re-ask the same chain.
+      description: Operator hit Esc / cancelled (timed_out has cancelled=false). Do not re-ask the same chain.
     timed_out:
       type: boolean
-      description: Wait exceeded timeout_sec (default 120). Treat as cancel.
+      description: Wait exceeded timeout_sec (default 120). Derive success=false; results={} and error explains.
     results:
       type: object
       description: >
