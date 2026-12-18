@@ -59,7 +59,7 @@ Reports: `/tmp/eval2-{pages-debug,streaming-render,server-sandbox,sessions-cli}.
 |---|---|---|---|
 | EVAL2-STREAM-001 | P1 | FIXED | Classic mode only changed formatting; now classic truly suppresses partial ACTION/RESULT updates (TurnState.classicStream from ShellModel.streamingMode); progressive keeps live partials. ui-model tests. |
 | EVAL2-STREAM-003 | P2 | FIXED | sameProtocolEvent assumed >96B same-size payloads equal; now full compares same-size thought/response/action/result rewrites. |
-| EVAL2-STREAM-002/004 | P1/P2 | PARTIAL/ACCEPTED | `· streaming`/`· live` badges already exist in projection; footer stall unit-covered; explicit retry countdown/frozen tool variant backlog. |
+| EVAL2-STREAM-002/004 | P1/P2 | FIXED | `· streaming`/`· live` badges + footer stall covered; footer truth row now surfaces RETRY/ALT/PRIMARY/FALLBACK/TIMEOUT/CANCEL status over stale results (agent_scene statusHint + chat_footer), retry attempt/failover visible live. Countdown/frozen-tool variant remains optional polish. |
 | EVAL2-STREAM-005/006/007 | — | VERIFIED | Status doesn't demote running (positive); V/V-line, z/Z, delete X/nearest-down present in timeline; field capture 0 `▀`. |
 | EVAL2-PAGES-001 | P0 | FIXED | chat_view.hpp includes markdown_spans.hpp; test-ui-view compiles and passes. |
 | EVAL2-PAGES-002 | P1 | FIXED | Agent debug scalar formatting (no toStyledString newlines). |
@@ -67,7 +67,7 @@ Reports: `/tmp/eval2-{pages-debug,streaming-render,server-sandbox,sessions-cli}.
 | EVAL2-PAGES-004/005 | P2 | FIXED | Duplicate Ctrl-O help removed; stale comment fixed; self-hint removed. |
 | EVAL2-PAGES-011/012 | P2 | FIXED | Ledger case in chat_body_views; block_reader line buffer 8→16 (warning). |
 | EVAL2-PAGES-006/009/010 | P1/P2 | PARTIAL | sectionHead intentionally hides static legends (`? keys`); accurate keys in sectionHelp; Sessions header now has dim key-hint row + ARCHIVED VIEW status; Workflows/Sessions deeper chrome remain in overhaul plan. |
-| EVAL2-PAGES-007 | P1 | OPEN | Dedicated Feeds hub page missing (kind facet + active FeedScene only); F1 slice in MANIFEST_VIEWS_OVERHAUL.md. |
+| EVAL2-PAGES-007 | P1 | FIXED | Dedicated Feeds hub page shipped: 9-slot pill (Feeds left of Home), f jump on non-context pages, manifestFilter=feed facet, Enter→FeedScene, export/import/archive/tree/all, action strip + feed empty state, section help/palette NAV, ui-model tests updated; all-tests PASS. |
 | EVAL2-PAGES-008 | P2 | ACCEPTED | `a` leaves Tools/Relics to Manifests all; documented in help/overhaul. |
 
 ## Server / sandbox
