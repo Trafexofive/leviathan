@@ -1546,3 +1546,9 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   provider/model, name, tokens, cost_usd, history count. GET session now also
   includes ws_running/queue_depth/seq/tokens/cost_usd/history. Smoke test with
   live server PASS (REST + WS frames).
+
+## 2026-12-18 17:00 UTC — CLI list kind filter
+- `leviathan list --kind <kind>` (ScopeList flag, sets --manifests mode) filters
+  the manifest table by kind (workflow/relic/feed/prompt/skill/...); discovery
+  and origin/path output unchanged; empty filtered message names the kind.
+  Live: `list --kind workflow` lists all workflow manifests; build/install OK.

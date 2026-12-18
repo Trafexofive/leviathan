@@ -1,6 +1,7 @@
 #pragma once
 // Non-run CLI commands: version, help, list, sessions, config, completions.
 
+#include <cctype>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -187,8 +188,18 @@ static int cmdList(const CliConfig& cli) {
 
     if (cli.listManifests) {
         auto entries = catalog::discoverManifests(cli.manifestDir);
+        if (!cli.listKind.empty()) {
+            std::string want = cli.listKind;
+            for (char& c : want) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            std::vector<catalog::ManifestEntry> filtered;
+            for (const auto& e : entries)
+                if (e.kind == want) filtered.push_back(e);
+            entries = std::move(filtered);
+        }
         if (entries.empty()) {
-            std::cout << "(no manifests discovered)\n";
+            std::cout << "(no manifests discovered";
+            if (!cli.listKind.empty()) std::cout << " for kind '" << cli.listKind << "'";
+            std::cout << ")\n";
             return 0;
         }
         std::cout << "\033[1mKIND       NAME                 SOURCE      ORIGIN/REL\033[0m\n";
