@@ -1690,3 +1690,21 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   sessionTree* fields in ShellModel; drawSessionTree in hub_draw; section help
   updated (t replaced legacy retitle; rename remains r). chat-scene pass;
   build/install OK.
+
+## 2026-12-18 23:00 UTC — Pre-compaction golden state (HEAD 8b38da6)
+- Last merge PR #2 (`41ba9a0`) reviewed: docs-only (BRAINSTORM/HARNESS_AUDIT/
+  CONTINUE_PROMPT, 510 lines, no code); TUI audit explicitly source-read only.
+  Fixed audit-flagged stale TUI_KEYBINDS Ctrl-O wording (`8b38da6`).
+- Shipped since prior notes: Sessions interactive lineage tree (`08fee80`, `t`),
+  bwrap process confinement, readonly fail-closed mutators, parser self-closing
+  whitespace, process-group SIGKILL timeout fix, subagent control ops
+  (status/steer/cancel/kill), Anthropic live + Gemini ready providers, server
+  snapshot REST+WS, manifest debug overlays/actions/rows, Feeds hub page, git
+  graph + `/git`, palette, alt filters, Demo 2/3/4 live evidence, cmus bench
+  (149 turns, selftest 16/16), QA CLI goldens PASS, headless named-session fix.
+- Uncommitted operator WIP untouched: manifests/agents/default/agent.yml,
+  manifests/tools/tree/tool.yml, manifests/agents/default/_session/, *.bak,
+  .leviathan/, manifests/agents/default/tools/browser/, tmp/ (bench product).
+- Pending: operator picks brainstorm/audit direction; competition video/X/form
+  operator-gated; chat UI/color polish, branch/lineage deeper actions, remaining
+  server/multi-node, plan-only idle screen, git graph optional canvas integration.
