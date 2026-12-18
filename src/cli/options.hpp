@@ -546,19 +546,15 @@ static CliConfig parseArgs(int argc, char* argv[]) {
     // assigned provider=default, agent=X).
     {
         auto isFlagTok = [](const char* s) { return s && s[0] == '-'; };
+        // A free token is a provider only if the factory knows it, or it is a
+        // whitespace-free vendor/model route. The old hand list lacked subq
+        // et al. and any token with '/' qualified, so a prompt mentioning a
+        // path ("read src/x.hpp") was taken as the provider.
         auto looksLikeProvider = [](const std::string& t) {
-            static const char* kKnown[] = {
-                "deepseek",    "openrouter", "xai",         "x-ai",
-                "openai-codex","openai",     "groq",        "zen",
-                "together",    "fireworks",  "opencode",    "opencode-go",
-                "minimax",     "anthropic",  "claude",      "gemini",
-                "google",      "google-gemini", "ollama",
-                "llamacpp",    nullptr};
-            for (int i = 0; kKnown[i]; ++i)
-                if (t == kKnown[i]) return true;
-            // dotted vendor/model routes still providers when used as --provider
-            if (t.find('/') != std::string::npos) return true;
-            return false;
+            if (t.empty() || t.find_first_of(" \t\n") != std::string::npos) return false;
+            for (const auto& p : providers::availableProviders())
+                if (t == p) return true;
+            return t.find('/') != std::string::npos;
         };
 
         // Gather contiguous free tokens at optind (until a subcommand/flag).
