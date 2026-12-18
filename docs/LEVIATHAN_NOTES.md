@@ -1360,3 +1360,10 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   header preview duplication; `z to expand`; truncation hint `… N more lines ·
   NB · /truncate toggles`. ui-model + ui-view tests pass.
 - TODO captures chat polish slices + context_discover agnostic done.
+
+## 2026-12-18 11:05 UTC — operator new asks (palette customization + ambitious Alt view)
+- Operator: command palette (Ctrl-P) visually good enough; overhaul = customization
+  settings/options in Settings (density, rows, descriptions, fuzzy/prefix, recents,
+  animation, favorites/pinning, etc.). Alt chat view (Ctrl-O bodyMode 2) needs an
+  ambitious, impressive, fully finalized redesign. Added both to TODO and notes;
+  work in progress alongside chat polish plan.

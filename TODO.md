@@ -232,3 +232,20 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       Verify live visual/copy + inkcell tests; commit inkcell change.
 - [ ] **Sessions page archiving** already listed above; yank session ref shipped
       (`y` on Sessions); update TODO when verified.
+
+- [ ] **Command palette (Ctrl-P) customization overhaul** (operator 2026-12-18 07:37):
+      visual design is good enough — add Settings·KEYS/PALETTE options/customization:
+      palette density/row height, max visible rows, width/layout, show/hide
+      descriptions/key hints/kind categories, fuzzy vs prefix/substring match,
+      show recent/frequent commands, animation/open speed, default category filter,
+      preview pane toggle, case sensitivity, confirm-on-enter for destructive/complex
+      commands, custom/favorite commands pinning, keybinding remap? Ensure persisted
+      ui.json + docs/help + tests. Polish to fully finalized; no half-shipped options.
+- [ ] **Ambitious Alt chat view (Ctrl-O bodyMode 2) overhaul** (operator 2026-12-18 07:37):
+      turn current simple split-inspector into an impressive production alt chat view:
+      e.g. session observatory: multi-pane transcript + structured block timeline/graph
+      + live inspector with metadata/actions (collapse/expand/yank/pipe/ask/fork/copy),
+      context/economy sparkline/meter, tool/agent activity cards, filtered block kinds,
+      search/jump, visual rail/selection, keyboard-driven, responsive wide/narrow,
+      animations/field compositing clean, tests + tmux captures. Must be polished and
+      fully finalized, not stub. Add to plans/notes/help; verify all tests/install.
