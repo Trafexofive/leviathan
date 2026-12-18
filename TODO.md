@@ -115,9 +115,11 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
 
 ## Operator TODO (2026-12-17)
 
-- [ ] **Custom git graph view** — the agent uses git; display a digestible,
-      dynamic graph to the user (likely reuse the Workflows view/canvas if it
-      becomes good enough; branches/commits/working tree/action activity).
+- [x] **Custom git graph view v1** — hub `Ctrl-G` / palette "Git Graph" opens
+      read-only full-screen graph overlay: working tree status, HEAD, branches
+      with upstream tracking, recent graph all refs, stashes/remotes; scrollable
+      (j/k/PgUp/PgDn/g/G), r refresh, y yank report. Deeper canvas integration
+      with Workflows remains optional.
 
 - [x] **Sessions page yank session reference** (operator 2026-12-17 19:06) —
       `y` on Sessions copies selected session id to clipboard/fallback and sets

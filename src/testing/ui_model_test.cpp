@@ -21,6 +21,7 @@
 #include "src/ui/model/workflow_run_model.hpp"
 #include "src/ui/model/workflow_runner.hpp"
 #include "src/ui/model/manifest_debug_model.hpp"
+#include "src/ui/model/git_graph_model.hpp"
 #include "src/ui/manifest_yaml_edit.hpp"
 #include "src/workflows/workflow.hpp"
 
@@ -1687,6 +1688,19 @@ void test_manifest_debug_model() {
     check(info.kind == "tool" && info.name == "tree", "debug model identity fields");
 }
 
+void test_git_graph_model() {
+    auto g = model::buildGitGraph();
+    auto joined = [&] {
+        std::string s;
+        for (auto& l : g.lines) s += l + "\n";
+        return s;
+    }();
+    check(!g.lines.empty(), "git graph model returns lines");
+    check(joined.find("WORKING TREE") != std::string::npos, "git graph has working tree section");
+    check(joined.find("RECENT GRAPH") != std::string::npos, "git graph has recent graph section");
+    check(joined.find("ACTIONS") != std::string::npos, "git graph has actions section");
+}
+
 int main() {
     std::cout << "UI model tests\n";
     test_tool_action_result();
@@ -1706,6 +1720,7 @@ int main() {
     test_chat_input_and_block_visual_fixes();
     test_dashboard_model();
     test_manifest_debug_model();
+    test_git_graph_model();
     test_dashboard_session_controller();
     test_chat_persistence();
     test_slash_tab_completion_lcp_and_stop_command();

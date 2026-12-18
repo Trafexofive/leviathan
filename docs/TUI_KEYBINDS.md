@@ -232,3 +232,8 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
   local VCS counts, actions).
 - `j/k` scroll line · `PgUp/PgDn` page · `g/G` top/bottom · `y` yank report ·
   `r` refresh · `Esc`/`q`/`I` close.
+
+### Git graph overlay (hub)
+- `Ctrl-G` (or palette → Git Graph) — read-only repository view: working tree,
+  HEAD, branches, recent commit graph, stashes/remotes.
+- `j/k` scroll · `PgUp/PgDn` page · `g/G` top/bottom · `r` refresh · `y` yank report · `Esc`/`q`/`Ctrl-G` close.

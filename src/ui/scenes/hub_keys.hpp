@@ -51,6 +51,71 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         return true;
     }
 
+    // ── Git graph overlay (Ctrl-G / palette) ──
+    auto openGitGraph = [&]() {
+        auto info = model::buildGitGraph();
+        model_->gitGraphOpen = true;
+        model_->gitGraphScroll = 0;
+        model_->gitGraphMaxScroll = 0;
+        model_->gitGraphFlash.clear();
+        model_->gitGraphLines = std::move(info.lines);
+    };
+    if (model_->gitGraphOpen) {
+        if (event.code == KeyCode::Escape ||
+            (event.code == KeyCode::Character && !event.ctrl() &&
+             (event.ch == 'q' || event.ch == 'Q')) ||
+            (event.code == KeyCode::Character && event.ctrl() &&
+             (event.ch == 'g' || event.ch == 'G'))) {
+            model_->gitGraphOpen = false;
+            model_->gitGraphFlash.clear();
+            return true;
+        }
+        if (event.code == KeyCode::PageDown ||
+            (event.code == KeyCode::Character && !event.ctrl() &&
+             (event.ch == ' ' || event.ch == 'j' || event.ch == 'J'))) {
+            model_->gitGraphScroll = std::min(
+                model_->gitGraphMaxScroll,
+                model_->gitGraphScroll + (event.code == KeyCode::PageDown ? 12 : 1));
+            model_->gitGraphFlash.clear();
+            return true;
+        }
+        if (event.code == KeyCode::PageUp ||
+            (event.code == KeyCode::Character && !event.ctrl() &&
+             (event.ch == 'k' || event.ch == 'K'))) {
+            model_->gitGraphScroll = std::max(
+                0, model_->gitGraphScroll - (event.code == KeyCode::PageUp ? 12 : 1));
+            model_->gitGraphFlash.clear();
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() &&
+            (event.ch == 'g' || event.ch == 'G')) {
+            model_->gitGraphScroll = (event.ch == 'g') ? 0 : model_->gitGraphMaxScroll;
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() &&
+            (event.ch == 'y' || event.ch == 'Y')) {
+            std::string report = "LEVIATHAN git graph report\n";
+            for (const auto& l : model_->gitGraphLines) report += l + "\n";
+            auto copied = chat::copyText(report, "/tmp/leviathan-git-graph.txt");
+            model_->gitGraphFlash = copied.copied ? "copied report" : ("saved " + copied.destination);
+            return true;
+        }
+        if (event.code == KeyCode::Character && !event.ctrl() &&
+            (event.ch == 'r' || event.ch == 'R')) {
+            auto info = model::buildGitGraph();
+            model_->gitGraphLines = std::move(info.lines);
+            model_->gitGraphScroll = 0;
+            model_->gitGraphFlash = "refreshed";
+            return true;
+        }
+        return true;
+    }
+    if (event.code == KeyCode::Character && event.ctrl() &&
+        (event.ch == 'g' || event.ch == 'G')) {
+        openGitGraph();
+        return true;
+    }
+
     // ── Manifest debug overlay (I on manifest pages) ──
     if (model_->manifestDebugOpen) {
         const int total = static_cast<int>(model_->manifestDebugLines.size());

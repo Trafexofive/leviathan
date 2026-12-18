@@ -175,6 +175,10 @@ inline void MainScene::drawContent(inkcell::Surface& surface, inkcell::Rect fram
         drawManifestDebug(surface, frame);
         return;
     }
+    if (model_->gitGraphOpen) {
+        drawGitGraph(surface, frame);
+        return;
+    }
     switch (model_->dashboard.section) {
         case model::DashboardSection::Home: drawHome(surface, frame); break;
         case model::DashboardSection::Sessions: drawSessions(surface, frame); break;
@@ -243,6 +247,61 @@ inline void MainScene::drawManifestDebug(inkcell::Surface& surface, inkcell::Rec
         if (total > bodyH)
             foot += "  [" + std::to_string(scroll) + "/" + std::to_string(maxScroll) + "]";
         if (!model_->manifestDebugFlash.empty()) foot += "  ·  " + model_->manifestDebugFlash;
+        surface.text({frame.x, fy}, inkcell::text::truncate(foot, width), theme::dim());
+    }
+}
+
+inline void MainScene::drawGitGraph(inkcell::Surface& surface, inkcell::Rect frame) const {
+    detail::ScopedProbe probe("git.graph");
+    surface.fill(frame, " ", theme::panel_bg());
+    const int width = std::max(10, frame.w);
+    int y = frame.y;
+    surface.text({frame.x, y}, "GIT GRAPH  ·  read-only repository view", theme::bright());
+    surface.text({frame.right() - 9, y}, "CTRL-G", theme::dim());
+    ++y;
+    surface.fill({frame.x, y, frame.w, 1}, " ", theme::panel_2());
+    ++y;
+    const int footerH = 1;
+    const int bodyH = std::max(1, frame.bottom() - y - footerH);
+    const int total = static_cast<int>(model_->gitGraphLines.size());
+    const int maxScroll = std::max(0, total - bodyH);
+    model_->gitGraphMaxScroll = maxScroll;
+    int scroll = model_->gitGraphScroll;
+    if (scroll < 0) scroll = 0;
+    if (scroll > maxScroll) scroll = maxScroll;
+    model_->gitGraphScroll = scroll;
+    for (int row = 0; row < bodyH; ++row) {
+        const int idx = scroll + row;
+        if (idx >= total) break;
+        const std::string& line = model_->gitGraphLines[static_cast<size_t>(idx)];
+        bool section = line.rfind("── ", 0) == 0;
+        auto st = section ? theme::bright() : theme::text();
+        if (!section) {
+            if (line.find("✗") != std::string::npos || line.find(" D ") == 0)
+                st = theme::red();
+            else if (line.find(" M ") != std::string::npos || line.find("??") != std::string::npos ||
+                     line.find("✎") != std::string::npos)
+                st = theme::amber();
+            else if (line.find("  * ") != std::string::npos ||
+                     line.find("HEAD") != std::string::npos)
+                st = theme::green();
+            else if (line.size() > 4 && (line[0] == ' ' && (line[1] == '*' || line[1] == '|')))
+                st = theme::cyan();
+        }
+        if (section) {
+            surface.fill({frame.x, y + row, frame.w, 1}, " ", theme::panel_2());
+            surface.text({frame.x, y + row}, inkcell::text::truncate(line, width), st);
+        } else {
+            surface.text({frame.x, y + row}, inkcell::text::truncate(line, width), st);
+        }
+    }
+    const int fy = y + bodyH;
+    if (fy < frame.bottom()) {
+        surface.fill({frame.x, fy, frame.w, 1}, " ", theme::panel_2());
+        std::string foot = "j/k scroll · PgUp/PgDn page · g/G ends · y yank report · r refresh · Esc/Ctrl-G close";
+        if (total > bodyH)
+            foot += "  [" + std::to_string(scroll) + "/" + std::to_string(maxScroll) + "]";
+        if (!model_->gitGraphFlash.empty()) foot += "  ·  " + model_->gitGraphFlash;
         surface.text({frame.x, fy}, inkcell::text::truncate(foot, width), theme::dim());
     }
 }

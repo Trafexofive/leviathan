@@ -176,6 +176,12 @@ struct ShellModel : TimelineStore {
     std::string manifestDebugPath;
     std::string manifestDebugFlash;
     std::vector<std::string> manifestDebugLines;
+    // Git graph overlay (hub Ctrl-G / palette): read-only repo snapshot.
+    bool gitGraphOpen = false;
+    int gitGraphScroll = 0;
+    int gitGraphMaxScroll = 0;
+    std::string gitGraphFlash;
+    std::vector<std::string> gitGraphLines;
     int altInspectorScroll = 0;
     int altInspectorMaxScroll = 0;
     int altBlockFilter = 0;  // 0 all · 1 you · 2 thought · 3 action · 4 result · 5 reply · 6 status

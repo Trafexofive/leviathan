@@ -1500,3 +1500,11 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   r rebuilds, Esc/q/I closes; footer position `[scroll/max]`; no side effects in
   draw; section help + action strips updated.
 - Tests ui-model (7 debug model assertions) pass; test-chat-scene passes.
+
+## 2026-12-18 15:10 UTC — Git graph overlay v1
+- New `src/ui/model/git_graph_model.hpp` builds a bounded read-only repo report
+  via local git CLI: working tree branch/changes, HEAD, local branches with
+  upstream tracking, recent graph (--all --decorate -n 60), stashes, remotes.
+- Hub overlay: `Ctrl-G` or palette "Git Graph" (`nav.git`); scroll
+  j/k/PgUp/PgDn/g/G, r refresh, y copy report, Esc/q/Ctrl-G close; colored
+  sections/status, position `[scroll/max]`. Tests in ui-model pass.

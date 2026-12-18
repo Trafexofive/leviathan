@@ -41,6 +41,7 @@
 #include "src/ui/model/ui_prefs.hpp"
 #include "src/ui/model/workflow_runner.hpp"
 #include "src/ui/model/manifest_debug_model.hpp"
+#include "src/ui/model/git_graph_model.hpp"
 #include "src/workflows/workflow_engine.hpp"
 
 namespace leviathan::ui::scenes {
@@ -265,6 +266,7 @@ class MainScene final : public BaseScene {
     void drawFeeds(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawWorkflows(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawManifestDebug(inkcell::Surface& surface, inkcell::Rect frame) const;
+    void drawGitGraph(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawEvals(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const;
     // Shared kind-list helper for Tools / Relics hub pages.
@@ -313,6 +315,14 @@ class MainScene final : public BaseScene {
             model_->launchError.clear();
         }
         else if (id == "nav.chat") model_->requestRoute(PendingRoute::Agent);
+        else if (id == "nav.git") {
+            auto info = model::buildGitGraph();
+            model_->gitGraphOpen = true;
+            model_->gitGraphScroll = 0;
+            model_->gitGraphMaxScroll = 0;
+            model_->gitGraphFlash.clear();
+            model_->gitGraphLines = std::move(info.lines);
+        }
         else if (id == "act.refresh") {
             dash.refreshAll();
             dash.flashNotice("refreshed");
