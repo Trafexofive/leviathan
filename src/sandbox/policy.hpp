@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <json/json.h>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -41,6 +43,9 @@ struct SandboxPolicy {
     std::string validate(const std::string& rawToolName, const std::string& paramsJson) const {
         if (!enabled)
             return "";
+        Json::Value parsedProbe;
+        if (!parseJsonObject(paramsJson, parsedProbe))
+            return "sandbox: invalid params JSON (fail closed)";
         const std::string toolName = canonicalToolName(rawToolName);
 
         if (toolName == "exec") {
@@ -127,6 +132,46 @@ struct SandboxPolicy {
             }
         }
 
+        // Generic gate for unknown/script/manifest tools that carry path or URL
+        // params (EVAL2-SANDBOX-006): known meta tools that self-gate are skipped.
+        static const std::vector<std::string> kMetaSelfGated = {
+            "ask_tool", "plan_todo", "plan", "context_status", "context_remaining",
+            "context_compact", "context_unpin", "context_yank", "yank", "apply_patch", "patch",
+            "manifest_self", "self_manifest", "manifest_vcs", "manifest_version",
+            "manifest_reload", "hot_reload", "disable_builtin", "enable_builtin",
+            "reload_manifests", "artifact", "diagram_render", "context_analyze",
+            "context_discover", "session_bundle", "sleep"};
+        bool metaSkip = false;
+        for (const auto& m : kMetaSelfGated)
+            if (toolName == m) { metaSkip = true; break; }
+        if (!metaSkip) {
+            Json::Value root;
+            if (parseJsonObject(paramsJson, root)) {
+                static const char* kPathKeys[] = {"path", "file", "source", "src", "dest",
+                                                  "destination", "target", "root", "cwd",
+                                                  "dir", "output"};
+                for (const char* key : kPathKeys) {
+                    if (root.isMember(key) && root[key].isString()) {
+                        const std::string p = root[key].asString();
+                        if (!p.empty() && !isAllowedPath(p))
+                            return "sandbox: " + toolName + " " + key + " '" + p +
+                                   "' outside workspace";
+                    } else if (root.isMember(key) && !root[key].isNull() &&
+                               !root[key].isString()) {
+                        return "sandbox: " + toolName + " " + key + " must be a string path";
+                    }
+                }
+                static const char* kUrlKeys[] = {"url", "endpoint", "base_url", "uri"};
+                for (const char* key : kUrlKeys) {
+                    if (root.isMember(key) && root[key].isString()) {
+                        const std::string u = root[key].asString();
+                        if (!u.empty() && !isHostAllowed(u))
+                            return "sandbox: " + toolName + " " + key + " '" + u +
+                                   "' blocked (host not in allowed_hosts)";
+                    }
+                }
+            }
+        }
         return "";
     }
 
@@ -407,62 +452,27 @@ struct SandboxPolicy {
                cmd.find('>') != std::string::npos || cmd.find('<') != std::string::npos;
     }
 
+    static bool parseJsonObject(const std::string& json, Json::Value& out) {
+        Json::CharReaderBuilder rb;
+        std::string errs;
+        std::unique_ptr<Json::CharReader> reader(rb.newCharReader());
+        return reader && reader->parse(json.data(), json.data() + json.size(), &out, &errs) &&
+               out.isObject();
+    }
+
     static std::string jsonStringField(const std::string& json, const std::string& field) {
-        // Robust to styled JSON whitespace: `"field" : "value"` as well as
-        // compact `"field":"value"`. (jsoncpp's default writer emits spaces;
-        // an exact `"field":` needle silently returned empty and bypassed
-        // path gating.)
-        std::string needle = "\"" + field + "\"";
-        size_t pos = 0;
-        size_t afterColon = std::string::npos;
-        while ((pos = json.find('"', pos)) != std::string::npos) {
-            if (json.compare(pos, needle.size(), needle) == 0) {
-                size_t c = pos + needle.size();
-                while (c < json.size() && std::isspace(static_cast<unsigned char>(json[c]))) ++c;
-                if (c < json.size() && json[c] == ':') {
-                    afterColon = c + 1;
-                    break;
-                }
-            }
-            // Skip escaped quote / next quote safely
-            ++pos;
-            while (pos < json.size() && json[pos] == '\\') pos += 2;
-        }
-        if (afterColon == std::string::npos)
-            return "";
-        auto start = json.find('"', afterColon);
-        if (start == std::string::npos)
-            return "";
-        ++start;
-        std::string out;
-        bool escape = false;
-        for (size_t i = start; i < json.size(); ++i) {
-            char c = json[i];
-            if (escape) {
-                out.push_back(c);
-                escape = false;
-            } else if (c == '\\') {
-                escape = true;
-            } else if (c == '"') {
-                break;
-            } else {
-                out.push_back(c);
-            }
-        }
-        return out;
+        Json::Value root;
+        if (!parseJsonObject(json, root)) return "";
+        if (!root.isMember(field)) return "";
+        const auto& v = root[field];
+        return v.isString() ? v.asString() : std::string();
     }
 
     static bool jsonBoolField(const std::string& json, const std::string& field) {
-        std::string needle = "\"" + field + "\"";
-        auto pos = json.find(needle);
-        if (pos == std::string::npos)
-            return false;
-        size_t i = pos + needle.size();
-        while (i < json.size() && std::isspace(static_cast<unsigned char>(json[i]))) ++i;
-        if (i >= json.size() || json[i] != ':') return false;
-        ++i;
-        while (i < json.size() && std::isspace(static_cast<unsigned char>(json[i]))) ++i;
-        return json.compare(i, 4, "true") == 0;
+        Json::Value root;
+        if (!parseJsonObject(json, root)) return false;
+        if (!root.isMember(field)) return false;
+        return root[field].isBool() ? root[field].asBool() : false;
     }
 
     static bool isLocalhostUrl(const std::string& url) {
@@ -513,23 +523,12 @@ struct SandboxPolicy {
     }
 
     static std::string extractArgvProgram(const std::string& json) {
-        auto pos = json.find("\"argv\"");
-        if (pos == std::string::npos) return "";
-        auto lb = json.find('[', pos);
-        if (lb == std::string::npos) return "";
-        auto q = json.find('"', lb);
-        if (q == std::string::npos) return "";
-        ++q;
-        std::string out;
-        bool esc = false;
-        for (size_t i = q; i < json.size(); ++i) {
-            char c = json[i];
-            if (esc) { out.push_back(c); esc = false; }
-            else if (c == '\\') esc = true;
-            else if (c == '"') break;
-            else out.push_back(c);
-        }
-        return out;
+        Json::Value root;
+        if (!parseJsonObject(json, root)) return "";
+        if (!root.isMember("argv") || !root["argv"].isArray() || root["argv"].empty())
+            return "";
+        const auto& first = root["argv"][0];
+        return first.isString() ? first.asString() : std::string();
     }
 
     static std::string programName(const std::string& cmd) {
@@ -557,42 +556,13 @@ struct SandboxPolicy {
 
     static std::string replaceJsonStringField(const std::string& json, const std::string& field,
                                               const std::string& newVal) {
-        std::string needle = "\"" + field + "\"";
-        auto pos = json.find(needle);
-        if (pos == std::string::npos)
-            return json;
-        size_t after = pos + needle.size();
-        while (after < json.size() && std::isspace(static_cast<unsigned char>(json[after]))) ++after;
-        if (after >= json.size() || json[after] != ':') return json;
-        auto start = json.find('"', after + 1);
-        if (start == std::string::npos)
-            return json;
-        size_t end = start + 1;
-        bool escape = false;
-        for (; end < json.size(); ++end) {
-            char c = json[end];
-            if (escape) {
-                escape = false;
-                continue;
-            }
-            if (c == '\\') {
-                escape = true;
-                continue;
-            }
-            if (c == '"')
-                break;
-        }
-        if (end >= json.size())
-            return json;
-
-        // Escape newVal for JSON
-        std::string esc;
-        for (char c : newVal) {
-            if (c == '\\' || c == '"')
-                esc.push_back('\\');
-            esc.push_back(c);
-        }
-        return json.substr(0, start + 1) + esc + json.substr(end);
+        Json::Value root;
+        if (!parseJsonObject(json, root)) return json;
+        if (!root.isMember(field)) return json;
+        root[field] = newVal;
+        Json::StreamWriterBuilder w;
+        w["indentation"] = "";
+        return Json::writeString(w, root);
     }
 };
 

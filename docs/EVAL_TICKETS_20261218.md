@@ -79,7 +79,9 @@ Reports: `/tmp/eval2-{pages-debug,streaming-render,server-sandbox,sessions-cli}.
 | EVAL2-SERVER-005 | P1 | OPEN | SSE/OpenAI responses buffered in-memory (not chunked); memory cap/replace with provider. |
 | EVAL2-SERVER-006 | P1 | OPEN | WS disconnect doesn't cancel running prompt workers; add cancel token on disconnect. |
 | EVAL2-SERVER-008/009 | P2 | ACCEPTED/DOC | constant chatcmpl id + no TLS/rate-limit; local-first docs/reverse-proxy note; unique id fix backlog. |
-| EVAL2-SANDBOX-001/002/006/007/008 | P1/P0 | OPEN/DOC | Policy parsing still manual JSON scan; process mode guardrails only; unknown/script tools bypass path policy (TOCTOU); readonly only fs_write; network split/net_policy gaps; VM pending operator; docs refreshed. |
+| EVAL2-SANDBOX-001 | P1 | FIXED | Policy params parsed with jsoncpp (parseJsonObject; string/bool/argv/rewrite); malformed JSON fails closed; tests added. Residual deep nested rewrite/TOCTOU noted. |
+| EVAL2-SANDBOX-006 | P1 | PARTIAL/FIXED | Generic unknown/script tool validation for path keys + URL host keys + non-string path fail-closed; tests. Residual guest-bind rewriting for script tools + TOCTOU. |
+| EVAL2-SANDBOX-002/007/008 | P0/P1 | OPEN/DOC | Process mode guardrails only; readonly only fs_write; network split/net_policy gaps; VM pending operator; docs refreshed. |
 | EVAL2-SANDBOX-003/004/005 | P1/P2 | PARTIAL/FIXED | Docker hardened flags + temp cleanup (audit S11/S19 refreshed); chroot warnings present; yank/patch path checks fixed for reported cases but manual parse/TOCTOU residual. |
 
 ## Sessions / CLI

@@ -223,13 +223,17 @@ errors for unimplemented modes unless explicitly flagged experimental.
   warning (still accepted by policy as advisory), server CORS allowlist + origin
   gate + constant-time auth + atomic busy claim + body/WS caps.
 - Still open / residual (round-2 server+sandbox eval):
-  - S15 policy parsing is still manual JSON string scanning (not jsoncpp);
-    whitespace-tolerant but type/duplicate-key/escapes edge cases remain; rewrite
-    is substring replacement. Callers: dispatch, context_yank, apply_patch.
+  - S15 policy parsing updated: SandboxPolicy now parses params with jsoncpp
+    (`parseJsonObject`) for string/bool/argv extraction and rewrite; malformed
+    JSON fails closed under sandbox. Residual: rewritePath reserializes target
+    field only; deep nested/other key rewrites still limited; TOCTOU pre-open.
   - Process mode is guardrails, not OS confinement (no namespaces/seccomp/
     landlock/cgroups/rlimits); docs rename it admissibility/guardrails.
-  - Script/unknown tool names bypass path/host policy (`validate()` only enumerates
-    known names); context_yank/apply_patch checks happen pre-open (TOCTOU).
+  - Script/unknown tool names now get generic path-key (path/file/source/src/
+    dest/destination/target/root/cwd/dir/output) + URL-key host validation in
+    validate(); non-string path fails closed. Residual: rewritePath only rewrites
+    the primary path field for known tools (script-tool guest bind paths not
+    rewritten); context_yank/apply_patch checks happen pre-open (TOCTOU).
   - `readonly` blocks `fs_write` only, not mutating commands via whitelisted exec.
   - Network policy split: process network informational; docker `out` = bridge;
     net_policy SSRF misses IPv4-mapped IPv6 and some special-use ranges; no

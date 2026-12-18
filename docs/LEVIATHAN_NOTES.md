@@ -1330,3 +1330,15 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   error; no-session conflict error; archive/list archived/restore roundtrip; export
   JSON includes metadata/ui_timeline/records/feeds. Installed.
 - EVAL_TICKETS_20261218.md appended full round-2 ticket ledger.
+
+## 2026-12-18 10:00 UTC — sandbox policy jsoncpp + generic script-tool gating
+- policy.hpp: includes jsoncpp; parseJsonObject used for jsonStringField/
+  jsonBoolField/extractArgvProgram/replaceJsonStringField; malformed params JSON
+  fails closed in validate() when sandbox enabled.
+- Generic gate for unknown/script/manifest tools validates path-like keys
+  (path/file/source/src/dest/destination/target/root/cwd/dir/output) against
+  allowed paths + URL-like keys against allowedHosts; non-string path rejects.
+  Meta self-gated tools skipped; context_unpin exempt (unpin no disk).
+- test-sandbox-context 8/8 (added jsoncpp styled JSON/malformed fail-closed/
+  unknown-tool path/URL/non-string path); completion-policy 101/101; manifest
+  semantics 16/16. Audit/tickets updated; install.

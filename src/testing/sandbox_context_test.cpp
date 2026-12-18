@@ -182,6 +182,30 @@ void test_sandbox_aliases_relative_argv_symlink() {
     PASS();
 }
 
+static void test_jsoncpp_policy_and_unknown_tools() {
+    TEST("jsoncpp policy parsing + generic unknown/script tool path/host gates");
+    auto p = sandbox::makeHarnessSandbox(g_workspace.string());
+    p.allowedHosts.clear();  // sandbox default blocks outbound hosts
+    // Whitelisted exec still works with styled JSON.
+    CHECK(p.validate("exec", R"({ "command" : "ls" })").empty(),
+          "styled valid JSON allows whitelisted exec");
+    // Malformed JSON fails closed.
+    CHECK(!p.validate("exec", R"({"command": "ls" )").empty(),
+          "malformed params JSON fails closed under sandbox");
+    // Non-string path fails closed / generic unknown tool path gated.
+    CHECK(!p.validate("script_tool", (std::string(R"({"path":")") +
+                                     (g_outside / "secret").string() + R"("})")).empty(),
+          "unknown/script tool path outside workspace blocked");
+    CHECK(p.validate("script_tool", (std::string(R"({"path":")") +
+                                     (g_workspace / "ok.txt").string() + R"("})")).empty(),
+          "unknown/script tool path inside workspace allowed");
+    CHECK(!p.validate("script_tool", R"({"url":"https://evil.test/data"})").empty(),
+          "unknown/script tool URL host not in allowlist blocked");
+    CHECK(!p.validate("script_tool", R"({"path":123})").empty(),
+          "non-string path param rejected");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -203,6 +227,7 @@ int main() {
     test_SB07_context_unpin_not_blocked();
     test_fs_read_inside_workspace_allowed();
     test_sandbox_aliases_relative_argv_symlink();
+    test_jsoncpp_policy_and_unknown_tools();
 
     fs::remove_all(g_tmpDir);
 
