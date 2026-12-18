@@ -823,6 +823,7 @@ struct ShellModel : TimelineStore {
             if (!r.collapsed) anyExpanded = true;
         }
         if (!any) return false;
+        recordBlockOpSnapshot();  // Z is undoable with u like other block ops
         const bool collapse = anyExpanded;
         for (auto& r : rows)
             if (r.kind == kind) r.collapsed = collapse;

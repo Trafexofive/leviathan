@@ -449,6 +449,10 @@ void test_chat_input_and_block_visual_fixes() {
         bool expanded = m.toggleCollapseAllOfSelectedKind();
         check(!expanded && !m.rootRows[0].collapsed && !m.rootRows[1].collapsed,
               "Z toggles back to expand all same kind");
+        m.toggleCollapseAllOfSelectedKind();
+        check(m.rootRows[0].collapsed && m.rootRows[1].collapsed, "Z collapses before undo");
+        check(m.undoBlockOp() && !m.rootRows[0].collapsed && !m.rootRows[1].collapsed,
+              "u undoes Z collapse-all");
     }
     {
         ShellModel m;

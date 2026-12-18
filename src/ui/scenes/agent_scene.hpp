@@ -951,8 +951,8 @@ class AgentScene final : public BaseScene {
             // Z: collapse/expand all blocks of the selected block's kind.
             if (event.code == KeyCode::Character && event.ch == 'Z' && !event.ctrl()) {
                 bool collapsed = model_->toggleCollapseAllOfSelectedKind();
-                model_->dashboard.flashNotice(collapsed ? "collapsed all same-kind blocks"
-                                                        : "expanded all same-kind blocks");
+                model_->dashboard.flashNotice(collapsed ? "collapsed all same-kind blocks · u undo"
+                                                        : "expanded all same-kind blocks · u undo");
                 return true;
             }
             // F → fork the active session (deep copy, same as /fork; hub

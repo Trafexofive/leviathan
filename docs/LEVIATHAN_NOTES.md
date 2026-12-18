@@ -1251,3 +1251,7 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   active idle archive clears live state; armed session discard; help registry
   updated. test-session 5/5 (archive/restore roundtrip incl state).
 - TODO stale yank session ref marked done (already implemented `y`).
+- EVAL-CHAT-004 fixed: Z collapse-all now snapshots block op (u undoes); flash
+  mentions undo; ui-model test passes. Eval ticket consolidation written
+  `docs/EVAL_TICKETS_20261218.md` (all 4 reports, statuses). Round-2 eval fleet
+  launching for pages/debug, sessions/CLI, server/sandbox while continuing.
