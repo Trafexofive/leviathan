@@ -1069,3 +1069,10 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   TTL/LRU pruning (10 min, cap 512).
 - New `tests/server_security_smoke.py`: PASS (loopback boot, version, auth,
   evil-origin 403 with token, allowed-origin ACAO, preflight, 5MB body 413).
+
+## 2026-12-18 04:55 UTC — docker hardening + chroot honesty
+- launchDocker: `--cap-drop=ALL --security-opt no-new-privileges:true --read-only`
+  + tmpfs /tmp & /home/agent + `--pids-limit=512 --memory=4g --cpus=2`; passes
+  SUBQ_API_KEY; cleans temp build context/dockerfile after build.
+- chroot: CLI/dry-run now warn explicitly policy-only (no OS jail); docs updated.
+- Server security smoke PASS; install OK.

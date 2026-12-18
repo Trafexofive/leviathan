@@ -290,6 +290,8 @@ static int cmdRun(CliConfig& cli) {
             std::cout << "  ✓ Manifest: " << cli.manifestPath << "\n";
         }
 
+        if (dryCfg.sandboxMode == "chroot")
+            std::cout << "  ⚠ sandbox.chroot is policy-only (no chroot jail implemented yet)\n";
         std::cout << "  sandbox:  ";
         if (cli.sandbox || dryCfg.sandboxConfigured) {
             std::cout << (cli.sandboxReadOnly || dryCfg.sandboxReadonly ? "read-only" : "on")
@@ -529,6 +531,8 @@ static int cmdRun(CliConfig& cli) {
         if (policy.enabled) {
             agent.setSandboxPolicy(policy);
             if (!cli.raw) {
+                if (acfg.sandboxMode == "chroot")
+                    std::cerr << "[sandbox] WARNING: chroot mode is policy-only (no OS jail implemented)\n";
                 std::cerr << "[sandbox] " << (policy.readOnly ? "read-only" : "enabled")
                           << " mode=" << acfg.sandboxMode << " workspace=" << cwd;
                 if (!policy.binds.empty())

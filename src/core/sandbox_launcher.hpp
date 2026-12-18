@@ -297,18 +297,27 @@ inline int launchDocker(const std::string& manifestPath, const AgentConfig& cfgI
                            " 2>&1";
     std::cout << "Building Docker image " << imageName << "...\n";
     int rc = system(buildCmd.c_str());
+    {
+        std::error_code cec;
+        fs::remove_all(ctx, cec);
+        fs::remove(dockerfile, cec);
+    }
     if (rc != 0) {
         std::cerr << "Docker build failed. Context: " << ctx << " Dockerfile: " << dockerfile
                   << "\n";
         return 1;
     }
 
-    // Run with live binds
+    // Run with live binds — hardened defaults: drop all caps, no-new-privileges,
+    // read-only rootfs with tmpfs for /tmp + agent home, pids/memory/cpu caps.
     std::ostringstream run;
-    run << "docker run -it --rm";
+    run << "docker run -it --rm --cap-drop=ALL --security-opt no-new-privileges:true";
+    run << " --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m";
+    run << " --tmpfs /home/agent:rw,nosuid,nodev,size=128m";
+    run << " --pids-limit=512 --memory=4g --cpus=2";
     run << dockerNetworkFlag(cfg.sandboxNetwork);
     run << " -e DEEPSEEK_API_KEY -e OPENROUTER_API_KEY -e GROQ_API_KEY -e OPENAI_API_KEY";
-    run << " -e XAI_API_KEY -e LEVIATHAN_DEV_MODE";
+    run << " -e SUBQ_API_KEY -e XAI_API_KEY -e LEVIATHAN_DEV_MODE";
 
     for (const auto& b : cfg.sandboxBinds) {
         if (b.host.empty() || b.guest.empty())
