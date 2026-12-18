@@ -49,6 +49,9 @@ except ImportError:  # pragma: no cover - executed as a script from another cwd
         resolve_api_key,
     )
 
+DEFAULT_BUDGET_TOKENS = 30_000
+DEFAULT_MIN_PRIORITY = "HIGH"
+
 DEFAULT_EXCLUDED_DIRS = {
     ".git", ".hg", ".svn", "node_modules", "vendor", "build", "dist", "out",
     ".leviathan", ".cortex", ".artifacts", ".pi", ".venv", "venv", "__pycache__",
@@ -400,8 +403,9 @@ def score_heuristics(
         rec["matched_terms"] = matched
         rec["explicit"] = is_explicit
 
-    # Co-location boost: siblings of explicitly named files, and siblings of
-    # the top keyword anchors only (keeps the set tight).
+    # Co-location is only a tiny tiebreaker, never a threshold-crossing score.
+    # It also requires at least one real task-term match: sharing a directory
+    # with the target must not promote an unrelated sibling into MEDIUM/HIGH.
     anchors = sorted(
         (r for r in records if not r["explicit"] and r["_raw_heuristic"] >= 3.0),
         key=lambda r: (-r["_raw_heuristic"], r["path"]),
@@ -410,14 +414,14 @@ def score_heuristics(
     for rec in records:
         if rec["explicit"]:
             continue
-        boost = 0.0
-        if rec["dir"] in explicit_dirs:
-            boost += 2.0
-        elif rec["dir"] in anchor_dirs and rec["matched_terms"]:
-            boost += 1.5
-        if boost:
-            rec["_raw_heuristic"] += boost
-            rec["matched_terms"].append("co-located")
+        real_terms = [m for m in rec.get("matched_terms", []) if m and m != "co-located"]
+        rec["co_located"] = bool(
+            real_terms and (rec["dir"] in explicit_dirs or rec["dir"] in anchor_dirs)
+        )
+        if rec["co_located"]:
+            rec["_raw_heuristic"] += 0.12
+            if len(real_terms) == 0:
+                continue
 
     for rec in records:
         raw = rec["_raw_heuristic"]
@@ -439,8 +443,8 @@ def make_rationale(rec: dict[str, Any], source: str) -> str:
         return base
     if terms:
         text = "matched task terms: " + ", ".join(terms[:8])
-        if "co-located" in terms:
-            text += " (same directory as related file)"
+        if rec.get("co_located"):
+            text += " · co-located tiebreak"
         return text
     return "selected by Snap decision model" if source == "snap" else "selected by heuristic threshold"
 
@@ -560,6 +564,9 @@ def discover(
     max_candidates: int = 80,
     max_file_bytes: int = 512 * 1024,
     excerpt_chars: int = 400,
+    min_priority: str = DEFAULT_MIN_PRIORITY,
+    max_files: int | None = None,
+    exclude_paths: list[str] | None = None,
     base_url: str = DEFAULT_BASE_URL,
     timeout: float = 60.0,
     strict_live: bool = False,
@@ -567,6 +574,23 @@ def discover(
     log_fn: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     root_path = Path(root).resolve()
+    if budget_tokens is None:
+        budget_tokens = DEFAULT_BUDGET_TOKENS
+    else:
+        budget_tokens = int(budget_tokens)
+    priority_floor = (min_priority or DEFAULT_MIN_PRIORITY).upper()
+    if priority_floor not in ("HIGH", "MEDIUM", "LOW"):
+        priority_floor = DEFAULT_MIN_PRIORITY
+    excluded_set = [str(p).strip().lstrip("./") for p in (exclude_paths or []) if str(p).strip()]
+
+    def _is_excluded(path: str) -> bool:
+        for ex in excluded_set:
+            if not ex:
+                continue
+            if (path == ex or path.endswith("/" + ex) or ex.endswith("/" + path)
+                    or path.rsplit("/", 1)[-1] == ex):
+                return True
+        return False
     records, scan_stats = scan_repo(root_path, max_file_bytes=max_file_bytes)
     explicit = extract_explicit_paths(task)
     score_heuristics(records, task, explicit_paths=explicit)
@@ -635,9 +659,17 @@ def discover(
         candidate_scores.append((rec, max(0.0, min(1.0, prob)), source))
 
     selected_records: list[dict[str, Any]] = []
+    priority_rank = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
+    floor_rank = priority_rank[priority_floor]
+    excluded_hits = 0
     for rec, prob, source in candidate_scores:
         if rec.get("explicit") or prob >= threshold:
+            if _is_excluded(rec["path"]):
+                excluded_hits += 1
+                continue
             priority = "HIGH" if prob >= 0.75 else ("MEDIUM" if prob >= threshold else "LOW")
+            if priority_rank[priority] > floor_rank:
+                continue
             selected_records.append({
                 "path": rec["path"],
                 "dir": rec["dir"],
@@ -652,10 +684,11 @@ def discover(
 
     # Deterministic recommended pin order: highest probability first, then
     # smaller files (cheaper to pin) and path for stability.
-    priority_rank = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
     selected_records.sort(
         key=lambda r: (-r["probability"], priority_rank[r["priority"]], r["tokens_estimate"], r["path"])
     )
+    if max_files is not None and max_files >= 0:
+        selected_records = selected_records[: int(max_files)]
 
     dropped_for_budget: list[dict[str, Any]] = []
     if budget_tokens is not None:
@@ -688,6 +721,9 @@ def discover(
         "snap_model": model,
         "threshold": threshold,
         "budget_tokens": budget_tokens,
+        "min_priority": priority_floor,
+        "max_files": max_files,
+        "excluded_files": excluded_hits,
         "fallback_reason": fallback_reason,
         "files": selected_records,
         "pin_set": [r["path"] for r in selected_records],
@@ -797,6 +833,12 @@ def render_tree(result: dict[str, Any]) -> str:
 
 def render_list(result: dict[str, Any]) -> str:
     lines: list[str] = []
+    budget = result.get("budget_tokens")
+    lines.append(
+        f"PIN ORDER — {result.get('task', '').strip()} | mode={result.get('mode')} | "
+        f"min={result.get('min_priority')} | budget="
+        + ("unlimited" if budget is None else f"{budget:,}")
+    )
     for item in result.get("ordered", []):
         rec = next((r for r in result["files"] if r["path"] == item["path"]), None)
         reason = rec.get("reason", "") if rec else ""
@@ -807,6 +849,11 @@ def render_list(result: dict[str, Any]) -> str:
         )
     if not lines:
         lines.append("(no files selected)")
+    if result.get("budget_dropped"):
+        lines.append(
+            f"Budget dropped ({len(result['budget_dropped'])}): "
+            + ", ".join(d["path"] for d in result["budget_dropped"][:6])
+        )
     lines.append(
         f"Total: ~{result['totals']['tokens_estimate']:,} tokens across "
         f"{result['totals']['selected_files']} files (mode={result['mode']})"
@@ -841,6 +888,19 @@ def _read_json_params() -> dict[str, Any] | None:
     return None
 
 
+def _as_path_list(value: Any) -> list[str]:
+    if not value:
+        return []
+    if isinstance(value, str):
+        return [p.strip() for p in value.split(",") if p.strip()]
+    if isinstance(value, (list, tuple, set)):
+        out: list[str] = []
+        for item in value:
+            out.extend(_as_path_list(item))
+        return out
+    return [str(value)]
+
+
 def _run_manifest(params: dict[str, Any]) -> int:
     try:
         task = params.get("task") or ""
@@ -850,12 +910,16 @@ def _run_manifest(params: dict[str, Any]) -> int:
         if not str(task).strip():
             raise ValueError("task or task_file is required")
         root = params.get("path") or params.get("root") or "."
-        fmt = params.get("format") or "json"
+        fmt = params.get("format") or "list"
         live = bool(params.get("live", False))
         offline = params.get("offline", params.get("mock", False))
         if offline:
             live = False
         budget = params.get("budget_tokens")
+        exclude = _as_path_list(params.get("exclude")) + _as_path_list(
+            params.get("exclude_paths")
+        ) + _as_path_list(params.get("pinned"))
+        max_files_raw = params.get("max_files")
         result = discover(
             str(task),
             root,
@@ -866,6 +930,9 @@ def _run_manifest(params: dict[str, Any]) -> int:
             max_candidates=int(params.get("max_candidates", 80)),
             max_file_bytes=int(params.get("max_file_bytes", 512 * 1024)),
             excerpt_chars=int(params.get("excerpt_chars", 400)),
+            min_priority=str(params.get("min_priority") or DEFAULT_MIN_PRIORITY),
+            max_files=int(max_files_raw) if max_files_raw is not None else None,
+            exclude_paths=exclude,
             timeout=float(params.get("timeout", 60.0)),
             strict_live=bool(params.get("strict_live", False)),
         )
@@ -897,9 +964,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--task", help="Task description (or use --task-file).")
     p.add_argument("--task-file", help="Read task description from a file.")
     p.add_argument("--path", "--root", dest="path", default=".", help="Repository root (default .).")
-    p.add_argument("--format", choices=["tree", "json", "list"], default="tree", help="Output format.")
-    p.add_argument("--budget-tokens", type=int, default=None, help="Max total estimated tokens to pin.")
+    p.add_argument("--format", choices=["list", "tree", "json"], default="list",
+                   help="Output format (default list; tree for human tree view).")
+    p.add_argument("--budget-tokens", type=int, default=DEFAULT_BUDGET_TOKENS,
+                   help=f"Max total estimated tokens to pin (default {DEFAULT_BUDGET_TOKENS:,}).")
     p.add_argument("--threshold", type=float, default=0.5, help="Selection probability threshold (default 0.5).")
+    p.add_argument("--min-priority", choices=["HIGH", "MEDIUM", "LOW"], default=DEFAULT_MIN_PRIORITY,
+                   help="Minimum selected priority (default HIGH).")
+    p.add_argument("--max-files", type=int, default=None, help="Cap selected pin count.")
+    p.add_argument("--exclude", default="", help="Comma-separated paths to exclude (already pinned).")
+    p.add_argument("--pinned", default="", help="Alias for --exclude (already pinned paths).")
     p.add_argument("--max-candidates", type=int, default=80, help="Max candidates sent to Snap / evaluated.")
     p.add_argument("--max-file-bytes", type=int, default=512 * 1024, help="Skip files larger than this.")
     p.add_argument("--excerpt-chars", type=int, default=400, help="Per-file excerpt chars in Snap state.")
@@ -944,6 +1018,9 @@ def main(argv: list[str] | None = None) -> int:
             max_candidates=args.max_candidates,
             max_file_bytes=args.max_file_bytes,
             excerpt_chars=args.excerpt_chars,
+            min_priority=args.min_priority,
+            max_files=args.max_files,
+            exclude_paths=_as_path_list(args.exclude) + _as_path_list(args.pinned),
             timeout=args.timeout,
             strict_live=args.strict_live,
             log_fn=log_fn,

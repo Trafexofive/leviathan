@@ -26,9 +26,13 @@ def make_fixture(root: Path) -> None:
             "// slash command completion and argument parsing\n"
             "parseSlashCommand(input, args);\n"
         ),
+        "src/ui/chat/slash_view.cpp": (
+            "// slash command completion and argument parsing view\n"
+            "void renderSlashCompletion() { /* dropdown */ }\n"
+        ),
         "src/ui/chat/chat_view.cpp": (
-            "// renders chat view; slash completion candidate list\n"
-            "void render() { /* completion dropdown */ }\n"
+            "// renders chat view; placeholder chrome\n"
+            "void render() { /* unrelated chrome */ }\n"
         ),
         "src/core/unrelated.cpp": "int add(int a, int b) { return a + b; }\n",
         "docs/notes.md": "# random notes about deployment\n",
@@ -230,13 +234,14 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn("|--", tree)
 
     def test_budget_respected(self):
-        full = disc.discover(TASK, self.root, live=False)
+        full = disc.discover(TASK, self.root, live=False, min_priority="LOW")
         first = full["ordered"][0]
-        tight = disc.discover(TASK, self.root, live=False, budget_tokens=first["tokens_estimate"])
+        tight = disc.discover(TASK, self.root, live=False, min_priority="LOW",
+                              budget_tokens=first["tokens_estimate"])
         self.assertTrue(tight["totals"]["fits_budget"])
         self.assertEqual(tight["pin_set"], [first["path"]])
         self.assertGreater(len(tight["budget_dropped"]), 0)
-        zero = disc.discover(TASK, self.root, live=False, budget_tokens=0)
+        zero = disc.discover(TASK, self.root, live=False, min_priority="LOW", budget_tokens=0)
         self.assertEqual(zero["pin_set"], [])
         self.assertTrue(zero["totals"]["fits_budget"])
 
@@ -271,6 +276,52 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn("src/ui/chat/slash_commands.cpp", result["pin_set"])
         with self.assertRaises(snap.SnapError):
             disc.discover(TASK, self.root, live=True, snap_client=broken, strict_live=True)
+
+    def test_default_budget_and_priority_floor(self):
+        result = disc.discover(TASK, self.root, live=False)
+        self.assertEqual(result["budget_tokens"], disc.DEFAULT_BUDGET_TOKENS)
+        self.assertEqual(result["min_priority"], "HIGH")
+        self.assertTrue(all(f["priority"] == "HIGH" for f in result["files"]))
+        all_pri = disc.discover(TASK, self.root, live=False, min_priority="LOW")
+        self.assertGreaterEqual(len(all_pri["files"]), len(result["files"]))
+
+    def test_max_files_and_exclusions(self):
+        full = disc.discover(TASK, self.root, live=False, min_priority="LOW")
+        first = full["pin_set"][0]
+        capped = disc.discover(TASK, self.root, live=False, min_priority="LOW", max_files=1)
+        self.assertEqual(len(capped["pin_set"]), 1)
+        delta = disc.discover(TASK, self.root, live=False, min_priority="LOW",
+                              exclude_paths=[first])
+        self.assertNotIn(first, delta["pin_set"])
+        self.assertGreaterEqual(delta["excluded_files"], 1)
+        # root-relative prefix prefix passed by an agent is tolerated too
+        prefix = str(self.root).rstrip("/") + "/" + first
+        delta2 = disc.discover(TASK, self.root, live=False, min_priority="LOW",
+                               exclude_paths=[prefix])
+        self.assertNotIn(first, delta2["pin_set"])
+        self.assertGreaterEqual(delta2["excluded_files"], 1)
+        # manifest accepts pinned alias + string exclude
+        import subprocess
+        payload = {"task": TASK, "path": str(self.root), "offline": True,
+                   "min_priority": "LOW", "pinned": first, "format": "json"}
+        proc = subprocess.run([sys.executable, str(HERE / "subq_discover.py"),
+                               json.dumps(payload)], capture_output=True, text=True,
+                              timeout=30, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+        self.assertNotIn(first, out["pin_set"])
+        self.assertIn("PIN TREE", out["tree"])  # json mode tree field holds requested render
+
+    def test_colocation_requires_real_term_match(self):
+        # sibling unrelated file in same dir must not be selected or boosted above
+        # a real task-term file
+        root = self.root
+        sib = root / "src/ui/chat/sibling_unrelated.cpp"
+        sib.write_text("// placeholder renderer\nvoid unrelated_view() {}\n", encoding="utf-8")
+        result = disc.discover(TASK, root, live=False, min_priority="LOW")
+        by = {f["path"]: f for f in result["files"]}
+        self.assertNotIn("src/ui/chat/sibling_unrelated.cpp", by)
+        self.assertEqual(result["pin_set"][0], "src/ui/chat/slash_commands.cpp")
 
     def test_manifest_mode_cli(self):
         params = {

@@ -1129,3 +1129,19 @@ Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
   482 timeline rows; RETRY at history 112 was Savant 45s stream stall; context
   otherwise intact (pins 0/peeks 0). Pending: ask_tool S0-S5, /continue live check,
   field-space `▀` UI polish, sessions archive, VM pending.
+
+## 2026-12-18 05:15 UTC — context_discover defaults/scoring fixes (operator review items 1,2,3,4,5,6)
+- Default budget 30,000 tokens (`DEFAULT_BUDGET_TOKENS`); 0 still selects nothing;
+  budget drops exposed. No more 80-file/~100k-token map by default.
+- Co-location demoted to +0.12 tiebreak only when a real task-term match already
+  exists; no threshold-crossing / MEDIUM pollution; pure siblings dropped.
+- Default output/format is compact `list` pin order (agent); `tree` opt-in
+  human view; manifest default `list`; JSON still carries structured fields.
+- Added `min_priority` (default HIGH), `max_files`, and `exclude`/`pinned`/
+  `exclude_paths` delta mode (path suffix/prefix tolerated for subdir roots);
+  `excluded_files` reported. CLI + manifest schema + README updated.
+- Tests: test_subq_discover 17/17 OK (added default budget/priority floor,
+  max-files/exclusions/prefix/pinned alias, co-location no-pollution).
+- Live narrow run on src/tools "ask_tool result contract and dispatch error paths"
+  default HIGH: 6 HIGH files, ~5,727 tokens; delta excluding ask_tool.cpp +
+  ask_protocol.hpp: 4 files, ~3,877 tokens.

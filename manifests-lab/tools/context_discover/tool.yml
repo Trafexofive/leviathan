@@ -8,8 +8,10 @@ description: >
   more than one file or you are new to the area.
   WHY: one call maps the repo to a ranked pin set; grep/read without it burns
   turns and context on the wrong files.
-  HOW: pass the task in one sentence (task=...), path=repo root, format=tree;
-  then context_pin the HIGH priority files it returns and only then grep/read.
+  HOW: pass the task in one sentence (task=...), path=repo root; default
+  min_priority=HIGH + budget_tokens=30000 + format=list returns the compact pin
+  order. Use format=tree only for a human tree view, --exclude/--pinned for the
+  delta against files already pinned, and then context_pin the HIGH files only.
   ANTI: not for a single known file, not after you already found the target,
   not as a substitute for reading the files you pin.
   TURN ECONOMY: one discovery call per task intake; reuse its pin set.
@@ -48,11 +50,29 @@ input_schema:
     format:
       type: string
       enum: [tree, json, list]
-      default: tree
-      description: "Rendering placed in `tree`; structured fields are always returned."
+      default: list
+      description: "Rendering placed in `tree`/output; list = compact pin order (default for agents), tree = human directory tree, json = structured only."
     budget_tokens:
       type: integer
-      description: "Optional max total estimated tokens to pin (ordered greedy selection)."
+      default: 30000
+      description: "Max total estimated tokens to pin (ordered greedy selection). Default 30000; 0 selects nothing."
+    min_priority:
+      type: string
+      enum: [HIGH, MEDIUM, LOW]
+      default: HIGH
+      description: "Minimum priority to return (default HIGH; MEDIUM/LOW widen the pin set)."
+    max_files:
+      type: integer
+      description: "Optional cap on selected files after priority/budget ordering."
+    exclude:
+      type: [array, string]
+      description: "File paths to exclude from the delta (or comma-separated string); alias pinned."
+    pinned:
+      type: [array, string]
+      description: "Already-pinned paths (delta mode; alias of exclude)."
+    exclude_paths:
+      type: [array, string]
+      description: "Alias for exclude."
     threshold:
       type: number
       default: 0.5
@@ -100,6 +120,9 @@ output_schema:
     mode: { type: string, enum: [offline, live, offline-fallback] }
     model: { type: string }
     budget_tokens: { type: integer }
+    min_priority: { type: string, enum: [HIGH, MEDIUM, LOW] }
+    max_files: { type: integer }
+    excluded_files: { type: integer }
     fallback_reason: { type: string }
     files:
       type: array
@@ -155,9 +178,19 @@ output_schema:
     error: { type: string }
 
 examples:
-  - description: "Offline pin tree for a task on the repo"
+  - description: "Compact HIGH-only pin order under the default 30k budget"
     params:
       task: "fix slash completion arg parsing"
+      path: "."
+      budget_tokens: 30000
+      min_priority: HIGH
+      format: list
+  - description: "Delta against already-pinned paths"
+    params:
+      task: "trace ask_tool dispatch result contract"
+      path: "src/tools"
+      exclude: ["src/tools/ask_protocol.hpp", "src/tools/dispatch.hpp"]
+      format: list
       path: "."
       format: tree
       offline: true

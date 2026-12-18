@@ -23,8 +23,18 @@ pure Python 3 stdlib, no build step, no writes to the repo being scanned.
 
 ```bash
 # deterministic offline heuristics (default; no network, no key)
+# default output is compact pin order; HIGH only; 30k token budget
+python3 tools/discovery/subq_discover.py \
+  --task "fix slash completion arg parsing" --path . --offline
+
+# human directory tree (opt-in)
 python3 tools/discovery/subq_discover.py \
   --task "fix slash completion arg parsing" --path . --offline --format tree
+
+# delta: exclude files already pinned, cap count
+python3 tools/discovery/subq_discover.py \
+  --task "trace ask_tool dispatch" --path src/tools --offline \
+  --exclude src/tools/builtins/ask_tool.cpp,src/tools/ask_protocol.hpp --max-files 4
 
 # live SubQ Snap decision (subq-snap-1.3, POST /v1/systemone)
 export SUBQ_API_KEY=...            # or it is read from ~/.config/zsh/secrets.zsh
@@ -41,9 +51,13 @@ python3 tools/discovery/subq_discover.py --task-file TASK.md --path . --format j
 ```
 
 Options:
-`--task` / `--task-file`, `--path` (default `.`), `--format tree|json|list`,
-`--budget-tokens N`, `--threshold 0.5`, `--max-candidates 80`,
-`--max-file-bytes`, `--excerpt-chars`, `--model subq-snap-1.3`, `--timeout`,
+`--task` / `--task-file`, `--path` (default `.`),
+`--format list|tree|json` (default `list`; `tree` for human tree view),
+`--budget-tokens N` (default `30000`; `0` selects nothing),
+`--min-priority HIGH|MEDIUM|LOW` (default `HIGH`), `--max-files N`,
+`--exclude` / `--pinned` (comma-separated or JSON list; delta mode),
+`--threshold 0.5`, `--max-candidates 80`, `--max-file-bytes`,
+`--excerpt-chars`, `--model subq-snap-1.3`, `--timeout`,
 `--offline` / `--mock` (default), `--live`, `--strict-live`, `--quiet`.
 
 Exit codes: `0` ok, `2` usage/scan error, `3` Snap error in `--strict-live`
@@ -51,10 +65,11 @@ Exit codes: `0` ok, `2` usage/scan error, `3` Snap error in `--strict-live`
 
 ### Output modes
 
+- **list** (default) — compact primary pin order: rank, priority, path,
+  tokens, probability, reason, plus budget-dropped and total lines.
 - **tree** — ASCII directory tree of selected files with
   `[PRIORITY p=prob] ~tokens · sizeKB — reason`, header totals, recommended pin
   order (rank, priority, cumulative tokens), root dirs, budget drops, total.
-- **list** — flat ordered lines.
 - **json** — full structured result + `pin_tree` string:
 
 ```json
@@ -67,6 +82,7 @@ Exit codes: `0` ok, `2` usage/scan error, `3` Snap error in `--strict-live`
   "ordered": [{"rank","path","priority","probability","tokens_estimate","cumulative_tokens"}],
   "root_dirs": ["src/ui/chat", "..."],
   "budget_dropped": [{"path","tokens_estimate","priority","reason"}],
+  "min_priority": "HIGH", "max_files": null, "excluded_files": 0,
   "totals": {"candidates_evaluated","files_scanned","selected_files",
              "bytes","tokens_estimate","budget_tokens","fits_budget","snap_answers_used"},
   "scan": {"source","total_candidates","skipped_binary","skipped_large",...},
@@ -105,8 +121,10 @@ do **not** edit core source.
 - Token estimate = `ceil(bytes / 4)` (approximate; good for budgeting, not
   billing).
 - Candidate packing: heuristic pre-rank (task term/synonym groups matched in
-  path/basename/content, explicit path mentions in the task, co-location with
-  explicit/strong anchors, file-type weight), top `--max-candidates` (default
+  path/basename/content, explicit path mentions in the task, file-type
+  weight, plus a small **co-location tiebreak** (+0.12, only when the file
+  already has a real task-term match — never threshold-crossing on its own)),
+  top `--max-candidates` (default
   80, capped 256) sent to Snap. State = task + repo root + manifest summary +
   per-candidate metadata/excerpt (`--excerpt-chars`), not full bodies — Snap
   judges relevance, LEVIATHAN then pins the real full files.
@@ -114,9 +132,14 @@ do **not** edit core source.
   force `0.99`); selected if explicit or `>= --threshold`. Priorities:
   HIGH `>= 0.75`, MEDIUM `>= threshold`, LOW otherwise. Full rationale is
   deterministic (`matched task terms: ...`, `explicitly named in task`).
-- Budget: selected files sorted by probability desc, priority, then smaller
-  tokens; greedy prefix that fits `--budget-tokens`. Dropped files listed in
-  `budget_dropped`; `fits_budget` reports whether the result respects the cap.
+  `--min-priority` filters out lower priorities before budget selection;
+  `--max-files` caps after ordering; `--exclude`/`--pinned` drops files
+  already pinned (path suffix/prefix tolerated) and reports `excluded_files`.
+- Budget (default 30,000 tokens): selected files sorted by probability desc,
+  priority, then smaller tokens; greedy prefix that fits `--budget-tokens`.
+  Dropped files listed in `budget_dropped`; `fits_budget` reports whether the
+  result respects the cap. Pass `--budget-tokens 0` to select nothing; there
+  is no unlimited default because a discovery map must fit its own context.
 - `--live` applies Snap `noul` probabilities per candidate (`pin_f{i}`), and
   falls back to heuristics for any missing answer; Snap failure falls back to
   offline unless `--strict-live`. `fallback_reason` records why.
