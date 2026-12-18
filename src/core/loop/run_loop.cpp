@@ -556,6 +556,14 @@ std::string Agent::runLoop(AgentContext &ctx) {
         streamUntilSettled(ctx, sa);
         ILlmProvider::StreamStats streamStats = sa.stats;
         recordUsage(streamStats);
+        // Per-call usage incl. provider-reported cache reads: the only way to
+        // see whether the request prefix is actually stable across iterations.
+        if (!silenceTerminal_ && (ctx.debug || ctx.verbose)) {
+            std::cerr << "[LEVIATHAN:DEBUG] usage iter " << ctx.iteration
+                      << " prompt=" << streamStats.promptTokens
+                      << " cached=" << streamStats.cachedTokens
+                      << " completion=" << streamStats.completionTokens << "\n";
+        }
         if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd) {
             budgetExceeded_ = true;
             char capBuf[160];
