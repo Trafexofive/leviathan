@@ -15,6 +15,8 @@
 #include <functional>
 #include <iostream>
 #include <mutex>
+#include <map>
+#include <set>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -127,6 +129,12 @@ class SseStream {
 };
 
 using SsePtr = std::shared_ptr<SseStream>;
+
+struct WsTurnTracker {
+    std::mutex m;
+    bool disconnected = false;
+    std::map<std::string, Agent*> active;  // sid -> running agent
+};
 
 void installSseProvider(httplib::Response& res, const SsePtr& ch,
                         std::function<void()> onAbort = {}) {
@@ -673,6 +681,8 @@ void LeviathanServer::setupRoutes() {
         bool authed = headerAuth();
         std::vector<std::thread> workers;
         std::map<std::string, uint64_t> mySubs;
+        auto turnTracker = std::make_shared<WsTurnTracker>();
+        std::set<std::string> myPromptSids;
         auto ensureSub = [&](const std::string& sid) {
             if (mySubs.count(sid)) return;
             uint64_t id = addWsSubscriber(sid, [sink](const std::string& line) {
@@ -893,6 +903,7 @@ void LeviathanServer::setupRoutes() {
                     continue;
                 }
                 ensureSub(sid);
+                myPromptSids.insert(sid);
                 Json::Value ack;
                 ack["v"] = 1;
                 ack["type"] = "ack";
@@ -904,12 +915,30 @@ void LeviathanServer::setupRoutes() {
                 const std::string ackStr = Json::writeString(Json::StreamWriterBuilder(), ack);
                 if (!reqId.empty()) storeIdem(idemKey, ackStr);
                 sink->send(ackStr);
-                workers.emplace_back([this, inst, sid, turn, prompt]() {
+                workers.emplace_back([this, inst, sid, turn, prompt, turnTracker]() {
                     Agent* agent = inst->agent.get();
-                    if (!agent) return;
+                    if (!agent) {
+                        std::lock_guard<std::mutex> wl(inst->wsMtx);
+                        inst->busy.store(false);
+                        inst->wsRunning.store(false);
+                        return;
+                    }
                     std::string curPrompt = prompt;
                     std::string curTurn = turn;
                     while (true) {
+                        bool disc = false;
+                        {
+                            std::lock_guard<std::mutex> tl(turnTracker->m);
+                            disc = turnTracker->disconnected;
+                            if (!disc) turnTracker->active[sid] = agent;
+                        }
+                        if (disc) {
+                            std::lock_guard<std::mutex> wl(inst->wsMtx);
+                            inst->wsQueue.clear();
+                            inst->busy.store(false);
+                            inst->wsRunning.store(false);
+                            break;
+                        }
                         auto emit = [&](const char* kind, const Json::Value& data) {
                             uint64_t seq;
                             {
@@ -962,15 +991,22 @@ void LeviathanServer::setupRoutes() {
                         fd["usage"]["total_tokens"] =
                             static_cast<Json::Int64>(agent->sessionTotalTokens());
                         emit("turn_finished", fd);
+                        bool disconnected = false;
+                        {
+                            std::lock_guard<std::mutex> tl(turnTracker->m);
+                            turnTracker->active.erase(sid);
+                            disconnected = turnTracker->disconnected;
+                        }
                         QueuedWsTurn next;
                         bool hasNext = false;
                         {
                             std::lock_guard<std::mutex> wl(inst->wsMtx);
-                            if (!inst->wsQueue.empty()) {
+                            if (!disconnected && !inst->wsQueue.empty()) {
                                 next = std::move(inst->wsQueue.front());
                                 inst->wsQueue.pop_front();
                                 hasNext = true;
                             } else {
+                                inst->wsQueue.clear();
                                 inst->busy.store(false);
                                 inst->wsRunning.store(false);
                             }
@@ -1024,6 +1060,25 @@ void LeviathanServer::setupRoutes() {
         // Close the hole before joining workers: any late worker/subscriber
         // send becomes a harmless no-op, then we can safely let ws die.
         sink->close();
+        // Client disconnected: stop active WS turns and drop queued prompts for
+        // sessions this socket drove (EVAL2-SERVER-006). Worker threads still
+        // join, but the prompt aborts promptly instead of burning to completion.
+        {
+            std::vector<std::pair<std::string, Agent*>> active;
+            {
+                std::lock_guard<std::mutex> tl(turnTracker->m);
+                turnTracker->disconnected = true;
+                for (const auto& [sid, ag] : turnTracker->active) active.push_back({sid, ag});
+            }
+            for (const auto& [sid, ag] : active)
+                if (ag) ag->requestStop(RunStopKind::Operator);
+            for (const auto& sid : myPromptSids) {
+                auto inst = getInstance(sid);
+                if (!inst) continue;
+                std::lock_guard<std::mutex> wl(inst->wsMtx);
+                inst->wsQueue.clear();
+            }
+        }
         for (auto& w : workers)
             if (w.joinable()) w.join();
         for (const auto& [sid, subId] : mySubs) removeWsSubscriber(sid, subId);

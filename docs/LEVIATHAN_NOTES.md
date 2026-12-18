@@ -1439,3 +1439,16 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
 - Verified with local mock OpenAI SSE on 11434 + leviathan-server 18201:
   POST /v1/chat/completions stream=true → HTTP chunked 200, 8 token events
   arriving ~0.35s apart over 2.14s, full response assembled, PASS. Installed.
+
+## 2026-12-18 15:15 UTC — WS disconnect cancellation (SERVER-006 fixed) + e2e test
+- Agent::requestStop now aborts active provider generation (`abortGeneration`) so
+  operator stop / WS disconnect immediately cancels in-flight curl/SSE instead of
+  waiting for upstream stream end.
+- WebSocket /ws/v1: WsTurnTracker (active sid→Agent + disconnected flag) marks
+  turns; on socket close handler sets disconnected, calls requestStop for active
+  agents, clears queued prompts for socket-driven sessions; worker aborts before
+  next prompt and resets busy/wsRunning. Worker no-agent early return also resets
+  busy.
+- Verified local mock OpenAI streaming (120 chunks/12s) + WebSocket client:
+  received token event, closed WS, GET session busy=false in 0.0s → PASS.
+  Mock SSE real-time test also PASS; full `make all-tests` PASS. Installed.

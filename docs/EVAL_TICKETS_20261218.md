@@ -77,7 +77,7 @@ Reports: `/tmp/eval2-{pages-debug,streaming-render,server-sandbox,sessions-cli}.
 | EVAL2-SERVER-002 | P2 | VERIFIED | serve precheck already returns 1 before banner on non-loopback without token. |
 | EVAL2-SERVER-003/004/007 | P1/P2 | VERIFIED/FIXED | Constant-time auth, busy claim atomic, body/frame caps smoke PASS. |
 | EVAL2-SERVER-005 | P1 | FIXED | SSE + OpenAI-compat streams now use SseStream queue + httplib chunked content provider (real-time chunks, 4MB queue cap, 8MB fullResponse cap); disconnect aborts + requestStop; verified local mock streaming test: 8 token events arriving ~0.35s apart over 2.14s, PASS. |
-| EVAL2-SERVER-006 | P1 | OPEN | WS disconnect doesn't cancel running prompt workers; add cancel token on disconnect. |
+| EVAL2-SERVER-006 | P1 | FIXED | WsTurnTracker tracks active WS agent turns + disconnect flag; handler close sets disconnected, requestStop active agents (also aborts provider via Agent::requestStop), clears queued prompts for socket-driven sessions, worker exits busy=false. Verified local mock streaming WS: token received, close WS → session busy=false within 0.0s; PASS. |
 | EVAL2-SERVER-008/009 | P2 | FIXED/DOC | unique chatcmpl id implemented (`chatcmpl-lev-<ms>-<seq>`); SSE chunked implemented; TLS/rate-limit remains local-first docs/reverse-proxy accepted. |
 | EVAL2-SANDBOX-001 | P1 | FIXED | Policy params parsed with jsoncpp (parseJsonObject; string/bool/argv/rewrite); malformed JSON fails closed; tests added. Residual deep nested rewrite/TOCTOU noted. |
 | EVAL2-SANDBOX-006 | P1 | PARTIAL/FIXED | Generic unknown/script tool validation for path keys + URL host keys + non-string path fail-closed; tests. Residual guest-bind rewriting for script tools + TOCTOU. |

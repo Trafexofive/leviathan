@@ -221,6 +221,10 @@ std::string Agent::prompt(const std::string &input, StreamCallback onToken,
 
 void Agent::requestStop(RunStopKind k) {
     runControl_.requestStop(k);
+    // Abort an in-flight HTTP/SSE generation immediately; curl XFERINFO checks
+    // the provider abort flag, so operator stop / WS disconnect doesn't wait
+    // for a slow upstream stream to finish before the worker exits.
+    if (provider_) provider_->abortGeneration();
     std::vector<std::shared_ptr<Agent>> kids;
     kids.reserve(subAgents_.size());
     for (const auto& kv : subAgents_)
