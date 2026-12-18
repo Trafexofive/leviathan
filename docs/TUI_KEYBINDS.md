@@ -111,7 +111,7 @@ canvas, `[`/`]` step nodes, `r` run.
 | `Esc` | Move focus to timeline/block selection |
 | `Ctrl-C` | Stop live turn (second when idle exits) |
 | `Ctrl-X` | Kill switch: stop running turn |
-| `Ctrl-O` | Cycle body view (stream/compact/canvas) |
+| `Ctrl-O` | Cycle body view (stream/compact/alt observatory/agent debug) |
 | `Ctrl-T` | Toggle thought rows |
 | `Ctrl-F` | Cycle footer pane |
 | `PageUp/PageDown` | Scroll transcript half page |
