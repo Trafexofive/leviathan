@@ -237,6 +237,8 @@ struct DashboardState {
     std::string manifestImportBuffer;
     std::string describeBuffer;
     std::string pendingDeleteSessionId;  // two-step delete confirmation (d, d)
+    std::string pendingArchiveSessionId;  // two-step archive confirmation (V, V) on Sessions
+    bool showArchivedSessions = false;   // Sessions archived filter/view (v toggles)
     std::string pendingManifestArchivePath;  // two-step archive confirmation (d, d) on manifest pages
     std::string armedAgent;
     std::string armedModel;
@@ -519,8 +521,10 @@ struct DashboardState {
             keepId = sessions[static_cast<size_t>(sessionIndex)].id;
         // Global view is store-only (identical from any CWD); per-project
         // keeps the CWD-local fallback then filters by current-CWD slug.
-        sessions = manager.list(!globalScope);
-        if (!globalScope) {
+        // Archived view reads the archive store instead of active sessions.
+        sessions = showArchivedSessions ? manager.listArchived()
+                                         : manager.list(!globalScope);
+        if (!globalScope && !showArchivedSessions) {
             std::vector<session::SessionManager::SessionInfo> scoped;
             scoped.reserve(sessions.size());
             for (auto& s : sessions)
@@ -531,7 +535,7 @@ struct DashboardState {
         // Surface the armed session ahead of the disk list. It has no file yet,
         // so a plain refresh would hide it and the operator would conclude that
         // "n" did nothing.
-        if (!armedSessionId.empty()) {
+        if (!showArchivedSessions && !armedSessionId.empty()) {
             bool present = false;
             for (const auto& s : sessions)
                 if (s.id == armedSessionId) { present = true; break; }

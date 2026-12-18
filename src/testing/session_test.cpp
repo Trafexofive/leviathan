@@ -210,6 +210,46 @@ void test_AC17_cwd_trace_dumps() {
     PASS();
 }
 
+void test_archive_restore_roundtrip() {
+    TEST("archive moves session+state out of active list; restore brings both back");
+    const fs::path baseParent = g_tmpDir / "archive-test";
+    const fs::path sessionsDir = baseParent / "sessions";
+    const fs::path stateDir = baseParent / "state";
+    ::setenv("LEVIATHAN_STATE_DIR", stateDir.c_str(), 1);
+    fs::create_directories(sessionsDir);
+    fs::create_directories(stateDir);
+    session::SessionManager sm(sessionsDir.string());
+    Session s;
+    s.id = "arch-1";
+    s.agentName = "default";
+    s.records.push_back({SessionRecord::USER, "hello archive", "", ""});
+    sm.save(s);
+    {
+        std::ofstream st(stateDir / "arch-1.json");
+        st << "{\"history\":[\"User: hello archive\"]}";
+    }
+    CHECK(sm.archive("arch-1"), "archive succeeds for active session");
+    CHECK(!sm.exists("arch-1"), "archived session hidden from active exists/list");
+    auto active = sm.list(false);
+    CHECK(active.empty(), "active list empty after archive");
+    auto archived = sm.listArchived();
+    CHECK(archived.size() == 1 && archived[0].id == "arch-1",
+          "archived list exposes archived session");
+    CHECK(fs::exists(baseParent / "archive" / "sessions" / "arch-1.json"),
+          "session JSON moved to archive/sessions");
+    CHECK(fs::exists(baseParent / "archive" / "state" / "arch-1.json"),
+          "state checkpoint moved to archive/state");
+    CHECK(sm.load("arch-1").records.size() == 1,
+          "archived session remains loadable for export");
+    CHECK(sm.restore("arch-1"), "restore succeeds");
+    CHECK(fs::exists(sessionsDir / "arch-1.json") && fs::exists(stateDir / "arch-1.json"),
+          "restore moves session + state back");
+    CHECK(!sm.isArchived("arch-1"), "restored session no longer archived");
+    CHECK(!sm.restore("arch-1"), "restore refuses when archive entry missing");
+    unsetenv("LEVIATHAN_STATE_DIR");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -223,6 +263,7 @@ int main() {
     test_AC04_created_preserved();
     test_AC18_context_feeds_roundtrip();
     test_AC17_cwd_trace_dumps();
+    test_archive_restore_roundtrip();
 
     fs::remove_all(g_tmpDir);
 

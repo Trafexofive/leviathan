@@ -72,6 +72,11 @@ class SessionManager {
     // pretty=false → compact JSON (faster long-session commits).
     void save(const Session& s, bool pretty = false) const;
     void remove(const std::string& id) const;
+    // Archive instead of hard delete: moves session JSON + state checkpoint
+    // under <data>/archive/{sessions,state}/; hidden from default list.
+    bool archive(const std::string& id) const;
+    bool restore(const std::string& id) const;
+    bool isArchived(const std::string& id) const;
     // Operator rename: sets metadata.name in the session file (atomic).
     bool rename(const std::string& id, const std::string& name) const;
     bool exists(const std::string& id) const;
@@ -94,6 +99,7 @@ class SessionManager {
         bool isFork() const { return !isSubagent() && !forkedFrom.empty(); }
     };
     std::vector<SessionInfo> list(bool includeCwdLegacy = true) const;
+    std::vector<SessionInfo> listArchived() const;
 
     Session create(const std::string& id, const std::string& agent, const std::string& model,
                    const std::string& provider) const;

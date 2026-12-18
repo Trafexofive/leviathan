@@ -468,6 +468,8 @@ class MainScene final : public BaseScene {
     void retitleSelectedSession();
     void exportSelectedSession();
     void deleteSelectedSession();
+    void archiveSelectedSession();
+    void restoreSelectedSession();
     void exportSelectedManifest();
     void archiveSelectedManifest();
     void importManifestFromPath(const std::string& source);

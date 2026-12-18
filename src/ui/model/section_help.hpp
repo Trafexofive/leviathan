@@ -78,6 +78,8 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
             addHelp(reg, "THIS VIEW", "r", "Rename", "edit the session display name");
             addHelp(reg, "THIS VIEW", "i", "Describe", "edit the session description");
             addHelp(reg, "THIS VIEW", "f", "Fork", "copy the session and continue");
+            addHelp(reg, "THIS VIEW", "V", "Archive", "V again: move session+state to archive (restorable, not deleted)");
+            addHelp(reg, "THIS VIEW", "v", "Archived view", "toggle active/archived session list; V restores in archived view");
             addHelp(reg, "THIS VIEW", "d", "Delete", "remove the session record");
             addHelp(reg, "THIS VIEW", "e", "Export", "write the session out");
             addHelp(reg, "THIS VIEW", "y", "Yank id", "copy selected session id to clipboard/fallback file");

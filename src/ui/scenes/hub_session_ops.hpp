@@ -644,6 +644,77 @@ inline void MainScene::exportSelectedSession() {
     }
 }
 
+inline void MainScene::archiveSelectedSession() {
+    const auto* sel = model_->dashboard.selectedSession();
+    if (!sel) {
+        model_->dashboard.flashNotice("no session selected");
+        return;
+    }
+    const std::string id = sel->id;
+    if (model_->dashboard.showArchivedSessions) {
+        model_->dashboard.flashNotice("already in archived view");
+        return;
+    }
+    if (id == model_->dashboard.armedSessionId) {
+        model_->dashboard.armedSessionId.clear();
+        session::SessionManager sessions;
+        model_->dashboard.refreshSessions(sessions, model_->globalSessions);
+        model_->dashboard.flashNotice("discarded armed session " + id);
+        return;
+    }
+    const bool liveActive = (model_->activeSessionId == id);
+    if (liveActive && model_->running) {
+        model_->dashboard.flashNotice(
+            "live turn on " + suffix(id) + " — stop (x / Ctrl-C) before archiving");
+        return;
+    }
+    try {
+        session::AsyncUiTimelineWriter::instance().flush();
+        session::SessionManager sessions;
+        const bool ok = sessions.archive(id);
+        if (!ok) {
+            model_->dashboard.flashNotice("archive failed: " + id + " (not found)");
+            return;
+        }
+        if (liveActive) {
+            model_->activeSessionId.clear();
+            session::activeSession().clear();
+            model_->pendingSubmit.clear();
+            if (model_->rootAgent) model_->rootAgent->clearHistory();
+            model_->clearTranscript();
+        }
+        const std::string keep =
+            model_->dashboard.selectedSession() ? model_->dashboard.selectedSession()->id
+                                                : std::string();
+        model_->dashboard.pendingSessionCursorId = keep;
+        model_->dashboard.refreshSessions(sessions, model_->globalSessions);
+        model_->dashboard.flashNotice("archived " + id + " · restorable in archived view (v)");
+    } catch (const std::exception& e) {
+        model_->dashboard.flashNotice(std::string("archive failed: ") + e.what());
+    }
+}
+
+inline void MainScene::restoreSelectedSession() {
+    const auto* sel = model_->dashboard.selectedSession();
+    if (!sel) {
+        model_->dashboard.flashNotice("no archived session selected");
+        return;
+    }
+    try {
+        session::SessionManager sessions;
+        const std::string id = sel->id;
+        if (!sessions.restore(id)) {
+            model_->dashboard.flashNotice(
+                "restore failed: " + id + " (active copy exists or archive missing)");
+            return;
+        }
+        model_->dashboard.refreshSessions(sessions, model_->globalSessions);
+        model_->dashboard.flashNotice("restored " + id + " to active sessions");
+    } catch (const std::exception& e) {
+        model_->dashboard.flashNotice(std::string("restore failed: ") + e.what());
+    }
+}
+
 inline void MainScene::deleteSelectedSession() {
     const auto* sel = model_->dashboard.selectedSession();
     if (!sel) {

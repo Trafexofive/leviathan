@@ -5,6 +5,7 @@
 #include "manager.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <fstream>
 #include <iostream>
@@ -85,11 +86,110 @@ static std::string safeSessionFileName(const std::string& id) {
     return safe + ".json";
 }
 
+static std::string archiveSessionsDir(const std::string& baseDir) {
+    return (std::filesystem::path(baseDir).parent_path() / "archive" / "sessions").string();
+}
+
+static std::string archiveStateDir(const std::string& baseDir) {
+    return (std::filesystem::path(baseDir).parent_path() / "archive" / "state").string();
+}
+
+static std::string safeStateStem(const std::string& id) {
+    std::string safe;
+    for (char c : id) {
+        if (std::isalnum((unsigned char)c) || c == '-' || c == '_' || c == '.')
+            safe += c;
+        else
+            safe += '_';
+    }
+    return safe.empty() ? "default" : safe;
+}
+
+static void backupIfExists(const std::filesystem::path& p) {
+    std::error_code ec;
+    if (!std::filesystem::exists(p, ec)) return;
+    const auto stamp = std::chrono::duration_cast<std::chrono::seconds>(
+                           std::chrono::system_clock::now().time_since_epoch())
+                           .count();
+    std::filesystem::rename(p, p.string() + ".bak-" + std::to_string(stamp), ec);
+}
+
+bool SessionManager::isArchived(const std::string& id) const {
+    std::lock_guard<std::recursive_mutex> lock(ioMutex());
+    std::error_code ec;
+    return std::filesystem::exists(
+        std::filesystem::path(archiveSessionsDir(baseDir_)) / safeSessionFileName(id), ec);
+}
+
+bool SessionManager::archive(const std::string& id) const {
+    std::lock_guard<std::recursive_mutex> lock(ioMutex());
+    std::error_code ec;
+    const std::filesystem::path src = sessionPath(id);
+    if (!std::filesystem::exists(src, ec)) return false;
+    const std::filesystem::path dstDir(archiveSessionsDir(baseDir_));
+    std::filesystem::create_directories(dstDir, ec);
+    if (ec) return false;
+    const std::filesystem::path dst = dstDir / safeSessionFileName(id);
+    backupIfExists(dst);
+    std::filesystem::rename(src, dst, ec);
+    if (ec) return false;
+    // Move matching state checkpoint when present (best-effort).
+    const std::filesystem::path stateSrc =
+        std::filesystem::path(defaultStateDir()) / (safeStateStem(id) + ".json");
+    if (std::filesystem::exists(stateSrc, ec)) {
+        const std::filesystem::path stateDstDir(archiveStateDir(baseDir_));
+        std::filesystem::create_directories(stateDstDir, ec);
+        if (!ec) {
+            const std::filesystem::path stateDst =
+                stateDstDir / (safeStateStem(id) + ".json");
+            backupIfExists(stateDst);
+            std::filesystem::rename(stateSrc, stateDst, ec);
+        }
+    }
+    return true;
+}
+
+bool SessionManager::restore(const std::string& id) const {
+    std::lock_guard<std::recursive_mutex> lock(ioMutex());
+    std::error_code ec;
+    const std::filesystem::path src =
+        std::filesystem::path(archiveSessionsDir(baseDir_)) / safeSessionFileName(id);
+    if (!std::filesystem::exists(src, ec)) return false;
+    const std::filesystem::path dst = sessionPath(id);
+    if (std::filesystem::exists(dst, ec)) return false;  // never overwrite live
+    std::filesystem::create_directories(std::filesystem::path(baseDir_), ec);
+    std::filesystem::rename(src, dst, ec);
+    if (ec) return false;
+    const std::filesystem::path stateSrc =
+        std::filesystem::path(archiveStateDir(baseDir_)) / (safeStateStem(id) + ".json");
+    if (std::filesystem::exists(stateSrc, ec)) {
+        const std::filesystem::path stateDst =
+            std::filesystem::path(defaultStateDir()) / (safeStateStem(id) + ".json");
+        std::filesystem::create_directories(stateDst.parent_path(), ec);
+        if (!ec) {
+            backupIfExists(stateDst);
+            std::filesystem::rename(stateSrc, stateDst, ec);
+        }
+    }
+    return true;
+}
+
+std::vector<SessionManager::SessionInfo> SessionManager::listArchived() const {
+    SessionManager archiveMgr(archiveSessionsDir(baseDir_));
+    return archiveMgr.list(false);
+}
+
 Session SessionManager::load(const std::string& id) const {
     std::lock_guard<std::recursive_mutex> lock(ioMutex());
     std::string path = sessionPath(id);
     Session s;
     s.id = id;
+    // Archived sessions remain loadable for export/inspection (restore puts
+    // the file back into the active store).
+    if (!std::filesystem::exists(path)) {
+        std::string archived = archiveSessionsDir(baseDir_) + "/" + safeSessionFileName(id);
+        if (std::filesystem::exists(archived)) path = archived;
+    }
     // Fallback: legacy CWD-local sessions from before the stable-root fix.
     if (!std::filesystem::exists(path)) {
         std::string legacy = cwdLegacySessionsDir();

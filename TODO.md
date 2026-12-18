@@ -119,9 +119,10 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       dynamic graph to the user (likely reuse the Workflows view/canvas if it
       becomes good enough; branches/commits/working tree/action activity).
 
-- [ ] **Sessions page yank session reference** (operator 2026-12-17 19:06):
-      yank current session ref/id directly from Sessions page (e.g. `y`) for
-      pasting into chat/commands; plus session refs usable in prompt/context.
+- [x] **Sessions page yank session reference** (operator 2026-12-17 19:06) —
+      `y` on Sessions copies selected session id to clipboard/fallback and sets
+      yankBuffer; session refs usable in prompt/context. TODO stale, verified in
+      `hub_keys.hpp` Sessions `y` branch.
 - [ ] **Agent loop audit remediation** — see docs/AGENT_RUNTIME_AUDIT.md:
       P0s: SIGPIPE ignore, streamed finalResponseSeen_, sandbox normalization/
       realpath/aliases/argv, workflow parallel_race detached UAF, server
@@ -180,12 +181,15 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       fits the sandbox config/manifest + dispatcher; implement only after
       operator alignment + tests.
 
-- [ ] **Sessions page archiving** (operator 2026-12-18 03:01): archive selected
-      session from the Sessions page/view instead of only delete/kill — move
-      session JSON (+ state checkpoint) into an archive store (`.trash`/archive
-      dir), hide archived from default list, provide an archived filter/view,
-      restore and export actions, confirmation safety, no hard delete by default.
-      Add help/keys + ui-model/session tests.
+- [x] **Sessions page archiving** (operator 2026-12-18 03:01) — shipped:
+      SessionManager::archive/restore/isArchived/listArchived; moves session JSON
+      + state checkpoint to `<data>/archive/{sessions,state}` (existing archive
+      backups `.bak-<epoch>`); archived hidden from active list; archived view
+      toggle `v`, two-step confirm archive `V,V`, restore `V` in archived view;
+      export works via load fallback; live running session refuses archive until
+      stopped; active idle archive clears live state; help + session test pass
+      (5/5). Original ask: archive instead of only delete/kill, archived filter/
+      view, restore/export, confirmation safety, no hard delete by default.
 
 - [ ] **ask_tool contract + tests remediation** (from session
       substrate-1797560849269-0001 critique, 2026-12-18): S0/S1/S2/S3 DONE

@@ -1239,3 +1239,15 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   autonomous no-stoppage runaway (EVAL-PROTO-004; budgets watchdog),
   post-exec final validation (EVAL-PROTO-005), no input_schema prevalidation
   (EVAL-PROTO-006), salvage heuristics (007), compaction policy (008).
+
+## 2026-12-18 07:00 UTC — sessions archiving shipped
+- SessionManager archive/restore/isArchived/listArchived: moves session JSON +
+  state checkpoint into `<data>/archive/{sessions,state}` with `.bak-<epoch>`
+  safety for pre-existing archive entries; restore refuses to overwrite an
+  active copy; archived sessions loadable for export.
+- Sessions page: `v` toggles active/archived view; `V` two-step confirms archive
+  of selected session (restorable, not deleted); `V` in archived view restores;
+  archived rows hidden from default active list; live running session refuses;
+  active idle archive clears live state; armed session discard; help registry
+  updated. test-session 5/5 (archive/restore roundtrip incl state).
+- TODO stale yank session ref marked done (already implemented `y`).

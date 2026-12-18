@@ -845,6 +845,42 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 if (dash.section == model::DashboardSection::Sessions) killLiveSession();
                 return true;
                 break;
+            case 'v':
+                if (dash.section == model::DashboardSection::Sessions) {
+                    dash.showArchivedSessions = !dash.showArchivedSessions;
+                    dash.pendingArchiveSessionId.clear();
+                    dash.pendingDeleteSessionId.clear();
+                    dash.pendingSessionCursorId.clear();
+                    dash.refreshSessions(session::SessionManager(), model_->globalSessions);
+                    dash.flashNotice(dash.showArchivedSessions
+                                         ? "archived sessions view · V restores · v toggles back"
+                                         : "active sessions view");
+                    bumpNotice();
+                    return true;
+                }
+                return false;
+            case 'V':
+                if (dash.section == model::DashboardSection::Sessions) {
+                    if (dash.showArchivedSessions) {
+                        restoreSelectedSession();
+                        return true;
+                    }
+                    if (const auto* sel = dash.selectedSession()) {
+                        const std::string id = sel->id;
+                        if (dash.pendingArchiveSessionId == id) {
+                            dash.pendingArchiveSessionId.clear();
+                            archiveSelectedSession();
+                        } else {
+                            dash.pendingArchiveSessionId = id;
+                            dash.flashNotice("press V again to archive " + id +
+                                             " (restorable · not deleted)", 1800);
+                        }
+                    } else {
+                        dash.flashNotice("no session selected");
+                    }
+                    return true;
+                }
+                return false;
             case 'z':
             case 'Z':
                 // Manifests + workflow selection: Z expands canvas (legacy).
