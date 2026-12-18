@@ -1544,6 +1544,36 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                  " · compaction=" + std::string(cs.get("compaction_enabled", false).asBool() ? "on" : "off") +
                  " profile=" + cs.get("compaction_profile", "").asString() +
                  " · compact_arm~" + jval(cs.get("compact_arm_tokens", 0)));
+            sec("RECENT EVENTS (protocol trace)");
+            {
+                auto evs = ag->protocolEvents();
+                const int total = static_cast<int>(evs.size());
+                const int from = std::max(0, total - 10);
+                for (int i = from; i < total; ++i) {
+                    const auto& ev = evs[static_cast<size_t>(i)];
+                    std::string row = "#" + std::to_string(i + 1) + " ";
+                    if (ev.kind == ProtocolEventKind::ACTION) {
+                        row += "action " + ev.action.type + ":" + ev.action.name;
+                        if (!ev.action.id.empty()) row += " #" + ev.action.id;
+                    } else if (ev.kind == ProtocolEventKind::RESULT) {
+                        row += std::string(ev.result.ok ? "result ok " : "result ERR ") +
+                               ev.result.toolName;
+                        if (!ev.result.id.empty()) row += " #" + ev.result.id;
+                    } else if (ev.kind == ProtocolEventKind::THOUGHT) {
+                        row += "thought";
+                    } else if (ev.kind == ProtocolEventKind::STATUS) {
+                        row += "status " + ev.text;
+                    } else if (ev.kind == ProtocolEventKind::RESPONSE) {
+                        row += "response";
+                    } else {
+                        row += "event";
+                    }
+                    if (row.size() > 110) row = row.substr(0, 108) + "…";
+                    line(row);
+                }
+                if (total == 0) line("(no protocol events yet)");
+                else if (total > 10) line("… " + std::to_string(total - 10) + " earlier omitted");
+            }
             sec("TOOLS / IMPORTS (active manifest)");
             auto tools = ag->toolNames();
             std::string toolList;

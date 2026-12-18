@@ -1603,3 +1603,9 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   hub Ctrl-G); added to slash command catalog/autocomplete/help; palette
   "Git Graph" action routes from chat to hub overlay. Build/install OK;
   chat-scene pass.
+
+## 2026-12-18 20:00 UTC — Agent debug page protocol trace
+- Ctrl-O agent debug page now includes RECENT EVENTS: last 10 protocol
+  events (action type/name/id, result ok/ERR/tool/id, thought/status/response)
+  with omitted count; exposes runtime execution/parsing trace live. Build/
+  install OK; chat-scene pass.
