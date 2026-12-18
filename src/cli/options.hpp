@@ -644,8 +644,10 @@ static CliConfig parseArgs(int argc, char* argv[]) {
             optind++;
         } else {
             // Unknown command — treat as prompt for backward compat
+            // cmd is argv[optind]; join only the args after it, or a quoted
+            // one-shot prompt is sent to the model twice.
             cli.prompt = cmd;
-            for (int i = optind; i < argc; i++) {
+            for (int i = optind + 1; i < argc; i++) {
                 if (!cli.prompt.empty())
                     cli.prompt += " ";
                 cli.prompt += argv[i];
