@@ -369,6 +369,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 else if (dash.section == model::DashboardSection::Manifests ||
                          dash.section == model::DashboardSection::Tools ||
                          dash.section == model::DashboardSection::Relics ||
+                         dash.section == model::DashboardSection::Feeds ||
                          dash.section == model::DashboardSection::Workflows)
                     dash.moveManifest(-1);
                 return true;
@@ -380,6 +381,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 else if (dash.section == model::DashboardSection::Manifests ||
                          dash.section == model::DashboardSection::Tools ||
                          dash.section == model::DashboardSection::Relics ||
+                         dash.section == model::DashboardSection::Feeds ||
                          dash.section == model::DashboardSection::Workflows)
                     dash.moveManifest(1);
                 return true;
@@ -433,7 +435,8 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         // Manifests / Tools / Relics: v toggles the structured ownership tree.
         if ((dash.section == model::DashboardSection::Manifests ||
              dash.section == model::DashboardSection::Tools ||
-             dash.section == model::DashboardSection::Relics) && event.ch == 'v' &&
+             dash.section == model::DashboardSection::Relics ||
+             dash.section == model::DashboardSection::Feeds) && event.ch == 'v' &&
             !event.ctrl()) {
             dash.manifestTree = !dash.manifestTree;
             dash.refreshManifests();
@@ -546,7 +549,8 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 const bool fromKinds =
                     dash.section == model::DashboardSection::Manifests ||
                     dash.section == model::DashboardSection::Tools ||
-                    dash.section == model::DashboardSection::Relics;
+                    dash.section == model::DashboardSection::Relics ||
+                    dash.section == model::DashboardSection::Feeds;
                 dash.select(model::DashboardSection::Manifests);
                 if (fromKinds) {
                     dash.manifestFilter.clear();
@@ -605,7 +609,13 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     }
                     dash.cycleManifestFilter();
                     bumpNotice();
+                    return true;
                 }
+                // Elsewhere: Feeds pill page (f for Feeds; context keys keep
+                // Sessions fork / Evals filter / Manifests facet semantics).
+                dash.select(model::DashboardSection::Feeds);
+                model_->launchError.clear();
+                bumpNotice();
                 return true;
             case 't':
                 // Sessions: retitle (legacy). Elsewhere: Tools pill page.
@@ -662,7 +672,8 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 }
                 if (dash.section == model::DashboardSection::Manifests ||
                     dash.section == model::DashboardSection::Tools ||
-                    dash.section == model::DashboardSection::Relics) {
+                    dash.section == model::DashboardSection::Relics ||
+                    dash.section == model::DashboardSection::Feeds) {
                     const auto* sel = dash.selectedManifest();
                     if (!sel) {
                         dash.flashNotice("no manifest selected");
@@ -711,7 +722,8 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     exportSelectedSession();
                 } else if (dash.section == model::DashboardSection::Manifests ||
                            dash.section == model::DashboardSection::Tools ||
-                           dash.section == model::DashboardSection::Relics) {
+                           dash.section == model::DashboardSection::Relics ||
+                           dash.section == model::DashboardSection::Feeds) {
                     exportSelectedManifest();
                 } else {
                     dash.select(model::DashboardSection::Evals);
@@ -811,7 +823,8 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 }
                 if (dash.section == model::DashboardSection::Manifests ||
                     dash.section == model::DashboardSection::Tools ||
-                    dash.section == model::DashboardSection::Relics) {
+                    dash.section == model::DashboardSection::Relics ||
+                    dash.section == model::DashboardSection::Feeds) {
                     dash.manifestImportMode = true;
                     dash.manifestImportBuffer.clear();
                     dash.flashNotice("import path: type a module dir/file, Enter to import, Esc cancel");

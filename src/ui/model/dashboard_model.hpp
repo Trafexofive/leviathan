@@ -25,7 +25,7 @@ namespace leviathan::ui::model {
 
 // Enum values are identity, not dock slots.
 // Visual pill (Home is the capsule center):
-//   Manifests · Tools · Relics · Home · Sessions · Workflows · Settings
+//   Manifests · Tools · Relics · Feeds · Home · Sessions · Workflows · Evals · Settings
 enum class DashboardSection {
     Home = 0,
     Sessions = 1,
@@ -34,22 +34,23 @@ enum class DashboardSection {
     Relics = 4,     // relic registry list → ↵ relic page
     Workflows = 5,  // canvas + run (not jammed into cards)
     Settings = 6,
-    Evals = 7       // eval artifacts / cases / results browser
+    Evals = 7,      // eval artifacts / cases / results browser
+    Feeds = 8       // feed registry list → ↵ feed page
 };
 
-inline constexpr DashboardSection kPillOrder[8] = {
+inline constexpr DashboardSection kPillOrder[9] = {
     DashboardSection::Manifests, DashboardSection::Tools, DashboardSection::Relics,
-    DashboardSection::Home,      DashboardSection::Sessions, DashboardSection::Workflows,
-    DashboardSection::Evals,     DashboardSection::Settings,
+    DashboardSection::Feeds,     DashboardSection::Home,  DashboardSection::Sessions,
+    DashboardSection::Workflows, DashboardSection::Evals, DashboardSection::Settings,
 };
 inline int pillSlotOf(DashboardSection s) {
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 9; ++i)
         if (kPillOrder[i] == s) return i;
-    return 3;
+    return 4;
 }
 inline DashboardSection sectionAtPill(int slot) {
-    if (slot < 0) slot = 7;
-    if (slot > 7) slot = 0;
+    if (slot < 0) slot = 8;
+    if (slot > 8) slot = 0;
     return kPillOrder[slot];
 }
 
@@ -105,7 +106,7 @@ enum class DashboardFocus { Dock, Content };
 struct DashboardState {
     DashboardSection section = DashboardSection::Home;
     DashboardFocus focus = DashboardFocus::Content;
-    int navigationIndex = 3;  // Home is pill center (kPillOrder[3])
+    int navigationIndex = 4;  // Home is pill center (kPillOrder[4])
     int sessionIndex = 0;
     int manifestIndex = 0;
     // Home launchpad: 0 OPEN · 1 NEW · 2 SESS · 3 REG, then 4+ = recent rows.
@@ -185,7 +186,7 @@ struct DashboardState {
     int navAnimDir = 1;
     int64_t navAnimStartMs = 0;
     static constexpr int navAnimDurationMs = 280;
-    static constexpr int sectionCount = 8;
+    static constexpr int sectionCount = 9;
 
     // Floating pill visibility (zen auto-hide + master enable live on ShellModel).
     // lastNavActivityMs bumped on section change / dock focus / nav binds.
@@ -354,6 +355,9 @@ struct DashboardState {
             case DashboardSection::Relics:
                 manifestFilter = "relic";
                 break;
+            case DashboardSection::Feeds:
+                manifestFilter = "feed";
+                break;
             case DashboardSection::Workflows:
                 manifestFilter = "workflow";
                 break;
@@ -364,7 +368,7 @@ struct DashboardState {
                 break;
         }
         if (section == DashboardSection::Tools || section == DashboardSection::Relics ||
-            section == DashboardSection::Workflows)
+            section == DashboardSection::Feeds || section == DashboardSection::Workflows)
             refreshManifests();
     }
 
@@ -1255,6 +1259,7 @@ inline const char* dashboardSectionName(DashboardSection section) {
         case DashboardSection::Manifests: return "Manifests";
         case DashboardSection::Tools: return "Tools";
         case DashboardSection::Relics: return "Relics";
+        case DashboardSection::Feeds: return "Feeds";
         case DashboardSection::Workflows: return "Workflows";
         case DashboardSection::Evals: return "Evals";
         case DashboardSection::Settings: return "Settings";

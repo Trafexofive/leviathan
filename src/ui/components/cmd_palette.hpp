@@ -366,6 +366,7 @@ inline std::vector<CmdItem> hubCommands() {
         {"nav.manifests", "Manifests", "registry · launch agents", "NAV", "a"},
         {"nav.tools", "Tools", "tool registry · open page", "NAV", "t"},
         {"nav.relics", "Relics", "relic registry · open page", "NAV", "l"},
+        {"nav.feeds", "Feeds", "feed registry · sample/inspect", "NAV", "f"},
         {"nav.workflows", "Workflows", "canvas · run · stop", "NAV", "w"},
         {"nav.settings", "Settings", "theme · shaders · keys", "NAV", "?"},
         {"act.shader", "Next shader", "cycle field background", "ACTION", "S"},

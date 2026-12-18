@@ -126,6 +126,7 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, inkcell::Rect page,
             break;
         case model::DashboardSection::Tools:
         case model::DashboardSection::Relics:
+        case model::DashboardSection::Feeds:
             right = std::to_string(dash.manifests.size()) + "  ·  " +
                     dash.manifestFilter + (dash.manifestTree ? "  ·  tree on" : "  ·  flat");
             break;
@@ -176,6 +177,7 @@ inline void MainScene::drawContent(inkcell::Surface& surface, inkcell::Rect fram
         case model::DashboardSection::Manifests: drawManifests(surface, frame); break;
         case model::DashboardSection::Tools: drawTools(surface, frame); break;
         case model::DashboardSection::Relics: drawRelics(surface, frame); break;
+        case model::DashboardSection::Feeds: drawFeeds(surface, frame); break;
         case model::DashboardSection::Workflows: drawWorkflows(surface, frame); break;
         case model::DashboardSection::Evals: drawEvals(surface, frame); break;
         case model::DashboardSection::Settings: drawSettings(surface, frame); break;
@@ -2243,6 +2245,9 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
         if (dash.section == model::DashboardSection::Tools) {
             hint = "j/k select · Enter tool page · v tree · e export · i import · "
                    "d,d archive → .trash · a all manifests · ? keys";
+        } else if (dash.section == model::DashboardSection::Feeds) {
+            hint = "j/k select · Enter feed page · v tree · e export · i import · "
+                   "d,d archive → .trash · a all manifests · ? keys";
         } else if (dash.section == model::DashboardSection::Relics) {
             int up = 0, down = 0;
             for (const auto& kv : dash.relicHealth) {
@@ -2313,6 +2318,17 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
                              theme::dim());
             if (y < frame.bottom())
                 surface.text({frame.x, y++}, "p probes the selected relic health  ·  v tree  ·  ? keys",
+                             theme::dim());
+        } else if (dash.section == model::DashboardSection::Feeds) {
+            surface.text({frame.x, y++}, "No feed manifests discovered.", theme::amber());
+            if (y < frame.bottom())
+                surface.text({frame.x, y++},
+                             "Add a module under manifests/feeds/<name>/feed.yml "
+                             "(or a lab overlay), then R reload.",
+                             theme::dim());
+            if (y < frame.bottom())
+                surface.text({frame.x, y++},
+                             "Enter opens feed page · v tree · a all manifests · ? keys",
                              theme::dim());
         } else if (dash.section == model::DashboardSection::Tools) {
             surface.text({frame.x, y++}, "No tool manifests discovered.", theme::amber());
@@ -2584,6 +2600,12 @@ inline void MainScene::drawRelics(inkcell::Surface& surface, inkcell::Rect frame
     detail::ScopedProbe probe("relics.page");
     drawManifests(surface, frame, "Relics", /*showKindChips=*/false,
                   "relic · j/k select · ↵ open relic page · p probe · v tree · a all manifests");
+}
+
+inline void MainScene::drawFeeds(inkcell::Surface& surface, inkcell::Rect frame) const {
+    detail::ScopedProbe probe("feeds.page");
+    drawManifests(surface, frame, "Feeds", /*showKindChips=*/false,
+                  "feed · j/k select · ↵ open feed page · v tree · a all manifests");
 }
 
 // Dedicated Workflows hub page — list + live canvas stage (not jammed into cards).

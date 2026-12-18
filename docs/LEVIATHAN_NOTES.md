@@ -1452,3 +1452,13 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
 - Verified local mock OpenAI streaming (120 chunks/12s) + WebSocket client:
   received token event, closed WS, GET session busy=false in 0.0s → PASS.
   Mock SSE real-time test also PASS; full `make all-tests` PASS. Installed.
+
+## 2026-12-18 16:00 UTC — dedicated Feeds hub page (overlooked manifest page)
+- Added DashboardSection::Feeds (9-slot pill: Manifests·Tools·Relics·Feeds·Home·
+  Sessions·Workflows·Evals·Settings; Home center slot 4). `f` jumps Feeds from
+  non-context pages (Sessions=fork, Evals=filter, Manifests=facet retained);
+  facet forces manifestFilter=feed; Enter opens FeedScene; export/import/archive/
+  tree/all keys wired; drawFeeds reuses manifest browser with Feeds action strip
+  + dedicated empty state; sectionName/help registry/palette nav entry/README
+  hub list; ui-model tests updated to 9-slot order. Feeds kind now has a real
+  dedicated hub page (was only kind facet + active-agent ring). Full all-tests PASS.

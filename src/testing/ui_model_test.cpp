@@ -545,13 +545,15 @@ void test_evals_model() {
 
 void test_dashboard_model() {
     model::DashboardState dashboard;
-    // Pill: Manifests · Tools · Relics · Home · Sessions · Workflows · Settings
-    check(model::pillSlotOf(model::DashboardSection::Home) == 3, "Home is visual center of pill");
+    // Pill: Manifests · Tools · Relics · Feeds · Home · Sessions · Workflows · Evals · Settings
+    check(model::pillSlotOf(model::DashboardSection::Home) == 4, "Home is visual center of pill");
+    check(model::pillSlotOf(model::DashboardSection::Feeds) == 3,
+          "Feeds sits left of Home in the pill");
     dashboard.select(model::DashboardSection::Home);
-    check(dashboard.navigationIndex == 3 && dashboard.section == model::DashboardSection::Home,
-          "select Home lands on pill slot 3");
+    check(dashboard.navigationIndex == 4 && dashboard.section == model::DashboardSection::Home,
+          "select Home lands on pill slot 4");
     dashboard.moveNavigation(1);
-    check(dashboard.section == model::DashboardSection::Sessions && dashboard.navigationIndex == 4,
+    check(dashboard.section == model::DashboardSection::Sessions && dashboard.navigationIndex == 5,
           "h/l from Home walks to Sessions");
     dashboard.select(model::DashboardSection::Settings);
     dashboard.moveNavigation(1);

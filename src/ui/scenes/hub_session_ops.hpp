@@ -172,6 +172,18 @@ inline void MainScene::activate() {
         dash.flashNotice("no relic selected");
         return;
     }
+    if (dash.section == model::DashboardSection::Feeds) {
+        const auto* m = dash.selectedManifest();
+        if (m && m->kind == "feed") {
+            model_->activeFeedManifestPath = m->path;
+            model_->pageKindList = false;
+            model_->requestRoute(PendingRoute::Feed);
+            dash.flashNotice("feed · " + m->name);
+            return;
+        }
+        dash.flashNotice("no feed selected");
+        return;
+    }
     if (dash.section == model::DashboardSection::Workflows) {
         // Enter opens the full workflow page (run stays inside the page via ↵/r).
         auto all = catalog::discoverManifests(dash.manifestDir);

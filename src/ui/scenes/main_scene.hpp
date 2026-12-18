@@ -190,6 +190,7 @@ class MainScene final : public BaseScene {
                 {"a", "Manifests"},
                 {"t", "Tools"},
                 {"l", "Relics"},
+                {"f", "Feeds"},
                 {"g", "Home"},
                 {"s", "Sessions"},
                 {"w", "Workflows"},
@@ -260,6 +261,7 @@ class MainScene final : public BaseScene {
                        const std::string& legendOverride = {}) const;
     void drawTools(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawRelics(inkcell::Surface& surface, inkcell::Rect frame) const;
+    void drawFeeds(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawWorkflows(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawEvals(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const;
@@ -381,6 +383,7 @@ class MainScene final : public BaseScene {
         const bool kindPage =
             dash.section == model::DashboardSection::Tools ||
             dash.section == model::DashboardSection::Relics ||
+            dash.section == model::DashboardSection::Feeds ||
             dash.section == model::DashboardSection::Workflows;
         if (dash.section == model::DashboardSection::Manifests || kindPage) {
             dash.notice = std::to_string(dash.manifests.size()) + " shown";
