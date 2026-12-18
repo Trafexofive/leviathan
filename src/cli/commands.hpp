@@ -266,6 +266,45 @@ static int cmdSessions(const CliConfig& cli) {
                   << "Fork:           leviathan --fork <id>\n";
     };
 
+    if (cli.sessionsSubcommand == "archived") {
+        auto archived = sm.listArchived();
+        printTable(archived);
+        return 0;
+    }
+    if (cli.sessionsSubcommand == "archive") {
+        if (cli.sessionsTarget.empty()) {
+            std::cerr << "Usage: leviathan sessions archive <id>\n";
+            return 1;
+        }
+        if (!sm.exists(cli.sessionsTarget)) {
+            std::cerr << "Session not found (or already archived): " << cli.sessionsTarget << "\n";
+            return 1;
+        }
+        if (!sm.archive(cli.sessionsTarget)) {
+            std::cerr << "Archive failed: " << cli.sessionsTarget << "\n";
+            return 1;
+        }
+        std::cout << "Archived session " << cli.sessionsTarget
+                  << " (restorable with: leviathan sessions restore " << cli.sessionsTarget << ")\n";
+        return 0;
+    }
+    if (cli.sessionsSubcommand == "restore") {
+        if (cli.sessionsTarget.empty()) {
+            std::cerr << "Usage: leviathan sessions restore <id>\n";
+            return 1;
+        }
+        if (!sm.isArchived(cli.sessionsTarget)) {
+            std::cerr << "Not in archive: " << cli.sessionsTarget << "\n";
+            return 1;
+        }
+        if (!sm.restore(cli.sessionsTarget)) {
+            std::cerr << "Restore failed (active copy may already exist): "
+                      << cli.sessionsTarget << "\n";
+            return 1;
+        }
+        std::cout << "Restored session " << cli.sessionsTarget << " to active store\n";
+        return 0;
+    }
     if (cli.sessionsSubcommand == "list" || cli.sessionsSubcommand.empty()) {
         printTable(sortedSessions());
         return 0;
@@ -379,15 +418,25 @@ static int cmdSessions(const CliConfig& cli) {
             retained.push_back(pfx + rec.content);
         }
         std::string addr;
-        if (auto ap = recordLines.back().find("\"address\":\"");
-            ap != std::string::npos) {
-            const size_t as = ap + 12;
-            const size_t ae = recordLines.back().find('"', as);
-            if (ae != std::string::npos) addr = recordLines.back().substr(as, ae - as);
+        if (auto ap = recordLines.back().find("\"address\""); ap != std::string::npos) {
+            size_t colon = recordLines.back().find(':', ap + 9);
+            if (colon != std::string::npos) {
+                size_t q = recordLines.back().find('"', colon + 1);
+                if (q != std::string::npos) {
+                    size_t ae = recordLines.back().find('"', q + 1);
+                    if (ae != std::string::npos)
+                        addr = recordLines.back().substr(q + 1, ae - q - 1);
+                }
+            }
         }
         std::optional<std::string> body;
-        if (!addr.empty())
+        if (!addr.empty()) {
             body = compaction::readCtxAddress(addr, ".leviathan/compact");
+            if (!body) {
+                const fs::path dataRoot = session::leviathanDataRoot() / "compact";
+                body = compaction::readCtxAddress(addr, dataRoot.string());
+            }
+        }
         if (body) {
             auto rebuilt = compaction::rebuildHistory(*body, retained);
             std::cout << "rebuild: " << rebuilt.size() << " lines (" << retained.size()
@@ -562,7 +611,7 @@ static int cmdSessions(const CliConfig& cli) {
     }
 
     std::cerr << "Unknown sessions subcommand: " << cli.sessionsSubcommand << "\n"
-              << "Try: leviathan sessions [list|show <id>|rename <id> <name>|describe <id> <text>|fork <id> [title]|tree|rm <id>|export <id> <file>]\n";
+              << "Try: leviathan sessions [list|archived|archive <id>|restore <id>|show <id>|rename <id> <name>|describe <id> <text>|fork <id> [title]|tree|rm <id>|export <id> <file>|compactions <id>]\n";
     return 1;
 }
 

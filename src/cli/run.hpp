@@ -143,6 +143,14 @@ static int cmdRun(CliConfig& cli) {
     std::string forkedFrom;  // set when --fork was used, shown in banner
     bool didResume = false;  // true when -c/-r/--session/--fork resolved an existing session
 
+    // Contradictory flags must be loud, not silently fresh.
+    if (cli.noSession &&
+        (cli.resumePicker || cli.continueSession || !cli.sessionId.empty() ||
+         !cli.forkFrom.empty())) {
+        std::cerr << "Error: --no-session cannot be combined with -c/-r/--session/--fork\n";
+        return 1;
+    }
+
     // --fork <id>: copy an existing session and continue under a fresh id.
     // Must run before the resume block so it sets cli.sessionId correctly.
     if (!cli.forkFrom.empty() && !cli.noSession) {
@@ -163,7 +171,12 @@ static int cmdRun(CliConfig& cli) {
     }
 
     if (!cli.noSession && (cli.resumePicker || cli.continueSession || !cli.sessionId.empty())) {
+        const bool explicitId = !cli.sessionId.empty() && !cli.continueSession && !cli.resumePicker;
         std::string resolved = resolveSessionId(cli, false);
+        if (explicitId && (resolved.empty() || !session::SessionManager().exists(resolved))) {
+            std::cerr << "Error: --session target not found: " << cli.sessionId << "\n";
+            return 1;
+        }
         // If the user cancelled -r, the picker returns "". Exit cleanly
         // instead of dropping them into a fresh session.
         if (cli.resumePicker && resolved.empty()) {

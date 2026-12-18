@@ -47,3 +47,50 @@ OPEN (backlog). Round 2 eval fleet launched after this triage.
 - `test-completion-policy` 97/97, `test-parser` 31/31, `test-ask-cards` 20/20,
   `test-chat-scene` all pass, `test-ui-model` all pass, `test-session` 5/5,
   context_discover unittest 17/17; build + install OK; tmux field capture 0 `▀`.
+
+---
+
+# Round 2 eval tickets (2026-12-18 later)
+
+Reports: `/tmp/eval2-{pages-debug,streaming-render,server-sandbox,sessions-cli}.md`.
+
+## Chat/streaming/pages
+| ID | Sev | Status | Finding / resolution |
+|---|---|---|---|
+| EVAL2-STREAM-001 | P1 | FIXED | Classic mode only changed formatting; now classic truly suppresses partial ACTION/RESULT updates (TurnState.classicStream from ShellModel.streamingMode); progressive keeps live partials. ui-model tests. |
+| EVAL2-STREAM-003 | P2 | FIXED | sameProtocolEvent assumed >96B same-size payloads equal; now full compares same-size thought/response/action/result rewrites. |
+| EVAL2-STREAM-002/004 | P1/P2 | PARTIAL/ACCEPTED | `· streaming`/`· live` badges already exist in projection; footer stall unit-covered; explicit retry countdown/frozen tool variant backlog. |
+| EVAL2-STREAM-005/006/007 | — | VERIFIED | Status doesn't demote running (positive); V/V-line, z/Z, delete X/nearest-down present in timeline; field capture 0 `▀`. |
+| EVAL2-PAGES-001 | P0 | FIXED | chat_view.hpp includes markdown_spans.hpp; test-ui-view compiles and passes. |
+| EVAL2-PAGES-002 | P1 | FIXED | Agent debug scalar formatting (no toStyledString newlines). |
+| EVAL2-PAGES-003 | P1 | FIXED | Agent debug scroll state + j/k/PgUp/PgDn/g/G + position header + writeback; ui-view test. |
+| EVAL2-PAGES-004/005 | P2 | FIXED | Duplicate Ctrl-O help removed; stale comment fixed; self-hint removed. |
+| EVAL2-PAGES-011/012 | P2 | FIXED | Ledger case in chat_body_views; block_reader line buffer 8→16 (warning). |
+| EVAL2-PAGES-006/009/010 | P1/P2 | PARTIAL | sectionHead intentionally hides static legends (`? keys`); accurate keys in sectionHelp; Sessions header now has dim key-hint row + ARCHIVED VIEW status; Workflows/Sessions deeper chrome remain in overhaul plan. |
+| EVAL2-PAGES-007 | P1 | OPEN | Dedicated Feeds hub page missing (kind facet + active FeedScene only); F1 slice in MANIFEST_VIEWS_OVERHAUL.md. |
+| EVAL2-PAGES-008 | P2 | ACCEPTED | `a` leaves Tools/Relics to Manifests all; documented in help/overhaul. |
+
+## Server / sandbox
+| ID | Sev | Status | Finding / resolution |
+|---|---|---|---|
+| EVAL2-SERVER-001 | P2 | FIXED | Wildcard CORS `*` ignored unless `LEVIATHAN_CORS_ALLOW_WILDCARD=1`; warning logged; smoke env includes `*` and evil origin still 403. |
+| EVAL2-SERVER-002 | P2 | VERIFIED | serve precheck already returns 1 before banner on non-loopback without token. |
+| EVAL2-SERVER-003/004/007 | P1/P2 | VERIFIED/FIXED | Constant-time auth, busy claim atomic, body/frame caps smoke PASS. |
+| EVAL2-SERVER-005 | P1 | OPEN | SSE/OpenAI responses buffered in-memory (not chunked); memory cap/replace with provider. |
+| EVAL2-SERVER-006 | P1 | OPEN | WS disconnect doesn't cancel running prompt workers; add cancel token on disconnect. |
+| EVAL2-SERVER-008/009 | P2 | ACCEPTED/DOC | constant chatcmpl id + no TLS/rate-limit; local-first docs/reverse-proxy note; unique id fix backlog. |
+| EVAL2-SANDBOX-001/002/006/007/008 | P1/P0 | OPEN/DOC | Policy parsing still manual JSON scan; process mode guardrails only; unknown/script tools bypass path policy (TOCTOU); readonly only fs_write; network split/net_policy gaps; VM pending operator; docs refreshed. |
+| EVAL2-SANDBOX-003/004/005 | P1/P2 | PARTIAL/FIXED | Docker hardened flags + temp cleanup (audit S11/S19 refreshed); chroot warnings present; yank/patch path checks fixed for reported cases but manual parse/TOCTOU residual. |
+
+## Sessions / CLI
+| ID | Sev | Status | Finding / resolution |
+|---|---|---|---|
+| EVAL2-SESSION-001 | P1 | FIXED | `-c`/`-r` scoped lookup now falls back to all stored sessions if project scope empty, with notice; `-r` picker too. |
+| EVAL2-SESSION-002 | P1 | FIXED | `--no-session` combined with `-c/-r/--session/--fork` now errors clearly (exit 1). |
+| EVAL2-SESSION-004 | P1 | FIXED | explicit `--session <missing>` now errors (`--session target not found`) instead of silently fresh. |
+| EVAL2-SESSION-003 | P1 | FIXED | SessionManager mutating ops (save/remove/rename/archive/restore) take cross-process flock on `<baseDir>/.lock` in addition to process mutex. |
+| EVAL2-SESSION-005 | P2 | PARTIAL | stale manifest_path banner vs runtime resolution; applySessionMetadata resolves runtime but banner still shows stale; backlog. |
+| EVAL2-SESSION-006 | P2 | FIXED | exportToFile/importFromFile now faithful: metadata, records (metadata), context_feeds, rendered_history, ui_timeline; portable messages retained. |
+| EVAL2-SESSION-007 | P2 | FIXED | compactions address parse handles whitespace after colon and falls back to data-root compact dir; archive body read works. |
+| EVAL2-SESSION-008 | P2 | FIXED | CLI `sessions archive <id>`, `sessions restore <id>`, `sessions archived` added + usage updated. |
+| EVAL2-SESSION-009 | P3 | PARTIAL | list project scope vs tree/show; fallback for resume fixed; list inconsistent by design/document; backlog. |

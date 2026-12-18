@@ -21,7 +21,8 @@ namespace fs = std::filesystem;
 
 namespace leviathan::cli {
 
-static std::vector<session::SessionManager::SessionInfo> sortedSessions() {
+static std::vector<session::SessionManager::SessionInfo>
+sortedSessions(bool fallbackAll = false, bool* usedFallback = nullptr) {
     ui::loadUiPrefs();
     bool global = ui::uiPrefShadow().globalSessions;
     // Global view is store-only (no CWD-legacy) so the list is identical
@@ -29,12 +30,18 @@ static std::vector<session::SessionManager::SessionInfo> sortedSessions() {
     session::SessionManager sm;
     auto sessions = sm.list(!global);
     if (!global) {
+        std::vector<session::SessionManager::SessionInfo> all = sessions;
         std::vector<session::SessionManager::SessionInfo> scoped;
         scoped.reserve(sessions.size());
         for (auto& s : sessions)
             if (session::sessionInCurrentProject(s.id))
                 scoped.push_back(std::move(s));
-        sessions = std::move(scoped);
+        if (scoped.empty() && fallbackAll && !all.empty()) {
+            sessions = std::move(all);
+            if (usedFallback) *usedFallback = true;
+        } else {
+            sessions = std::move(scoped);
+        }
     }
     std::sort(sessions.begin(), sessions.end(),
               [](const auto& a, const auto& b) { return a.updated > b.updated; });
@@ -50,7 +57,10 @@ static std::string newSessionId() {
 static std::string humanTime(const std::string& iso);
 static std::string humanAge(const std::string& iso);
 static std::string pickSessionInteractive(bool defaultIfEmpty) {
-    auto sessions = sortedSessions();
+    bool fallbackUsed = false;
+    auto sessions = sortedSessions(true, &fallbackUsed);
+    if (fallbackUsed)
+        std::cerr << "[session] no sessions for this project — resuming from all stored sessions\n";
     if (sessions.empty())
         return defaultIfEmpty ? newSessionId() : "";
     if (!isatty(STDIN_FILENO))
@@ -139,7 +149,10 @@ static std::string resolveSessionId(const CliConfig& cli, bool defaultIfEmpty) {
         return picked;
     }
     if (cli.continueSession) {
-        auto sessions = sortedSessions();
+        bool fallbackUsed = false;
+        auto sessions = sortedSessions(true, &fallbackUsed);
+        if (fallbackUsed)
+            std::cerr << "[session] no sessions for this project — resuming latest from all stored sessions\n";
         if (sessions.empty())
             return defaultIfEmpty ? newSessionId() : "";
         // Prefer the most recent session that actually has an agent reply

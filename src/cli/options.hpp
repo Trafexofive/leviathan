@@ -732,6 +732,16 @@ static CliConfig parseArgs(int argc, char* argv[]) {
                     cli.sessionsTarget = argv[optind++];
                 if (optind < argc && std::string(argv[optind]) == "--full")
                     cli.sessionsTargetArg = argv[optind++];
+            } else if (sub == "archive") {
+                cli.sessionsSubcommand = "archive";
+                if (optind < argc)
+                    cli.sessionsTarget = argv[optind++];
+            } else if (sub == "restore" || sub == "unarchive") {
+                cli.sessionsSubcommand = "restore";
+                if (optind < argc)
+                    cli.sessionsTarget = argv[optind++];
+            } else if (sub == "archived" || sub == "archive-list" || sub == "list-archived") {
+                cli.sessionsSubcommand = "archived";
             } else if (sub == "rm" || sub == "remove" || sub == "delete") {
                 cli.sessionsSubcommand = "rm";
                 if (optind < argc)

@@ -11,6 +11,9 @@
 #include <iostream>
 #include <set>
 #include <sstream>
+#include <sys/file.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include "../utils/json_io.hpp"
 
@@ -27,6 +30,32 @@ static std::string nowISO() {
 std::string SessionManager::iso8601() {
     return nowISO();
 }
+
+// Cross-process advisory lock (flock on <baseDir>/.lock): process-local mutex
+// only protected same-process agents; CLI + TUI or parallel CLIs raced atomic
+// temp-renames and lost updates (EVAL2-SESSION-003).
+namespace {
+class CrossProcessLock {
+   public:
+    explicit CrossProcessLock(const std::string& baseDir) {
+        std::error_code ec;
+        std::filesystem::create_directories(baseDir, ec);
+        const std::string lockPath = baseDir + "/.lock";
+        fd_ = ::open(lockPath.c_str(), O_CREAT | O_RDWR, 0666);
+        if (fd_ >= 0) ::flock(fd_, LOCK_EX);
+    }
+    ~CrossProcessLock() {
+        if (fd_ >= 0) {
+            ::flock(fd_, LOCK_UN);
+            ::close(fd_);
+        }
+    }
+    CrossProcessLock(const CrossProcessLock&) = delete;
+    CrossProcessLock& operator=(const CrossProcessLock&) = delete;
+   private:
+    int fd_ = -1;
+};
+}  // namespace
 
 static const char* roleStr(SessionRecord::Role r) {
     switch (r) {
@@ -122,6 +151,7 @@ bool SessionManager::isArchived(const std::string& id) const {
 }
 
 bool SessionManager::archive(const std::string& id) const {
+    CrossProcessLock xlock(baseDir_);
     std::lock_guard<std::recursive_mutex> lock(ioMutex());
     std::error_code ec;
     const std::filesystem::path src = sessionPath(id);
@@ -150,6 +180,7 @@ bool SessionManager::archive(const std::string& id) const {
 }
 
 bool SessionManager::restore(const std::string& id) const {
+    CrossProcessLock xlock(baseDir_);
     std::lock_guard<std::recursive_mutex> lock(ioMutex());
     std::error_code ec;
     const std::filesystem::path src =
@@ -250,6 +281,7 @@ Session SessionManager::load(const std::string& id) const {
 }
 
 void SessionManager::save(const Session& s, bool pretty) const {
+    CrossProcessLock xlock(baseDir_);
     std::lock_guard<std::recursive_mutex> lock(ioMutex());
     std::filesystem::create_directories(baseDir_);
     Json::Value root;
@@ -300,11 +332,13 @@ void SessionManager::save(const Session& s, bool pretty) const {
 }
 
 void SessionManager::remove(const std::string& id) const {
+    CrossProcessLock xlock(baseDir_);
     std::lock_guard<std::recursive_mutex> lock(ioMutex());
     std::filesystem::remove(sessionPath(id));
 }
 
 bool SessionManager::rename(const std::string& id, const std::string& name) const {
+    CrossProcessLock xlock(baseDir_);
     std::lock_guard<std::recursive_mutex> lock(ioMutex());
     std::string path = sessionPath(id);
     std::ifstream in(path);
@@ -493,6 +527,36 @@ bool SessionManager::exportToFile(const std::string& id, const std::string& path
         msgs.append(m);
     }
     root["messages"] = msgs;
+    // Faithful backup fields (portable import ignores unknown legacy readers).
+    {
+        Json::Value meta(Json::objectValue);
+        for (auto& [k, v] : s.metadata) meta[k] = v;
+        root["metadata"] = meta;
+        Json::Value recs(Json::arrayValue);
+        for (auto& r : s.records) {
+            Json::Value rv;
+            rv["role"] = roleStr(r.role);
+            rv["content"] = r.content;
+            rv["timestamp"] = r.timestamp;
+            if (!r.metadata.empty()) rv["metadata"] = r.metadata;
+            recs.append(rv);
+        }
+        root["records"] = recs;
+        Json::Value feeds(Json::arrayValue);
+        for (auto& f : s.contextFeeds) feeds.append(f);
+        root["context_feeds"] = feeds;
+        Json::Value rh(Json::arrayValue);
+        for (auto& l : s.renderedHistory) rh.append(l);
+        root["rendered_history"] = rh;
+        if (!s.uiTimelineJson.empty()) {
+            Json::Value tl;
+            Json::CharReaderBuilder rb;
+            std::string errs;
+            std::istringstream iss(s.uiTimelineJson);
+            if (Json::parseFromStream(rb, iss, &tl, &errs))
+                root["ui_timeline"] = tl;
+        }
+    }
     std::filesystem::create_directories(std::filesystem::path(path).parent_path());
     std::ofstream f(path);
     f << leviathan::json::stringify(root, /*pretty=*/true);
@@ -518,7 +582,26 @@ Session SessionManager::importFromFile(const std::string& path) const {
         r.role = parseRole(mv.get("role", "system").asString());
         r.content = mv.get("content", "").asString();
         r.timestamp = mv.get("timestamp", "").asString();
+        r.metadata = mv.get("metadata", "").asString();
         s.records.push_back(r);
+    }
+    if (root.isObject() && root.isMember("metadata") && root["metadata"].isObject()) {
+        for (auto& k : root["metadata"].getMemberNames())
+            if (root["metadata"][k].isString())
+                s.metadata[k] = root["metadata"][k].asString();
+    }
+    if (root.isObject() && root.isMember("context_feeds") && root["context_feeds"].isArray())
+        for (auto& v : root["context_feeds"]) s.contextFeeds.push_back(v.asString());
+    if (root.isObject() && root.isMember("rendered_history") && root["rendered_history"].isArray())
+        for (auto& v : root["rendered_history"]) s.renderedHistory.push_back(v.asString());
+    if (root.isObject() && root.isMember("ui_timeline") && !root["ui_timeline"].isNull()) {
+        if (root["ui_timeline"].isString())
+            s.uiTimelineJson = root["ui_timeline"].asString();
+        else {
+            Json::StreamWriterBuilder w;
+            w["indentation"] = "";
+            s.uiTimelineJson = Json::writeString(w, root["ui_timeline"]);
+        }
     }
     save(s);
     return s;

@@ -1313,3 +1313,20 @@ Resumed autonomous mission (wall 1d8h left). Launched 4 eval agents; 3 returned:
   hardened flags + temp cleanup + residuals; added post-round2 status refresh
   block listing open policy-jsoncpp/process-confinement/script-tools/TOCTOU/
   readonly/network/server streaming/WS cancel/OpenAI id/TLS items.
+
+## 2026-12-18 09:30 UTC — round-2 sessions/CLI eval fixes
+- EVAL2-SESSION-001 fixed: sortedSessions(fallbackAll) for -c/-r/picker uses all
+  stored sessions (with notice) when project-scoped list empty.
+- EVAL2-SESSION-002 fixed: --no-session + -c/-r/--session/--fork errors clearly.
+- EVAL2-SESSION-004 fixed: explicit --session missing id errors instead of fresh.
+- EVAL2-SESSION-003 fixed: SessionManager save/remove/rename/archive/restore take
+  cross-process flock `<baseDir>/.lock` alongside recursive mutex.
+- EVAL2-SESSION-006 fixed: export/import faithful metadata+records+feeds+
+  rendered_history+ui_timeline (messages retained).
+- EVAL2-SESSION-007 fixed: compactions `"address"` parser tolerates whitespace;
+  fallback base `<dataRoot>/compact`.
+- EVAL2-SESSION-008 fixed: CLI `sessions archive|restore|archived` subcommands.
+- Verified isolated: -c from /tmp fallback notice+resume banner; missing session
+  error; no-session conflict error; archive/list archived/restore roundtrip; export
+  JSON includes metadata/ui_timeline/records/feeds. Installed.
+- EVAL_TICKETS_20261218.md appended full round-2 ticket ledger.
