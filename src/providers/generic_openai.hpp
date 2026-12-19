@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../core/provider.hpp"
+#include "sse_parser.hpp"
 
 namespace leviathan::providers {
 
@@ -290,6 +291,11 @@ struct OpenAIProviderConfig {
 // static catalog tables only — safe to call from a draw path.
 int providerKnownContextWindow(const std::string& provider, const std::string& modelId);
 
+// Raw Anthropic usage parts (input excludes cache), see applyAnthropicUsage.
+struct AnthropicUsage {
+    long long input = 0, cacheRead = 0, cacheCreate = 0;
+};
+
 class GenericOpenAIClient : public ILlmProvider {
    public:
     explicit GenericOpenAIClient(const OpenAIProviderConfig& cfg);
@@ -336,6 +342,8 @@ class GenericOpenAIClient : public ILlmProvider {
         if (maxBackoffMs > 0) retryMaxDelayMs_ = maxBackoffMs;
         if (multiplier > 0.0) retryMultiplier_ = multiplier;
     }
+    // Upper bound on total time spent sleeping between retries of one request.
+    void setRetryBudgetMs(int ms) { retryBudgetMs_ = std::max(0, ms); }
     void setPromptCacheKey(const std::string& key) override { promptCacheKey_ = key; }
     // Manifest-configurable stream stall cutoff (runtime.throttling). 0 = off.
     void setStreamStallTimeoutSec(int sec) override {
@@ -396,14 +404,15 @@ class GenericOpenAIClient : public ILlmProvider {
 
     // SSE parsing
     static size_t writeCb(void* ptr, size_t sz, size_t nmemb, void* userdata);
+    static size_t headerCb(char* buf, size_t sz, size_t nmemb, void* userdata);
     static size_t streamCb(void* ptr, size_t sz, size_t nmemb, void* userdata);
     static int abortCheckCb(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal,
                             curl_off_t ulnow);
 
     struct StreamCtx {
         StreamCallback cb;
-        std::string buffer;
-        std::string lastErrorBody;  // preserved for HTTP error responses
+        SseParser sse;
+        std::string lastErrorBody;  // non-SSE body / provider error event payloads
         bool codexResponses = false;
         bool anthropicMessages = false;
         bool codexSawTextDelta = false;
@@ -424,9 +433,14 @@ class GenericOpenAIClient : public ILlmProvider {
         long long completionTokens = 0;
         long long cachedTokens = 0;
         long long totalTokens = 0;
+        AnthropicUsage anthUsage;
+        long retryAfterMs = 0;  // from the Retry-After response header
+        int bodyMode = 0;  // 0 undecided, 1 SSE, 2 JSON body
     };
+    static void processSseData(StreamCtx* ctx, const std::string& data);
 
     mutable StreamStats lastStats_;
+    bool finalDelivered_ = false;  // isFinal already sent for the current call
 
     // Model cache
     mutable std::vector<ModelInfo> cachedModels_;
@@ -436,6 +450,7 @@ class GenericOpenAIClient : public ILlmProvider {
     int maxRetries_ = 6;
     int retryBaseDelayMs_ = 10000;
     int retryMaxDelayMs_ = 120000;
+    int retryBudgetMs_ = 45000;  // total provider-level waiting per request
     double retryMultiplier_ = 2.0;
     bool quietLogs_ = false;
     RetryCallback retryCb_;

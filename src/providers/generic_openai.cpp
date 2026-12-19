@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <atomic>
 
+#include "error_text.hpp"
 #include "../core/run_control.hpp"  // runIsActive / g_running
 
 namespace leviathan::providers {
@@ -49,18 +50,33 @@ static bool parseUsageJson(const Json::Value& u, long long& prompt, long long& c
             any = true;
         }
     }
-    // Anthropic usage fields (messages API): cache read/write are reported
-    // separately from input_tokens; count them toward prompt/cached totals.
-    if (u.isMember("cache_read_input_tokens") && u["cache_read_input_tokens"].isNumeric()) {
-        cached = u["cache_read_input_tokens"].asInt64();
-        any = true;
-    }
-    if (u.isMember("cache_creation_input_tokens") && u["cache_creation_input_tokens"].isNumeric()) {
-        prompt += u["cache_creation_input_tokens"].asInt64();
+    // DeepSeek reports cache hits at the top level; prompt_tokens already
+    // includes them (cached is a subset of prompt, same as OpenAI).
+    if (u.isMember("prompt_cache_hit_tokens") && u["prompt_cache_hit_tokens"].isNumeric()) {
+        cached = u["prompt_cache_hit_tokens"].asInt64();
         any = true;
     }
     if (total == 0) total = prompt + completion;
     return any;
+}
+
+// Anthropic reports input_tokens EXCLUDING cache reads/creation, and repeats
+// cumulative fields across message_start / message_delta. Track each part by
+// assignment (never +=) and derive the normalized numbers: prompt = all input
+// incl. cache, cached = the cache-read subset, so cost math clamps correctly.
+static void applyAnthropicUsage(const Json::Value& u, AnthropicUsage& a, long long& prompt,
+                                long long& completion, long long& cached, long long& total) {
+    if (!u.isObject()) return;
+    auto num = [&](const char* k, long long& out) {
+        if (u.isMember(k) && u[k].isNumeric()) out = u[k].asInt64();
+    };
+    num("input_tokens", a.input);
+    num("cache_read_input_tokens", a.cacheRead);
+    num("cache_creation_input_tokens", a.cacheCreate);
+    num("output_tokens", completion);
+    prompt = a.input + a.cacheRead + a.cacheCreate;
+    cached = a.cacheRead;
+    total = prompt + completion;
 }
 
 static std::string generateOpenCodeSessionId() {
@@ -392,10 +408,18 @@ std::string GenericOpenAIClient::generate(const ChatMessages& msgs) {
         throw std::runtime_error("API error: " + errMsg);
     }
 
-    if (root.isMember("usage"))
-        parseUsageJson(root["usage"], lastStats_.promptTokens,
-                       lastStats_.completionTokens, lastStats_.cachedTokens,
-                       lastStats_.totalTokens);
+    if (root.isMember("usage")) {
+        if (config_.apiMode == "anthropic-messages") {
+            AnthropicUsage au;
+            applyAnthropicUsage(root["usage"], au, lastStats_.promptTokens,
+                                lastStats_.completionTokens, lastStats_.cachedTokens,
+                                lastStats_.totalTokens);
+        } else {
+            parseUsageJson(root["usage"], lastStats_.promptTokens,
+                           lastStats_.completionTokens, lastStats_.cachedTokens,
+                           lastStats_.totalTokens);
+        }
+    }
     if (config_.apiMode == "anthropic-messages") {
         std::string content;
         if (root.isMember("content") && root["content"].isArray()) {
@@ -441,15 +465,18 @@ void GenericOpenAIClient::generateStream(const ChatMessages& msgs, StreamCallbac
     Json::Value body = buildRequestBody(msgs, true);
     // Ask OpenAI-compatible gateways that support it to include the usage
     // object in the final streamed chunk (cost/token accounting).
-    if (config_.apiMode != "anthropic-messages" && config_.name != "gemini" &&
+    // gemini: Google's OpenAI-compat docs (aistudio.google.com/docs/openai)
+    // show stream_options={'include_usage': True} and read chunk.usage.
+    if (config_.apiMode != "anthropic-messages" &&
         (config_.name == "deepseek" || config_.name == "openrouter" ||
-         config_.name == "subq" || config_.name == "opencode-go")) {
+         config_.name == "subq" || config_.name == "opencode-go" ||
+         config_.name == "gemini")) {
         body["stream_options"] = Json::Value(Json::objectValue);
         body["stream_options"]["include_usage"] = true;
     }
     applyPromptCacheKey(body);
     httpPost(config_.baseUrl + config_.chatEndpoint, body, cb, true);
-    if (cb && !lastStats_.anyContent) {
+    if (cb && !lastStats_.anyContent && !finalDelivered_) {
         // Ensure the consumer's parser/loop sees a final flush even when the
         // upstream never emitted any content. Without this, an empty response
         // (refusal, content_filter, dead model) leaves the agent loop with no
@@ -468,13 +495,61 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
     writer["indentation"] = "";
     std::string bodyStr = Json::writeString(writer, body);
 
+    // One retry policy for both failure classes: at most maxRetries_ retries
+    // AND at most retryBudgetMs_ of total waiting. Running out of either means
+    // "retries exhausted": the error is typed so the harness fails over
+    // instead of multiplying the wait with its own retries.
+    int waitedMs = 0;
+    auto nextWaitMs = [&](int retry, long retryAfterMs) {
+        int w = static_cast<int>(std::min<double>(
+            static_cast<double>(retryBaseDelayMs_) * std::pow(retryMultiplier_, retry),
+            static_cast<double>(retryMaxDelayMs_)));
+        if (retryAfterMs > 0) w = static_cast<int>(std::min<long>(retryAfterMs, 1L << 30));
+        return std::max(w, 100);
+    };
+    auto announceRetry = [&](RetrySignal::Kind kind, long status, int attempt, int waitMs,
+                             const std::string& reason) {
+        if (retryCb_) {
+            RetrySignal rs;
+            rs.kind = kind;
+            rs.attempt = attempt;
+            rs.maxAttempts = maxRetries_;
+            rs.httpStatus = status;
+            rs.curlError = kind == RetrySignal::Kind::Network ? reason : std::string();
+            rs.backoffMs = waitMs;
+            rs.reason = reason;
+            retryCb_(rs);
+        } else if (!quietLogs_) {
+            // Headless: nobody installed a callback, so say it on stderr.
+            std::cerr << "[LEVIATHAN:RETRY] "
+                      << (kind == RetrySignal::Kind::Http ? "http=" + std::to_string(status)
+                                                          : std::string("net"))
+                      << " attempt=" << attempt << "/" << maxRetries_ << " wait=" << waitMs
+                      << "ms reason=" << reason << "\n";
+        }
+    };
+
     for (int retry = 0; retry <= maxRetries_; retry++) {
         CURL* curl = curl_easy_init();
         if (!curl)
             throw std::runtime_error("Failed to initialize CURL");
 
         std::string responseBuffer;
-        StreamCtx ctx{cb,
+        // Track whether any real payload reached the consumer. A retry after
+        // that point would re-stream into a live parser (duplicate text and
+        // duplicate executed actions), so it is only safe while this is false.
+        // Empty heartbeat calls (cb("", false)) do not count.
+        bool delivered = false;
+        finalDelivered_ = false;
+        StreamCallback guardedCb = cb;
+        if (cb) {
+            guardedCb = [this, &delivered, cb](const std::string& tok, bool isFinal) {
+                if (!tok.empty() || isFinal) delivered = true;
+                if (isFinal) finalDelivered_ = true;
+                cb(tok, isFinal);
+            };
+        }
+        StreamCtx ctx{guardedCb,
                       {},
                       {},
                       config_.apiMode == "openai-codex-responses",
@@ -533,6 +608,8 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             headers = curl_slist_append(headers, sess.c_str());
         }
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, headerCb);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &ctx);
 
         if (stream) {
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, streamCb);
@@ -561,6 +638,13 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
         }
 
         CURLcode res = curl_easy_perform(curl);
+        if (stream && res == CURLE_OK) {
+            // Peer closed without the trailing blank line: flush the last event
+            // (usage / finish_reason often live there).
+            std::vector<SseEvent> tail;
+            ctx.sse.finish(tail);
+            for (const auto& ev : tail) processSseData(&ctx, ev.data);
+        }
         long httpCode = 0;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
         ctx.httpStatus = httpCode;
@@ -571,28 +655,21 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             bool isRetryable =
                 (res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR || res == CURLE_PARTIAL_FILE ||
                  res == CURLE_GOT_NOTHING || res == CURLE_OPERATION_TIMEDOUT);
-            if (isRetryable && retry < maxRetries_) {
-                int waitMs = static_cast<int>(std::min<double>(
-                    static_cast<double>(retryBaseDelayMs_) *
-                        std::pow(retryMultiplier_, retry),
-                    static_cast<double>(retryMaxDelayMs_)));
-                if (waitMs < 100) waitMs = 100;
-                // Vet-fix: never print retry info to stderr in interactive sessions.
-                // Surfaces structured retry through the bridge instead; quietly
-                // tolerate it when a non-interactive consumer never installed a
-                // callback (tests, snapshot/CI runs).
-                if (retryCb_) {
-                    RetrySignal rs;
-                    rs.kind = RetrySignal::Kind::Network;
-                    rs.attempt = retry + 1;
-                    rs.maxAttempts = maxRetries_;
-                    rs.curlError = curl_easy_strerror(res);
-                    rs.backoffMs = waitMs;
-                    retryCb_(rs);
+            // Mid-stream failure after bytes reached the consumer: surface it
+            // ("CURL error: ..." is classified transient by the harness, which
+            // knows whether an action already ran) instead of replaying.
+            bool netExhausted = false;
+            if (isRetryable && !delivered) {
+                int waitMs = nextWaitMs(retry, 0);
+                if (retry < maxRetries_ && waitedMs + waitMs <= retryBudgetMs_) {
+                    announceRetry(RetrySignal::Kind::Network, 0, retry + 1, waitMs,
+                                  curl_easy_strerror(res));
+                    if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
+                        throw std::runtime_error("cancelled during retry backoff");
+                    waitedMs += waitMs;
+                    continue;
                 }
-                if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
-                    throw std::runtime_error("cancelled during retry backoff");
-                continue;
+                netExhausted = true;
             }
             lastStats_.anyContent = false;
             lastStats_.finishReason = "curl_error";
@@ -623,46 +700,54 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             if (res == CURLE_ABORTED_BY_CALLBACK || !g_running) {
                 throw std::runtime_error("cancelled");
             }
-            throw std::runtime_error(std::string("CURL error: ") + curl_easy_strerror(res));
+            throw ProviderError(std::string("CURL error: ") + curl_easy_strerror(res), 0,
+                                netExhausted);
         }
 
         if (httpCode >= 400) {
             std::string errorBody =
-                stream ? (ctx.lastErrorBody.empty() ? ctx.buffer : ctx.lastErrorBody)
+                stream ? (ctx.lastErrorBody.empty() ? ctx.sse.pending() : ctx.lastErrorBody)
                        : responseBuffer;
             bool isRetryable =
                 (httpCode == 429) || httpCode == 502 || httpCode == 503 || httpCode == 504 ||
                 (httpCode == 413 && errorBody.find("rate_limit_exceeded") != std::string::npos);
 
-            if (isRetryable && retry < maxRetries_) {
-                int waitMs = static_cast<int>(std::min<double>(
-                    static_cast<double>(retryBaseDelayMs_) *
-                        std::pow(retryMultiplier_, retry),
-                    static_cast<double>(retryMaxDelayMs_)));
-                if (waitMs < 100) waitMs = 100;
-                if (retryCb_) {
-                    RetrySignal rs;
-                    rs.kind = RetrySignal::Kind::Http;
-                    rs.attempt = retry + 1;
-                    rs.maxAttempts = maxRetries_;
-                    rs.httpStatus = httpCode;
-                    rs.backoffMs = waitMs;
-                    retryCb_(rs);
+            const std::string errMsg = extractProviderError(errorBody);
+            bool httpExhausted = false;
+            if (isRetryable && !delivered) {
+                int waitMs = nextWaitMs(retry, ctx.retryAfterMs);
+                if (retry < maxRetries_ && waitedMs + waitMs <= retryBudgetMs_) {
+                    announceRetry(RetrySignal::Kind::Http, httpCode, retry + 1, waitMs, errMsg);
+                    if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
+                        throw std::runtime_error("cancelled during retry backoff");
+                    waitedMs += waitMs;
+                    continue;
                 }
-                if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
-                    throw std::runtime_error("cancelled during retry backoff");
-                continue;
+                httpExhausted = true;
             }
             lastStats_.anyContent = ctx.anyContent;
             lastStats_.finishReason = "http_" + std::to_string(httpCode);
-            lastStats_.lastError = errorBody.substr(0, 500);
+            lastStats_.lastError = errMsg;
             lastStats_.httpStatus = httpCode;
-            throw std::runtime_error("HTTP " + std::to_string(httpCode) +
-                                     " — response: " + errorBody.substr(0, 500));
+            std::string text = "HTTP " + std::to_string(httpCode) + " — " + errMsg;
+            if (httpExhausted)
+                text += " (provider retries exhausted after " + std::to_string(waitedMs) + "ms)";
+            throw ProviderError(text, httpCode, httpExhausted);
         }
+        // Streams that just end (no [DONE], no message_stop) still owe the
+        // consumer one terminal flush.
+        if (stream && cb && !finalDelivered_) ctx.cb("", true);
         lastStats_.anyContent = ctx.anyContent;
         lastStats_.finishReason = ctx.finishReason.empty() ? std::string("stop") : ctx.finishReason;
         lastStats_.httpStatus = httpCode;
+        // HTTP 200 carrying an error (JSON error body, Anthropic `error` event,
+        // Codex response.failed) is not a normal stop: report the provider's
+        // message so the harness shows the real reason for the empty turn.
+        if (stream && !ctx.lastErrorBody.empty() &&
+            (ctx.finishReason == "error" || !ctx.anyContent)) {
+            lastStats_.finishReason = "error";
+            lastStats_.lastError = extractProviderError(ctx.lastErrorBody);
+        }
         lastStats_.promptTokens = ctx.promptTokens;
         lastStats_.completionTokens = ctx.completionTokens;
         lastStats_.cachedTokens = ctx.cachedTokens;
@@ -670,6 +755,23 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
         return responseBuffer;
     }  // retry loop
     throw std::runtime_error("max retries exceeded");
+}
+
+// Retry-After (delta-seconds form) so a 429 that says "come back in 60s" is
+// honored, or recognized as longer than our whole budget.
+size_t GenericOpenAIClient::headerCb(char* buf, size_t sz, size_t nmemb, void* userdata) {
+    auto* ctx = static_cast<StreamCtx*>(userdata);
+    size_t n = sz * nmemb;
+    std::string line(buf, n);
+    for (auto& ch : line) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (line.rfind("retry-after:", 0) == 0) {
+        try {
+            double secs = std::stod(line.substr(12));
+            if (secs >= 0 && secs < 86400) ctx->retryAfterMs = static_cast<long>(secs * 1000);
+        } catch (...) {
+        }
+    }
+    return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -680,6 +782,203 @@ size_t GenericOpenAIClient::writeCb(void* ptr, size_t sz, size_t nmemb, void* us
     size_t total = sz * nmemb;
     buf->append(static_cast<char*>(ptr), total);
     return total;
+}
+
+// ---------------------------------------------------------------------------
+// One complete SSE event payload -> consumer callback + usage/finish state
+// ---------------------------------------------------------------------------
+void GenericOpenAIClient::processSseData(StreamCtx* ctx, const std::string& data) {
+    // Check for [DONE] signal
+    if (data == "[DONE]") {
+        ctx->cb("", true);
+        return;
+    }
+
+    // Parse JSON
+    Json::Value root;
+    Json::CharReaderBuilder reader;
+    std::string errs;
+    std::istringstream ss(data);
+    if (!Json::parseFromStream(reader, ss, &root, &errs))
+        return;
+
+    // Usage may arrive on any chunk (often the final chunk with empty
+    // choices). Capture before the choices empty-check returns.
+    if (!ctx->anthropicMessages && root.isMember("usage"))
+        parseUsageJson(root["usage"], ctx->promptTokens, ctx->completionTokens,
+                       ctx->cachedTokens, ctx->totalTokens);
+    if (root.isMember("response") && root["response"].isObject() &&
+        root["response"].isMember("usage"))
+        parseUsageJson(root["response"]["usage"], ctx->promptTokens,
+                       ctx->completionTokens, ctx->cachedTokens, ctx->totalTokens);
+
+    if (ctx->anthropicMessages) {
+        std::string type = root.get("type", "").asString();
+        if (type == "message_start" && root.isMember("message") &&
+            root["message"].isObject() && root["message"].isMember("usage")) {
+            applyAnthropicUsage(root["message"]["usage"], ctx->anthUsage, ctx->promptTokens,
+                                ctx->completionTokens, ctx->cachedTokens, ctx->totalTokens);
+        } else if (type == "content_block_delta" && root.isMember("delta") &&
+                   root["delta"].isObject()) {
+            const auto& d = root["delta"];
+            std::string dtype = d.get("type", "").asString();
+            std::string text;
+            bool thinking = false;
+            if (dtype == "text_delta") {
+                text = d.get("text", "").asString();
+            } else if (dtype == "thinking_delta") {
+                text = d.get("thinking", "").asString();
+                thinking = true;
+            }
+            if (!text.empty()) {
+                if (!thinking) ctx->anyContent = true;
+                ctx->cb(thinking ? std::string("\x01") + text : text, false);
+            }
+        } else if (type == "message_delta") {
+            if (root.isMember("delta") && root["delta"].isObject()) {
+                const auto& d = root["delta"];
+                std::string stop = d.get("stop_reason", "").asString();
+                if (!stop.empty()) ctx->finishReason = stop;
+            }
+            if (root.isMember("usage"))
+                applyAnthropicUsage(root["usage"], ctx->anthUsage, ctx->promptTokens,
+                                    ctx->completionTokens, ctx->cachedTokens, ctx->totalTokens);
+        } else if (type == "message_stop") {
+            ctx->cb("", true);
+        } else if (type == "error" || root.isMember("error")) {
+            ctx->lastErrorBody += data;
+            ctx->finishReason = "error";
+        }
+        return;
+    }
+    if (ctx->codexResponses) {
+        std::string type =
+            root.isMember("type") && root["type"].isString() ? root["type"].asString() : "";
+        if (type == "response.created" && root.isMember("response") &&
+            root["response"].isObject() && root["response"].isMember("id") &&
+            root["response"]["id"].isString()) {
+            return;
+        }
+
+        // Capture finish_reason from response lifecycle events so empty
+        // codex streams still surface a meaningful reason.
+        if (root.isMember("response") && root["response"].isObject()) {
+            const Json::Value& resp = root["response"];
+            if (resp.isMember("status") && resp["status"].isString())
+                ctx->finishReason = resp["status"].asString();
+            if (resp.isMember("incomplete_details") && resp["incomplete_details"].isObject() &&
+                resp["incomplete_details"].isMember("reason") &&
+                resp["incomplete_details"]["reason"].isString())
+                ctx->finishReason = resp["incomplete_details"]["reason"].asString();
+        }
+
+        if ((type == "response.output_text.delta" || type == "response.refusal.delta") &&
+            root.isMember("delta") && root["delta"].isString()) {
+            std::string codexDelta = root["delta"].asString();
+            if (!codexDelta.empty())
+                ctx->anyContent = true;
+            ctx->codexSawTextDelta = true;
+            ctx->cb(codexDelta, false);
+        } else if (type == "response.content_part.added" && root.isMember("part") &&
+                   root["part"].isObject()) {
+            const Json::Value& part = root["part"];
+            std::string text;
+            if (part.isMember("type") && part["type"].asString() == "output_text" &&
+                part.isMember("text") && part["text"].isString()) {
+                text = part["text"].asString();
+            } else if (part.isMember("type") && part["type"].asString() == "refusal" &&
+                       part.isMember("refusal") && part["refusal"].isString()) {
+                text = part["refusal"].asString();
+            }
+            if (!text.empty()) {
+                ctx->anyContent = true;
+                ctx->codexSawTextDelta = true;
+                ctx->cb(text, false);
+            }
+        } else if (!ctx->codexSawTextDelta && type == "response.output_text.done" &&
+                   root.isMember("text") && root["text"].isString() &&
+                   !root["text"].asString().empty()) {
+            ctx->anyContent = true;
+            ctx->cb(root["text"].asString(), false);
+        } else if (!ctx->codexSawTextDelta && type == "response.content_part.done" &&
+                   root.isMember("part") && root["part"].isObject()) {
+            const Json::Value& part = root["part"];
+            std::string text;
+            if (part.isMember("type") && part["type"].asString() == "output_text" &&
+                part.isMember("text") && part["text"].isString()) {
+                text = part["text"].asString();
+            } else if (part.isMember("type") && part["type"].asString() == "refusal" &&
+                       part.isMember("refusal") && part["refusal"].isString()) {
+                text = part["refusal"].asString();
+            }
+            if (!text.empty()) {
+                ctx->anyContent = true;
+                ctx->cb(text, false);
+            }
+        } else if (!ctx->codexSawTextDelta && type == "response.output_item.done" &&
+                   root.isMember("item") && root["item"].isObject()) {
+            const Json::Value& item = root["item"];
+            if (item.isMember("type") && item["type"].asString() == "message" &&
+                item.isMember("content") && item["content"].isArray()) {
+                std::string text;
+                for (const auto& p : item["content"]) {
+                    if (!p.isObject() || !p.isMember("type"))
+                        return;
+                    std::string partType = p["type"].asString();
+                    if (partType == "output_text" && p.isMember("text") && p["text"].isString())
+                        text += p["text"].asString();
+                    else if (partType == "refusal" && p.isMember("refusal") &&
+                             p["refusal"].isString())
+                        text += p["refusal"].asString();
+                }
+                if (!text.empty()) {
+                    ctx->anyContent = true;
+                    ctx->cb(text, false);
+                }
+            }
+        } else if (type == "response.completed" || type == "response.done" ||
+                   type == "response.failed" || type == "response.cancelled" ||
+                   type == "response.incomplete") {
+            if (type == "response.failed") {
+                ctx->lastErrorBody += data;
+                ctx->finishReason = "error";
+            }
+            ctx->cb("", true);
+        } else if (type == "error" || root.isMember("error")) {
+            ctx->lastErrorBody += data;
+        }
+        return;
+    }
+
+    auto& choices = root["choices"];
+    if (choices.size() == 0)
+        return;
+
+    auto& delta = choices[0]["delta"];
+
+    // Reasoning and content are independent fields: gateways (vLLM, llama.cpp,
+    // several OpenRouter backends) send "content":"" next to the reasoning text.
+    auto textOf = [&](const char* key) -> std::string {
+        return delta.isMember(key) && delta[key].isString() ? delta[key].asString()
+                                                            : std::string();
+    };
+    std::string reasoning = textOf("reasoning_content");
+    if (reasoning.empty()) reasoning = textOf("reasoning");
+    const std::string content = textOf("content");
+
+    if (choices[0].isMember("finish_reason") && !choices[0]["finish_reason"].isNull()) {
+        std::string fr = choices[0]["finish_reason"].asString();
+        if (!fr.empty()) ctx->finishReason = fr;
+    }
+    // Thinking tokens carry an SOH prefix for downstream routing. anyContent
+    // only counts visible tokens so a reasoning-only reply still surfaces as
+    // empty to the agent loop. isFinal is never set per chunk: the stream
+    // terminator ([DONE] / EOF) delivers it exactly once.
+    if (!reasoning.empty()) ctx->cb(std::string("\x01") + reasoning, false);
+    if (!content.empty()) {
+        ctx->anyContent = true;
+        ctx->cb(content, false);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -709,287 +1008,25 @@ size_t GenericOpenAIClient::streamCb(void* ptr, size_t sz, size_t nmemb, void* u
     }
     ctx->lastChunk = now;
 
-    std::string chunk(static_cast<char*>(ptr), total);
-    // If chunk looks like a JSON error (not SSE format), save it directly
-    if (chunk.size() > 2 && chunk[0] == '{') {
-        ctx->lastErrorBody += chunk;
-    }
-    ctx->buffer += chunk;
-
-    // Process complete SSE events. Responses API/Codex can emit multi-line
-    // `data:` JSON blocks, so join them before parsing.
-    auto findEventEnd = [](const std::string& b, size_t& pos, size_t& len) -> bool {
-        size_t lf = b.find("\n\n");
-        size_t crlf = b.find("\r\n\r\n");
-        if (lf == std::string::npos && crlf == std::string::npos)
-            return false;
-        if (crlf == std::string::npos || (lf != std::string::npos && lf < crlf)) {
-            pos = lf;
-            len = 2;
-            return true;
-        }
-        pos = crlf;
-        len = 4;
-        return true;
-    };
-    while (true) {
-        size_t pos = 0, eventLen = 0;
-        if (!findEventEnd(ctx->buffer, pos, eventLen))
+    const char* bytes = static_cast<const char*>(ptr);
+    // A non-SSE body (JSON error object returned at HTTP 200 or 4xx) is kept
+    // whole so its message can be reported; decided on the first non-blank byte.
+    if (ctx->bodyMode == 0) {
+        for (size_t i = 0; i < total; ++i) {
+            char ch = bytes[i];
+            if (ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t') continue;
+            ctx->bodyMode = (ch == '{' || ch == '[') ? 2 : 1;
             break;
-        std::string event = ctx->buffer.substr(0, pos);
-        ctx->buffer.erase(0, pos + eventLen);
-
-        std::vector<std::string> dataLines;
-        std::istringstream es(event);
-        std::string line;
-        while (std::getline(es, line)) {
-            if (!line.empty() && line.back() == '\r')
-                line.pop_back();
-            if (line.rfind("data:", 0) == 0) {
-                std::string data = line.substr(5);
-                if (!data.empty() && data[0] == ' ')
-                    data.erase(0, 1);
-                dataLines.push_back(data);
-            }
-        }
-        if (dataLines.empty())
-            continue;
-
-        std::string data;
-        for (size_t i = 0; i < dataLines.size(); ++i) {
-            if (i)
-                data += "\n";
-            data += dataLines[i];
-        }
-        auto trimCopy = [](std::string v) {
-            while (!v.empty() &&
-                   (v.back() == '\n' || v.back() == '\r' || v.back() == ' ' || v.back() == '\t'))
-                v.pop_back();
-            size_t start = 0;
-            while (start < v.size() &&
-                   (v[start] == '\n' || v[start] == '\r' || v[start] == ' ' || v[start] == '\t'))
-                ++start;
-            return v.substr(start);
-        };
-        data = trimCopy(data);
-        if (data.empty())
-            continue;
-
-        // Check for [DONE] signal
-        if (data == "[DONE]") {
-            ctx->cb("", true);
-            continue;
-        }
-
-        // Parse JSON
-        Json::Value root;
-        Json::CharReaderBuilder reader;
-        std::string errs;
-        std::istringstream ss(data);
-        if (!Json::parseFromStream(reader, ss, &root, &errs))
-            continue;
-
-        // Usage may arrive on any chunk (often the final chunk with empty
-        // choices). Capture before the choices empty-check returns.
-        if (root.isMember("usage"))
-            parseUsageJson(root["usage"], ctx->promptTokens, ctx->completionTokens,
-                           ctx->cachedTokens, ctx->totalTokens);
-        if (root.isMember("response") && root["response"].isObject() &&
-            root["response"].isMember("usage"))
-            parseUsageJson(root["response"]["usage"], ctx->promptTokens,
-                           ctx->completionTokens, ctx->cachedTokens, ctx->totalTokens);
-
-        if (ctx->anthropicMessages) {
-            std::string type = root.get("type", "").asString();
-            if (type == "message_start" && root.isMember("message") &&
-                root["message"].isObject() && root["message"].isMember("usage")) {
-                const auto& u = root["message"]["usage"];
-                if (u.isMember("input_tokens") && u["input_tokens"].isNumeric())
-                    ctx->promptTokens = u["input_tokens"].asInt64();
-                if (u.isMember("cache_read_input_tokens") &&
-                    u["cache_read_input_tokens"].isNumeric())
-                    ctx->cachedTokens = u["cache_read_input_tokens"].asInt64();
-                if (u.isMember("cache_creation_input_tokens") &&
-                    u["cache_creation_input_tokens"].isNumeric())
-                    ctx->promptTokens += u["cache_creation_input_tokens"].asInt64();
-                if (ctx->promptTokens > 0) ctx->totalTokens = ctx->promptTokens;
-            } else if (type == "content_block_delta" && root.isMember("delta") &&
-                       root["delta"].isObject()) {
-                const auto& d = root["delta"];
-                std::string dtype = d.get("type", "").asString();
-                std::string text;
-                bool thinking = false;
-                if (dtype == "text_delta") {
-                    text = d.get("text", "").asString();
-                } else if (dtype == "thinking_delta") {
-                    text = d.get("thinking", "").asString();
-                    thinking = true;
-                }
-                if (!text.empty()) {
-                    if (!thinking) ctx->anyContent = true;
-                    ctx->cb(thinking ? std::string("\x01") + text : text, false);
-                }
-            } else if (type == "message_delta") {
-                if (root.isMember("delta") && root["delta"].isObject()) {
-                    const auto& d = root["delta"];
-                    std::string stop = d.get("stop_reason", "").asString();
-                    if (!stop.empty()) ctx->finishReason = stop;
-                }
-                if (root.isMember("usage") && root["usage"].isObject()) {
-                    const auto& u = root["usage"];
-                    if (u.isMember("output_tokens") && u["output_tokens"].isNumeric())
-                        ctx->completionTokens = u["output_tokens"].asInt64();
-                    if (u.isMember("input_tokens") && u["input_tokens"].isNumeric())
-                        ctx->promptTokens = u["input_tokens"].asInt64();
-                    ctx->totalTokens = ctx->promptTokens + ctx->completionTokens;
-                }
-            } else if (type == "message_stop") {
-                ctx->cb("", true);
-            } else if (type == "error" || root.isMember("error")) {
-                ctx->lastErrorBody += data;
-                ctx->finishReason = "error";
-            }
-            continue;
-        }
-        if (ctx->codexResponses) {
-            std::string type =
-                root.isMember("type") && root["type"].isString() ? root["type"].asString() : "";
-            if (type == "response.created" && root.isMember("response") &&
-                root["response"].isObject() && root["response"].isMember("id") &&
-                root["response"]["id"].isString()) {
-                continue;
-            }
-
-            // Capture finish_reason from response lifecycle events so empty
-            // codex streams still surface a meaningful reason.
-            if (root.isMember("response") && root["response"].isObject()) {
-                const Json::Value& resp = root["response"];
-                if (resp.isMember("status") && resp["status"].isString())
-                    ctx->finishReason = resp["status"].asString();
-                if (resp.isMember("incomplete_details") && resp["incomplete_details"].isObject() &&
-                    resp["incomplete_details"].isMember("reason") &&
-                    resp["incomplete_details"]["reason"].isString())
-                    ctx->finishReason = resp["incomplete_details"]["reason"].asString();
-            }
-
-            if ((type == "response.output_text.delta" || type == "response.refusal.delta") &&
-                root.isMember("delta") && root["delta"].isString()) {
-                std::string codexDelta = root["delta"].asString();
-                if (!codexDelta.empty())
-                    ctx->anyContent = true;
-                ctx->codexSawTextDelta = true;
-                ctx->cb(codexDelta, false);
-            } else if (type == "response.content_part.added" && root.isMember("part") &&
-                       root["part"].isObject()) {
-                const Json::Value& part = root["part"];
-                std::string text;
-                if (part.isMember("type") && part["type"].asString() == "output_text" &&
-                    part.isMember("text") && part["text"].isString()) {
-                    text = part["text"].asString();
-                } else if (part.isMember("type") && part["type"].asString() == "refusal" &&
-                           part.isMember("refusal") && part["refusal"].isString()) {
-                    text = part["refusal"].asString();
-                }
-                if (!text.empty()) {
-                    ctx->anyContent = true;
-                    ctx->codexSawTextDelta = true;
-                    ctx->cb(text, false);
-                }
-            } else if (!ctx->codexSawTextDelta && type == "response.output_text.done" &&
-                       root.isMember("text") && root["text"].isString() &&
-                       !root["text"].asString().empty()) {
-                ctx->anyContent = true;
-                ctx->cb(root["text"].asString(), false);
-            } else if (!ctx->codexSawTextDelta && type == "response.content_part.done" &&
-                       root.isMember("part") && root["part"].isObject()) {
-                const Json::Value& part = root["part"];
-                std::string text;
-                if (part.isMember("type") && part["type"].asString() == "output_text" &&
-                    part.isMember("text") && part["text"].isString()) {
-                    text = part["text"].asString();
-                } else if (part.isMember("type") && part["type"].asString() == "refusal" &&
-                           part.isMember("refusal") && part["refusal"].isString()) {
-                    text = part["refusal"].asString();
-                }
-                if (!text.empty()) {
-                    ctx->anyContent = true;
-                    ctx->cb(text, false);
-                }
-            } else if (!ctx->codexSawTextDelta && type == "response.output_item.done" &&
-                       root.isMember("item") && root["item"].isObject()) {
-                const Json::Value& item = root["item"];
-                if (item.isMember("type") && item["type"].asString() == "message" &&
-                    item.isMember("content") && item["content"].isArray()) {
-                    std::string text;
-                    for (const auto& p : item["content"]) {
-                        if (!p.isObject() || !p.isMember("type"))
-                            continue;
-                        std::string partType = p["type"].asString();
-                        if (partType == "output_text" && p.isMember("text") && p["text"].isString())
-                            text += p["text"].asString();
-                        else if (partType == "refusal" && p.isMember("refusal") &&
-                                 p["refusal"].isString())
-                            text += p["refusal"].asString();
-                    }
-                    if (!text.empty()) {
-                        ctx->anyContent = true;
-                        ctx->cb(text, false);
-                    }
-                }
-            } else if (type == "response.completed" || type == "response.done" ||
-                       type == "response.failed" || type == "response.cancelled" ||
-                       type == "response.incomplete") {
-                ctx->cb("", true);
-            } else if (type == "error" || root.isMember("error")) {
-                ctx->lastErrorBody += data;
-            }
-            continue;
-        }
-
-        auto& choices = root["choices"];
-        if (choices.size() == 0)
-            continue;
-
-        auto& delta = choices[0]["delta"];
-
-        // Check for content and reasoning_content (DeepSeek TTC/thinking)
-        std::string content;
-        bool isThinking = false;
-        if (delta.isMember("content") && !delta["content"].isNull()) {
-            content = delta["content"].asString();
-        } else if (delta.isMember("reasoning_content") && !delta["reasoning_content"].isNull()) {
-            content = delta["reasoning_content"].asString();
-            isThinking = true;
-        }
-
-        if (!content.empty()) {
-            // Prefix thinking tokens with SOH byte for downstream routing
-            std::string token = isThinking ? std::string("\x01") + content : content;
-            std::string finishReason;
-            if (choices[0].isMember("finish_reason") && !choices[0]["finish_reason"].isNull())
-                finishReason = choices[0]["finish_reason"].asString();
-
-            // Track for stream diagnostics. anyContent only counts non-thinking
-            // tokens so a model that emits only reasoning still surfaces as
-            // empty to the agent loop.
-            if (!isThinking)
-                ctx->anyContent = true;
-            if (!finishReason.empty())
-                ctx->finishReason = finishReason;
-
-            bool isFinal = (finishReason == "stop" || finishReason == "length" ||
-                            finishReason == "tool_calls");
-            ctx->cb(token, isFinal);
-        } else {
-            // Even when content is empty, capture finish_reason (last chunk in a
-            // stream often carries only finish_reason + null content).
-            if (choices[0].isMember("finish_reason") && !choices[0]["finish_reason"].isNull()) {
-                std::string fr = choices[0]["finish_reason"].asString();
-                if (!fr.empty())
-                    ctx->finishReason = fr;
-            }
         }
     }
+    if (ctx->bodyMode == 2) {
+        ctx->lastErrorBody.append(bytes, total);
+        return total;
+    }
+    std::vector<SseEvent> events;
+    ctx->sse.feed(bytes, total, events);
+    for (const auto& ev : events)
+        processSseData(ctx, ev.data);
     return total;
 }
 

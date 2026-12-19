@@ -260,6 +260,38 @@ void test_failover_ring_integration() {
     }
 }
 
+// A provider that already spent its retry budget (ProviderError.exhausted)
+// must fail over to the alt tier at once, not be retried by the harness.
+void test_exhausted_provider_fails_over_immediately() {
+    class ExhaustedProvider : public ScriptedProvider {
+       public:
+        ExhaustedProvider() : ScriptedProvider(std::deque<std::string>{}) {}
+        int calls = 0;
+        std::string generate(const ChatMessages&) override { return ""; }
+        void generateStream(const ChatMessages&, StreamCallback) override {
+            ++calls;
+            throw ProviderError("HTTP 429 — rate-limited upstream (provider retries exhausted)",
+                                429, true);
+        }
+    };
+    AgentConfig cfg = baseCfg("normal");
+    cfg.emptyResponseMaxRetries = 3;
+    cfg.altTier.provider = "alt-prov";
+    cfg.altTier.model = "alt-model";
+    auto primary = std::make_shared<ExhaustedProvider>();
+    Agent agent(cfg, primary);
+    agent.setFailoverProviderFactory([&](const std::string& p, const std::string&) -> LlmProviderPtr {
+        if (p == "alt-prov")
+            return std::make_shared<ScriptedProvider>(
+                std::deque<std::string>{"<response final=\"true\">ALT_OK</response>"});
+        return nullptr;
+    });
+    std::string out = agent.prompt("go", "", true);
+    CHECK(out.find("ALT_OK") != std::string::npos, "exhausted: alt tier answered");
+    CHECK(primary->calls == 1, "exhausted: primary not retried by the harness, calls=" +
+                                   std::to_string(primary->calls));
+}
+
 void test_decide_transport_catch() {
     using SK = RunStopKind;
     auto d = decideTransportCatch(TransportClass::HardExternal, SK::ExternalSignal,
@@ -357,6 +389,52 @@ void test_autonomous_continues_after_provider_error() {
     for (const auto& h : agent.history())
         if (h.find("autonomous_retry") != std::string::npos) sawRetry = true;
     CHECK(sawRetry, "autonomous_retry harness injected on provider error");
+}
+
+// Audit 2.5: an attempt discarded by the empty-stream retry was still billed.
+class BilledEmptyThenOkProvider : public ILlmProvider {
+   public:
+    int calls = 0;
+    StreamStats last_;
+    std::string generate(const ChatMessages&) override { return ""; }
+    void generateStream(const ChatMessages&, StreamCallback cb) override {
+        ++calls;
+        last_ = StreamStats{};
+        if (calls == 1) {  // empty reply, but the provider reported usage
+            last_.finishReason = "stop";
+            last_.promptTokens = 1000;
+            last_.completionTokens = 7;
+            cb("", true);
+            return;
+        }
+        last_.anyContent = true;
+        last_.finishReason = "stop";
+        last_.promptTokens = 2000;
+        last_.completionTokens = 11;
+        cb("<response final=\"true\">BILLED_OK</response>", true);
+    }
+    StreamStats lastStreamStats() const override { return last_; }
+    void setModel(const std::string&) override {}
+    void setTemperature(double) override {}
+    void setMaxTokens(int) override {}
+    void setTopP(double) override {}
+    std::string getModel() const override { return "billed"; }
+    double getTemperature() const override { return 0.0; }
+    int getMaxTokens() const override { return 256; }
+    std::vector<ModelInfo> listModels() override { return {}; }
+    std::string providerName() const override { return "billed"; }
+};
+
+void test_discarded_attempt_usage_is_recorded() {
+    auto prov = std::make_shared<BilledEmptyThenOkProvider>();
+    AgentConfig cfg = baseCfg("autonomous");
+    cfg.emptyResponseMaxRetries = 2;
+    Agent agent(cfg, prov);
+    std::string out = agent.prompt("MISSION-Y", "", true);
+    CHECK(out.find("BILLED_OK") != std::string::npos, "retry recovered");
+    CHECK(prov->calls == 2, "empty attempt was retried exactly once");
+    CHECK(agent.sessionPromptTokens() == 3000,
+          "usage of the discarded attempt counts (prompt 1000+2000)");
 }
 
 void test_autonomous_stall_escalation() {
@@ -767,6 +845,8 @@ int main() {
     test_decide_transport_catch();
     test_autonomous_refires_past_cap_and_stalls();
     test_autonomous_continues_after_provider_error();
+    test_discarded_attempt_usage_is_recorded();
+    test_exhausted_provider_fails_over_immediately();
     test_plan_todo_and_context_tools();
     test_autonomous_stall_escalation();
     test_action_final_semantics();

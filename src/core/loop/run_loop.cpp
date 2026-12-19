@@ -556,6 +556,18 @@ std::string Agent::runLoop(AgentContext &ctx) {
         streamUntilSettled(ctx, sa);
         ILlmProvider::StreamStats streamStats = sa.stats;
         recordUsage(streamStats);
+        // A money cap on a model without a cited price can never trip: say so
+        // once instead of reading a silent $0.
+        if (config_.maxCostUsd > 0.0 &&
+            (streamStats.promptTokens > 0 || streamStats.completionTokens > 0) &&
+            pricingKindFor(config_.provider, config_.model) == PriceKind::Unknown &&
+            markUnpricedWarned(config_.provider, config_.model)) {
+            emit.harness("COST_UNPRICED",
+                         "No price known for " + config_.provider + "/" + config_.model +
+                             ": spend shows $0 and the money cap cannot trip. "
+                             "Tokens are still counted.",
+                         "limit");
+        }
         // Per-call usage incl. provider-reported cache reads: the only way to
         // see whether the request prefix is actually stable across iterations.
         if (!silenceTerminal_ && (ctx.debug || ctx.verbose)) {

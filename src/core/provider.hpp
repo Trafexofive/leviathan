@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include "types.hpp"
@@ -21,6 +22,20 @@ struct RetrySignal {
     long httpStatus = 0;      // populated for Http
     std::string curlError;    // populated for Network
     int backoffMs = 0;        // wait before next attempt
+    std::string reason;       // provider's own message, scrubbed + truncated
+};
+
+// Transport/API failure from a provider. what() keeps the legacy text the
+// harness classifier matches ("HTTP 429 ...", "CURL error: ..."). The typed
+// fields let the harness decide without parsing prose.
+class ProviderError : public std::runtime_error {
+   public:
+    ProviderError(const std::string& what, long httpStatus, bool retriesExhausted)
+        : std::runtime_error(what), http(httpStatus), exhausted(retriesExhausted) {}
+    long http;       // 0 for transport errors
+    // The provider already spent its whole retry budget on this failure;
+    // retrying the same route again would multiply the wait. Fail over.
+    bool exhausted;
 };
 
 // Severity: "info" | "warn" | "error". One signal per candidate retry sequence
