@@ -827,7 +827,7 @@ dev: clean all
 	@$(MAKE) -s test-protocol 2>/dev/null | tail -3
 	@echo "✓ dev build complete"
 
-all-tests: test-yaml test-manifest-classifier test-autoload test-context test-session test-parser test-protocol test-workflows test-feeds test-policy test-provider-wire ui-smoke
+all-tests: test-completion-policy test-yaml test-manifest-classifier test-autoload test-context test-session test-parser test-protocol test-workflows test-feeds test-policy test-provider-wire ui-smoke
 	@echo "✓ all tests passed"
 
 # ── Sub-agent delegation test ──

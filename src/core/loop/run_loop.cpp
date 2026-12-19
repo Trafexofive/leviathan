@@ -325,7 +325,10 @@ std::string Agent::runLoop(AgentContext &ctx) {
     //    dispatch, completion decision. Finalization is a single extra
     //    pass with tools disabled.
     // ------------------------------------------------------------------
+    bool turnCompleted = false;  // loop left through the st.taskComplete exit
     for (ctx.iteration = 1;; ctx.iteration++) {
+        emit.lastOrigin.clear();  // a failure that the loop recovered from is not the outcome
+        emit.lastText.clear();
         // Dedup cache is generation-scoped: never carry stale read results
         // across iterations/turns.
         executedActions_.clear();
@@ -950,6 +953,7 @@ std::string Agent::runLoop(AgentContext &ctx) {
                         history_.push_back(needle);
                 }
             }
+            turnCompleted = true;
             break;
         }
 
@@ -1046,6 +1050,27 @@ std::string Agent::runLoop(AgentContext &ctx) {
                                        "completion_policy=strict).");
             emit.status("[STOP] no final response before cap/timeout");
             emit.finish("stop_no_final", fullResponse);
+        }
+    }
+
+    // Outcome for headless exit codes: an answer exists only if the turn left
+    // through a completed final/promoted exit and no failure finish() ran after.
+    {
+        static const char* const kFailures[] = {"timeout",        "cancel",        "budget_cap",
+                                                "action_timeout", "empty_response", "provider_error",
+                                                "thought_stall",  "stop_no_final", "auto_promote_cap"};
+        bool failed = !turnCompleted && emit.lastOrigin != "promoted";
+        for (const char* f : kFailures)
+            if (emit.lastOrigin == f) failed = true;
+        if (!failed) {
+            lastTurnFailure_.clear();
+        } else {
+            std::string detail = emit.lastText;
+            const size_t nl = detail.find('\n');
+            if (nl != std::string::npos) detail.resize(nl);
+            if (detail.size() > 300) detail.resize(300);
+            lastTurnFailure_ = (emit.lastOrigin.empty() ? std::string("no_final") : emit.lastOrigin) +
+                               ": " + (detail.empty() ? fullResponse.substr(0, 300) : detail);
         }
     }
 

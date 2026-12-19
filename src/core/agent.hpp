@@ -488,6 +488,11 @@ class Agent {
     double sessionCostUsd() const { return sessionCostUsd_; }
     double maxCostUsd() const { return config_.maxCostUsd; }
     bool budgetExceeded() const { return budgetExceeded_; }
+    // Empty when the last prompt() ended with an answer (final response,
+    // final action, or policy-promoted text). Otherwise "origin: detail" of
+    // the failure that ended the turn (provider_error, empty_response,
+    // thought_stall, stop_no_final, ...). Headless exit code reads this.
+    const std::string& lastTurnFailure() const { return lastTurnFailure_; }
     long long sessionPromptTokens() const { return sessionPromptTokens_; }
     long long sessionCompletionTokens() const { return sessionCompletionTokens_; }
     long long sessionCachedTokens() const { return sessionCachedTokens_; }
@@ -659,6 +664,7 @@ class Agent {
     long long sessionCompletionTokens_ = 0;
     long long sessionCachedTokens_ = 0;
     bool budgetExceeded_ = false;
+    std::string lastTurnFailure_;
     bool fallbackTriedThisTurn_ = false;
     bool fallbackSwappedThisTurn_ = false;
     // 0 = primary, 1 = alt, 2 = fallback. Reset at each top-level prompt.

@@ -22,6 +22,9 @@ struct TurnEmitter {
     int cap = 1;
     const std::string& thinkingLevel;
     size_t epochStart = 0;
+    // Last finish() of the current generation: how the turn ended, if abnormally.
+    std::string lastOrigin;
+    std::string lastText;
 
     void heartbeat(bool done = false) const {
         if (onToken) onToken("", done);
@@ -53,6 +56,8 @@ struct TurnEmitter {
 
     void finish(const std::string& origin, const std::string& text,
                 bool asResponse = true) {
+        lastOrigin = origin;
+        lastText = text;
         const std::string body =
             text.empty() ? (std::string("turn ended · ") + origin) : text;
         const std::string needle = "Agent: " + body;

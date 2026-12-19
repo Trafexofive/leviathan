@@ -832,6 +832,55 @@ void test_background_exec_sessions() {
     CHECK(list.isArray(), "background sessions list returns array");
 }
 
+// Headless exit code: Agent::lastTurnFailure() is empty only when the turn
+// ended with an answer. Provider exhaustion (HTTP 429 after retries), a model
+// that never emits a final, and an empty stream must all report a reason.
+void test_turn_failure_reported_for_headless_exit() {
+    {
+        auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+            "<response final=\"true\">done</response>"});
+        Agent agent(baseCfg("normal"), sp);
+        agent.prompt("go", "", true);
+        CHECK(agent.lastTurnFailure().empty(), "final response -> no failure");
+    }
+    {
+        auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+            "<action type=\"tool\" name=\"nope_tool\" id=\"a1\">{\"path\":\".\"}</action>",
+            "<response final=\"true\">recovered</response>"});
+        Agent agent(baseCfg("normal"), sp);
+        agent.prompt("go", "", true);
+        CHECK(agent.lastTurnFailure().empty(), "recovered after a failed action -> no failure");
+    }
+    {
+        // Empty script: the provider throws on the first call (exhausted).
+        auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{});
+        Agent agent(baseCfg("normal"), sp);
+        agent.prompt("go", "", true);
+        CHECK(!agent.lastTurnFailure().empty(), "provider failure -> reason reported");
+        CHECK(agent.lastTurnFailure().rfind("provider_error", 0) == 0 ||
+                  agent.lastTurnFailure().rfind("empty_response", 0) == 0,
+              "reason names the origin");
+    }
+    {
+        // Thinks forever, never emits a final: iteration cap + finalization miss.
+        auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+            "<thought>hmm one</thought>", "<thought>hmm two</thought>",
+            "<thought>hmm three</thought>", "<thought>hmm four</thought>",
+            "<thought>hmm five</thought>", "<thought>hmm six</thought>"});
+        Agent agent(baseCfg("normal", "strict"), sp);
+        agent.prompt("go", "", true);
+        CHECK(!agent.lastTurnFailure().empty(), "no final before cap -> reason reported");
+    }
+    {
+        // A later success must clear an earlier failure on the same Agent.
+        auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+            "<response final=\"true\">ok</response>"});
+        Agent agent(baseCfg("normal"), sp);
+        agent.prompt("go", "", true);
+        CHECK(agent.lastTurnFailure().empty(), "outcome is per prompt()");
+    }
+}
+
 int main() {
     std::cout << "completion_policy_test\n";
     test_bare_text_recovers_then_final();
@@ -854,6 +903,7 @@ int main() {
     test_sandbox_yank_dest_guard();
     test_apply_patch_and_context_yank();
     test_background_exec_sessions();
+    test_turn_failure_reported_for_headless_exit();
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;
 }
