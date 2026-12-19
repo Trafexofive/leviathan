@@ -298,9 +298,29 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             else
                 label = "YOU";
             break;
-        case TimelineKind::Thought:
-            label = "…";
+        case TimelineKind::Thought: {
+            // Same grammar as tool cards: glyph, name, then dim chips.
+            // "…" stays first (block classifier keys on it).
+            label = "…  thinking";
+            if (!scopeName.empty()) label += "  ·  " + scopeName;
+            if (row.startMs > 0 && row.lastMs >= row.startMs) {
+                const uint64_t ms = row.lastMs - row.startMs;
+                char el[24];
+                if (ms < 1000) std::snprintf(el, sizeof(el), "%llums", static_cast<unsigned long long>(ms));
+                else std::snprintf(el, sizeof(el), "%.1fs", static_cast<double>(ms) / 1000.0);
+                label += std::string("  ·  ") + el;
+            }
+            int words = 0;
+            bool inWord = false;
+            for (char c : row.body) {
+                const bool sp = (c == ' ' || c == '\n' || c == '\t');
+                if (!sp && !inWord) ++words;
+                inWord = !sp;
+            }
+            label += "  ·  " + std::to_string(words) + (words == 1 ? " word" : " words");
+            label += row.collapsed ? "  ▸" : "  ▾";
             break;
+        }
         case TimelineKind::Action: {
             // Color/rail encode kind; no TOOL/AGENT/FEED/... word prefixes.
             // Header starts with the action name (or type fallback if unnamed).

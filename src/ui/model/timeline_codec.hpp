@@ -6,6 +6,7 @@
 
 #include <json/json.h>
 
+#include <cstdint>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -47,6 +48,10 @@ struct TimelineRow {
     bool drillable = false;
     bool collapsed = false;  // operator za — session-live, not persisted
     bool partial = false;    // live streaming action args / partial tool result
+    // Wall-clock span of a streamed row (first publish .. latest update), in
+    // steady-clock ms. 0 = unknown (rows restored from a session).
+    uint64_t startMs = 0;
+    uint64_t lastMs = 0;
 };
 
 inline const char* kindGlyph(TimelineKind k, bool ok = true) {
@@ -290,15 +295,23 @@ inline void jsonToYaml(const Json::Value& v, std::ostringstream& o, int indent) 
                     }
                     if (!any) { o << '\n'; pad(indent + 1); }
                 } else {
-                    bool plain = !s.empty() && s.find_first_of(":#\n\r'\"") == std::string::npos;
+                    // Display, not serialization: show the value as the tool
+                    // will receive it. Quote only when plain would be ambiguous
+                    // (empty, edge spaces, YAML-special lead, ": " / " #").
+                    // Never re-escape backslashes: `\033` is `\033`, not `\\033`.
+                    const char lead = s.empty() ? ' ' : s.front();
+                    const bool ambiguous =
+                        s.empty() || s.front() == ' ' || s.back() == ' ' ||
+                        std::string("-?[]{}&*!|>%@`\"'#").find(lead) != std::string::npos ||
+                        s.find(": ") != std::string::npos || s.find(" #") != std::string::npos ||
+                        s.find('\r') != std::string::npos;
                     o << ' ';
-                    if (plain) o << s;
+                    if (!ambiguous) o << s;
                     else {
                         o << '"';
                         for (char ch : s) {
-                            if (ch == '"' || ch == '\\') o << '\\';
-                            if (ch == '\n') o << "\\n";
-                            else if (ch != '\r') o << ch;
+                            if (ch == '"') o << '\\';
+                            if (ch != '\r') o << ch;
                         }
                         o << '"';
                     }

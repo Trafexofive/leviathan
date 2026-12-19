@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 // =============================================================================
 // TimelineStore — pure row storage + protocol index map (foundation F3).
 // No Surface, no Agent*, no rebuildViews. Callers apply projection after.
@@ -88,7 +89,14 @@ struct TimelineStore {
         clampAndSanitize(row);
         if (activeProtocolRows.size() <= index) activeProtocolRows.resize(index + 1, -1);
         int& mapped = activeProtocolRows[index];
+        const uint64_t now = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count());
+        row.startMs = now;
+        row.lastMs = now;
         if (mapped >= 0 && mapped < static_cast<int>(rootRows.size())) {
+            if (rootRows[static_cast<size_t>(mapped)].startMs)
+                row.startMs = rootRows[static_cast<size_t>(mapped)].startMs;
             rootRows[static_cast<size_t>(mapped)] = std::move(row);
             markProjDirty(static_cast<size_t>(mapped));
         } else {

@@ -1757,11 +1757,39 @@ void test_shown_thought_never_flips_to_noise() {
     check(shown, "a thought that began as prose keeps streaming when identifiers pile up (no freeze)");
 }
 
+void test_thought_header_is_a_real_header() {
+    ShellModel model;
+    model.showThoughts = true;
+    model.agentName = "scribe";
+    AgentBridge bridge;
+    bridge.publish(UiEvent::protocolEvent(thoughtEvent("check the config then edit it"), 0));
+    model.drain(bridge);
+    std::string head;
+    for (const auto& l : model.transcriptView.lines)
+        if (l.find("\xE2\x80\xA6  thinking") != std::string::npos) head = l;
+    check(!head.empty(), "thought header starts with glyph + 'thinking'");
+    check(head.find("scribe") != std::string::npos, "thought header names the agent");
+    check(head.find("6 words") != std::string::npos, "thought header counts words");
+    check(head.find("\xE2\x96\xBE") != std::string::npos, "thought header shows expanded state");
+    check(head.find("ms") != std::string::npos || head.find("s  ") != std::string::npos,
+          "thought header shows elapsed");
+}
+
+void test_yaml_args_do_not_double_backslashes() {
+    const std::string body = "{\"command\":\"printf '\\\\033[31mred\\\\033[0m'\",\"cwd\":\"/tmp\"}";
+    const std::string y = formatActionBodyYaml(body);
+    check(y.find("\\\\") == std::string::npos, "YAML args show \\033 once, not doubled");
+    check(y.find("command: printf '\\033[31mred") != std::string::npos,
+          "command value shown verbatim, unquoted when unambiguous");
+}
+
 int main() {
     std::cout << "UI model tests\n";
     test_tool_action_result();
     test_tool_card_projection();
     test_shown_thought_never_flips_to_noise();
+    test_yaml_args_do_not_double_backslashes();
+    test_thought_header_is_a_real_header();
     test_manifest_import_ownership_tree();
     test_persist_manifest_scalar();
     test_agent_drillability();
