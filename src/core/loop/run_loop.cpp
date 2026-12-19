@@ -89,6 +89,24 @@ std::string finalActionOutput(const Json::Value& r) {
 
 }  // namespace
 
+namespace {
+// LEVIATHAN_PROMPT_DUMP_DIR: per-iteration request (<agent>-iter-N.txt) and
+// raw model output (<agent>-iter-N.response.txt). Headless runs have no
+// /debug dump-prompt; diffing consecutive requests traces a cache miss to the
+// message that changed, and the raw output shows what the parser was given.
+// Opt-in only: both can hold file contents.
+void dumpIterationText(const std::string &agent, int iteration, const char *ext,
+                       const std::string &text) {
+    const char *dumpDir = std::getenv("LEVIATHAN_PROMPT_DUMP_DIR");
+    if (!dumpDir || !*dumpDir) return;
+    std::error_code ec;
+    std::filesystem::create_directories(dumpDir, ec);
+    char name[128];
+    std::snprintf(name, sizeof name, "/%s-iter-%04d.%s", agent.c_str(), iteration, ext);
+    std::ofstream(std::string(dumpDir) + name, std::ios::trunc) << text;
+}
+}  // namespace
+
 std::string Agent::runLoop(AgentContext &ctx) {
     // TlsRunGuard in prompt() already armed this agent's RunControl.
     // g_hardKill (SIGINT/SIGTERM) is left alone.
@@ -397,18 +415,7 @@ std::string Agent::runLoop(AgentContext &ctx) {
             }
             lastPrompt_ = pd.str();
             iterationPrompts_.push_back(pd.str());
-            // Headless runs have no /debug dump-prompt; diffing consecutive
-            // requests is how a cache miss gets traced to the message that
-            // changed. Opt-in only: requests can hold file contents.
-            if (const char *dumpDir = std::getenv("LEVIATHAN_PROMPT_DUMP_DIR");
-                dumpDir && *dumpDir) {
-                std::error_code ec;
-                std::filesystem::create_directories(dumpDir, ec);
-                char name[96];
-                std::snprintf(name, sizeof name, "/%s-iter-%04d.txt",
-                              config_.name.c_str(), ctx.iteration);
-                std::ofstream(std::string(dumpDir) + name, std::ios::trunc) << lastPrompt_;
-            }
+            dumpIterationText(config_.name, ctx.iteration, "txt", lastPrompt_);
         }
 
         // Soft warning on last WORK turn (tools still allowed).
@@ -554,6 +561,7 @@ std::string Agent::runLoop(AgentContext &ctx) {
         sa.fullResponse = &fullResponse;
         sa.runEpochStart = runEpochStart;
         streamUntilSettled(ctx, sa);
+        dumpIterationText(config_.name, ctx.iteration, "response.txt", iterationRawOutput);
         ILlmProvider::StreamStats streamStats = sa.stats;
         recordUsage(streamStats);
         // A money cap on a model without a cited price can never trip: say so
