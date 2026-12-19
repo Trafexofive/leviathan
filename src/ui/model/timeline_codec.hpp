@@ -642,7 +642,12 @@ inline TimelineRow rowFromProtocol(const ProtocolEvent& pe) {
         // Only run the heavy strip on small/early payloads; large streams use the
         // cheap symbol-dump probe (early-exit scan) and let sanitize clamp later.
         const bool heavyCheck = pe.text.size() <= 512;
-        if (protocol::looksLikeSymbolDump(pe.text) ||
+        // Judge symbol-dump on a FIXED 160-byte prefix only. Testing the whole
+        // growing text flipped an already-visible thought to "noise" once
+        // identifier-heavy prose crossed the density threshold; the reducer
+        // drops noise rows, freezing the thought mid-sentence. The prefix is
+        // stable once 160 bytes exist, so a shown thought never flips.
+        if (protocol::looksLikeSymbolDump(pe.text.substr(0, 160)) ||
             (heavyCheck && protocol::isThoughtNoise(pe.text))) {
             row.kind = TimelineKind::Log;
             row.title = "noise";

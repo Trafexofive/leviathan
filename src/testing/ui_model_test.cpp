@@ -1733,10 +1733,35 @@ void test_tool_card_projection() {
           "no TOOL/RESULT/ACTION word prefixes");
 }
 
+void test_shown_thought_never_flips_to_noise() {
+    ShellModel model;
+    model.showThoughts = true;
+    AgentBridge bridge;
+    size_t seq = 0;
+    auto pub = [&](std::string text) {
+        bridge.publish(UiEvent::protocolEvent(thoughtEvent(std::move(text)), 0));
+        (void)seq;
+        model.drain(bridge);
+    };
+    std::string prose = "I should compare the two configs before editing anything, ";
+    pub(prose);
+    std::string grown = prose;
+    for (int i = 0; i < 40; ++i) grown += "read_file_tool_max_entries_path_glob_fs_read ";
+    pub(grown);
+    grown += " and finally the tail-marker sentence.";
+    pub(grown);
+    bool shown = false;
+    for (const auto& r : model.rootRows)
+        if (r.kind == TimelineKind::Thought && r.body.find("tail-marker") != std::string::npos)
+            shown = true;
+    check(shown, "a thought that began as prose keeps streaming when identifiers pile up (no freeze)");
+}
+
 int main() {
     std::cout << "UI model tests\n";
     test_tool_action_result();
     test_tool_card_projection();
+    test_shown_thought_never_flips_to_noise();
     test_manifest_import_ownership_tree();
     test_persist_manifest_scalar();
     test_agent_drillability();
