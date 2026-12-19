@@ -16,11 +16,13 @@
 #include <iostream>
 #include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "src/core/cost.hpp"
+#include "src/providers/error_text.hpp"
 #include "src/providers/generic_openai.hpp"
 #include "src/providers/sse_parser.hpp"
 
@@ -225,7 +227,7 @@ int main() {
 
     FakeServer srv([](Conn& c) {
         const std::string& p = c.path;
-        if (p == "/golden") {
+        if (p == "/golden" || p == "/goldenG") {
             c.send(kSseHdr);
             c.send(kGolden);
         } else if (p == "/golden1") {  // one byte per recv
@@ -309,6 +311,19 @@ int main() {
                              "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},"
                              "\"usage\":{\"output_tokens\":20,\"cache_creation_input_tokens\":200}}") +
                    anthEvent("message_stop", "{\"type\":\"message_stop\"}"));
+        } else if (p == "/or429" || p == "/ra429") {  // OpenRouter-style upstream rate limit
+            std::string e =
+                "{\"error\":{\"message\":\"Provider returned error\",\"code\":429,\"metadata\":"
+                "{\"raw\":\"gemma is temporarily rate-limited upstream\",\"user_id\":\"user_2abcDEF123\","
+                "\"limit_source\":\"upstream_provider_shared_pool\"}}}";
+            c.send("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n" +
+                   std::string(p == "/ra429" ? "Retry-After: 120\r\n" : "") +
+                   "Content-Length: " + std::to_string(e.size()) + "\r\nConnection: close\r\n\r\n" + e);
+        } else if (p == "/gem503") {
+            std::string e = "[{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing "
+                            "high demand.\",\"status\":\"UNAVAILABLE\"}}]";
+            c.send("HTTP/1.1 503 Service Unavailable\r\nContent-Length: " + std::to_string(e.size()) +
+                   "\r\nConnection: close\r\n\r\n" + e);
         } else if (p == "/anth") {
             c.send(kSseHdr);
             c.send(anthEvent("message_start",
@@ -509,6 +524,90 @@ int main() {
               "price: direct-DeepSeek rates not applied to another provider");
         CHECK(markUnpricedWarned("anthropic", "claude-sonnet-5-5"), "warn-once: first time");
         CHECK(!markUnpricedWarned("anthropic", "claude-sonnet-5-5"), "warn-once: second time");
+    }
+
+    // --- one retry policy: visible, message-carrying, bounded, typed
+    {
+        std::vector<RetrySignal> sigs;
+        ProviderError* caught = nullptr;
+        GenericOpenAIClient p(mk(srv, "openrouter", "/or429"));
+        p.setRetryPolicy(10, 100, 100, 1.0);
+        p.setRetryBudgetMs(250);  // 2 waits of 100ms fit, a 3rd does not
+        p.setRetryCallback([&](const RetrySignal& rs) { sigs.push_back(rs); });
+        std::string what;
+        long http = 0;
+        bool exhausted = false;
+        try {
+            p.generateStream({ChatMessage::user("hi")}, [](const std::string&, bool) {});
+        } catch (const ProviderError& e) {
+            what = e.what();
+            http = e.http;
+            exhausted = e.exhausted;
+        } catch (const std::exception& e) {
+            what = std::string("untyped: ") + e.what();
+        }
+        (void)caught;
+        CHECK(http == 429 && exhausted, "429: typed ProviderError, exhausted");
+        CHECK(what.find("rate-limited upstream") != std::string::npos,
+              "429: provider message in exception, got '" + what + "'");
+        CHECK(p.lastStreamStats().lastError.find("rate-limited upstream") != std::string::npos,
+              "429: provider message in lastError");
+        CHECK(what.find("user_2abcDEF123") == std::string::npos &&
+                  p.lastStreamStats().lastError.find("user_2abcDEF123") == std::string::npos,
+              "429: user_id scrubbed");
+        CHECK(sigs.size() == 2, "429: retry budget bounds retries, got " + std::to_string(sigs.size()));
+        CHECK(!sigs.empty() && sigs[0].httpStatus == 429 && sigs[0].attempt == 1 &&
+                  sigs[0].reason.find("rate-limited upstream") != std::string::npos,
+              "429: retry signal carries status/attempt/reason");
+        CHECK(srv.bodies("/or429").size() == 3, "429: 1 try + 2 retries");
+    }
+    {   // Retry-After longer than the whole budget: fail over now, don't sleep
+        GenericOpenAIClient p(mk(srv, "openrouter", "/ra429"));
+        p.setRetryPolicy(10, 100, 100, 1.0);
+        bool exhausted = false;
+        auto t0 = std::chrono::steady_clock::now();
+        try {
+            p.generateStream({ChatMessage::user("hi")}, [](const std::string&, bool) {});
+        } catch (const ProviderError& e) {
+            exhausted = e.exhausted;
+        } catch (...) {
+        }
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - t0).count();
+        CHECK(exhausted, "Retry-After>budget: exhausted immediately");
+        CHECK(srv.bodies("/ra429").size() == 1, "Retry-After>budget: no re-POST");
+        CHECK(ms < 1500, "Retry-After>budget: did not sleep, took " + std::to_string(ms) + "ms");
+    }
+    {   // headless: no callback, not quiet -> a greppable stderr line
+        std::ostringstream cap;
+        auto* old = std::cerr.rdbuf(cap.rdbuf());
+        run(mk(srv, "gemini", "/gem503"), 1);
+        std::cerr.rdbuf(old);
+        std::string line = cap.str();
+        CHECK(line.find("[LEVIATHAN:RETRY] http=503 attempt=1/1 wait=") != std::string::npos,
+              "headless retry line, got '" + line + "'");
+        CHECK(line.find("high demand") != std::string::npos, "headless retry line carries reason");
+        auto r = run(mk(srv, "gemini", "/gem503"), 0, [](GenericOpenAIClient& c) { c.setQuietLogs(true); });
+        CHECK(r.exc.find("HTTP 503") != std::string::npos && r.exc.find("high demand") != std::string::npos,
+              "503 array-wrapped Gemini error message surfaced, got '" + r.exc + "'");
+    }
+    {   // scrubber
+        using leviathan::providers::scrubErrorText;
+        std::string t = scrubErrorText(
+            "bad {\"user_id\":\"user_9\",\"api_key\":\"abc\"} Authorization: Bearer sk-live-abcdefghijklmnop1234 "
+            "x=AIzaSyD-abcdefghijklmnopqrstuv and normal text max_tokens=5");
+        CHECK(t.find("user_9") == std::string::npos && t.find("abc\"") == std::string::npos &&
+                  t.find("abcdefghijklmnop") == std::string::npos &&
+                  t.find("AIzaSyD") == std::string::npos,
+              "scrub: identifiers and tokens removed, got '" + t + "'");
+        CHECK(t.find("normal text max_tokens=5") != std::string::npos, "scrub: normal text kept");
+    }
+    // --- audit finding 10: Gemini asks for usage in streams
+    {
+        run(mk(srv, "gemini", "/goldenG"));
+        auto b = srv.bodies("/goldenG");
+        CHECK(!b.empty() && b[0].find("\"include_usage\":true") != std::string::npos,
+              "gemini: stream_options.include_usage requested");
     }
 
     // --- request body shape

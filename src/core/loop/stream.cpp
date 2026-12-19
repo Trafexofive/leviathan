@@ -201,6 +201,15 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                 CatchDecision dec = decideTransportCatch(
                     tc, sk, static_cast<bool>(g_running), attempt, maxAttempts,
                     false, hasNextTier);
+                // The provider already spent its whole retry budget (time and
+                // count) on this failure. Re-trying the same route here would
+                // multiply the wait; go to the next tier now, or give up with
+                // the provider's message.
+                if (const auto* pe = dynamic_cast<const ProviderError*>(&e)) {
+                    if (pe->exhausted && dec.action == CatchAction::RetryPrimary)
+                        dec.action = hasNextTier ? CatchAction::Fallback
+                                                 : CatchAction::TerminalFail;
+                }
                 const bool actionsThisAttempt =
                     parser.executedActionCount() > actionsAtAttemptStart;
                 const bool retrySuppressedForActions =

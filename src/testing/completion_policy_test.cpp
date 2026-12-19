@@ -260,6 +260,38 @@ void test_failover_ring_integration() {
     }
 }
 
+// A provider that already spent its retry budget (ProviderError.exhausted)
+// must fail over to the alt tier at once, not be retried by the harness.
+void test_exhausted_provider_fails_over_immediately() {
+    class ExhaustedProvider : public ScriptedProvider {
+       public:
+        ExhaustedProvider() : ScriptedProvider(std::deque<std::string>{}) {}
+        int calls = 0;
+        std::string generate(const ChatMessages&) override { return ""; }
+        void generateStream(const ChatMessages&, StreamCallback) override {
+            ++calls;
+            throw ProviderError("HTTP 429 — rate-limited upstream (provider retries exhausted)",
+                                429, true);
+        }
+    };
+    AgentConfig cfg = baseCfg("normal");
+    cfg.emptyResponseMaxRetries = 3;
+    cfg.altTier.provider = "alt-prov";
+    cfg.altTier.model = "alt-model";
+    auto primary = std::make_shared<ExhaustedProvider>();
+    Agent agent(cfg, primary);
+    agent.setFailoverProviderFactory([&](const std::string& p, const std::string&) -> LlmProviderPtr {
+        if (p == "alt-prov")
+            return std::make_shared<ScriptedProvider>(
+                std::deque<std::string>{"<response final=\"true\">ALT_OK</response>"});
+        return nullptr;
+    });
+    std::string out = agent.prompt("go", "", true);
+    CHECK(out.find("ALT_OK") != std::string::npos, "exhausted: alt tier answered");
+    CHECK(primary->calls == 1, "exhausted: primary not retried by the harness, calls=" +
+                                   std::to_string(primary->calls));
+}
+
 void test_decide_transport_catch() {
     using SK = RunStopKind;
     auto d = decideTransportCatch(TransportClass::HardExternal, SK::ExternalSignal,
@@ -814,6 +846,7 @@ int main() {
     test_autonomous_refires_past_cap_and_stalls();
     test_autonomous_continues_after_provider_error();
     test_discarded_attempt_usage_is_recorded();
+    test_exhausted_provider_fails_over_immediately();
     test_plan_todo_and_context_tools();
     test_autonomous_stall_escalation();
     test_action_final_semantics();

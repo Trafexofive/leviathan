@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <atomic>
 
+#include "error_text.hpp"
 #include "../core/run_control.hpp"  // runIsActive / g_running
 
 namespace leviathan::providers {
@@ -76,31 +77,6 @@ static void applyAnthropicUsage(const Json::Value& u, AnthropicUsage& a, long lo
     prompt = a.input + a.cacheRead + a.cacheCreate;
     cached = a.cacheRead;
     total = prompt + completion;
-}
-
-// Pull a human message out of a provider error payload. Never sees the API
-// key (request headers are not part of any response body).
-static std::string extractProviderError(const std::string& body) {
-    Json::Value root;
-    Json::CharReaderBuilder rb;
-    std::string errs;
-    std::istringstream is(body);
-    std::string msg;
-    if (Json::parseFromStream(rb, is, &root, &errs) && root.isObject()) {
-        auto str = [](const Json::Value& v, const char* k) -> std::string {
-            return v.isObject() && v.isMember(k) && v[k].isString() ? v[k].asString()
-                                                                    : std::string();
-        };
-        if (root.isMember("error")) {
-            msg = root["error"].isString() ? root["error"].asString()
-                                           : str(root["error"], "message");
-        }
-        if (msg.empty() && root.isMember("response"))
-            msg = str(root["response"]["error"], "message");
-        if (msg.empty()) msg = str(root, "message");
-    }
-    if (msg.empty()) msg = body;
-    return msg.substr(0, 500);
 }
 
 static std::string generateOpenCodeSessionId() {
@@ -489,9 +465,12 @@ void GenericOpenAIClient::generateStream(const ChatMessages& msgs, StreamCallbac
     Json::Value body = buildRequestBody(msgs, true);
     // Ask OpenAI-compatible gateways that support it to include the usage
     // object in the final streamed chunk (cost/token accounting).
-    if (config_.apiMode != "anthropic-messages" && config_.name != "gemini" &&
+    // gemini: Google's OpenAI-compat docs (aistudio.google.com/docs/openai)
+    // show stream_options={'include_usage': True} and read chunk.usage.
+    if (config_.apiMode != "anthropic-messages" &&
         (config_.name == "deepseek" || config_.name == "openrouter" ||
-         config_.name == "subq" || config_.name == "opencode-go")) {
+         config_.name == "subq" || config_.name == "opencode-go" ||
+         config_.name == "gemini")) {
         body["stream_options"] = Json::Value(Json::objectValue);
         body["stream_options"]["include_usage"] = true;
     }
@@ -515,6 +494,40 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
     Json::StreamWriterBuilder writer;
     writer["indentation"] = "";
     std::string bodyStr = Json::writeString(writer, body);
+
+    // One retry policy for both failure classes: at most maxRetries_ retries
+    // AND at most retryBudgetMs_ of total waiting. Running out of either means
+    // "retries exhausted": the error is typed so the harness fails over
+    // instead of multiplying the wait with its own retries.
+    int waitedMs = 0;
+    auto nextWaitMs = [&](int retry, long retryAfterMs) {
+        int w = static_cast<int>(std::min<double>(
+            static_cast<double>(retryBaseDelayMs_) * std::pow(retryMultiplier_, retry),
+            static_cast<double>(retryMaxDelayMs_)));
+        if (retryAfterMs > 0) w = static_cast<int>(std::min<long>(retryAfterMs, 1L << 30));
+        return std::max(w, 100);
+    };
+    auto announceRetry = [&](RetrySignal::Kind kind, long status, int attempt, int waitMs,
+                             const std::string& reason) {
+        if (retryCb_) {
+            RetrySignal rs;
+            rs.kind = kind;
+            rs.attempt = attempt;
+            rs.maxAttempts = maxRetries_;
+            rs.httpStatus = status;
+            rs.curlError = kind == RetrySignal::Kind::Network ? reason : std::string();
+            rs.backoffMs = waitMs;
+            rs.reason = reason;
+            retryCb_(rs);
+        } else if (!quietLogs_) {
+            // Headless: nobody installed a callback, so say it on stderr.
+            std::cerr << "[LEVIATHAN:RETRY] "
+                      << (kind == RetrySignal::Kind::Http ? "http=" + std::to_string(status)
+                                                          : std::string("net"))
+                      << " attempt=" << attempt << "/" << maxRetries_ << " wait=" << waitMs
+                      << "ms reason=" << reason << "\n";
+        }
+    };
 
     for (int retry = 0; retry <= maxRetries_; retry++) {
         CURL* curl = curl_easy_init();
@@ -595,6 +608,8 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             headers = curl_slist_append(headers, sess.c_str());
         }
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, headerCb);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &ctx);
 
         if (stream) {
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, streamCb);
@@ -643,28 +658,18 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             // Mid-stream failure after bytes reached the consumer: surface it
             // ("CURL error: ..." is classified transient by the harness, which
             // knows whether an action already ran) instead of replaying.
-            if (isRetryable && retry < maxRetries_ && !delivered) {
-                int waitMs = static_cast<int>(std::min<double>(
-                    static_cast<double>(retryBaseDelayMs_) *
-                        std::pow(retryMultiplier_, retry),
-                    static_cast<double>(retryMaxDelayMs_)));
-                if (waitMs < 100) waitMs = 100;
-                // Vet-fix: never print retry info to stderr in interactive sessions.
-                // Surfaces structured retry through the bridge instead; quietly
-                // tolerate it when a non-interactive consumer never installed a
-                // callback (tests, snapshot/CI runs).
-                if (retryCb_) {
-                    RetrySignal rs;
-                    rs.kind = RetrySignal::Kind::Network;
-                    rs.attempt = retry + 1;
-                    rs.maxAttempts = maxRetries_;
-                    rs.curlError = curl_easy_strerror(res);
-                    rs.backoffMs = waitMs;
-                    retryCb_(rs);
+            bool netExhausted = false;
+            if (isRetryable && !delivered) {
+                int waitMs = nextWaitMs(retry, 0);
+                if (retry < maxRetries_ && waitedMs + waitMs <= retryBudgetMs_) {
+                    announceRetry(RetrySignal::Kind::Network, 0, retry + 1, waitMs,
+                                  curl_easy_strerror(res));
+                    if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
+                        throw std::runtime_error("cancelled during retry backoff");
+                    waitedMs += waitMs;
+                    continue;
                 }
-                if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
-                    throw std::runtime_error("cancelled during retry backoff");
-                continue;
+                netExhausted = true;
             }
             lastStats_.anyContent = false;
             lastStats_.finishReason = "curl_error";
@@ -695,7 +700,8 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             if (res == CURLE_ABORTED_BY_CALLBACK || !g_running) {
                 throw std::runtime_error("cancelled");
             }
-            throw std::runtime_error(std::string("CURL error: ") + curl_easy_strerror(res));
+            throw ProviderError(std::string("CURL error: ") + curl_easy_strerror(res), 0,
+                                netExhausted);
         }
 
         if (httpCode >= 400) {
@@ -706,31 +712,27 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
                 (httpCode == 429) || httpCode == 502 || httpCode == 503 || httpCode == 504 ||
                 (httpCode == 413 && errorBody.find("rate_limit_exceeded") != std::string::npos);
 
-            if (isRetryable && retry < maxRetries_ && !delivered) {
-                int waitMs = static_cast<int>(std::min<double>(
-                    static_cast<double>(retryBaseDelayMs_) *
-                        std::pow(retryMultiplier_, retry),
-                    static_cast<double>(retryMaxDelayMs_)));
-                if (waitMs < 100) waitMs = 100;
-                if (retryCb_) {
-                    RetrySignal rs;
-                    rs.kind = RetrySignal::Kind::Http;
-                    rs.attempt = retry + 1;
-                    rs.maxAttempts = maxRetries_;
-                    rs.httpStatus = httpCode;
-                    rs.backoffMs = waitMs;
-                    retryCb_(rs);
+            const std::string errMsg = extractProviderError(errorBody);
+            bool httpExhausted = false;
+            if (isRetryable && !delivered) {
+                int waitMs = nextWaitMs(retry, ctx.retryAfterMs);
+                if (retry < maxRetries_ && waitedMs + waitMs <= retryBudgetMs_) {
+                    announceRetry(RetrySignal::Kind::Http, httpCode, retry + 1, waitMs, errMsg);
+                    if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
+                        throw std::runtime_error("cancelled during retry backoff");
+                    waitedMs += waitMs;
+                    continue;
                 }
-                if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
-                    throw std::runtime_error("cancelled during retry backoff");
-                continue;
+                httpExhausted = true;
             }
             lastStats_.anyContent = ctx.anyContent;
             lastStats_.finishReason = "http_" + std::to_string(httpCode);
-            lastStats_.lastError = errorBody.substr(0, 500);
+            lastStats_.lastError = errMsg;
             lastStats_.httpStatus = httpCode;
-            throw std::runtime_error("HTTP " + std::to_string(httpCode) +
-                                     " — response: " + errorBody.substr(0, 500));
+            std::string text = "HTTP " + std::to_string(httpCode) + " — " + errMsg;
+            if (httpExhausted)
+                text += " (provider retries exhausted after " + std::to_string(waitedMs) + "ms)";
+            throw ProviderError(text, httpCode, httpExhausted);
         }
         // Streams that just end (no [DONE], no message_stop) still owe the
         // consumer one terminal flush.
@@ -753,6 +755,23 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
         return responseBuffer;
     }  // retry loop
     throw std::runtime_error("max retries exceeded");
+}
+
+// Retry-After (delta-seconds form) so a 429 that says "come back in 60s" is
+// honored, or recognized as longer than our whole budget.
+size_t GenericOpenAIClient::headerCb(char* buf, size_t sz, size_t nmemb, void* userdata) {
+    auto* ctx = static_cast<StreamCtx*>(userdata);
+    size_t n = sz * nmemb;
+    std::string line(buf, n);
+    for (auto& ch : line) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (line.rfind("retry-after:", 0) == 0) {
+        try {
+            double secs = std::stod(line.substr(12));
+            if (secs >= 0 && secs < 86400) ctx->retryAfterMs = static_cast<long>(secs * 1000);
+        } catch (...) {
+        }
+    }
+    return n;
 }
 
 // ---------------------------------------------------------------------------

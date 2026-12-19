@@ -6,6 +6,21 @@ Labels: **PROVEN** = reproduced with a throwaway program (scratch copy, local fa
 
 Line numbers are for the working tree (including the uncommitted diff).
 
+## 0. Fix status (updated as steps land)
+
+| Finding | Status | Commit |
+|---|---|---|
+| Testability: no provider tests | in-process fake SSE server tests (`make test-provider-wire`, in all-tests) | 64d1129 |
+| 2.1 replay after delivered bytes | FIXED (retry only when zero bytes delivered) | 394716d |
+| 2.2 unterminated last SSE event | FIXED (pure `SseParser`, `finish()` flush) | daf873f |
+| 2.3 errors at HTTP 200 | FIXED (finish=error + provider message in lastError; no throw) | daf873f |
+| 2.4 reasoning_content / isFinal | FIXED (independent fields, one final at [DONE]/EOF) | 44cbf23 |
+| 2.5 DeepSeek cache hits, Anthropic double count / subset semantics | FIXED | f3c1c70 |
+| 2.5 pricing $0 for unknown models | FIXED as explicit Unknown/Free/Metered + one warning when a cap is set; no new prices (none citable in repo) | 2de2ec6 |
+| 2.5 discarded empty-retry attempt usage | FIXED; generation-cut / transport-failed attempts still unrecorded (upstream sends no usage) | 7ef4979 |
+| 2.8 / live evidence: silent retries, provider message lost, stacked retry layers | FIXED: one bounded retry budget, Retry-After honored, typed `ProviderError{exhausted}` -> harness fails over, retry visible, message scrubbed | see git log (`unify retry policy`) |
+| Finding 10 Gemini include_usage | FIXED (documented in aistudio.google.com/docs/openai sample) | see git log |
+
 ---
 
 ## 1. Architecture map (as it is)
