@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -396,6 +397,18 @@ std::string Agent::runLoop(AgentContext &ctx) {
             }
             lastPrompt_ = pd.str();
             iterationPrompts_.push_back(pd.str());
+            // Headless runs have no /debug dump-prompt; diffing consecutive
+            // requests is how a cache miss gets traced to the message that
+            // changed. Opt-in only: requests can hold file contents.
+            if (const char *dumpDir = std::getenv("LEVIATHAN_PROMPT_DUMP_DIR");
+                dumpDir && *dumpDir) {
+                std::error_code ec;
+                std::filesystem::create_directories(dumpDir, ec);
+                char name[96];
+                std::snprintf(name, sizeof name, "/%s-iter-%04d.txt",
+                              config_.name.c_str(), ctx.iteration);
+                std::ofstream(std::string(dumpDir) + name, std::ios::trunc) << lastPrompt_;
+            }
         }
 
         // Soft warning on last WORK turn (tools still allowed).
