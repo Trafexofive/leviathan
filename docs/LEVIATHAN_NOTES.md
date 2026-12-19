@@ -9,7 +9,7 @@
 Started 2026-12-16. Keep this file current: every operator steer lands in the
 ledger below; decisions and verified facts live here so context resets don't
 lose them. **Harness name: LEVIATHAN** (drop the legacy proto names; release is
-real). Active repo: `/home/mlamkadm/repos/active/substrate/projects/leviathan`
+real). Active repo: `/home/mlamkadm/repos/active/leviathan` (moved out of substrate/projects/ on 2026-12-19)
 (`Trafexofive/leviathan`); `agent-lib-cpp` is dead (operator 2026-12-17).
 Installed binary: `~/.local/bin/leviathan` (`make install` from active repo).
 
