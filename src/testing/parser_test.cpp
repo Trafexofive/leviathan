@@ -1076,6 +1076,7 @@ void test_dsml_leak_attr_form_and_orphan_params() {
         CHECK(h.actions.size() == 6, "5 invokes + 1 orphan parameter group");
         CHECK(h.actions[0].id == "parser_cpp_2" && h.actions[0].name == "fs_read", "first");
         CHECK(h.actions[0].params["offset"].asInt() == 400, "attr int kept");
+        CHECK(h.actions[4].id == "grep_action_syntax_core", "orphan group takes id from its id parameter");
         CHECK(h.actions[4].params["pattern"].asString() == "action type=|action type=", "orphan pattern kept");
         CHECK(h.actions[4].params["path"].asString() == "src/core", "orphan params kept");
         CHECK(h.actions[5].id == "grep_action_syntax_prompts" && h.actions[5].name == "grep", "last");
@@ -1120,6 +1121,74 @@ void test_dsml_literal_mentions_untouched() {
         CHECK(h.responseText.find("invoke name=\"fs_read\"/>") != std::string::npos,
               "response keeps the quoted syntax");
     }
+    PASS();
+}
+
+// Observed live (child-element-action.txt): a reasoning dump that mentions
+// `<action>` in prose many times and ends with the two real actions. Prose
+// mentions opened phantom actions that swallowed the real ones, so the turn
+// ended with unterminated_action and 0 actions.
+void test_prose_action_mentions_do_not_swallow_real_actions() {
+    TEST("prose `<action>` mentions never open an action (child-element-action fixture)");
+    const std::string in = readFixture("child-element-action.txt");
+    CHECK(!in.empty(), "fixture present");
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        CHECK(h.actions.size() == 2, "the two real trailing actions execute");
+        CHECK(h.actions.size() == 2 && h.actions[0].id == "g_native_prov" &&
+                  h.actions[1].id == "count_errs",
+              "ids intact");
+        for (const auto& ev : h.events)
+            CHECK(ev.type != TokenEvent::ERROR, "no unterminated_action");
+    }
+    PASS();
+}
+
+// The form the task describes: <action> with no attributes, everything as
+// child elements. name was only half-inferred, id was lost to __auto_N and
+// type/name/id leaked into the tool params.
+void test_child_element_action_envelope() {
+    TEST("<action> with type/name/id/params as child elements");
+    const char* forms[] = {
+        "<action>\n<type>tool</type>\n<name>fs_read</name>\n<id>r1</id>\n"
+        "<path>src/a.cpp</path>\n<limit>20</limit>\n</action>",
+        "<action><type>tool</type><name>fs_read</name><id>r1</id>"
+        "<params>{\"path\":\"src/a.cpp\",\"limit\":20}</params></action>",
+        "<action><name>fs_read</name><id>r1</id>"
+        "<parameter name=\"path\">src/a.cpp</parameter>"
+        "<parameter name=\"limit\">20</parameter></action>",
+    };
+    for (const char* f : forms) {
+        for (int bytewise = 0; bytewise < 2; ++bytewise) {
+            TestHarness h;
+            Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+            parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+            bytewise ? feedBytes(parser, f) : feedWhole(parser, f);
+            CHECK(h.actions.size() == 1, "one action");
+            CHECK(h.actions[0].id == "r1", "id taken from <id>");
+            CHECK(h.actions[0].name == "fs_read", "name taken from <name>");
+            CHECK(h.actions[0].params["path"].asString() == "src/a.cpp", "path param");
+            CHECK(h.actions[0].params["limit"].asInt() == 20, "limit param");
+            CHECK(!h.actions[0].params.isMember("id") && !h.actions[0].params.isMember("name") &&
+                      !h.actions[0].params.isMember("type") &&
+                      !h.actions[0].params.isMember("params"),
+                  "envelope keys do not leak into tool params");
+        }
+    }
+    PASS();
+}
+
+void test_child_element_keeps_param_named_name() {
+    TEST("a <name> child stays a tool param when name= attr is present");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<action type=\"tool\" name=\"mk\" id=\"k1\"><name>foo</name></action>", true);
+    CHECK(h.actions.size() == 1 && h.actions[0].name == "mk", "attr name wins");
+    CHECK(h.actions[0].params["name"].asString() == "foo", "child stays a param");
     PASS();
 }
 
@@ -1170,6 +1239,9 @@ int main() {
     test_dsml_leak_attr_form_and_orphan_params();
     test_dsml_parameter_children();
     test_dsml_literal_mentions_untouched();
+    test_prose_action_mentions_do_not_swallow_real_actions();
+    test_child_element_action_envelope();
+    test_child_element_keeps_param_named_name();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";
