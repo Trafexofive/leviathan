@@ -10,6 +10,7 @@
 
 #include "src/core/agent.hpp"
 #include "src/core/types.hpp"
+#include "src/tools/tool.hpp"
 
 using namespace leviathan;
 
@@ -150,6 +151,40 @@ void test_thought_then_action_same_generation() {
     CHECK(has, "thought preceding an action survives intact");
 }
 
+void test_failed_tool_result_keeps_stderr() {
+    auto p = std::make_shared<ChunkProvider>();
+    p->gens.push_back({"<action type=\"tool\" name=\"boom\" id=\"b1\">{}</action>"});
+    p->gens.push_back({"<response final=\"true\">ok</response>"});
+    AgentConfig cfg;
+    cfg.name = "stderr-card";
+    cfg.provider = "scripted";
+    cfg.model = "scripted";
+    cfg.iterationCap = 4;
+    cfg.runtimeMode = "normal";
+    cfg.systemPromptText = "test";
+    Agent agent(cfg, p);
+    ToolDef def;
+    def.name = "boom";
+    def.description = "fails like exec";
+    def.isNative = true;
+    agent.addTool(tools::Tool(def, [](const Json::Value&) {
+        Json::Value r;
+        r["success"] = false;
+        r["error"] = "exit code 2";
+        r["exit_code"] = 2;
+        r["stderr"] = "ls: cannot access '/nonexistent_zz': No such file or directory\n";
+        Json::StreamWriterBuilder w;
+        w["indentation"] = "";
+        return Json::writeString(w, r);
+    }));
+    agent.prompt("go", "", true);
+    std::string summary;
+    for (const auto& pe : agent.protocolEvents())
+        if (pe.kind == ProtocolEventKind::RESULT && pe.result.id == "b1") summary = pe.result.summary;
+    CHECK(summary.find("No such file or directory") != std::string::npos,
+          "failed exec-like result carries stderr into the card");
+}
+
 int main() {
     std::cout << "thought_integrity_test\n";
     test_native_reasoning_keeps_breaks();
@@ -158,6 +193,7 @@ int main() {
     test_thought_response_thought();
     test_unclosed_thought_at_end();
     test_thought_then_action_same_generation();
+    test_failed_tool_result_keeps_stderr();
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;
 }

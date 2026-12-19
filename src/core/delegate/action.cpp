@@ -189,6 +189,19 @@ Json::Value Agent::handleActionExecute(
         } else {
             summary = action.name + " — " +
                       result.get("error", "?").asString();
+            // A failed command's diagnosis is in stderr (or merged output);
+            // the bare "exit code N" error left the card with nothing to read.
+            std::string diag;
+            for (const char* key : {"stderr", "output", "stdout"}) {
+                if (result.isMember(key) && result[key].isString() &&
+                    !result[key].asString().empty()) {
+                    diag = result[key].asString();
+                    break;
+                }
+            }
+            while (!diag.empty() && (diag.back() == '\n' || diag.back() == ' '))
+                diag.pop_back();
+            if (!diag.empty()) summary += "\n" + diag;
         }
         ProtocolResult protocolResult{
             action.id,
