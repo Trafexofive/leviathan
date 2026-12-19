@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "parser.hpp"
+#include "noise.hpp"
 #include "xml_params.hpp"
 
 #include <atomic>
@@ -31,7 +32,8 @@ Parser::~Parser() {
 // Feed tokens
 // ---------------------------------------------------------------------------
 void Parser::feed(const std::string& token, bool isFinal) {
-    buffer_ += token;
+    rawIn_ += token;
+    drainRaw(isFinal);
     processBuffer();
     compactBuffer();
 
@@ -39,7 +41,45 @@ void Parser::feed(const std::string& token, bool isFinal) {
         flush();
 }
 
+void Parser::drainRaw(bool final) {
+    constexpr size_t kMaxHeldTag = 16 * 1024;
+    while (!rawIn_.empty()) {
+        const size_t lt = rawIn_.find('<');
+        if (lt == std::string::npos) {
+            buffer_ += rawIn_;
+            rawIn_.clear();
+            return;
+        }
+        buffer_.append(rawIn_, 0, lt);
+        rawIn_.erase(0, lt);
+        dsml::State probe = dsml_;
+        dsml::Result r = dsml::consume(rawIn_, probe);
+        if (r.kind == dsml::Scan::Partial && (final || rawIn_.size() > kMaxHeldTag))
+            r.kind = dsml::Scan::NotDsml;
+        if (r.kind == dsml::Scan::Partial) return;  // wait for more bytes
+        if (r.kind == dsml::Scan::Tag) {
+            // Only rewrite where a tool call can legitimately start: never
+            // inside <response>/<thought>, a canonical action body, or right
+            // after a backtick (a quoted example).
+            processBuffer();
+            const bool literal = inResponse_ || inThought_ ||
+                                 (!dsml_.active() && hasProvisionalAction_) ||
+                                 (!buffer_.empty() && buffer_.back() == '`');
+            if (!literal) {
+                dsml_ = probe;
+                buffer_ += r.out;
+                rawIn_.erase(0, r.len);
+                continue;
+            }
+        }
+        buffer_ += '<';
+        rawIn_.erase(0, 1);
+    }
+}
+
 void Parser::flush() {
+    drainRaw(true);
+    processBuffer();
     if (inResponse_) {
         // Truncated response at EOF: its body is still user-visible RESPONSE,
         // never thought/noise, and close the block so state does not latch.
@@ -119,6 +159,15 @@ void Parser::flush() {
         if (gt == std::string::npos) {
             remaining.append(buffer_, lt, std::string::npos);
             break;
+        }
+        {
+            // Same rule as processBuffer: ordinary tags stay, protocol echo goes.
+            size_t ns = lt + 1;
+            if (ns < gt && buffer_[ns] == '/') ++ns;
+            size_t ne = buffer_.find_first_of(" >/", ns);
+            const std::string nm = buffer_.substr(ns, (ne == std::string::npos ? gt : ne) - ns);
+            if (!nm.empty() && !isKnownProtocolName(nm) && nm != "harness")
+                remaining.append(buffer_, lt, gt + 1 - lt);
         }
         cursor = gt + 1;
     }
@@ -365,12 +414,51 @@ void Parser::processBuffer() {
                             raw == "user")) {
                     // Orphan close outside its stream mode — skip, no emit.
                 }
-                // else: truly unknown open/close — still skip the tag bytes
-                // (do not paint as thought). Body text around it still emits.
+                else if (!raw.empty() && !isKnownProtocolName(raw) && raw != "harness") {
+                    // An ordinary tag the model wrote as prose (<name>fs_read</name>,
+                    // <id>r1</id>, <path>...). Dropping the tag left bare values
+                    // on separate lines; the transcript then replayed that
+                    // mangled thought and the model imitated it. Keep it
+                    // verbatim in the text stream.
+                    emit({TokenEvent::TEXT, buffer_.substr(readPos_, gt + 1 - readPos_), {}, {}});
+                }
+                // else: harness/protocol echo — skip the tag bytes (do not paint
+                // as thought). Body text around it still emits.
             }
             // Skip past the entire tag (open or close)
             readPos_ = gt + 1;
             continue;
+        }
+
+        // A mention is not a call: a protocol tag inside an inline code span
+        // (odd number of backticks earlier on the line) is a quoted example,
+        // and a self-closing `<action .../>` without a single key="value" is
+        // prose. Unskipped, `<result id="...">` in a reasoning dump waited
+        // forever for </result> and starved the real actions behind it.
+        {
+            size_t ls = readPos_;
+            while (ls > 0 && buffer_[ls - 1] != '\n') --ls;
+            size_t ticks = 0;
+            for (size_t k = ls; k < readPos_; ++k)
+                if (buffer_[k] == '`') ++ticks;
+            bool prose = (ticks % 2) == 1;
+            if (!prose && tagName == "action" && buffer_[gt - 1] == '/' &&
+                parseAttrs(buffer_.substr(readPos_ + 1, gt - readPos_ - 1)).empty())
+                prose = true;
+            // A real (forged) result always carries id/status; a bare
+            // `<result>` is the word, and would wait for </result> forever.
+            // `<response final=\"true\">`: escaped quotes mean the tag sits
+            // inside a string literal being talked about, not emitted.
+            if (!prose &&
+                buffer_.substr(readPos_, gt - readPos_).find("\\\"") != std::string::npos)
+                prose = true;
+            if (!prose && tagName == "result" && buffer_[gt - 1] != '/' &&
+                parseAttrs(buffer_.substr(readPos_ + 1, gt - readPos_ - 1)).empty())
+                prose = true;
+            if (prose) {
+                readPos_ = gt + 1;
+                continue;
+            }
         }
 
         // Check for self-closing tag (/>), tolerating trailing whitespace
@@ -419,6 +507,19 @@ void Parser::processBuffer() {
             contentStart = gt + 1;
             openingTag = buffer_.substr(readPos_ + 1, contentStart - readPos_ - 2);
             auto openAttrs = parseAttrs(openingTag);
+            // An attribute-less `<action>` is only a call when a body of JSON
+            // or child elements follows; prose like "inside <action>…</action>"
+            // otherwise opened phantom actions that swallowed the real ones
+            // (fixture child-element-action).
+            if (openAttrs.empty()) {
+                size_t b = buffer_.find_first_not_of(" \t\r\n", contentStart);
+                if (b == std::string::npos) return;  // body not started: wait
+                const char c = buffer_[b];
+                if (!(c == '<' || c == '{' || c == '[')) {
+                    readPos_ = contentStart;
+                    continue;
+                }
+            }
             closingPos = findClosingTag(tagName, contentStart);
             if (closingPos == std::string::npos) {
                 // Provisional UI-only emit (no execute, no usedActionIds).
@@ -852,8 +953,75 @@ void Parser::handleContextFeed(const std::string& content,
 // Build action from JSON body + attrs
 // ---------------------------------------------------------------------------
 std::shared_ptr<ParsedAction> Parser::buildAction(const std::string& json,
-                                                  const std::map<std::string, std::string>& attrs) {
+                                                  const std::map<std::string, std::string>& attrsIn) {
     auto action = std::make_shared<ParsedAction>();
+    auto attrs = attrsIn;
+
+    // Child-element envelope: <action><type>tool</type><name>x</name><id>y</id>
+    // <path>..</path></action>. type/name/id/mode/... describe the action, not
+    // the tool, so they move to attrs (only when the attr is absent: with
+    // name="mk" a <name> child is a genuine tool param) and a single
+    // <params>{json}</params> wrapper is unwrapped.
+    Json::Value envelopeParams;
+    bool haveEnvelope = false;
+    {
+        const std::string body = trimJson(json);
+        const size_t f = body.find_first_not_of(" \t\n\r");
+        const bool jsonish = f != std::string::npos && (body[f] == '{' || body[f] == '[');
+        if (!body.empty() && !jsonish && body.find('<') != std::string::npos) {
+            Json::Value x;
+            const auto tIt = attrs.find("type");
+            const bool agentPlain = tIt != attrs.end() && tIt->second == "agent" &&
+                                    body.find("<param") == std::string::npos;
+            if (!agentPlain && protocol::parseXmlParams(body, x, /*allowPartial=*/false)) {
+                static const char* const kEnvelope[] = {"type", "name", "id", "mode", "timeout",
+                                                        "depends_on", "final"};
+                for (const char* k : kEnvelope) {
+                    // A streamed provisional card id (__auto_N) is a placeholder the
+                    // real <id> child may replace.
+                    const bool placeholderId =
+                        std::string(k) == "id" && attrs.count(k) &&
+                        attrs[k].rfind("__auto_", 0) == 0;
+                    if (!x.isMember(k) || (attrs.count(k) && !placeholderId) || !x[k].isConvertibleTo(Json::stringValue) ||
+                        x[k].isObject() || x[k].isArray())
+                        continue;
+                    const std::string v = x[k].asString();
+                    if (std::string(k) == "type" && v != "tool" && v != "agent" && v != "relic" &&
+                        v != "feed" && v != "workflow" && v != "llm" && v != "internal")
+                        continue;
+                    attrs[k] = v;
+                    x.removeMember(k);
+                }
+                for (const char* w : {"params", "parameters", "arguments", "input"}) {
+                    if (x.isObject() && x.size() == 1 && x.isMember(w) && x[w].isObject()) {
+                        Json::Value inner = x[w];
+                        x = inner;
+                        break;
+                    }
+                }
+                envelopeParams = x;
+                haveEnvelope = true;
+            }
+        }
+    }
+
+    // type="tool name" / type="tool exec": the model fused two attributes.
+    // The first word is the type; a second word that is not the literal
+    // placeholder "name" is the tool when name= is missing. (fixture
+    // malformed-attrs-0007)
+    {
+        auto tIt = attrs.find("type");
+        if (tIt != attrs.end()) {
+            std::istringstream words(tIt->second);
+            std::string first, second, extra;
+            words >> first >> second >> extra;
+            if (!second.empty()) {
+                tIt->second = first;
+                if (second != "name" && second != "type" && !attrs.count("name"))
+                    attrs["name"] = second;
+            }
+        }
+    }
 
     // Parse type
     auto typeIt = attrs.find("type");
@@ -1024,6 +1192,7 @@ std::shared_ptr<ParsedAction> Parser::buildAction(const std::string& json,
             cleaned.find("<parameter") == std::string::npos &&
             cleaned.find("<param") == std::string::npos;
         Json::Value xmlParams = agentPlainText ? Json::Value()
+                                : haveEnvelope ? envelopeParams
                                                : xmlishParamsToJson(cleaned);
         if (!xmlParams.isNull()) {
             action->params = xmlParams;
@@ -1431,6 +1600,8 @@ void Parser::clearResults() {
     provisionalActionId_.clear();
     provisionalBodySent_ = 0;
     buffer_.clear();
+    rawIn_.clear();
+    dsml_.reset();
     readPos_ = 0;
     lastCloseLen_ = 0;
     closingScanTag_.clear();
@@ -1450,6 +1621,8 @@ size_t Parser::executedActionCount() const {
 void Parser::resetAttempt() {
     std::lock_guard<std::mutex> lock(mtx_);
     buffer_.clear();
+    rawIn_.clear();
+    dsml_.reset();
     readPos_ = 0;
     pending_.clear();
     finalResponseSeen_ = false;
@@ -1479,6 +1652,8 @@ void Parser::resetAttempt() {
 void Parser::reset() {
     std::lock_guard<std::mutex> lock(mtx_);
     buffer_.clear();
+    rawIn_.clear();
+    dsml_.reset();
     readPos_ = 0;
     results_.clear();
     completed_.clear();

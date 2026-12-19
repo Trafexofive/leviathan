@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "../core/types.hpp"
+#include "dsml.hpp"
 
 namespace leviathan::protocol {
 
@@ -120,6 +121,9 @@ class Parser {
    private:
     // Core parse loop — processes buffer looking for tags
     void processBuffer();
+    // Moves rawIn_ into buffer_, rewriting leaked DSML tool-call tags into
+    // canonical tags (see dsml.hpp). Holds back a possibly-partial tag.
+    void drainRaw(bool final);
     void compactBuffer();
 
     // Tag detection
@@ -166,6 +170,8 @@ class Parser {
     ActionExecutor executor_;
     EventCallback eventCb_;
 
+    std::string rawIn_;  // not yet normalized input (partial DSML tag held here)
+    dsml::State dsml_;
     std::string buffer_;
     size_t readPos_ = 0;
     // Length of the most recent close marker matched by findClosingTag.

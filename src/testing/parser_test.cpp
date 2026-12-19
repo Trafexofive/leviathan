@@ -4,8 +4,11 @@
 // =============================================================================
 
 #include "src/protocol/parser.hpp"
+#include "src/protocol/tool_hint.hpp"
 
 #include <cassert>
+#include <fstream>
+#include <sstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -1026,6 +1029,241 @@ void test_action_mention_in_thought_not_executed() {
     PASS();
 }
 
+
+// ── Fixture helpers (real raw model output, tests/fixtures/model-output) ──
+static std::string readFixture(const std::string& name) {
+    std::ifstream f("tests/fixtures/model-output/deepseek-v4.1-flash/" + name);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+static void feedWhole(Parser& p, const std::string& in) { p.feed(in, true); }
+static void feedBytes(Parser& p, const std::string& in) {
+    for (char c : in) p.feed(std::string(1, c), false);
+    p.feed("", true);
+}
+
+// DeepSeek's native tool-call template leaked as text (dsml-leak-iter-*.txt).
+void test_dsml_leak_json_body_fixture() {
+    TEST("DSML leak, JSON bodies closed by </｜DSML｜ parameter> (iter-0012)");
+    const std::string in = readFixture("dsml-leak-iter-0012.txt");
+    CHECK(!in.empty(), "fixture present");
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        CHECK(h.actions.size() == 4, "4 actions parsed");
+        CHECK(h.actions[0].id == "ls_docs" && h.actions[0].name == "list", "first action canonical");
+        CHECK(h.actions[0].params["path"].asString() == "docs", "JSON body kept");
+        CHECK(h.actions[3].id == "wc_loop_files" && h.actions[3].name == "exec", "last action");
+        CHECK(h.actions[3].params["timeout_ms"].asInt() == 15000, "int param kept");
+        for (const auto& ev : h.events)
+            CHECK(ev.type != TokenEvent::ERROR, "no protocol error");
+    }
+    PASS();
+}
+
+void test_dsml_leak_attr_form_and_orphan_params() {
+    TEST("DSML leak, self-closing attr form + orphan parameter group (iter-0002)");
+    const std::string in = readFixture("dsml-leak-iter-0002.txt");
+    CHECK(!in.empty(), "fixture present");
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        CHECK(h.actions.size() == 6, "5 invokes + 1 orphan parameter group");
+        CHECK(h.actions[0].id == "parser_cpp_2" && h.actions[0].name == "fs_read", "first");
+        CHECK(h.actions[0].params["offset"].asInt() == 400, "attr int kept");
+        CHECK(h.actions[4].id == "grep_action_syntax_core", "orphan group takes id from its id parameter");
+        CHECK(h.actions[4].params["pattern"].asString() == "action type=|action type=", "orphan pattern kept");
+        CHECK(h.actions[4].params["path"].asString() == "src/core", "orphan params kept");
+        CHECK(h.actions[5].id == "grep_action_syntax_prompts" && h.actions[5].name == "grep", "last");
+    }
+    PASS();
+}
+
+void test_dsml_parameter_children() {
+    TEST("DSML <｜DSML｜ parameter> children inside an invoke");
+    const std::string in =
+        "<\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "function_calls>\n"
+        "<\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "invoke name=\"fs_read\">\n"
+        "<\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "parameter name=\"path\" string=\"true\">a.cpp</\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "parameter>\n"
+        "<\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "parameter name=\"limit\" string=\"false\">20</\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "parameter>\n"
+        "</\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "invoke>\n"
+        "</\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "function_calls>";
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        CHECK(h.actions.size() == 1, "one action");
+        CHECK(h.actions[0].name == "fs_read" && h.actions[0].type == ActionType::TOOL, "tool name");
+        CHECK(h.actions[0].params["path"].asString() == "a.cpp", "path");
+        CHECK(h.actions[0].params["limit"].asInt() == 20, "limit coerced");
+    }
+    PASS();
+}
+
+void test_dsml_literal_mentions_untouched() {
+    TEST("DSML syntax quoted in <response>, <thought> or a code span stays literal");
+    const std::string tag = "<\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "invoke name=\"fs_read\"/>";
+    const std::string in = "<thought>the model leaked " + tag + " once</thought>\n"
+                           "Use `" + tag + "` as the example.\n"
+                           "<response final=\"true\">It looks like " + tag + " here.</response>";
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        CHECK(h.actions.empty(), "no action from quoted DSML");
+        CHECK(h.responseText.find("invoke name=\"fs_read\"/>") != std::string::npos,
+              "response keeps the quoted syntax");
+    }
+    PASS();
+}
+
+// Observed live (child-element-action.txt): a reasoning dump that mentions
+// `<action>` in prose many times and ends with the two real actions. Prose
+// mentions opened phantom actions that swallowed the real ones, so the turn
+// ended with unterminated_action and 0 actions.
+void test_prose_action_mentions_do_not_swallow_real_actions() {
+    TEST("prose `<action>` mentions never open an action (child-element-action fixture)");
+    const std::string in = readFixture("child-element-action.txt");
+    CHECK(!in.empty(), "fixture present");
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        CHECK(h.actions.size() == 2, "the two real trailing actions execute");
+        CHECK(h.actions.size() == 2 && h.actions[0].id == "g_native_prov" &&
+                  h.actions[1].id == "count_errs",
+              "ids intact");
+        for (const auto& ev : h.events)
+            CHECK(ev.type != TokenEvent::ERROR, "no unterminated_action");
+    }
+    PASS();
+}
+
+// The form the task describes: <action> with no attributes, everything as
+// child elements. name was only half-inferred, id was lost to __auto_N and
+// type/name/id leaked into the tool params.
+void test_child_element_action_envelope() {
+    TEST("<action> with type/name/id/params as child elements");
+    const char* forms[] = {
+        "<action>\n<type>tool</type>\n<name>fs_read</name>\n<id>r1</id>\n"
+        "<path>src/a.cpp</path>\n<limit>20</limit>\n</action>",
+        "<action><type>tool</type><name>fs_read</name><id>r1</id>"
+        "<params>{\"path\":\"src/a.cpp\",\"limit\":20}</params></action>",
+        "<action><name>fs_read</name><id>r1</id>"
+        "<parameter name=\"path\">src/a.cpp</parameter>"
+        "<parameter name=\"limit\">20</parameter></action>",
+    };
+    for (const char* f : forms) {
+        for (int bytewise = 0; bytewise < 2; ++bytewise) {
+            TestHarness h;
+            Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+            parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+            bytewise ? feedBytes(parser, f) : feedWhole(parser, f);
+            CHECK(h.actions.size() == 1, "one action");
+            CHECK(h.actions[0].id == "r1", "id taken from <id>");
+            CHECK(h.actions[0].name == "fs_read", "name taken from <name>");
+            CHECK(h.actions[0].params["path"].asString() == "src/a.cpp", "path param");
+            CHECK(h.actions[0].params["limit"].asInt() == 20, "limit param");
+            CHECK(!h.actions[0].params.isMember("id") && !h.actions[0].params.isMember("name") &&
+                      !h.actions[0].params.isMember("type") &&
+                      !h.actions[0].params.isMember("params"),
+                  "envelope keys do not leak into tool params");
+        }
+    }
+    PASS();
+}
+
+void test_child_element_keeps_param_named_name() {
+    TEST("a <name> child stays a tool param when name= attr is present");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<action type=\"tool\" name=\"mk\" id=\"k1\"><name>foo</name></action>", true);
+    CHECK(h.actions.size() == 1 && h.actions[0].name == "mk", "attr name wins");
+    CHECK(h.actions[0].params["name"].asString() == "foo", "child stays a param");
+    PASS();
+}
+
+// malformed-attrs-0007: type="tool name" (two attributes fused) with the tool
+// implied by the body; malformed-attrs-0004: the id written as name=, no id=.
+void test_fused_type_attr_repaired() {
+    TEST("type=\"tool name\" / type=\"tool exec\" repaired (malformed-attrs-0007)");
+    {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        feedWhole(parser, readFixture("malformed-attrs-0007.txt"));
+        CHECK(h.actions.size() == 4, "all four actions run");
+        CHECK(h.actions[2].id == "ls_dev" && h.actions[2].type == ActionType::TOOL &&
+                  h.actions[2].name == "exec",
+              "fused type -> tool, name inferred from body");
+    }
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<action type=\"tool grep\" id=\"g1\">{\"pattern\":\"x\",\"path\":\"src\"}</action>", true);
+    CHECK(h.actions.size() == 1 && h.actions[0].name == "grep" &&
+              h.actions[0].type == ActionType::TOOL,
+          "second word becomes the tool name when name= is absent");
+    PASS();
+}
+
+void test_id_in_name_gets_actionable_error() {
+    TEST("unknown tool whose name is really an id: error names the fix (malformed-attrs-0004)");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    feedWhole(parser, readFixture("malformed-attrs-0004.txt"));
+    CHECK(h.actions.size() == 5, "five actions parsed");
+    CHECK(h.actions[3].name == "ls_tests" && h.actions[3].id.rfind("__auto_", 0) == 0,
+          "id-less action keeps name, id is generated");
+    const std::vector<std::string> tools = {"fs_read", "list", "grep", "exec", "tree"};
+    std::string msg = toolNotAvailableMessage(h.actions[3].name, h.actions[3].id, tools);
+    CHECK(msg.find("`ls_tests` is not a tool") != std::string::npos, "says it is not a tool");
+    CHECK(msg.find("put the id in name=") != std::string::npos, "names the likely mistake");
+    CHECK(msg.find("id=\"ls_tests\"") != std::string::npos, "shows the corrected attribute");
+    CHECK(msg.find("fs_read, list, grep, exec, tree") != std::string::npos, "lists tools");
+    std::string typo = toolNotAvailableMessage("fs_raed", "x1", tools);
+    CHECK(typo.find("did you mean `fs_read`?") != std::string::npos, "near-miss suggested");
+    std::string noname = toolNotAvailableMessage("__auto_action_3", "p1", tools);
+    CHECK(noname.find("no tool name") != std::string::npos, "nameless action explained");
+    PASS();
+}
+
+// Transcript damage: tags the parser does not own were dropped from text, so
+// `I'll call <name>fs_read</name>\n<id>r1</id>` replayed as bare values on
+// separate lines and the model imitated that form. Text keeps ordinary tags.
+void test_unknown_tags_kept_verbatim_in_text() {
+    TEST("ordinary tags in bare text are kept verbatim; protocol echo still dropped");
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        const std::string in =
+            "I'll call <name>fs_read</name>\n<id>r1</id>\n<path>a.cpp</path>\n"
+            "</context_feed><harness>x</harness> end";
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        std::string text;
+        for (const auto& ev : h.events)
+            if (ev.type == TokenEvent::TEXT) text += ev.content;
+        CHECK(text.find("<name>fs_read</name>\n<id>r1</id>\n<path>a.cpp</path>") !=
+                  std::string::npos,
+              "child tags survive in text");
+        CHECK(text.find("</context_feed>") == std::string::npos, "protocol close still dropped");
+        CHECK(h.actions.empty(), "no action");
+    }
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -1069,6 +1307,16 @@ int main() {
     test_action_inside_unclosed_thought_executes();
     test_action_inside_unclosed_thought_streamed();
     test_action_mention_in_thought_not_executed();
+    test_dsml_leak_json_body_fixture();
+    test_dsml_leak_attr_form_and_orphan_params();
+    test_dsml_parameter_children();
+    test_dsml_literal_mentions_untouched();
+    test_prose_action_mentions_do_not_swallow_real_actions();
+    test_child_element_action_envelope();
+    test_child_element_keeps_param_named_name();
+    test_fused_type_attr_repaired();
+    test_id_in_name_gets_actionable_error();
+    test_unknown_tags_kept_verbatim_in_text();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";
