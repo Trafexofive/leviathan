@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "src/providers/generic_openai.hpp"
+#include "src/providers/sse_parser.hpp"
 
 using namespace leviathan;
 using namespace leviathan::providers;
@@ -258,6 +259,24 @@ int main() {
             if (c.attempt == 1) return;  // close with no response: GOT_NOTHING
             c.send(kSseHdr);
             c.send(delta("ok", "stop") + "data: [DONE]\n\n");
+        } else if (p == "/tail") {  // final usage event, connection closes w/o blank line
+            c.send(kSseHdr);
+            c.send(delta("hi") + delta("", "stop") +
+                   "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,"
+                   "\"completion_tokens\":5,\"total_tokens\":105}}");
+        } else if (p == "/e200json") {
+            std::string e = "{\"error\":{\"message\":\"quota exceeded for key\"}}";
+            c.send("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                   std::to_string(e.size()) + "\r\nConnection: close\r\n\r\n" + e);
+        } else if (p == "/anthErr") {
+            c.send(kSseHdr);
+            c.send(anthEvent("error",
+                             "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\","
+                             "\"message\":\"Overloaded\"}}"));
+        } else if (p == "/codexFail") {
+            c.send(kSseHdr);
+            c.send(sse("{\"type\":\"response.failed\",\"response\":{\"status\":\"failed\","
+                       "\"error\":{\"code\":\"server_error\",\"message\":\"model melted\"}}}"));
         } else if (p == "/anth") {
             c.send(kSseHdr);
             c.send(anthEvent("message_start",
@@ -328,6 +347,83 @@ int main() {
         Result r = run(mk(srv, "x", "/dropfirst"));
         CHECK(r.exc.empty() && r.tokens == "ok", "dropfirst: retried when nothing was delivered");
         CHECK(srv.bodies("/dropfirst").size() == 2, "dropfirst: two requests");
+    }
+
+    // --- audit 2.2: final event without trailing blank line is still parsed
+    {
+        Result r = run(mk(srv, "x", "/tail"));
+        CHECK(r.tokens == "hi", "tail: tokens");
+        CHECK(r.stats.finishReason == "stop", "tail: finish_reason");
+        CHECK(r.stats.promptTokens == 100 && r.stats.completionTokens == 5 &&
+                  r.stats.totalTokens == 105,
+              "tail: usage from unterminated last event");
+    }
+    // --- audit 2.3: errors delivered at HTTP 200 are reported, not 'stop'
+    {
+        Result r = run(mk(srv, "x", "/e200json"));
+        CHECK(!r.stats.anyContent, "e200json: no content");
+        CHECK(r.stats.finishReason == "error", "e200json: finish=error, got " + r.stats.finishReason);
+        CHECK(r.stats.lastError.find("quota exceeded for key") != std::string::npos,
+              "e200json: lastError carries message, got '" + r.stats.lastError + "'");
+        CHECK(r.stats.lastError.find("test-key") == std::string::npos, "e200json: no key leak");
+    }
+    {
+        Result r = run(mk(srv, "anthropic", "/anthErr", "anthropic-messages"));
+        CHECK(r.stats.finishReason == "error", "anthErr: finish=error");
+        CHECK(r.stats.lastError.find("Overloaded") != std::string::npos,
+              "anthErr: lastError, got '" + r.stats.lastError + "'");
+    }
+    {
+        auto cfg = mk(srv, "openai-codex", "/codexFail", "openai-codex-responses");
+        cfg.defaultApiKeyFallback =
+            "e30.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdCJ9fQ.s";
+        Result r = run(cfg);
+        CHECK(r.stats.finishReason == "error", "codexFail: finish=error, got " + r.stats.finishReason);
+        CHECK(r.stats.lastError.find("model melted") != std::string::npos,
+              "codexFail: lastError, got '" + r.stats.lastError + "'");
+    }
+
+    // --- SseParser: every split of a fixed transcript yields identical events
+    {
+        auto parseAll = [](const std::string& t, const std::vector<size_t>& cuts) {
+            SseParser sp;
+            std::vector<SseEvent> ev;
+            size_t prev = 0;
+            for (size_t c : cuts) {
+                sp.feed(t.data() + prev, c - prev, ev);
+                prev = c;
+            }
+            sp.feed(t.data() + prev, t.size() - prev, ev);
+            sp.finish(ev);
+            return ev;
+        };
+        auto same = [](const std::vector<SseEvent>& a, const std::vector<SseEvent>& b) {
+            if (a.size() != b.size()) return false;
+            for (size_t i = 0; i < a.size(); ++i)
+                if (a[i].event != b[i].event || a[i].data != b[i].data) return false;
+            return true;
+        };
+        std::string crlf;
+        for (char ch : kGolden) crlf += (ch == '\n') ? std::string("\r\n") : std::string(1, ch);
+        const std::string multi =
+            "event: message_start\ndata: {\"a\":1}\n\n: comment\n\nevent: x\ndata: l1\ndata: l2\n\n"
+            "data: {\"tail\":true}";  // no terminating blank line
+        for (const std::string* t : std::initializer_list<const std::string*>{&kGolden, &crlf, &multi}) {
+            auto whole = parseAll(*t, {});
+            CHECK(!whole.empty(), "sse: transcript parses");
+            for (size_t i = 1; i < t->size(); ++i) {
+                CHECK(same(whole, parseAll(*t, {i})), "sse: split at " + std::to_string(i));
+                if (g_failures > 20) break;
+            }
+            std::vector<size_t> every;
+            for (size_t i = 1; i < t->size(); ++i) every.push_back(i);
+            CHECK(same(whole, parseAll(*t, every)), "sse: 1-byte feed");
+        }
+        auto ev = parseAll(multi, {});
+        CHECK(ev.size() == 3, "sse: three events (comment-only block dropped)");
+        CHECK(ev.size() == 3 && ev[0].event == "message_start", "sse: event name");
+        CHECK(ev.size() == 3 && ev[1].data == "l1\nl2", "sse: multi-line data joined");
+        CHECK(ev.size() == 3 && ev[2].data == "{\"tail\":true}", "sse: unterminated tail flushed");
     }
 
     // --- request body shape

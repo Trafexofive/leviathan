@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../core/provider.hpp"
+#include "sse_parser.hpp"
 
 namespace leviathan::providers {
 
@@ -402,8 +403,8 @@ class GenericOpenAIClient : public ILlmProvider {
 
     struct StreamCtx {
         StreamCallback cb;
-        std::string buffer;
-        std::string lastErrorBody;  // preserved for HTTP error responses
+        SseParser sse;
+        std::string lastErrorBody;  // non-SSE body / provider error event payloads
         bool codexResponses = false;
         bool anthropicMessages = false;
         bool codexSawTextDelta = false;
@@ -424,7 +425,9 @@ class GenericOpenAIClient : public ILlmProvider {
         long long completionTokens = 0;
         long long cachedTokens = 0;
         long long totalTokens = 0;
+        int bodyMode = 0;  // 0 undecided, 1 SSE, 2 JSON body
     };
+    static void processSseData(StreamCtx* ctx, const std::string& data);
 
     mutable StreamStats lastStats_;
 
