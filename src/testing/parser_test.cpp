@@ -971,6 +971,61 @@ void test_action_attr_gt_in_quoted_value() {
     PASS();
 }
 
+
+// Observed live (opencode-go / deepseek-v4.1-flash): the model opens a
+// <thought>, plans, then writes its actions before closing the thought:
+//   <thought>plan...\n<action .../>\n<action .../></thought>
+// Everything parsed as thinking, 0 actions ran, and the turn was lost.
+static const char* kUnclosedThought =
+    "<thought>Plan: read two files.\n\n"
+    "<action type=\"tool\" name=\"fs_read\" id=\"ut1\" path=\"a.cpp\"/>\n"
+    "  <action type=\"tool\" name=\"fs_read\" id=\"ut2\">{\"path\":\"b.cpp\"}</action>\n"
+    "</thought>";
+
+void test_action_inside_unclosed_thought_executes() {
+    TEST("line-start <action> inside an unclosed <thought> closes it and executes");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed(kUnclosedThought, true);
+    CHECK(h.actions.size() == 2, "both actions executed");
+    CHECK(h.actions.size() == 2 && h.actions[0].id == "ut1" && h.actions[1].id == "ut2",
+          "in order, ids intact");
+    std::string thought;
+    for (const auto& ev : h.events)
+        if (ev.type == TokenEvent::THOUGHT) thought += ev.content;
+    CHECK(thought.find("Plan: read two files.") != std::string::npos, "plan kept as thought");
+    CHECK(thought.find("fs_read") == std::string::npos, "action text not painted as thought");
+    std::string resp;
+    for (const auto& ev : h.events)
+        if (ev.type == TokenEvent::RESPONSE) resp += ev.content;
+    CHECK(resp.find("</thought>") == std::string::npos, "stray </thought> not shown to user");
+    PASS();
+}
+
+void test_action_inside_unclosed_thought_streamed() {
+    TEST("same repair holds when fed one byte at a time");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    std::string in = kUnclosedThought;
+    for (char c : in) parser.feed(std::string(1, c), false);
+    parser.feed("", true);
+    CHECK(h.actions.size() == 2, "both actions executed under 1-byte streaming");
+    PASS();
+}
+
+void test_action_mention_in_thought_not_executed() {
+    TEST("mid-line <action mention inside a thought stays thought");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<thought>I could use `<action type=\"tool\" name=\"exec\" id=\"m1\" "
+                "command=\"ls\"/>` but reading is enough.</thought>", true);
+    CHECK(h.actions.empty(), "no action from a backticked mid-line mention");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -1011,6 +1066,9 @@ int main() {
     test_action_attr_gt_in_quoted_value();
     test_stray_quote_after_lt_in_prose();
     test_missing_action_name_is_lenient();
+    test_action_inside_unclosed_thought_executes();
+    test_action_inside_unclosed_thought_streamed();
+    test_action_mention_in_thought_not_executed();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";

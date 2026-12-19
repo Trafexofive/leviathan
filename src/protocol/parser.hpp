@@ -183,6 +183,10 @@ class Parser {
         0;  // start of active response body for code-span-aware close scans
     bool inThought_ = false;  // stream thought body as tokens arrive (same as response)
     size_t thoughtContentStart_ = 0;
+    // True while only spaces/tabs were emitted since the last newline of the
+    // current thought: a line-start <action> there is a real action the model
+    // wrote before closing its thought, not a mention (see processBuffer).
+    bool thoughtLineBlank_ = true;
     bool finalResponseSeen_ = false;  // true after first <response final="true">
     int forgedResultCount_ = 0;       // LLM-emitted <result> tags ignored by runtime
     std::map<std::string, std::string>

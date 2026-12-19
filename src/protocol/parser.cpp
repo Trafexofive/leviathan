@@ -174,16 +174,55 @@ void Parser::processBuffer() {
                     closeLen = m.size();
                 }
             }
-            size_t emitEnd = (closePos == std::string::npos) ? buffer_.size() : closePos;
-            if (closePos == std::string::npos) {
-                // Prefer holding against the longest possible partial close.
+            // Fool-proofing: models (seen live on deepseek-v4.1-flash) plan in a
+            // <thought> and write their actions before closing it. An <action
+            // that starts a line ends the thought; a mid-line mention (prose,
+            // backticks) does not.
+            size_t limit = closePos == std::string::npos ? buffer_.size() : closePos;
+            size_t actionPos = std::string::npos;
+            {
+                bool blank = thoughtLineBlank_;
+                for (size_t i = readPos_; i < limit; ++i) {
+                    char c = buffer_[i];
+                    if (c == '\n') { blank = true; continue; }
+                    if (c == ' ' || c == '\t' || c == '\r') continue;
+                    if (blank && c == '<' && buffer_.compare(i, 7, "<action") == 0 &&
+                        i + 7 < buffer_.size()) {
+                        char n = buffer_[i + 7];
+                        if (n == ' ' || n == '>' || n == '/' || n == '\t' || n == '\n') {
+                            actionPos = i;
+                            break;
+                        }
+                    }
+                    blank = false;
+                }
+            }
+            size_t emitEnd = actionPos != std::string::npos ? actionPos : limit;
+            if (actionPos == std::string::npos && closePos == std::string::npos) {
+                // Prefer holding against the longest possible partial close,
+                // and a partial "<action " that could still start a line.
                 size_t held = emitEnd;
                 for (const auto& m : closes)
                     held = std::min(held, holdPartialClose(m, emitEnd, readPos_, buffer_));
+                held = std::min(held, holdPartialClose("<action ", emitEnd, readPos_, buffer_));
                 emitEnd = held;
             }
             if (emitEnd > readPos_) {
-                emit({TokenEvent::THOUGHT, buffer_.substr(readPos_, emitEnd - readPos_), {}, {}});
+                std::string chunk = buffer_.substr(readPos_, emitEnd - readPos_);
+                for (char c : chunk) {
+                    if (c == '\n') thoughtLineBlank_ = true;
+                    else if (c != ' ' && c != '\t' && c != '\r') thoughtLineBlank_ = false;
+                }
+                emit({TokenEvent::THOUGHT, chunk, {}, {}});
+            }
+            if (actionPos != std::string::npos) {
+                readPos_ = actionPos;
+                inThought_ = false;
+                TokenEvent end{TokenEvent::THOUGHT, "", {}, {}};
+                end.metadata["end"] = "true";
+                end.metadata["repaired"] = "action_in_thought";
+                emit(end);
+                continue;
             }
             if (closePos == std::string::npos) {
                 readPos_ = emitEnd;
@@ -369,6 +408,7 @@ void Parser::processBuffer() {
             // STREAMING thought — paint from first body bytes, not after </thought>.
             contentStart = gt + 1;
             inThought_ = true;
+            thoughtLineBlank_ = true;
             thoughtContentStart_ = contentStart;
             readPos_ = contentStart;
             continue;
@@ -1384,6 +1424,7 @@ void Parser::clearResults() {
     inResponse_ = false;
     responseContentStart_ = 0;
     inThought_ = false;
+    thoughtLineBlank_ = true;
     thoughtContentStart_ = 0;
     responseAttrs_.clear();
     hasProvisionalAction_ = false;
@@ -1415,6 +1456,7 @@ void Parser::resetAttempt() {
     inResponse_ = false;
     responseContentStart_ = 0;
     inThought_ = false;
+    thoughtLineBlank_ = true;
     thoughtContentStart_ = 0;
     responseAttrs_.clear();
     hasProvisionalAction_ = false;
@@ -1447,6 +1489,7 @@ void Parser::reset() {
     inResponse_ = false;
     responseContentStart_ = 0;
     inThought_ = false;
+    thoughtLineBlank_ = true;
     thoughtContentStart_ = 0;
     usedActionIds_.clear();
     retainedResults_.clear();
