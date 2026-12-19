@@ -18,8 +18,8 @@ Line numbers are for the working tree (including the uncommitted diff).
 | 2.5 DeepSeek cache hits, Anthropic double count / subset semantics | FIXED | f3c1c70 |
 | 2.5 pricing $0 for unknown models | FIXED as explicit Unknown/Free/Metered + one warning when a cap is set; no new prices (none citable in repo) | 2de2ec6 |
 | 2.5 discarded empty-retry attempt usage | FIXED; generation-cut / transport-failed attempts still unrecorded (upstream sends no usage) | 7ef4979 |
-| 2.8 / live evidence: silent retries, provider message lost, stacked retry layers | FIXED: one bounded retry budget, Retry-After honored, typed `ProviderError{exhausted}` -> harness fails over, retry visible, message scrubbed | see git log (`unify retry policy`) |
-| Finding 10 Gemini include_usage | FIXED (documented in aistudio.google.com/docs/openai sample) | see git log |
+| 2.8 / live evidence: silent retries, provider message lost, stacked retry layers | FIXED: one bounded retry budget, Retry-After honored, typed `ProviderError{exhausted}` -> harness fails over, retry visible, message scrubbed | 9dc5382 |
+| Finding 10 Gemini include_usage | FIXED (documented in aistudio.google.com/docs/openai sample) | 9dc5382 |
 
 ---
 
