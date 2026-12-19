@@ -483,6 +483,9 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                 break;
             if (parser.executedActionCount() > actionsAtAttemptStart)
                 break;  // never replay an attempt that already ran an action
+            // This attempt is discarded but was billed: count it before the
+            // retry overwrites lastStreamStats().
+            recordUsage(a.stats);
             protocol_.truncateTo(attemptProtocolMark);
             parser.resetAttempt();
             ++attempt;

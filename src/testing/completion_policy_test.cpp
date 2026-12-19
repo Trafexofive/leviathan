@@ -359,6 +359,52 @@ void test_autonomous_continues_after_provider_error() {
     CHECK(sawRetry, "autonomous_retry harness injected on provider error");
 }
 
+// Audit 2.5: an attempt discarded by the empty-stream retry was still billed.
+class BilledEmptyThenOkProvider : public ILlmProvider {
+   public:
+    int calls = 0;
+    StreamStats last_;
+    std::string generate(const ChatMessages&) override { return ""; }
+    void generateStream(const ChatMessages&, StreamCallback cb) override {
+        ++calls;
+        last_ = StreamStats{};
+        if (calls == 1) {  // empty reply, but the provider reported usage
+            last_.finishReason = "stop";
+            last_.promptTokens = 1000;
+            last_.completionTokens = 7;
+            cb("", true);
+            return;
+        }
+        last_.anyContent = true;
+        last_.finishReason = "stop";
+        last_.promptTokens = 2000;
+        last_.completionTokens = 11;
+        cb("<response final=\"true\">BILLED_OK</response>", true);
+    }
+    StreamStats lastStreamStats() const override { return last_; }
+    void setModel(const std::string&) override {}
+    void setTemperature(double) override {}
+    void setMaxTokens(int) override {}
+    void setTopP(double) override {}
+    std::string getModel() const override { return "billed"; }
+    double getTemperature() const override { return 0.0; }
+    int getMaxTokens() const override { return 256; }
+    std::vector<ModelInfo> listModels() override { return {}; }
+    std::string providerName() const override { return "billed"; }
+};
+
+void test_discarded_attempt_usage_is_recorded() {
+    auto prov = std::make_shared<BilledEmptyThenOkProvider>();
+    AgentConfig cfg = baseCfg("autonomous");
+    cfg.emptyResponseMaxRetries = 2;
+    Agent agent(cfg, prov);
+    std::string out = agent.prompt("MISSION-Y", "", true);
+    CHECK(out.find("BILLED_OK") != std::string::npos, "retry recovered");
+    CHECK(prov->calls == 2, "empty attempt was retried exactly once");
+    CHECK(agent.sessionPromptTokens() == 3000,
+          "usage of the discarded attempt counts (prompt 1000+2000)");
+}
+
 void test_autonomous_stall_escalation() {
     auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
         "stalled draft one",
@@ -767,6 +813,7 @@ int main() {
     test_decide_transport_catch();
     test_autonomous_refires_past_cap_and_stalls();
     test_autonomous_continues_after_provider_error();
+    test_discarded_attempt_usage_is_recorded();
     test_plan_todo_and_context_tools();
     test_autonomous_stall_escalation();
     test_action_final_semantics();
