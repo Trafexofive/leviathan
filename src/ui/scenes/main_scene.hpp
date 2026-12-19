@@ -13,6 +13,7 @@
 #include <map>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #include "base_scene.hpp"
@@ -82,6 +83,14 @@ class MainScene final : public BaseScene {
         }
         bumpNotice();
         highlightActiveAgent();
+    }
+
+    // The engine tick drives the pill thumb: Tabs never reads a clock itself.
+    void on_tick(inkcell::Tick t) override {
+        BaseScene::on_tick(t);
+        pill_.on_tick(t.now_ms);
+        syncPill();
+        if (pill_.animating() && t.clock) t.clock->mark();  // keep frames coming while it slides
     }
 
     bool on_key(const inkcell::KeyEvent& event) override;
@@ -188,18 +197,7 @@ class MainScene final : public BaseScene {
 
         // Floating nav pill — draw last so it sits above the stage.
         if (pillMaster && pillReveal > 0.02f) {
-            // Dock order is visual (Home centered). Keys still jump by section.
-            static const std::vector<components::PillItem> pills = {
-                {"a", "Manifests"},
-                {"t", "Tools"},
-                {"l", "Relics"},
-                {"f", "Feeds"},
-                {"g", "Home"},
-                {"s", "Sessions"},
-                {"w", "Workflows"},
-                {"e", "Evals"},
-                {"?", "Settings"},
-            };
+            const bool dockFocused = dash.focus == model::DashboardFocus::Dock;
             const int restBottomY = page.bottom() - 1;
             const int hiddenBottomY = page.bottom() + pillBodyH;
             int pillBottomY = static_cast<int>(
@@ -210,9 +208,12 @@ class MainScene final : public BaseScene {
             // (nav-key legend removed — the pill dock already labels every
             // segment with its key; a duplicate hint row was redundant).
 
-            components::drawPillDock(surface, page.x, page.w, pillBottomY, pills,
-                                     dash.navigationIndex, dash.navPrevIndex, dash.navAnimT(),
-                                     dash.focus == model::DashboardFocus::Dock);
+            syncPill();
+            pill_.pill_colors(components::pillColors(dockFocused));
+            inkcell::widgets::WidgetState pillState;
+            pillState.focused = dockFocused;
+            pill_.draw(surface, {page.x, pillBottomY - (pillBodyH - 1), page.w, pillBodyH},
+                       pillState, pillTheme());
         }
 
         // Diff ghosting heals on SECTION switches only. (Selection moves
@@ -248,6 +249,38 @@ class MainScene final : public BaseScene {
     }
 
    private:
+    // The hub dock. Dock order is visual (Home centered); keys still jump by
+    // section via the existing dispatch, so Tabs' own key handling stays off.
+    // Selection mirrors the model (navigationIndex); the thumb slide runs over
+    // the same duration as the page slide so the two finish together.
+    static inkcell::widgets::Tabs makePill() {
+        inkcell::widgets::Tabs t;
+        t.skin(inkcell::widgets::TabsSkin::Pill)
+            .number_keys(false)
+            .animation_ms(model::DashboardState::navAnimDurationMs);
+        for (const auto& [key, label] : {std::pair<const char*, const char*>{"a", "Manifests"},
+                                         {"t", "Tools"},
+                                         {"l", "Relics"},
+                                         {"f", "Feeds"},
+                                         {"g", "Home"},
+                                         {"s", "Sessions"},
+                                         {"w", "Workflows"},
+                                         {"e", "Evals"},
+                                         {"?", "Settings"}})
+            t.tab(label, key);
+        return t;
+    }
+
+    // Only consulted for hover tint and unset colours; the dock sets its own colours.
+    static const inkcell::Theme& pillTheme() {
+        static const inkcell::Theme t = inkcell::Theme::deep_space();
+        return t;
+    }
+
+    void syncPill() const { pill_.select(model_->dashboard.navigationIndex); }
+
+    mutable inkcell::widgets::Tabs pill_ = makePill();
+
     // Draw panels — definitions in hub_draw.hpp
     void drawAppBar(inkcell::Surface& surface, inkcell::Rect page, layout::DensityTier tier) const;
     void drawContent(inkcell::Surface& surface, inkcell::Rect frame) const;
