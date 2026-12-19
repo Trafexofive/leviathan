@@ -201,7 +201,8 @@ Json::Value Agent::handleActionExecute(
             }
             while (!diag.empty() && (diag.back() == '\n' || diag.back() == ' '))
                 diag.pop_back();
-            if (!diag.empty()) summary += "\n" + diag;
+            // Header already carries "✗ … exit N"; lead with the diagnosis.
+            if (!diag.empty()) summary = diag;
         }
         ProtocolResult protocolResult{
             action.id,
