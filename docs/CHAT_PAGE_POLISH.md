@@ -87,3 +87,11 @@ streaming/live/↳ only.
 - Isolated tmux capture of exec action/result with truncation ON/OFF; assert no
   command preview duplication, hint text present, no `▀` glyphs; screenshots
   for operator review.
+
+## Round 2 (shipped)
+
+- Thought rows: header `…  thinking · <agent> · <elapsed> · N words ▾/▸`; a shown thought never freezes when later text looks identifier-heavy (symbol-dump verdict now judged on a fixed 160-byte prefix).
+- YAML arg display no longer double-escapes backslashes (`\033` stays `\033`); display only, the tool always got the right bytes.
+- Failed exec cards lead with stderr (source: core/delegate/action.cpp dropped it).
+- Footer/composer strip: run state + elapsed live in the composer rule while running; footer row 0 shows `i a/b · child · steer` then. Usage strip on the ctx row: `cache NN% · N tok · free|$cost` (`?` when unpriced). Idle chips omit turn count and default mode/think. Keybinds unchanged.
+- Wrapped body lines hang under the text (line-number gutters, bullets, numbered lists, `key: value`).
