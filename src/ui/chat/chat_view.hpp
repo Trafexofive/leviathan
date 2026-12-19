@@ -4,6 +4,7 @@
 // no scene-specific business logic, no dependency on src/tui.
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <set>
 #include <sstream>
@@ -594,6 +595,41 @@ inline std::vector<std::string> wrapWordsLossless(const std::string& value, int 
     return out;
 }
 
+// Hanging indent for wrapped body lines: continuation rows align under the
+// text, not under the gutter/marker. Returns the byte length of the marker
+// prefix ("  12 | ", "- ", "3. ", "• ", "key: ") or 0 when the line has none.
+inline size_t hangingMarkerLen(const std::string& c) {
+    size_t i = 0;
+    while (i < c.size() && c[i] == ' ') ++i;
+    size_t j = i;
+    while (j < c.size() && c[j] >= '0' && c[j] <= '9') ++j;
+    if (j > i && c.compare(j, 3, " | ") == 0) return j + 3;            // line-number gutter
+    if (j > i && j < c.size() && (c[j] == '.' || c[j] == ')') && c.compare(j + 1, 1, " ") == 0)
+        return j + 2;                                                   // "3. " / "3) "
+    if (c.compare(i, 2, "- ") == 0 || c.compare(i, 2, "* ") == 0) return i + 2;
+    if (c.compare(i, 4, "\xE2\x80\xA2 ") == 0) return i + 4;           // "• "
+    // YAML-ish "key: value" (short identifier key) hangs under the value.
+    size_t k = i;
+    while (k < c.size() && (std::isalnum(static_cast<unsigned char>(c[k])) || c[k] == '_' || c[k] == '-'))
+        ++k;
+    if (k > i && k - i <= 20 && c.compare(k, 2, ": ") == 0) return k + 2;
+    return 0;
+}
+
+inline std::vector<std::string> wrapWordsHanging(const std::string& value, int width) {
+    const size_t mk = hangingMarkerLen(value);
+    if (mk == 0 || value.size() > 2048) return wrapWordsLossless(value, width);
+    const std::string head = value.substr(0, mk);
+    const int hang = inkcell::text::display_width(head);
+    if (width - hang < 12) return wrapWordsLossless(value, width);
+    auto rest = wrapWordsLossless(value.substr(mk), width - hang);
+    if (rest.empty()) return {head};
+    std::vector<std::string> out;
+    for (size_t r = 0; r < rest.size(); ++r)
+        out.push_back((r == 0 ? head : std::string(static_cast<size_t>(hang), ' ')) + rest[r]);
+    return out;
+}
+
 // Count display lines for one source row without allocating the strings.
 // Must stay semantically aligned with wrapTranscriptRange for scroll math.
 inline int countTranscriptLineSpan(const std::string& original, int width, bool& inCode,
@@ -633,7 +669,7 @@ inline int countTranscriptLineSpan(const std::string& original, int width, bool&
     if (inCode) {
         return std::max(1, static_cast<int>(hardWrapUtf8(content, std::max(1, available - 2)).size()));
     }
-    auto wrapped = wrapWordsLossless(content, available);
+    auto wrapped = wrapWordsHanging(content, available);
     return std::max(1, static_cast<int>(wrapped.size()));
 }
 
@@ -708,7 +744,7 @@ inline void wrapTranscriptRange(const std::vector<std::string>& source, size_t b
             for (const auto& line : hardWrapUtf8(content, std::max(1, available - 2)))
                 out.push_back(indent + "│ " + line);
         } else {
-            auto wrapped = wrapWordsLossless(content, available);
+            auto wrapped = wrapWordsHanging(content, available);
             if (wrapped.empty()) out.push_back(indent);
             else for (const auto& line : wrapped) out.push_back(indent + line);
         }

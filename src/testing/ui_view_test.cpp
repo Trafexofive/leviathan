@@ -178,6 +178,29 @@ void test_chat_transcript_wraps_long_lines() {
           "chat code fences preserve code whitespace");
 }
 
+void test_chat_wrap_hanging_indent() {
+    std::vector<std::string> src = {
+        "      3 | alpha beta gamma delta epsilon zeta eta theta iota kappa lambda",
+        "    - bullet text that is long enough to wrap onto a second row for sure ok",
+        "    path: /a/very/long/value that keeps going and going until it must wrap around"};
+    auto out = chat::wrapTranscript(src, 40);
+    bool numOk = false, bulletOk = false, keyOk = false;
+    for (size_t i = 0; i + 1 < out.size(); ++i) {
+        if (out[i].find("3 | alpha") != std::string::npos)
+            numOk = out[i + 1].rfind(std::string(out[i].find("alpha"), ' '), 0) == 0 &&
+                    out[i + 1][out[i].find("alpha")] != ' ';
+        if (out[i].find("- bullet") != std::string::npos)
+            bulletOk = out[i + 1].rfind(std::string(out[i].find("bullet"), ' '), 0) == 0 &&
+                       out[i + 1][out[i].find("bullet")] != ' ';
+        if (out[i].find("path: ") != std::string::npos)
+            keyOk = out[i + 1].rfind(std::string(out[i].find("/a/very"), ' '), 0) == 0 &&
+                    out[i + 1][out[i].find("/a/very")] != ' ';
+    }
+    check(numOk, "wrapped numbered-gutter line hangs under the text");
+    check(bulletOk, "wrapped bullet hangs under the text");
+    check(keyOk, "wrapped key: value hangs under the value");
+}
+
 void test_chat_wrap_cache() {
     inkcell::Surface surface({60, 14});
     std::vector<std::string> source = {"  LEVIATHAN", "    cached response"};
@@ -711,6 +734,7 @@ int main() {
     test_chat_block_primitives();
     test_chat_transcript_wraps_long_lines();
     test_chat_wrap_cache();
+    test_chat_wrap_hanging_indent();
     test_chat_wrap_cache_incremental_tail();
     test_chat_selection_stays_visible_after_wrap();
     test_chat_prompt_cursor_position();
