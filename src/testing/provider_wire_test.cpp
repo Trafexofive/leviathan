@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <cstdlib>
 #include <functional>
@@ -19,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "src/core/cost.hpp"
 #include "src/providers/generic_openai.hpp"
 #include "src/providers/sse_parser.hpp"
 
@@ -287,6 +289,26 @@ int main() {
         } else if (p == "/nodone") {  // content+finish chunk, stream just ends
             c.send(kSseHdr);
             c.send(delta("a") + delta("b", "stop"));
+        } else if (p == "/dscache") {  // DeepSeek reports hits outside prompt_tokens_details
+            c.send(kSseHdr);
+            c.send(delta("x", "stop") +
+                   sse("{\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":10,"
+                       "\"total_tokens\":1010,\"prompt_cache_hit_tokens\":900,"
+                       "\"prompt_cache_miss_tokens\":100}}") +
+                   "data: [DONE]\n\n");
+        } else if (p == "/anthcache") {  // cache_creation repeated in message_delta
+            c.send(kSseHdr);
+            c.send(anthEvent("message_start",
+                             "{\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10,"
+                             "\"cache_read_input_tokens\":5000,\"cache_creation_input_tokens\":200,"
+                             "\"output_tokens\":1}}}") +
+                   anthEvent("content_block_delta",
+                             "{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\","
+                             "\"text\":\"ok\"}}") +
+                   anthEvent("message_delta",
+                             "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},"
+                             "\"usage\":{\"output_tokens\":20,\"cache_creation_input_tokens\":200}}") +
+                   anthEvent("message_stop", "{\"type\":\"message_stop\"}"));
         } else if (p == "/anth") {
             c.send(kSseHdr);
             c.send(anthEvent("message_start",
@@ -447,6 +469,29 @@ int main() {
         Result r = run(mk(srv, "x", "/nodone"));
         CHECK(r.tokens == "ab", "nodone: tokens");
         CHECK(r.finals == 1, "nodone: final at EOF, got " + std::to_string(r.finals));
+    }
+
+    // --- audit 2.5: cache/usage accounting
+    {
+        Result r = run(mk(srv, "deepseek", "/dscache"));
+        CHECK(r.stats.promptTokens == 1000 && r.stats.completionTokens == 10, "dscache: usage");
+        CHECK(r.stats.cachedTokens == 900, "dscache: prompt_cache_hit_tokens, got " +
+                                               std::to_string(r.stats.cachedTokens));
+        // 900k of 1M prompt tokens cached on v4-flash: 100k*0.14 + 900k*0.028 per M
+        CHECK(std::abs(estimateCostUsd("deepseek", "deepseek-v4-flash", 1000000, 0, 900000) -
+                       0.0392) < 1e-9,
+              "cost: cached share priced at cache rate");
+    }
+    {
+        // Anthropic: input_tokens excludes cache. Normalized prompt = input +
+        // cache read + cache creation (counted once even though message_delta
+        // repeats creation); cached = the cache-read subset of prompt.
+        Result r = run(mk(srv, "anthropic", "/anthcache", "anthropic-messages"));
+        CHECK(r.stats.promptTokens == 5210, "anthcache: prompt, got " + std::to_string(r.stats.promptTokens));
+        CHECK(r.stats.cachedTokens == 5000, "anthcache: cached, got " + std::to_string(r.stats.cachedTokens));
+        CHECK(r.stats.completionTokens == 20, "anthcache: completion");
+        CHECK(r.stats.totalTokens == 5230, "anthcache: total, got " + std::to_string(r.stats.totalTokens));
+        CHECK(r.stats.cachedTokens <= r.stats.promptTokens, "anthcache: cached is a subset of prompt");
     }
 
     // --- request body shape

@@ -49,18 +49,33 @@ static bool parseUsageJson(const Json::Value& u, long long& prompt, long long& c
             any = true;
         }
     }
-    // Anthropic usage fields (messages API): cache read/write are reported
-    // separately from input_tokens; count them toward prompt/cached totals.
-    if (u.isMember("cache_read_input_tokens") && u["cache_read_input_tokens"].isNumeric()) {
-        cached = u["cache_read_input_tokens"].asInt64();
-        any = true;
-    }
-    if (u.isMember("cache_creation_input_tokens") && u["cache_creation_input_tokens"].isNumeric()) {
-        prompt += u["cache_creation_input_tokens"].asInt64();
+    // DeepSeek reports cache hits at the top level; prompt_tokens already
+    // includes them (cached is a subset of prompt, same as OpenAI).
+    if (u.isMember("prompt_cache_hit_tokens") && u["prompt_cache_hit_tokens"].isNumeric()) {
+        cached = u["prompt_cache_hit_tokens"].asInt64();
         any = true;
     }
     if (total == 0) total = prompt + completion;
     return any;
+}
+
+// Anthropic reports input_tokens EXCLUDING cache reads/creation, and repeats
+// cumulative fields across message_start / message_delta. Track each part by
+// assignment (never +=) and derive the normalized numbers: prompt = all input
+// incl. cache, cached = the cache-read subset, so cost math clamps correctly.
+static void applyAnthropicUsage(const Json::Value& u, AnthropicUsage& a, long long& prompt,
+                                long long& completion, long long& cached, long long& total) {
+    if (!u.isObject()) return;
+    auto num = [&](const char* k, long long& out) {
+        if (u.isMember(k) && u[k].isNumeric()) out = u[k].asInt64();
+    };
+    num("input_tokens", a.input);
+    num("cache_read_input_tokens", a.cacheRead);
+    num("cache_creation_input_tokens", a.cacheCreate);
+    num("output_tokens", completion);
+    prompt = a.input + a.cacheRead + a.cacheCreate;
+    cached = a.cacheRead;
+    total = prompt + completion;
 }
 
 // Pull a human message out of a provider error payload. Never sees the API
@@ -417,10 +432,18 @@ std::string GenericOpenAIClient::generate(const ChatMessages& msgs) {
         throw std::runtime_error("API error: " + errMsg);
     }
 
-    if (root.isMember("usage"))
-        parseUsageJson(root["usage"], lastStats_.promptTokens,
-                       lastStats_.completionTokens, lastStats_.cachedTokens,
-                       lastStats_.totalTokens);
+    if (root.isMember("usage")) {
+        if (config_.apiMode == "anthropic-messages") {
+            AnthropicUsage au;
+            applyAnthropicUsage(root["usage"], au, lastStats_.promptTokens,
+                                lastStats_.completionTokens, lastStats_.cachedTokens,
+                                lastStats_.totalTokens);
+        } else {
+            parseUsageJson(root["usage"], lastStats_.promptTokens,
+                           lastStats_.completionTokens, lastStats_.cachedTokens,
+                           lastStats_.totalTokens);
+        }
+    }
     if (config_.apiMode == "anthropic-messages") {
         std::string content;
         if (root.isMember("content") && root["content"].isArray()) {
@@ -762,7 +785,7 @@ void GenericOpenAIClient::processSseData(StreamCtx* ctx, const std::string& data
 
     // Usage may arrive on any chunk (often the final chunk with empty
     // choices). Capture before the choices empty-check returns.
-    if (root.isMember("usage"))
+    if (!ctx->anthropicMessages && root.isMember("usage"))
         parseUsageJson(root["usage"], ctx->promptTokens, ctx->completionTokens,
                        ctx->cachedTokens, ctx->totalTokens);
     if (root.isMember("response") && root["response"].isObject() &&
@@ -774,16 +797,8 @@ void GenericOpenAIClient::processSseData(StreamCtx* ctx, const std::string& data
         std::string type = root.get("type", "").asString();
         if (type == "message_start" && root.isMember("message") &&
             root["message"].isObject() && root["message"].isMember("usage")) {
-            const auto& u = root["message"]["usage"];
-            if (u.isMember("input_tokens") && u["input_tokens"].isNumeric())
-                ctx->promptTokens = u["input_tokens"].asInt64();
-            if (u.isMember("cache_read_input_tokens") &&
-                u["cache_read_input_tokens"].isNumeric())
-                ctx->cachedTokens = u["cache_read_input_tokens"].asInt64();
-            if (u.isMember("cache_creation_input_tokens") &&
-                u["cache_creation_input_tokens"].isNumeric())
-                ctx->promptTokens += u["cache_creation_input_tokens"].asInt64();
-            if (ctx->promptTokens > 0) ctx->totalTokens = ctx->promptTokens;
+            applyAnthropicUsage(root["message"]["usage"], ctx->anthUsage, ctx->promptTokens,
+                                ctx->completionTokens, ctx->cachedTokens, ctx->totalTokens);
         } else if (type == "content_block_delta" && root.isMember("delta") &&
                    root["delta"].isObject()) {
             const auto& d = root["delta"];
@@ -806,14 +821,9 @@ void GenericOpenAIClient::processSseData(StreamCtx* ctx, const std::string& data
                 std::string stop = d.get("stop_reason", "").asString();
                 if (!stop.empty()) ctx->finishReason = stop;
             }
-            if (root.isMember("usage") && root["usage"].isObject()) {
-                const auto& u = root["usage"];
-                if (u.isMember("output_tokens") && u["output_tokens"].isNumeric())
-                    ctx->completionTokens = u["output_tokens"].asInt64();
-                if (u.isMember("input_tokens") && u["input_tokens"].isNumeric())
-                    ctx->promptTokens = u["input_tokens"].asInt64();
-                ctx->totalTokens = ctx->promptTokens + ctx->completionTokens;
-            }
+            if (root.isMember("usage"))
+                applyAnthropicUsage(root["usage"], ctx->anthUsage, ctx->promptTokens,
+                                    ctx->completionTokens, ctx->cachedTokens, ctx->totalTokens);
         } else if (type == "message_stop") {
             ctx->cb("", true);
         } else if (type == "error" || root.isMember("error")) {

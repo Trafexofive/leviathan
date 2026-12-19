@@ -291,6 +291,11 @@ struct OpenAIProviderConfig {
 // static catalog tables only — safe to call from a draw path.
 int providerKnownContextWindow(const std::string& provider, const std::string& modelId);
 
+// Raw Anthropic usage parts (input excludes cache), see applyAnthropicUsage.
+struct AnthropicUsage {
+    long long input = 0, cacheRead = 0, cacheCreate = 0;
+};
+
 class GenericOpenAIClient : public ILlmProvider {
    public:
     explicit GenericOpenAIClient(const OpenAIProviderConfig& cfg);
@@ -425,6 +430,7 @@ class GenericOpenAIClient : public ILlmProvider {
         long long completionTokens = 0;
         long long cachedTokens = 0;
         long long totalTokens = 0;
+        AnthropicUsage anthUsage;
         int bodyMode = 0;  // 0 undecided, 1 SSE, 2 JSON body
     };
     static void processSseData(StreamCtx* ctx, const std::string& data);
