@@ -277,6 +277,16 @@ int main() {
             c.send(kSseHdr);
             c.send(sse("{\"type\":\"response.failed\",\"response\":{\"status\":\"failed\","
                        "\"error\":{\"code\":\"server_error\",\"message\":\"model melted\"}}}"));
+        } else if (p == "/reason") {  // empty content next to reasoning_content
+            c.send(kSseHdr);
+            c.send(sse("{\"choices\":[{\"delta\":{\"content\":\"\",\"reasoning_content\":"
+                       "\"thinking...\"},\"finish_reason\":null}]}") +
+                   sse("{\"choices\":[{\"delta\":{\"reasoning\":\" more\"},\"finish_reason\":"
+                       "null}]}") +
+                   delta("answer", "stop") + "data: [DONE]\n\n");
+        } else if (p == "/nodone") {  // content+finish chunk, stream just ends
+            c.send(kSseHdr);
+            c.send(delta("a") + delta("b", "stop"));
         } else if (p == "/anth") {
             c.send(kSseHdr);
             c.send(anthEvent("message_start",
@@ -311,7 +321,7 @@ int main() {
                   r.stats.totalTokens == 105,
               tag + ": usage");
         CHECK(r.stats.cachedTokens == 40, tag + ": cached_tokens");
-        CHECK(r.finals >= 1, tag + ": isFinal delivered");
+        CHECK(r.finals == 1, tag + ": isFinal exactly once, got " + std::to_string(r.finals));
     }
 
     // --- non-retryable HTTP error: typed message, one request only
@@ -424,6 +434,19 @@ int main() {
         CHECK(ev.size() == 3 && ev[0].event == "message_start", "sse: event name");
         CHECK(ev.size() == 3 && ev[1].data == "l1\nl2", "sse: multi-line data joined");
         CHECK(ev.size() == 3 && ev[2].data == "{\"tail\":true}", "sse: unterminated tail flushed");
+    }
+
+    // --- audit 2.4: reasoning is read independently of content; isFinal once
+    {
+        Result r = run(mk(srv, "x", "/reason"));
+        CHECK(r.thoughts == "thinking... more", "reason: thoughts, got '" + r.thoughts + "'");
+        CHECK(r.tokens == "answer", "reason: tokens");
+        CHECK(r.finals == 1, "reason: one final, got " + std::to_string(r.finals));
+    }
+    {
+        Result r = run(mk(srv, "x", "/nodone"));
+        CHECK(r.tokens == "ab", "nodone: tokens");
+        CHECK(r.finals == 1, "nodone: final at EOF, got " + std::to_string(r.finals));
     }
 
     // --- request body shape

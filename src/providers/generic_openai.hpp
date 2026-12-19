@@ -430,6 +430,7 @@ class GenericOpenAIClient : public ILlmProvider {
     static void processSseData(StreamCtx* ctx, const std::string& data);
 
     mutable StreamStats lastStats_;
+    bool finalDelivered_ = false;  // isFinal already sent for the current call
 
     // Model cache
     mutable std::vector<ModelInfo> cachedModels_;

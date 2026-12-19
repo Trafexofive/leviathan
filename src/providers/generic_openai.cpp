@@ -474,7 +474,7 @@ void GenericOpenAIClient::generateStream(const ChatMessages& msgs, StreamCallbac
     }
     applyPromptCacheKey(body);
     httpPost(config_.baseUrl + config_.chatEndpoint, body, cb, true);
-    if (cb && !lastStats_.anyContent) {
+    if (cb && !lastStats_.anyContent && !finalDelivered_) {
         // Ensure the consumer's parser/loop sees a final flush even when the
         // upstream never emitted any content. Without this, an empty response
         // (refusal, content_filter, dead model) leaves the agent loop with no
@@ -504,10 +504,12 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
         // duplicate executed actions), so it is only safe while this is false.
         // Empty heartbeat calls (cb("", false)) do not count.
         bool delivered = false;
+        finalDelivered_ = false;
         StreamCallback guardedCb = cb;
         if (cb) {
-            guardedCb = [&delivered, cb](const std::string& tok, bool isFinal) {
+            guardedCb = [this, &delivered, cb](const std::string& tok, bool isFinal) {
                 if (!tok.empty() || isFinal) delivered = true;
+                if (isFinal) finalDelivered_ = true;
                 cb(tok, isFinal);
             };
         }
@@ -707,6 +709,9 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             throw std::runtime_error("HTTP " + std::to_string(httpCode) +
                                      " — response: " + errorBody.substr(0, 500));
         }
+        // Streams that just end (no [DONE], no message_stop) still owe the
+        // consumer one terminal flush.
+        if (stream && cb && !finalDelivered_) ctx.cb("", true);
         lastStats_.anyContent = ctx.anyContent;
         lastStats_.finishReason = ctx.finishReason.empty() ? std::string("stop") : ctx.finishReason;
         lastStats_.httpStatus = httpCode;
@@ -922,42 +927,28 @@ void GenericOpenAIClient::processSseData(StreamCtx* ctx, const std::string& data
 
     auto& delta = choices[0]["delta"];
 
-    // Check for content and reasoning_content (DeepSeek TTC/thinking)
-    std::string content;
-    bool isThinking = false;
-    if (delta.isMember("content") && !delta["content"].isNull()) {
-        content = delta["content"].asString();
-    } else if (delta.isMember("reasoning_content") && !delta["reasoning_content"].isNull()) {
-        content = delta["reasoning_content"].asString();
-        isThinking = true;
+    // Reasoning and content are independent fields: gateways (vLLM, llama.cpp,
+    // several OpenRouter backends) send "content":"" next to the reasoning text.
+    auto textOf = [&](const char* key) -> std::string {
+        return delta.isMember(key) && delta[key].isString() ? delta[key].asString()
+                                                            : std::string();
+    };
+    std::string reasoning = textOf("reasoning_content");
+    if (reasoning.empty()) reasoning = textOf("reasoning");
+    const std::string content = textOf("content");
+
+    if (choices[0].isMember("finish_reason") && !choices[0]["finish_reason"].isNull()) {
+        std::string fr = choices[0]["finish_reason"].asString();
+        if (!fr.empty()) ctx->finishReason = fr;
     }
-
+    // Thinking tokens carry an SOH prefix for downstream routing. anyContent
+    // only counts visible tokens so a reasoning-only reply still surfaces as
+    // empty to the agent loop. isFinal is never set per chunk: the stream
+    // terminator ([DONE] / EOF) delivers it exactly once.
+    if (!reasoning.empty()) ctx->cb(std::string("\x01") + reasoning, false);
     if (!content.empty()) {
-        // Prefix thinking tokens with SOH byte for downstream routing
-        std::string token = isThinking ? std::string("\x01") + content : content;
-        std::string finishReason;
-        if (choices[0].isMember("finish_reason") && !choices[0]["finish_reason"].isNull())
-            finishReason = choices[0]["finish_reason"].asString();
-
-        // Track for stream diagnostics. anyContent only counts non-thinking
-        // tokens so a model that emits only reasoning still surfaces as
-        // empty to the agent loop.
-        if (!isThinking)
-            ctx->anyContent = true;
-        if (!finishReason.empty())
-            ctx->finishReason = finishReason;
-
-        bool isFinal = (finishReason == "stop" || finishReason == "length" ||
-                        finishReason == "tool_calls");
-        ctx->cb(token, isFinal);
-    } else {
-        // Even when content is empty, capture finish_reason (last chunk in a
-        // stream often carries only finish_reason + null content).
-        if (choices[0].isMember("finish_reason") && !choices[0]["finish_reason"].isNull()) {
-            std::string fr = choices[0]["finish_reason"].asString();
-            if (!fr.empty())
-                ctx->finishReason = fr;
-        }
+        ctx->anyContent = true;
+        ctx->cb(content, false);
     }
 }
 
