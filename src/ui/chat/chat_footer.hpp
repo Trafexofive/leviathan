@@ -137,6 +137,12 @@ struct ChatFooterModel {
     double costUsd = 0.0;      // metered spend this session (hybrid)
     double maxCostUsd = 0.0;   // money cap (0 = off)
     long long totalTokens = 0; // prompt + completion usage this session
+    long long promptTokens = 0;  // session prompt tokens (cache-hit denominator)
+    long long cachedTokens = 0;  // session cache-read tokens
+    int priceKind = 0;           // 0 unknown · 1 free/flat · 2 metered
+    // The composer's top rule already shows run state + elapsed while live;
+    // the footer then drops its own copy and shows iteration chips instead.
+    bool stateInComposer = false;
     int silentSec = 0;         // seconds since last stream token (0 = live)
     int stallTimeoutSec = 45;  // when silentSec passes this, call it stalled
     std::string phaseKey = "ready";
@@ -380,9 +386,19 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
         else if (f.failed) glyph = "✖";
 
         std::vector<Seg> rsegs;
-        rsegs.push_back({glyph + " " + stateWord, stateSt});
-        if (live && f.turnElapsedMs > 0)
-            rsegs.push_back({"  " + footerFmtElapsed(f.turnElapsedMs), dim});
+        const bool composerOwnsState = f.stateInComposer && (live || f.failed);
+        if (!composerOwnsState) {
+            rsegs.push_back({glyph + " " + stateWord, stateSt});
+            if (live && f.turnElapsedMs > 0)
+                rsegs.push_back({"  " + footerFmtElapsed(f.turnElapsedMs), dim});
+        } else if (live) {
+            // State/elapsed live in the composer rule; show run position here.
+            rsegs.push_back({"i " + std::to_string(std::max(0, f.iterCurrent)) + "/" +
+                                 std::to_string(std::max(0, f.iterMax)),
+                             f.iterCurrent > 0 ? liveSt : muted});
+            if (f.childPending > 0) rsegs.push_back({"  ·  child " + std::to_string(f.childPending), cyan});
+            if (f.queuedSteer > 0) rsegs.push_back({"  ·  steer " + std::to_string(f.queuedSteer), amber});
+        }
         const int rw = putRSegs(0, rsegs);
 
         int lx = x0;
@@ -485,18 +501,26 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
                     addTag("compact off", dim);
                 }
             }
-            // Money counter (hybrid: $ spend + token usage for flat/quota routes).
-            std::string money = formatUsd(f.costUsd);
-            if (f.maxCostUsd > 0.0) money += "/" + formatUsd(f.maxCostUsd);
-            if (f.totalTokens > 0 && inner >= 96)
-                money += " · " + formatTokensShort(f.totalTokens) + " tok";
+            // Usage strip: cache hit · tokens · cost ("free" on flat routes).
+            if (f.promptTokens > 0 && f.cachedTokens >= 0)
+                addTag("cache " + std::to_string(static_cast<int>(
+                           f.cachedTokens * 100 / std::max(1LL, f.promptTokens))) + "%",
+                       f.cachedTokens * 2 >= f.promptTokens ? liveSt : muted);
+            if (f.totalTokens > 0) addTag(formatTokensShort(f.totalTokens) + " tok", muted);
+            std::string money;
+            if (f.priceKind == 1) money = "free";
+            else {
+                money = formatUsd(f.costUsd);
+                if (f.maxCostUsd > 0.0) money += "/" + formatUsd(f.maxCostUsd);
+                if (f.priceKind == 0) money += " ?";
+            }
             const bool capHit = f.maxCostUsd > 0.0 && f.costUsd >= f.maxCostUsd;
             const bool capNear = f.maxCostUsd > 0.0 && f.costUsd >= 0.9 * f.maxCostUsd;
             addTag(money, capHit ? warn : (capNear ? amberSoft : text));
             rsegs = std::move(tags);
         } else {
-            std::string money = formatUsd(f.costUsd);
-            if (f.maxCostUsd > 0.0) money += "/" + formatUsd(f.maxCostUsd);
+            std::string money = f.priceKind == 1 ? std::string("free") : formatUsd(f.costUsd);
+            if (f.priceKind != 1 && f.maxCostUsd > 0.0) money += "/" + formatUsd(f.maxCostUsd);
             rsegs.push_back({money, text});
         }
         int rw = 0;
@@ -613,16 +637,21 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
         // Right side: auto-density telemetry (live) or turn summary (idle).
         std::vector<Seg> rsegs;
         if (live && box.h <= 3) {
-            rsegs.push_back({"turn " + std::to_string(std::max(0, f.iterCurrent)) + "/" +
-                                 std::to_string(std::max(0, f.iterMax)),
-                             f.iterCurrent > 0 ? liveSt : muted});
-            if (f.childPending > 0) {
-                rsegs.push_back({"  ·  ", dim});
-                rsegs.push_back({"child " + std::to_string(f.childPending), cyan});
-            }
-            if (f.queuedSteer > 0) {
-                rsegs.push_back({"  ·  ", dim});
-                rsegs.push_back({"steer " + std::to_string(f.queuedSteer), amber});
+            if (f.stateInComposer) {
+                if (f.pendingOps > 0)
+                    rsegs.push_back({"open " + std::to_string(f.pendingOps), liveSt});
+            } else {
+                rsegs.push_back({"turn " + std::to_string(std::max(0, f.iterCurrent)) + "/" +
+                                     std::to_string(std::max(0, f.iterMax)),
+                                 f.iterCurrent > 0 ? liveSt : muted});
+                if (f.childPending > 0) {
+                    rsegs.push_back({"  ·  ", dim});
+                    rsegs.push_back({"child " + std::to_string(f.childPending), cyan});
+                }
+                if (f.queuedSteer > 0) {
+                    rsegs.push_back({"  ·  ", dim});
+                    rsegs.push_back({"steer " + std::to_string(f.queuedSteer), amber});
+                }
             }
         } else if (!live && !f.failed) {
             auto addR = [&](const std::string& s, inkcell::Style st) {
@@ -630,15 +659,14 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
                 if (!rsegs.empty()) rsegs.push_back({"  ·  ", dim});
                 rsegs.push_back({s, st});
             };
-            if (f.turnCount > 0)
-                addR(std::to_string(f.turnCount) +
-                         (f.turnCount == 1 ? " turn" : " turns"), muted);
+            // "i a/b" already says how far the last turn got; turn count and
+            // default mode/think are noise, shown only when non-default.
             if (f.iterCurrent > 0 || f.iterMax > 0)
                 addR("i " + std::to_string(std::max(0, f.iterCurrent)) + "/" +
                          std::to_string(std::max(0, f.iterMax)), text);
-            if (!f.runtimeMode.empty())
+            if (!f.runtimeMode.empty() && f.runtimeMode != "normal")
                 addR(f.runtimeMode, f.runtimeMode == "autonomous" ? cyanSoft : muted);
-            if (!f.thinkingLevel.empty())
+            if (!f.thinkingLevel.empty() && f.thinkingLevel != "off")
                 addR("think " + f.thinkingLevel, muted);
             if (!f.sessionId.empty()) addR("sess " + suffix8(f.sessionId), muted);
             if (f.turnElapsedMs > 0)
@@ -706,7 +734,6 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
             kv(x, "top_p", pb, text);
         }
         if (f.maxTokens > 0) kv(x, "maxtok", fmtTok(f.maxTokens), text);
-        if (!f.sessionId.empty()) kv(x, "sess", suffix8(f.sessionId), dim);
     }
 
     if (box.h < 5) return;

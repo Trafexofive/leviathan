@@ -61,6 +61,36 @@ int main() {
     std::cout << "footer_test\n";
     inkcell::Surface s({120, 5});
 
+    // One coherent strip: state lives in the composer while live, usage strip
+    // shows cache-hit · tokens · cost, free routes read "free", no duplicates.
+    {
+        auto f = base();
+        f.phaseKey = "think";
+        f.stateInComposer = true;
+        f.promptTokens = 10000;
+        f.cachedTokens = 8700;
+        f.totalTokens = 11300;
+        f.priceKind = 1;
+        render(f, s);
+        check(!containsRow(s, "thinking"), "footer drops state word when composer owns it");
+        check(containsRow(s, "i 2/400"), "footer shows run position instead");
+        check(containsRow(s, "cache 87%"), "footer shows cache-hit percent");
+        check(containsRow(s, "11.3k tok"), "footer shows token total");
+        check(containsRow(s, " free"), "free route reads 'free', not $0.0000");
+        check(!containsRow(s, "$0.0000"), "no zero-dollar noise on free route");
+        f.running = false;
+        f.priceKind = 2;
+        f.costUsd = 0.0123;
+        f.runtimeMode = "normal";
+        f.thinkingLevel = "off";
+        s.clear(theme::base_bg());
+        chat::drawChatFooter(s, {0, 0, s.width(), 3}, f);  // auto density: 3 rows
+        check(containsRow(s, "$0.0123"), "metered route shows spend");
+        check(!containsRow(s, "think off") && !containsRow(s, "normal"),
+              "default mode/think chips are not repeated");
+        check(containsRow(s, "ready"), "idle footer still states ready");
+    }
+
     // Live think, fresh tokens (silent 3s) → normal "thinking", no suffix.
     {
         auto f = base();

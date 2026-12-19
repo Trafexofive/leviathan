@@ -1779,6 +1779,13 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             foot.costUsd = live->sessionCostUsd();
             foot.maxCostUsd = live->maxCostUsd();
             foot.totalTokens = live->sessionTotalTokens();
+            foot.promptTokens = live->sessionPromptTokens();
+            foot.cachedTokens = live->sessionCachedTokens();
+            {
+                const PriceKind pk = pricingKindFor(live->config().provider, live->config().model);
+                foot.priceKind = pk == PriceKind::Free ? 1 : (pk == PriceKind::Metered ? 2 : 0);
+            }
+            foot.stateInComposer = true;
             foot.stallTimeoutSec = c.streamStallTimeoutSec > 0
                                        ? c.streamStallTimeoutSec
                                        : 45;
