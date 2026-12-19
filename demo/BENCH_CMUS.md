@@ -31,3 +31,21 @@
 ## Caveats
 - Clean-room partial feature matrix: filter expressions, runtime bind, multiple playlists, rc files, MPRIS out of scope (documented in notes).
 - One 149-turn campaign; no repeated benchmark averaging yet.
+
+## Run r4 — 2026-12-19, after the prompt-cache fix (b9573ea) and SubQ prompt_cache_key (4b93bd0)
+
+Same prompt (`manifests/prompts/bench/cmus-reinvent.md`, output dir swapped to `tmp/cmus-r4/`), same agent
+(`evals/contextmax-agent/agent.yml`), SubQ, headless, `--iterations 250`.
+
+| | r1 (2026-12-18) | r4 (2026-12-19) |
+|---|---|---|
+| model calls | 149 | 51 |
+| wall | 22m42s | 27m49s (02:41:09 → 03:08:58 UTC) |
+| product | ~1,775 lines | 3,819 lines (`chime`) |
+| self-tests | 16/16 | 74/74 (`make test`, re-run by the orchestrator) |
+| deterministic snapshot | yes | yes (sha256 `fbd20dda…`, identical across 2 runs) |
+| cache hit:miss | not measured | 16:1, 94.6% of prompt tokens cached |
+
+Cache misses: call 1 (cold), call 12 (only the ~8k system prefix reused: a transcript change, not yet traced),
+call 15 (provider-side drop to 0 despite the session key). Hit = cached ≥ 90% of the previous call's prompt.
+Product rebuilt with 0 warnings by the orchestrator. One run; no averaging yet.
