@@ -494,6 +494,23 @@ int main() {
         CHECK(r.stats.cachedTokens <= r.stats.promptTokens, "anthcache: cached is a subset of prompt");
     }
 
+    // --- audit 2.5: pricing is explicit. Unknown is never silently $0.
+    {
+        CHECK(pricingKindFor("deepseek", "deepseek-v4-flash") == PriceKind::Metered, "price: v4-flash metered");
+        CHECK(pricingKindFor("deepseek", "deepseek-v4-pro") == PriceKind::Metered, "price: v4-pro metered");
+        CHECK(pricingKindFor("opencode-go", "deepseek-v4.1-flash") == PriceKind::Free, "price: opencode-go free");
+        CHECK(pricingKindFor("ollama", "llama3") == PriceKind::Free, "price: ollama free");
+        CHECK(pricingKindFor("subq", "subq-savant-1.4") == PriceKind::Free, "price: subq free period");
+        CHECK(pricingKindFor("openrouter", "x/y:free") == PriceKind::Free, ":free suffix free");
+        CHECK(pricingKindFor("deepseek", "deepseek-chat") == PriceKind::Unknown,
+              "price: deepseek-chat has no cited price -> Unknown");
+        CHECK(pricingKindFor("anthropic", "claude-sonnet-5-5") == PriceKind::Unknown, "price: anthropic unknown");
+        CHECK(pricingKindFor("openrouter", "deepseek/deepseek-v4-flash") == PriceKind::Unknown,
+              "price: direct-DeepSeek rates not applied to another provider");
+        CHECK(markUnpricedWarned("anthropic", "claude-sonnet-5-5"), "warn-once: first time");
+        CHECK(!markUnpricedWarned("anthropic", "claude-sonnet-5-5"), "warn-once: second time");
+    }
+
     // --- request body shape
     {
         run(mk(srv, "x", "/golden"));

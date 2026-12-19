@@ -4,27 +4,58 @@
 // Pricing is per 1M tokens. Providers on a flat subscription / free tier
 // (opencode-go, local ollama/llamacpp, *-free/:free models) have zero marginal
 // cost -> cost stays $0 but token counters still track usage (quota hybrid).
+#include <algorithm>
+#include <cstdio>
+#include <mutex>
+#include <set>
+#include <string>
+
 namespace leviathan {
+
+// Unknown is not Free: an unknown model reads $0 but the money cap can never
+// trip for it, so callers surface that explicitly (see markUnpricedWarned).
+enum class PriceKind { Unknown, Free, Metered };
 
 struct ModelPricing {
     double inputPerM = 0.0;
     double outputPerM = 0.0;
     double cachedPerM = 0.0;
     bool known = false;  // true when metered per-token pricing is known
+    PriceKind kind = PriceKind::Unknown;
 };
 
 inline ModelPricing pricingFor(const std::string& provider, const std::string& model) {
     auto contains = [&](const char* s) {
         return model.find(s) != std::string::npos;
     };
+    ModelPricing free_;
+    free_.kind = PriceKind::Free;
     // Flat subscription / free / local routes: marginal cost 0, tokens tracked.
-    if (provider == "opencode-go" || provider == "ollama" || provider == "llamacpp")
-        return {};
-    if (contains(":free") || contains("-free")) return {};
-    // Metered models (values mirror pi models.json, $/1M tokens).
-    if (contains("deepseek-v4-pro")) return {1.74, 3.48, 0.145, true};
-    if (contains("deepseek-v4-flash")) return {0.14, 0.28, 0.028, true};
-    return {};
+    // subq: list rates exist (docs/RESEARCH.md) but the preview is free.
+    if (provider == "opencode-go" || provider == "ollama" || provider == "llamacpp" ||
+        provider == "subq")
+        return free_;
+    if (contains(":free") || contains("-free")) return free_;
+    // Metered models (values mirror pi models.json, $/1M tokens). Keyed by
+    // provider too: these are DeepSeek-direct rates, not a gateway's.
+    if (provider == "deepseek") {
+        if (contains("deepseek-v4-pro")) return {1.74, 3.48, 0.145, true, PriceKind::Metered};
+        if (contains("deepseek-v4-flash")) return {0.14, 0.28, 0.028, true, PriceKind::Metered};
+    }
+    return {};  // Unknown
+}
+
+inline PriceKind pricingKindFor(const std::string& provider, const std::string& model) {
+    return pricingFor(provider, model).kind;
+}
+
+// True exactly once per provider/model: lets the caller warn once that the
+// money cap cannot be enforced for an unpriced model.
+inline bool markUnpricedWarned(const std::string& provider, const std::string& model) {
+    static std::mutex mu;
+    static std::set<std::string> seen;
+    std::lock_guard<std::mutex> l(mu);
+    return seen.insert(provider + "/" + model).second;
 }
 
 inline double estimateCostUsd(const std::string& provider, const std::string& model,
