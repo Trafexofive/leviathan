@@ -881,6 +881,27 @@ void test_turn_failure_reported_for_headless_exit() {
     }
 }
 
+// The assistant turn replayed to the model must contain what the model wrote.
+// A thought that mentions action markup as child elements used to come back as
+// "I'll call fs_read\nr1\na" (tags stripped) and was then imitated.
+void test_history_replays_thought_markup_faithfully() {
+    const std::string wrote = "I'll call <name>fs_read</name>\n<id>r1</id>\n<path>a</path>";
+    auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+        "<thought>Plan A</thought>\n" + wrote + "\n",
+        "<response final=\"true\">ok</response>"});
+    Agent agent(baseCfg("normal"), sp);
+    agent.prompt("go", "", true);
+    bool kept = false, bare = false;
+    for (const auto& h : agent.history()) {
+        if (h.rfind("Agent: ", 0) != 0) continue;
+        if (h.find("<name>fs_read</name>\n<id>r1</id>\n<path>a</path>") != std::string::npos)
+            kept = true;
+        if (h.find("I'll call fs_read\nr1\na") != std::string::npos) bare = true;
+    }
+    CHECK(kept, "assistant turn keeps the child-element markup");
+    CHECK(!bare, "no tag-stripped bare-value form in the transcript");
+}
+
 int main() {
     std::cout << "completion_policy_test\n";
     test_bare_text_recovers_then_final();
@@ -904,6 +925,7 @@ int main() {
     test_apply_patch_and_context_yank();
     test_background_exec_sessions();
     test_turn_failure_reported_for_headless_exit();
+    test_history_replays_thought_markup_faithfully();
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;
 }

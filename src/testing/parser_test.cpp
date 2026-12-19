@@ -1239,6 +1239,31 @@ void test_id_in_name_gets_actionable_error() {
     PASS();
 }
 
+// Transcript damage: tags the parser does not own were dropped from text, so
+// `I'll call <name>fs_read</name>\n<id>r1</id>` replayed as bare values on
+// separate lines and the model imitated that form. Text keeps ordinary tags.
+void test_unknown_tags_kept_verbatim_in_text() {
+    TEST("ordinary tags in bare text are kept verbatim; protocol echo still dropped");
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        const std::string in =
+            "I'll call <name>fs_read</name>\n<id>r1</id>\n<path>a.cpp</path>\n"
+            "</context_feed><harness>x</harness> end";
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        std::string text;
+        for (const auto& ev : h.events)
+            if (ev.type == TokenEvent::TEXT) text += ev.content;
+        CHECK(text.find("<name>fs_read</name>\n<id>r1</id>\n<path>a.cpp</path>") !=
+                  std::string::npos,
+              "child tags survive in text");
+        CHECK(text.find("</context_feed>") == std::string::npos, "protocol close still dropped");
+        CHECK(h.actions.empty(), "no action");
+    }
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -1291,6 +1316,7 @@ int main() {
     test_child_element_keeps_param_named_name();
     test_fused_type_attr_repaired();
     test_id_in_name_gets_actionable_error();
+    test_unknown_tags_kept_verbatim_in_text();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";

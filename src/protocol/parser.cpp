@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "parser.hpp"
+#include "noise.hpp"
 #include "xml_params.hpp"
 
 #include <atomic>
@@ -158,6 +159,15 @@ void Parser::flush() {
         if (gt == std::string::npos) {
             remaining.append(buffer_, lt, std::string::npos);
             break;
+        }
+        {
+            // Same rule as processBuffer: ordinary tags stay, protocol echo goes.
+            size_t ns = lt + 1;
+            if (ns < gt && buffer_[ns] == '/') ++ns;
+            size_t ne = buffer_.find_first_of(" >/", ns);
+            const std::string nm = buffer_.substr(ns, (ne == std::string::npos ? gt : ne) - ns);
+            if (!nm.empty() && !isKnownProtocolName(nm) && nm != "harness")
+                remaining.append(buffer_, lt, gt + 1 - lt);
         }
         cursor = gt + 1;
     }
@@ -404,8 +414,16 @@ void Parser::processBuffer() {
                             raw == "user")) {
                     // Orphan close outside its stream mode — skip, no emit.
                 }
-                // else: truly unknown open/close — still skip the tag bytes
-                // (do not paint as thought). Body text around it still emits.
+                else if (!raw.empty() && !isKnownProtocolName(raw) && raw != "harness") {
+                    // An ordinary tag the model wrote as prose (<name>fs_read</name>,
+                    // <id>r1</id>, <path>...). Dropping the tag left bare values
+                    // on separate lines; the transcript then replayed that
+                    // mangled thought and the model imitated it. Keep it
+                    // verbatim in the text stream.
+                    emit({TokenEvent::TEXT, buffer_.substr(readPos_, gt + 1 - readPos_), {}, {}});
+                }
+                // else: harness/protocol echo — skip the tag bytes (do not paint
+                // as thought). Body text around it still emits.
             }
             // Skip past the entire tag (open or close)
             readPos_ = gt + 1;
