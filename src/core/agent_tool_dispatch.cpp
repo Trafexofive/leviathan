@@ -1,4 +1,5 @@
 // src/core/agent_tool_dispatch.cpp — tool dispatch, ask_tool, script execution
+#include "src/protocol/tool_hint.hpp"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -257,21 +258,11 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
         !(normalized.name == "ask_tool" && tools_.empty())) {
         Json::Value err;
         err["success"] = false;
-        std::string have;
-        int n = 0;
-        for (const auto& kn : toolNames()) {
-            if (n++) have += ", ";
-            have += kn;
-            if (n >= 12) {
-                have += "…";
-                break;
-            }
-        }
-        err["error"] =
-            "tool not available: " + normalized.name +
-            " (not imported by active manifest). imported: [" + have + "]";
-        err["hint"] =
-            "Use an imported name exactly. Do not invent grep_workflow / list_manifests.";
+        err["error"] = protocol::toolNotAvailableMessage(normalized.name, normalized.id,
+                                                          toolNames(),
+                                                          tools::ToolRegistry::instance().has(
+                                                              normalized.name));
+        err["hint"] = "Use an available tool name exactly. Do not invent tool names.";
         return err;
     }
 
@@ -419,16 +410,8 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
     // Diagnostic: catch the common type/name swap where the model emits
     //   <action type="grep" name="t5">  (type is a tool name, name is an id)
     // and guide the correct form: type="tool" name="grep".
-    std::string msg = "tool not available: " + normalized.name;
-    if (normalized.name.rfind("t", 0) == 0 ||
-        normalized.name.find('_') != std::string::npos ||
-        normalized.name.find('-') != std::string::npos) {
-        // Likely an id landed in name= — suggest the real shape.
-        msg += " — looks like an id or a type/name swap. Correct form: "
-               "<action type=\"tool\" name=\"ACTUAL_TOOL\" "
-               "id=\"unique\">BODY</action>";
-    }
-    err["error"] = msg;
+    err["error"] = protocol::toolNotAvailableMessage(normalized.name, normalized.id,
+                                                      toolNames());
     return err;
 }
 

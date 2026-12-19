@@ -4,6 +4,7 @@
 // =============================================================================
 
 #include "src/protocol/parser.hpp"
+#include "src/protocol/tool_hint.hpp"
 
 #include <cassert>
 #include <fstream>
@@ -1192,6 +1193,52 @@ void test_child_element_keeps_param_named_name() {
     PASS();
 }
 
+// malformed-attrs-0007: type="tool name" (two attributes fused) with the tool
+// implied by the body; malformed-attrs-0004: the id written as name=, no id=.
+void test_fused_type_attr_repaired() {
+    TEST("type=\"tool name\" / type=\"tool exec\" repaired (malformed-attrs-0007)");
+    {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        feedWhole(parser, readFixture("malformed-attrs-0007.txt"));
+        CHECK(h.actions.size() == 4, "all four actions run");
+        CHECK(h.actions[2].id == "ls_dev" && h.actions[2].type == ActionType::TOOL &&
+                  h.actions[2].name == "exec",
+              "fused type -> tool, name inferred from body");
+    }
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    parser.feed("<action type=\"tool grep\" id=\"g1\">{\"pattern\":\"x\",\"path\":\"src\"}</action>", true);
+    CHECK(h.actions.size() == 1 && h.actions[0].name == "grep" &&
+              h.actions[0].type == ActionType::TOOL,
+          "second word becomes the tool name when name= is absent");
+    PASS();
+}
+
+void test_id_in_name_gets_actionable_error() {
+    TEST("unknown tool whose name is really an id: error names the fix (malformed-attrs-0004)");
+    TestHarness h;
+    Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+    parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+    feedWhole(parser, readFixture("malformed-attrs-0004.txt"));
+    CHECK(h.actions.size() == 5, "five actions parsed");
+    CHECK(h.actions[3].name == "ls_tests" && h.actions[3].id.rfind("__auto_", 0) == 0,
+          "id-less action keeps name, id is generated");
+    const std::vector<std::string> tools = {"fs_read", "list", "grep", "exec", "tree"};
+    std::string msg = toolNotAvailableMessage(h.actions[3].name, h.actions[3].id, tools);
+    CHECK(msg.find("`ls_tests` is not a tool") != std::string::npos, "says it is not a tool");
+    CHECK(msg.find("put the id in name=") != std::string::npos, "names the likely mistake");
+    CHECK(msg.find("id=\"ls_tests\"") != std::string::npos, "shows the corrected attribute");
+    CHECK(msg.find("fs_read, list, grep, exec, tree") != std::string::npos, "lists tools");
+    std::string typo = toolNotAvailableMessage("fs_raed", "x1", tools);
+    CHECK(typo.find("did you mean `fs_read`?") != std::string::npos, "near-miss suggested");
+    std::string noname = toolNotAvailableMessage("__auto_action_3", "p1", tools);
+    CHECK(noname.find("no tool name") != std::string::npos, "nameless action explained");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -1242,6 +1289,8 @@ int main() {
     test_prose_action_mentions_do_not_swallow_real_actions();
     test_child_element_action_envelope();
     test_child_element_keeps_param_named_name();
+    test_fused_type_attr_repaired();
+    test_id_in_name_gets_actionable_error();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";

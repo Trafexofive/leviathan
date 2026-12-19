@@ -987,6 +987,24 @@ std::shared_ptr<ParsedAction> Parser::buildAction(const std::string& json,
         }
     }
 
+    // type="tool name" / type="tool exec": the model fused two attributes.
+    // The first word is the type; a second word that is not the literal
+    // placeholder "name" is the tool when name= is missing. (fixture
+    // malformed-attrs-0007)
+    {
+        auto tIt = attrs.find("type");
+        if (tIt != attrs.end()) {
+            std::istringstream words(tIt->second);
+            std::string first, second, extra;
+            words >> first >> second >> extra;
+            if (!second.empty()) {
+                tIt->second = first;
+                if (second != "name" && second != "type" && !attrs.count("name"))
+                    attrs["name"] = second;
+            }
+        }
+    }
+
     // Parse type
     auto typeIt = attrs.find("type");
     action->type = (typeIt != attrs.end()) ? parseType(typeIt->second) : ActionType::TOOL;
