@@ -1,0 +1,12 @@
+
+
+<｜DSML｜ calls>
+<｜DSML｜ invoke name="action type="tool" name="list" id="ls_docs" mode="sync">{"max_entries":80,"path":"docs"}</｜DSML｜ parameter>
+</｜DSML｜ invoke>
+<｜DSML｜ invoke name="action type="tool" name="grep" id="g_todo_proto" mode="sync">{"max_matches":40,"path":"TODO.md","pattern":"protocol|action|unterminated|parser|XML"}</｜DSML｜ parameter>
+</｜DSML｜ invoke>
+<｜DSML｜ invoke name="action type="tool" name="grep" id="g_docs_proto" mode="sync">{"max_matches":40,"path":"docs","pattern":"unterminated_action|protocol_error|Action Protocol"}</｜DSML｜ parameter>
+</｜DSML｜ invoke>
+<｜DSML｜ invoke name="action type="tool" name="exec" id="wc_loop_files" mode="sync">{"command":"wc -l src/core/loop/*.cpp src/core/loop/*.hpp src/core/agent_harness.hpp src/core/agent_xml.hpp","timeout_ms":15000}</｜DSML｜ parameter>
+</｜DSML｜ invoke>
+</｜DSML｜ calls>

@@ -1,0 +1,7 @@
+
+
+<action type="tool" name="fs_read" id="p_cpp_400" mode="sync">{"path":"src/protocol/parser.cpp","start":400,"limit":520}</action>
+<action type="tool" name="fs_read" id="p_hpp_200" mode="sync">{"path":"src/protocol/parser.hpp","start":200,"limit":200}</action>
+<action type="tool" name="ls_prompts" mode="sync">{"path":"manifests/prompts","recursive":true,"max_entries":120}</action>
+<action type="tool" name="ls_tests" mode="sync">{"path":"src/testing","max_entries":80}</action>
+<action type="tool" name="ls_home_lev" mode="sync">{"path":"/home/mlamkadm/.leviathan","recursive":true,"max_entries":60}</action>

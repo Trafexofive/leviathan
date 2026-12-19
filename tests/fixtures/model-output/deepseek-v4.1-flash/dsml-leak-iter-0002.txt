@@ -1,0 +1,15 @@
+
+
+<｜DSML｜ calls>
+<｜DSML｜ invoke name="action type="tool" name="fs_read" id="parser_cpp_2" mode="sync" limit="500" offset="400" path="src/protocol/parser.cpp"/>
+<｜DSML｜ invoke name="action type="tool" name="fs_read" id="parser_cpp_3" mode="sync" limit="500" offset="900" path="src/protocol/parser.cpp"/>
+<｜DSML｜ invoke name="action type="tool" name="fs_read" id="parser_hpp_2" mode="sync" limit="120" offset="200" path="src/protocol/parser.hpp"/>
+<｜DSML｜ invoke name="action type="tool" name="list" id="ls_prompts" mode="sync" max_depth="3" max_entries="80" path="manifests/prompts"/>
+<｜DSML｜ parameter name="pattern">action type=|action type=</｜DSML｜ parameter>
+<｜DSML｜ parameter name="path" string="true">src/core</｜DSML｜ parameter>
+<｜DSML｜ parameter name="id" string="true">grep_action_syntax_core</｜DSML｜ parameter>
+</｜DSML｜ invoke>
+<｜DSML｜ invoke name="action type="tool" name="grep" id="grep_action_syntax_prompts" mode="sync" max_matches="80" path="manifests" pattern="action type=&lt;|<action" />
+</｜DSML｜ parameter>
+</｜DSML｜ invoke>
+</｜DSML｜ calls>

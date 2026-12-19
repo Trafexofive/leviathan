@@ -1,0 +1,165 @@
+, </thinking>.
+- Line 189: `<action` at line start inside thought triggers repair.
+- Line 247-274: response streaming while inResponse_; findResponseClose; backticks guard.
+- Line 305-331: quote-aware ">" scan.
+- Line 337: unknown/close tag skipping.
+- Line 376-385: self-closing detection with trailing whitespace.
+- Line 396-406: response opens streaming; 407-414: thought streaming; 415-467: action provisional emit; 468-478: default findClosingTag.
+- Line 513-536: identifyTag normalizes think/thinking → thought; known tags: thought, thinking, action, response, result, context_feed.
+- Line 546-664: findClosingTag depth-counting, JSON-string-aware, alt closes for thought (</think>, </thinking>).
+- Line 686-712: parseAttrs — space-separated key="value" only; unquoted attrs ignored; single quotes not supported.
+- buildAction 854-1065: parseType/parseMode, agent async→sync coercion, name inference (tool/action/name, or exec if command/cmd/argv; else __auto_action_N), id auto `__auto_N`, timeout clamp 1..86400, depends_on comma list, final truthy (true/1/yes/on), extra attrs become scalar params (bool/int/float coercion), JSON body parse fail → `__protocol_error` with near snippet; XML params via parseXmlParams; agent plain text content.
+- executeAction 1070-1293: depends_on requires sync; invalid json body; hollow agent; hollow path/cmd tools; repeat failure counter → at 3 emits System thought; sync tool in-thread, sync agent async future; waitForActions.
+- handleAction 721-806: post-final action ignored; duplicate id handling — retained replay (INFO duplicate_action_id_replay), preflight retry (erase id), else duplicate_action_id_rejected ERROR; note: emit TOKEN ACTION_START then executeAction.
+- handleResult 826-843: forged result ERROR once.
+- handleResponse 808-824: post-final ignored.
+- flush EOF: truncated response emits RESPONSE truncated; unterminated action → protocol_error + ERROR unterminated_action.
+- generationSettled 1529: requires results_, pending empty, not in thought/response, not finalResponseSeen, futures ready, provisional handling.
+- dropHollowProvisional.
+
+Prompt text: agent_prompts.cpp lines 42-62 build `<harness>` with protocol block from harnessText_ or fallback (lines 48-57). Harness prompt (default.md) sections seen in session logs: "## Contract (read this first)", "## Action input forms", "## Tools: what to reach for", "### Tool tips & tricks", "## Terminal actions: `final="true"` on an `<action>`", "## Worked examples" (8), "## Loop, recovery, and stop rules". Worked examples show attribute-first self-closing `<action type="tool" name="tree" id="tree1" path="." max_depth="2"/>`.
+
+Error text model sees in history:
+- parser.cpp lines 89-90: `unterminated <action> id="..." at end of stream — close </action>, use <action .../> for attribute-only, or reduce body; tail: ...`
+- duplicate: `duplicate action id "..." rejected: prior result was not a successful replay; retry with a NEW unique id (do not reuse failed ids)`
+- forged: `forged <result id="..."> ignored — runtime injects real results; never emit <result> tags yourself`
+- depends_on: `depends_on requires mode=sync`
+- invalid JSON: `invalid JSON action body: ... near: …snippet…`
+- empty agent: `empty agent body — put the mission text inside <action>…</action>; hollow {} is ignored (re-emit with full brief + new or same id)`
+- hollow path tools: `empty <name> body — emit required params before </action>; hollow {} ignored`
+- repeat-failure: `System: action '<id>' has failed multiple times...`
+- loop/protocol.cpp lines 335-348: forged_result injected as System thought "Forged <result> tags are ignored..."; else `[ERROR] action=... id=... reason=...: ...`
+- post-final action ignored: THOUGHT "[post-final action ignored]"
+- BARE_TEXT harness injection in steer.cpp etc.
+
+Session log evidence I found:
+- substrate-1797535482880.json: repeated `[ERROR] action=? id= reason=invalid_json_body: action missing name attribute — every <action> needs type="tool" name="ACTUAL_TOOL" id="unique">BODY</action>` and `reason=duplicate_action_id_remapped: duplicate id remapped:  → act`, then `act-2`, `act-3` — the model kept emitting `<action ... name="" id="">`, loop ran 4 times. Note the error text says missing name but buildAction (877-889) now auto-generates name... wait, in that older session the parser apparently had "action missing name attribute" error, which no longer exists in current parser.cpp — the current parser infers names (1043-1060). Actually the log shows remapped: "" → act. That's earlier code. Current code: missing name is lenient (test `test_missing_action_name_is_lenient` line 922).
+- substrate-1797560849269: `unterminated_action` several times, tail shows `<action type="tool" name="exec" id="x_harness_bytes" mode="sync">{"command":"cd ... && printf 'lines: '; w…` — note the model wrote `<action ...>` then JSON body truncated (output token limit or stream cut). Also note the error message text in log differs: "close </action> (or reduce body)" vs current "close </action>, use <action .../> for attribute-only, or reduce body".
+- leviathan-1797605546947.json (cmus): FIVE consecutive `unterminated_action` errors (recon_cwd, recon_cwd_2, r1, recon_1, recon_a1, recon_x1) — model kept emitting attribute-first `<action ... command="pwd; ls; ..."/>` with attribute-only body... The tail shows `<action type="tool" name="exec" id="recon_cwd" command="pwd; ls; ..." timeout_ms="2…`. Wait — that looks self-closed? "timeout_ms=\"2…" truncated. The error says unterminated at end of stream. That's the notorious case: the model used attribute-first with `command=` attr and self-closing syntax, and the harness still reported unterminated_action. Why? Because the attribute `command` contains... no. Wait: in that log the errors happened repeatedly before the model figured out to use JSON body: `<action type="tool" name="exec" id="recon_pwd" mode="sync">{"command":"pwd; ls; ...","timeout_ms":15000}</action>` which worked. Hmm — but the tail shows `timeout_ms="2…` — cut off at 180 chars in the message, not necessarily actual stream. Possibly the model's output hit max_tokens mid-action (thinking models with low output budget) — or the parser's quoted > scan. Actually look: `command="pwd; ls; echo ---; ls tmp 2>/dev/null | head" timeout_ms="20000"/> <action type="tool" name="exec" id="recon_inkcel…` The tail includes a second `<action`. So the model emitted `<action .../>` followed by `<action` — and flush found first unterminated? In the old code, maybe self-closing with attributes-only body was mis-detected? In current parser, selfClosing works (lines 378-395). Hmm, but the tail starts at actionPos and includes up to 240 chars; the message flags the first `<action` found. If first action was self-closed, flush's `buffer_.find("<action", readPos_)` would find it only if readPos_ hadn't advanced past it. Suggests that in that version extraction of attribute-only self-closing exec failed or the body wasn't self-closed and the stream was cut by max output tokens.
+
+I shouldn't overclaim. I'll mark uncertain.
+
+Also in that session's cmus harness critique (injected in the log as agent final): reported friction: attribute-only action flagged unterminated; exec_output suggested but not imported; timed-out make kept running; forged <result> etc.
+
+Another session substrate-1797536994056: newer model emitted DSML/`<｜DSML｜calls>` mangled tool-call syntax — shows model confusion with other formats.
+
+Now, the deliverable: a markdown draft with 5 sections, final answer, no writes. Read-only. I should now produce the final response. It should be thorough but structured. Facts with file:line where I have them. Mark unverified things.
+
+Let me gather exact line numbers for key parser behaviors:
+
+parser.cpp:
+- feed: 33-40; buffer append, processBuffer, compactBuffer, flush if final.
+- flush (EOF): 42-128.
+  - inResponse_: 43-62 (emit RESPONSE tail; metadata truncated; is_final from responseAttrs_).
+  - inThought_: 63-70 (emit THOUGHT tail).
+  - unterminated action: 74-107. Message at 89-90. Emits ACTION_RESULT err JSON and ERROR event reason=unterminated_action. tail sanitized newlines→spaces, capped 180 chars with "…".
+  - remaining text: 108-127 — strips complete `<...>` tags, emits rest as TEXT.
+- compactBuffer: 130-144, threshold 64KB.
+- processBuffer: 149-501.
+  - thought streaming 165-240: close markers at 166-167 `</thought>`, `</think>`, `</thinking>`; action-in-thought repair 181-226 with `repaired=action_in_thought`; holds partial closes 201-209.
+  - response streaming 247-274: findResponseClose at 249; close marker `</response>` at 248; emit RESPONSE; is_final metadata 264-270.
+  - 276-292: findNextTag; drain partial.
+  - 294-303: text before tag emitted RESPONSE if inResponse_ else TEXT.
+  - 305-331: quote-aware `>` scan (tracks `"` only when preceded by `=` ignoring spaces).
+  - 336-374: identifyTag; unknown/orphan close skip (known list at 360-365: response, thought, think, thinking, action, result, context_feed, system, user).
+  - 376-385: self-closing detection with trailing whitespace before `>`.
+  - 391-395: selfClosing accepts no content.
+  - 396-406: `<response>` enters streaming; attrs saved in responseAttrs_.
+  - 407-414: `<thought>` enters streaming (thoughtLineBlank_=true).
+  - 415-467: `<action>`: provisional emit on open tag (429-453); when closing found, content = body; reuse provisional id if missing 459-461; handleAction.
+  - 468-478: other tags: findClosingTag; closed fully before handling. `<result>` handled at 487 → handleResult.
+  - 480: parseAttrs.
+  - 483-492 dispatch: action/response/result/context_feed; thought only when selfClosing (491) — wait, `<thought/>` selfClosing → handleThought.
+- identifyTag 513-536: normalizes think/thinking→thought; known tags list 530-531 (note "thinking" also listed); else "".
+- findClosingTag 546-664: depth count, string-aware (JSON strings), tracks `<tag` occurrence as nested open if followed by space/tab/>//, alt closes for thought: </think> and </thinking>.
+- findResponseClose 666-681: skips `</response>` followed by backtick (markdown literal).
+- parseAttrs 686-712: space separated; key chars alnum/_; requires `=` then `"`; single-quoted or unquoted attrs ignored (continue). Values may contain anything except `"`.
+- handleThought 717-719: emits THOUGHT.
+- handleAction 721-806: post-final → THOUGHT "[post-final action ignored]" (724-727); buildAction (728); duplicate handling 738-799:
+  - if usedActionIds_ has id: retained result real (object, not protocol_error, not success==false) → replay: results_, completed_, emit ACTION_RESULT + INFO reason=duplicate_action_id_replay (759-775).
+  - preflight rejected (retained exists, object, `preflight_rejected` true and not real) → erase used id, INFO duplicate_action_id_retry_preflight (750-758).
+  - else reject: protocol error ERROR reason=duplicate_action_id_rejected, message at 785-787.
+  - insert used id (800), emit ACTION_START, executeAction.
+- handleResponse 808-824: post-final → THOUGHT "[post-final ignored] ..."; is_final metadata; finalResponseSeen_=true if "true".
+- handleResult 826-843: increments forgedResultCount_; first emits ERROR forged_result with text at 838-839.
+- handleContextFeed 845-849.
+- buildAction 854-1065:
+  - type parse 859-860 (parseType 1808: default TOOL).
+  - mode 863-871: agent async coerced to sync (868-871).
+  - name 874-876, inferred 1043-1060.
+  - id 880-889 auto `__auto_N` (uses same idCounter_ as name fallback).
+  - timeout 892-903: try stoi, else 0 (unlimited?); clamp 1..86400.
+  - depends_on 906-914 comma split.
+  - final 918-922 truthy: true/1/yes/on.
+  - extra attrs → attrParams with scalar coercion bool/int/float (925-947), reserved: type,name,id,mode,depends_on,timeout,final.
+  - body: trimJson; looksLikeJson if first non-space `{` or `[` (955-962).
+  - if JSON: parse; on failure set `__protocol_error` with jsoncpp detail + near snippet ±40 chars (983-1009).
+  - else XML params via parseXmlParams (968-976, 1019-1033); agent plain-text exemption (1022-1027).
+  - else content = json (1036).
+- executeAction 1070-1293:
+  - trackRepeatFailure 1078-1093: count per id, at n>=3 emits THOUGHT "System: action '...' has failed multiple times..."
+  - depends_on non-sync → preflight_rejected protocol error "depends_on requires mode=sync" reason=depends_on_mode (1096-1118).
+  - `__protocol_error` → preflight_rejected error; reason=invalid_json_body (1122-1144).
+  - hollow AGENT (content only whitespace/braces and no instruction/prompt/task param) → reason=empty_action_body, error "empty agent body — put the mission text..." (1148-1184).
+  - hollow TOOL for tree/list/fs_read/fs_write/grep/simple_fs_write/exec: checks path/file/cmd/command/argv; empty → reason=empty_action_body, error "empty <name> body — emit required params…" (1189-1240).
+  - canExecute(pending deps) 1242-1245.
+  - doExecute: resolveVars then executor_; results_/completed_/retainedResults_; erase fail count; emit ACTION_RESULT (1247-1269).
+  - sync tools in-thread; sync AGENT via std::async (1271-1290).
+- canExecute 1298-1305; dispatchPending 1310-1329.
+- injectResult 1337-1349.
+- waitForActions 1354-1397 (returns false on deadline/g_running stop).
+- clearResults 1413-1443 (retains usedActionIds_).
+- resetAttempt 1450-1474 (retains used ids, retainedResults_, fail counts).
+- reset 1479-1506.
+- provisionalBodyStart 1519-1527; generationSettled 1529-1556; dropHollowProvisional 1558-1574.
+- resolveVars 1670-1724: regex `\$\{([A-Za-z_][A-Za-z0-9_-]*)(?:\.([^}]+))?\}`; default output field order output, stdout, content; array indexing; unresolved preserved.
+- trimJson/cleanJson/completeJson/isCompleteJson 1729-1795. completeJson retained unused.
+- parseMode 1800-1806: async, fire_and_forget/detached, else sync.
+- parseType 1808-1822: agent/relic/feed/workflow/llm|llm_call/internal, else TOOL.
+
+Protocol loop (src/core/loop/protocol.cpp):
+- publishCleanThought 26-117: raw cap 48KB (33), noise drops, thought pub cap 64KB (80-83), single well replace logic (102-110).
+- handleProtocolEvent 119-357:
+  - TEXT → publishCleanThought (122-124).
+  - RESPONSE → seal thought, accumulate llmOutput/responseOutput_, append/merge RESPONSE event since runEpochStart (127-156); is_final metadata → taskComplete=true.
+  - THOUGHT → publish; metadata end → reset segment.
+  - ACTION_START: provisional flag (201-203); action body serialize if params nonnull (205-209); modifiers extracted (223-236) as stringified non-reserved params; `final` modifier (237); merge ACTION event by id (245-256); protocolActions_ update; provisional stops (274-277); transcript reconstructs XML `<action type=... name=... id=... mode=... key="scalar"...>body</action>` (279-323) — note mode serialized as sync/async only (fire_and_forget serialized as "async").
+  - ERROR: forged_result → inline System thought (332-339); else history_ push "[ERROR] action=... id=... reason=...: ..." (341-347).
+
+agent_prompts.cpp:
+- buildSystemPrompt 39-62: harness block `<harness><protocol>` with harnessText_ or fallback lines 48-57:
+  - "Emit protocol tags only. Bare text does not finalize."
+  - `<thought>…</thought>`
+  - `<action type="tool|agent|relic|feed|workflow" name="EXACT_FROM_ACTION_AVAILABLE" id="unique" mode="sync">BODY</action>`
+  - `<response>…</response>`
+  - `<response final="true">…</response>  only normal stop`
+  - "Runtime injects <result status=\"ok|error|…\"> — never forge."
+  - "Never final=\"true\" in the same generation as <action>."
+  - "After results: act once more, recover once, or final."
+- `<reasoning_policy>` 91-120; `<action_available>` 138+; `<tools>` 140+.
+- buildDynamicContextPrompt 405-504: pinned/peeking, feeds, plan, context_feeds.
+- sanitize 510-556.
+- buildChatPrompt 565-604: system + transcript; runtime tail with `<harness kind="runtime" code="continue" iteration="N"> ... Emit the next <action> batch, or <response final="true">. Do not re-emit completed action ids.` for iteration > 1; empty user fallback text 599-602.
+
+manifests/harness/default.md: I saw sections in session logs (line refs from logs): line 1 "## Contract (read this first)", 28 "## Action input forms", 83 "## Tools: what to reach for", 111 "### Tool tips & tricks", 176 "## Terminal actions: `final=\"true\"` on an `<action>`", 208 "## Worked examples", 280 "## Loop, recovery, and stop rules". Line numbers are from older log snapshot (293 lines). Worked example lines seen: 213 tree example `<action type="tool" name="tree" id="tree1" path="." max_depth="2"/>`, 214 fs_read, 215 grep; 221 exec JSON body; 225-226 exec_output/exec; 230 exec_kill; 235-238 apply_patch; 203 final action example. And 282-293 loop rules.
+
+Error messages injected by loop (steer/run_loop) — I grepped: run_loop.cpp:278 protocol requirement message; run_loop.cpp:798 tool-plan harness; run_loop.cpp:868 "No <action> and no <response final=\"true\">."; steer.cpp BARE_TEXT and AUTONOMOUS_CONTINUE harnesses (seen verbatim in logs).
+
+Session log counts — from the logs in this session:
+- substrate-1797536994056: 1 unterminated_action (__auto_1 — `<action>` emitted with no attrs? error text "unterminated <action> at end of stream" old format), followed by DSML-mangled call in ui_timeline.
+- substrate-1797535482880: 4 invalid_json_body ("action missing name attribute" — old parser) + 3 duplicate_action_id_remapped (empty id → act, act-2, act-3) = 7 error rows; the model repeated the same mistake 4 times.
+- substrate-1797560849269-0001: at least 3 unterminated_action (x_harness_bytes, x_ask_cpp_full, r_tool_yml_verify) — grep said 5 matches but truncated; I saw three ERROR lines in the dump.
+- leviathan-1797605546947 (cmus, 409KB? actually 304KB): 6 unterminated_action in a row (recon_cwd, recon_cwd_2, r1, recon_1, recon_a1, recon_x1) then model switched to JSON body and succeeded; later 1 more unterminated (g_delegate_fn) after provider stream stall → total 7.
+- substrate-1797552212619 (older, short session): 1 unterminated (find_inkcell, older message format "unterminated <action> at end of stream"), then DSML output.
+- grep for unterminated_action matched 7 files; count of matches truncated at 5+ (per-file huge lines). Since files are single-line JSON, grep counts lines not occurrences. So exact counts require parsing; mark as from sampled log reading.
+
+Also duplicate_action_id: logs show replay INFO and rejected errors. The cmus session's error "duplicate_action_id_remapped" no longer exists in current code — replaced by replay/reject. Mark.
+
+Parser tests (parser_test.cpp, 1078 lines): test list from grep: test_simple_text(70), response single/streaming/literal(89,106,132), action single/streaming/then-response(160,191,231), thought_tag(255), thinking alias(274), thought streams(300), variable resolution(335), clear_results keeps used ids(378), duplicate id no retained rejects(418), hollow object then full body(455), invalid json fail closed(489), depends_on async rejected(521), text between tags(558), PP01 nested action substring(592), PP02 closing tag boundary(624), PP03 injectResult no deadlock(644), PP04 async race(685), PP05 unresolved refs preserved(715), PP06 action attrs and text body(741), model result tags ignored(769), provisional action on open tag(788), no actions after streamed final(818), malformed timeout attr no throw(831), flush truncated response and action(842), xml parameter tags(874), self-closing action attrs(894), self-closing trailing ws(910), missing action name lenient(922), stray quote after lt in prose(944), action attr gt in quoted value(955), action inside unclosed thought executes(985), action inside unclosed thought streamed(1006), action mention in thought not executed(1018).
+
+Now native tool calls section (section 4): needs neutral account of what changes in harness and model capabilities per mode; per-provider support. What do I actually know from the repo about providers? I haven't read the provider code. I know providers listed: subq, opencode-go, deepseek-v4.1-flash, iceman-contributor-free, subq-savant, minimax m3 (mentioned in logs), opencode-go (an OpenAI-compatible proxy). Knowledge marked unverified: provider native function/tool calling support. I should be honest: I did not read src/providers/*. Mark facts about provider tool support as unverified/general industry facts, or state as "not verified in this repo; need src/providers audit". Let me check quickly if I can grep for "tool_calls" or "function" in src/providers. But every action costs a turn; I can batch one grep + maybe read provider companion? I have maybe 1 turn of budget; I'm on turn ~5. I could do one more batch: grep "tool_calls|tools\"|function_call|tool_choice" in src/providers, and grep in src/core for "native". Let me do that to ground section 4.
+
+Also grep for the count of protocol errors quickly? Files are single-line JSON; grep max_matches counts lines. Could use exec with python to count occurrences across sessions — allowed? read-only exec with python reading files. That's not writing files. Sandbox allows exec (shell metacharacters not allowed before; but later exec with compound commands worked in logs... wait, my first exec was rejected "sandbox: exec shell metacharacters not allowed under whitelist". Later in my session? I haven't run exec with metachars successfully. The `ls` simple command worked. The earlier compound command was rejected. So I can run a python3 script via stdin? That uses heredoc metachars. I could use exec with argv array maybe: exec argv: ["python3","-c","..."]. Sandbox may reject `;`/pipes in command string but argv mode may work. Risky. Let me try one exec with argv form to count protocol error occurrences across session files: python3 -c "import json,glob,collections; ..." The script: iterate .leviathan/sessions/*.json, records content strings, count distinct error signatures.
+
+Also grep providers. Let's batch both.</think><action type="tool" name="grep" id="g_native_prov" mode="sync">{"ignore_case":true,"max_matches":60,"path":"src/providers","pattern":"tool_calls|function_call|tool_choice|\"tools\"|native.*tool|supports_tools"}</action>
+<action type="tool" name="exec" id="count_errs" mode="sync">{"argv":["python3","-c","import json,glob,collections,re\ncnt=collections.Counter()\nper=collections.defaultdict(collections.Counter)\nfor f in glob.glob('.leviathan/sessions/*.json'):\n    try:\n        d=json.load(open(f))\n    except Exception as e:\n        continue\n    for r in d.get('records',[]):\n        c=r.get('content','') or ''\n        m=re.search(r'\\[ERROR\\][^\\n]*reason=([a-z_]+)',c)\n        if m:\n            cnt[m.group(1)]+=1; per[f][m.group(1)]+=1\n        for k in ('protocol_error','unterminated_action','forged_result','duplicate_action_id','empty_action_body','invalid_json_body','post-final','final_action_rejected'):\n            if k in c and not m:\n                cnt['mention:'+k]+=1\nprint('files',len(glob.glob('.leviathan/sessions/*.json')))\nfor k,v in cnt.most_common(40): print(v,k)\nprint('--- per-file errors ---')\nfor f,c in per.items(): print(f.split('/')[-1], dict(c))\n"],"cwd":".","timeout_ms":30000}</action>

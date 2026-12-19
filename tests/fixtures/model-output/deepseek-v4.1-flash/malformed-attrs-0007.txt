@@ -1,0 +1,7 @@
+<action type="tool" name="fs_read" id="p_cpp_1518" mode="sync">{"limit":330,"line_numbers":true,"path":"src/protocol/parser.cpp","start_line":1518}</action>
+<action type="tool" name="exec" id="ls_sessions" mode="sync">{"command":"ls -la .leviathan/sessions","timeout_ms":15000}</action>
+<action type="tool name" id="ls_dev" mode="sync">{"command":"ls -la .leviathan/dev","timeout_ms":15000}</action>
+<action type="tool" name="grep" id="g_harness_text" mode="sync">{"max_matches":40,"path":"src/core","pattern":"harnessText_|harnessPath|protocol\\.md"}</action>
+</｜DSML｜ parameter>
+</｜DSML｜ invoke>
+</｜DSML｜ calls>
