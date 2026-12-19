@@ -6,6 +6,8 @@
 #include "src/protocol/parser.hpp"
 
 #include <cassert>
+#include <fstream>
+#include <sstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -1026,6 +1028,101 @@ void test_action_mention_in_thought_not_executed() {
     PASS();
 }
 
+
+// ── Fixture helpers (real raw model output, tests/fixtures/model-output) ──
+static std::string readFixture(const std::string& name) {
+    std::ifstream f("tests/fixtures/model-output/deepseek-v4.1-flash/" + name);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+static void feedWhole(Parser& p, const std::string& in) { p.feed(in, true); }
+static void feedBytes(Parser& p, const std::string& in) {
+    for (char c : in) p.feed(std::string(1, c), false);
+    p.feed("", true);
+}
+
+// DeepSeek's native tool-call template leaked as text (dsml-leak-iter-*.txt).
+void test_dsml_leak_json_body_fixture() {
+    TEST("DSML leak, JSON bodies closed by </｜DSML｜ parameter> (iter-0012)");
+    const std::string in = readFixture("dsml-leak-iter-0012.txt");
+    CHECK(!in.empty(), "fixture present");
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        CHECK(h.actions.size() == 4, "4 actions parsed");
+        CHECK(h.actions[0].id == "ls_docs" && h.actions[0].name == "list", "first action canonical");
+        CHECK(h.actions[0].params["path"].asString() == "docs", "JSON body kept");
+        CHECK(h.actions[3].id == "wc_loop_files" && h.actions[3].name == "exec", "last action");
+        CHECK(h.actions[3].params["timeout_ms"].asInt() == 15000, "int param kept");
+        for (const auto& ev : h.events)
+            CHECK(ev.type != TokenEvent::ERROR, "no protocol error");
+    }
+    PASS();
+}
+
+void test_dsml_leak_attr_form_and_orphan_params() {
+    TEST("DSML leak, self-closing attr form + orphan parameter group (iter-0002)");
+    const std::string in = readFixture("dsml-leak-iter-0002.txt");
+    CHECK(!in.empty(), "fixture present");
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        CHECK(h.actions.size() == 6, "5 invokes + 1 orphan parameter group");
+        CHECK(h.actions[0].id == "parser_cpp_2" && h.actions[0].name == "fs_read", "first");
+        CHECK(h.actions[0].params["offset"].asInt() == 400, "attr int kept");
+        CHECK(h.actions[4].params["pattern"].asString() == "action type=|action type=", "orphan pattern kept");
+        CHECK(h.actions[4].params["path"].asString() == "src/core", "orphan params kept");
+        CHECK(h.actions[5].id == "grep_action_syntax_prompts" && h.actions[5].name == "grep", "last");
+    }
+    PASS();
+}
+
+void test_dsml_parameter_children() {
+    TEST("DSML <｜DSML｜ parameter> children inside an invoke");
+    const std::string in =
+        "<\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "function_calls>\n"
+        "<\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "invoke name=\"fs_read\">\n"
+        "<\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "parameter name=\"path\" string=\"true\">a.cpp</\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "parameter>\n"
+        "<\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "parameter name=\"limit\" string=\"false\">20</\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "parameter>\n"
+        "</\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "invoke>\n"
+        "</\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "function_calls>";
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        CHECK(h.actions.size() == 1, "one action");
+        CHECK(h.actions[0].name == "fs_read" && h.actions[0].type == ActionType::TOOL, "tool name");
+        CHECK(h.actions[0].params["path"].asString() == "a.cpp", "path");
+        CHECK(h.actions[0].params["limit"].asInt() == 20, "limit coerced");
+    }
+    PASS();
+}
+
+void test_dsml_literal_mentions_untouched() {
+    TEST("DSML syntax quoted in <response>, <thought> or a code span stays literal");
+    const std::string tag = "<\xEF\xBD\x9c" "DSML" "\xEF\xBD\x9c" "invoke name=\"fs_read\"/>";
+    const std::string in = "<thought>the model leaked " + tag + " once</thought>\n"
+                           "Use `" + tag + "` as the example.\n"
+                           "<response final=\"true\">It looks like " + tag + " here.</response>";
+    for (int bytewise = 0; bytewise < 2; ++bytewise) {
+        TestHarness h;
+        Parser parser([&](const ParsedAction& a) { return h.executeAction(a); });
+        parser.onEvent([&](const TokenEvent& ev) { h.onEvent(ev); });
+        bytewise ? feedBytes(parser, in) : feedWhole(parser, in);
+        CHECK(h.actions.empty(), "no action from quoted DSML");
+        CHECK(h.responseText.find("invoke name=\"fs_read\"/>") != std::string::npos,
+              "response keeps the quoted syntax");
+    }
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -1069,6 +1166,10 @@ int main() {
     test_action_inside_unclosed_thought_executes();
     test_action_inside_unclosed_thought_streamed();
     test_action_mention_in_thought_not_executed();
+    test_dsml_leak_json_body_fixture();
+    test_dsml_leak_attr_form_and_orphan_params();
+    test_dsml_parameter_children();
+    test_dsml_literal_mentions_untouched();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";

@@ -31,7 +31,8 @@ Parser::~Parser() {
 // Feed tokens
 // ---------------------------------------------------------------------------
 void Parser::feed(const std::string& token, bool isFinal) {
-    buffer_ += token;
+    rawIn_ += token;
+    drainRaw(isFinal);
     processBuffer();
     compactBuffer();
 
@@ -39,7 +40,45 @@ void Parser::feed(const std::string& token, bool isFinal) {
         flush();
 }
 
+void Parser::drainRaw(bool final) {
+    constexpr size_t kMaxHeldTag = 16 * 1024;
+    while (!rawIn_.empty()) {
+        const size_t lt = rawIn_.find('<');
+        if (lt == std::string::npos) {
+            buffer_ += rawIn_;
+            rawIn_.clear();
+            return;
+        }
+        buffer_.append(rawIn_, 0, lt);
+        rawIn_.erase(0, lt);
+        dsml::State probe = dsml_;
+        dsml::Result r = dsml::consume(rawIn_, probe);
+        if (r.kind == dsml::Scan::Partial && (final || rawIn_.size() > kMaxHeldTag))
+            r.kind = dsml::Scan::NotDsml;
+        if (r.kind == dsml::Scan::Partial) return;  // wait for more bytes
+        if (r.kind == dsml::Scan::Tag) {
+            // Only rewrite where a tool call can legitimately start: never
+            // inside <response>/<thought>, a canonical action body, or right
+            // after a backtick (a quoted example).
+            processBuffer();
+            const bool literal = inResponse_ || inThought_ ||
+                                 (!dsml_.active() && hasProvisionalAction_) ||
+                                 (!buffer_.empty() && buffer_.back() == '`');
+            if (!literal) {
+                dsml_ = probe;
+                buffer_ += r.out;
+                rawIn_.erase(0, r.len);
+                continue;
+            }
+        }
+        buffer_ += '<';
+        rawIn_.erase(0, 1);
+    }
+}
+
 void Parser::flush() {
+    drainRaw(true);
+    processBuffer();
     if (inResponse_) {
         // Truncated response at EOF: its body is still user-visible RESPONSE,
         // never thought/noise, and close the block so state does not latch.
@@ -1431,6 +1470,8 @@ void Parser::clearResults() {
     provisionalActionId_.clear();
     provisionalBodySent_ = 0;
     buffer_.clear();
+    rawIn_.clear();
+    dsml_.reset();
     readPos_ = 0;
     lastCloseLen_ = 0;
     closingScanTag_.clear();
@@ -1450,6 +1491,8 @@ size_t Parser::executedActionCount() const {
 void Parser::resetAttempt() {
     std::lock_guard<std::mutex> lock(mtx_);
     buffer_.clear();
+    rawIn_.clear();
+    dsml_.reset();
     readPos_ = 0;
     pending_.clear();
     finalResponseSeen_ = false;
@@ -1479,6 +1522,8 @@ void Parser::resetAttempt() {
 void Parser::reset() {
     std::lock_guard<std::mutex> lock(mtx_);
     buffer_.clear();
+    rawIn_.clear();
+    dsml_.reset();
     readPos_ = 0;
     results_.clear();
     completed_.clear();
