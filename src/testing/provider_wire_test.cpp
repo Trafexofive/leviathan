@@ -288,6 +288,12 @@ int main() {
                    sse("{\"choices\":[{\"delta\":{\"reasoning\":\" more\"},\"finish_reason\":"
                        "null}]}") +
                    delta("answer", "stop") + "data: [DONE]\n\n");
+        } else if (p == "/opaqueReason") {  // SubQ: encrypted reasoning blob, no plaintext
+            c.send(kSseHdr);
+            c.send(sse("{\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"OK\","
+                       "\"reasoning\":\"rt1.prd1.6fQ/SwANXM3bk2xTkzirO0aXMlZeau/XXFAO6DTmKkMo+6RQM0b"
+                       "Lh2kW9vQ+mI/batYxWAB1PsGsTsu0Zs/jU52wGtF1UYEbTG+kE9vWA==\"},"
+                       "\"finish_reason\":\"stop\"}]}") + "data: [DONE]\n\n");
         } else if (p == "/nodone") {  // content+finish chunk, stream just ends
             c.send(kSseHdr);
             c.send(delta("a") + delta("b", "stop"));
@@ -479,6 +485,14 @@ int main() {
         CHECK(r.thoughts == "thinking... more", "reason: thoughts, got '" + r.thoughts + "'");
         CHECK(r.tokens == "answer", "reason: tokens");
         CHECK(r.finals == 1, "reason: one final, got " + std::to_string(r.finals));
+    }
+    {
+        // Seen live on SubQ: delta.reasoning carries an opaque encrypted token
+        // (no readable text). It painted as a one-"word" thought in the chat.
+        Result r = run(mk(srv, "x", "/opaqueReason"));
+        CHECK(r.thoughts.empty(), "opaqueReason: encrypted blob is not a thought, got '" +
+                                      r.thoughts.substr(0, 40) + "'");
+        CHECK(r.tokens == "OK", "opaqueReason: content kept");
     }
     {
         Result r = run(mk(srv, "x", "/nodone"));

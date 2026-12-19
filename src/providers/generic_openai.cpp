@@ -964,6 +964,19 @@ void GenericOpenAIClient::processSseData(StreamCtx* ctx, const std::string& data
     };
     std::string reasoning = textOf("reasoning_content");
     if (reasoning.empty()) reasoning = textOf("reasoning");
+    // Some providers (SubQ) put an encrypted reasoning token in this field
+    // instead of text: one long whitespace-free base64 run. It is not a
+    // thought and must not be painted as one. Streamed plaintext reasoning
+    // arrives in short or space-bearing chunks, so it never matches.
+    auto isOpaqueBlob = [](const std::string& s) {
+        if (s.size() < 64) return false;
+        for (unsigned char c : s)
+            if (!(std::isalnum(c) || c == '+' || c == '/' || c == '=' || c == '.' ||
+                  c == '_' || c == '-'))
+                return false;
+        return true;
+    };
+    if (isOpaqueBlob(reasoning)) reasoning.clear();
     const std::string content = textOf("content");
 
     if (choices[0].isMember("finish_reason") && !choices[0]["finish_reason"].isNull()) {
