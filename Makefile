@@ -31,7 +31,7 @@ SRC_DIR   := src
 BUILD_DIR := build
 
 # inkcell sibling dependency (new TUI path). Override INKCELL_ROOT if installed elsewhere.
-INKCELL_ROOT ?= ../../../inkcell
+INKCELL_ROOT ?= ../inkcell
 INKCELL_LIB  := $(INKCELL_ROOT)/build/libinkcell.a
 
 # Include paths
