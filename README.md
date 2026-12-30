@@ -324,7 +324,7 @@ OK
 
 $ python3 evals/context_smoke.py
 LEVIATHAN OFFLINE CONTEXT / SAVANT SMOKE (no network, no keys)
-ok    leviathan binary found — /home/mlamkadm/.local/bin/leviathan
+ok    leviathan binary found — ~/.local/bin/leviathan
 ok    --dry-run validates contextmax manifest (trim/compaction off) — exit=0
 ok    streaming requests include usage for subq
 ok    cached_tokens parsed from usage
@@ -440,8 +440,7 @@ summarized. The protocol authority is [`docs/protocol/CANON.md`](docs/protocol/C
 | [`demo/DEMO4_SNAP.md`](demo/DEMO4_SNAP.md) | live Snap (`subq-snap-1.3`) context_discover decisions (probabilities 0.9716 / 0.9034) |
 | [`demo/WHOLE_REPO_XRAY.md`](demo/WHOLE_REPO_XRAY.md) | live Savant whole-repo one-request X-Ray (~1.74M prompt tokens) |
 | [`docs/SAVANT_USAGE.md`](docs/SAVANT_USAGE.md) | precise Savant + Snap usage, parameter rules, rate limits, implemented vs planned |
-| [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md) | entry form fields, X post, video/repo checks, evidence paths, gaps/owners |
-| [`docs/X_POST.md`](docs/X_POST.md) | X post drafts (main 258 chars; weighted 242 on X) + char-count snippet |
+| [`docs/contest/SUBMISSION_CHECKLIST.md`](docs/contest/SUBMISSION_CHECKLIST.md) | entry form fields, video/repo checks, evidence paths, gaps/owners |
 
 **Measured live (artifacts committed):** whole-repo X-Ray (Demo 1), uncompacted
 agent forensic Q&A 5/5 (Demo 2), 26-doc contradiction sweep 12/12 recall &
@@ -458,8 +457,8 @@ longer 50–150-tool-call campaigns, and operator-gated video/X/form.
 - Contest: **The Contextmaxxing Competition** — <https://subq.ai/contextmax>
 - Official rules: <https://subq.ai/contextmax/rules>
 - SubQ docs: <https://docs.subq.ai> · console API keys: <https://console.subq.ai/api-keys>
-- Working brief: [`docs/COMPETITION.md`](docs/COMPETITION.md)
-- Submission checklist: [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md)
+- Working brief: [`docs/contest/COMPETITION.md`](docs/contest/COMPETITION.md)
+- Submission checklist: [`docs/contest/SUBMISSION_CHECKLIST.md`](docs/contest/SUBMISSION_CHECKLIST.md)
 
 Entry requires: public repo with README explaining Savant use + X post (repo
 link, demo video or screenshots, `@subquadratic`, `#BuiltWithSavant` `#contest`)
@@ -496,7 +495,7 @@ link, demo video or screenshots, `@subquadratic`, `#BuiltWithSavant` `#contest`)
 | `manifests-lab/` | experimental/lab modules + `tools/context_discover` (SubQ Snap pin-set discovery) |
 | `evals/` | offline eval scripts, contextmax manifest fixture, live eval cases |
 | `demo/` | 2-min video script + honest offline transcript |
-| `docs/` | competition brief, Savant usage, submission checklist, X post, commands, protocol, continuity |
+| [`docs/`](docs/README.md) | architecture, commands, protocol, Savant usage; contest entry, plans, audits and dev notes in their own folders |
 | `scripts/` | live eval runners (`eval.sh`, `eval_compaction.sh`), QA scripts |
 | `tests/` | protocol fixtures, integration/harness tests, real-scenario runner |
 | `Makefile`, `main.cpp`, `server_main.cpp` | build system + CLI/server entrypoints |

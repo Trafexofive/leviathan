@@ -14,7 +14,7 @@ See `../archive/`:
 
 - `default.head-4877501.md` — committed HEAD baseline before this iteration.
 - `default.worktree-pre-iteration.md` — exact dirty `default.md` at clone time.
-- `default.old-preexisting.md` — pre-existing untracked `default.old.md` at clone time.
+- `default.old.md` — older prompt that was untracked at clone time.
 
 ## Live testing
 

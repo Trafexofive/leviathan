@@ -1,7 +1,7 @@
 // Compaction invariant gate — the tests that keep context loss truthful.
 //
 // Each case asserts one of the plan's invariants
-// (docs/COMPACTION_PLAN.md, Phase E1). If any of these regress, the harness can
+// (docs/plans/COMPACTION_PLAN.md, Phase E1). If any of these regress, the harness can
 // silently withhold a source of truth again, so they run as a gate:
 //   make test-compaction
 #include <cstdio>

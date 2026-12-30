@@ -8,7 +8,7 @@ what each manifest's declared policy resolves to under engine defaults:
                 opts out (F1.2); with archive sink, drops are addressable.
   Archive     = profile default (balanced/archive_first on; trim/light/
                 aggressive off) overridden by output.archive.enabled.
-Regenerate: python3 scripts/audit_compaction.py > docs/COMPACTION_AUDIT.md
+Regenerate: python3 scripts/audit_compaction.py > docs/audits/COMPACTION_AUDIT.md
 """
 import pathlib
 import re

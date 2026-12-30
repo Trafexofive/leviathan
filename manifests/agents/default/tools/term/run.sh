@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# term — shared tmux terminals (docs/TERMINAL.md step A).
+# term — shared tmux terminals (docs/plans/TERMINAL.md step A).
 # Params JSON on stdin. Sessions: leviathan-term-<name> (sanitized).
 set -euo pipefail
 PARAMS=$(cat || true)

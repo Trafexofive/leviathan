@@ -32,7 +32,7 @@ signals, nothing more.
    - left out generated `tests/prompt-tests/runs/` outputs and internal
      `.artifacts/` session notes;
    - fixed conflicting/stale signals: `manifests/agents/default/agent.yml`
-     summary model name, `docs/COMPACTION_PLAN.md` status line, README
+     summary model name, `docs/plans/COMPACTION_PLAN.md` status line, README
      references to non-existent files, and the harness prompt's
      thought-limit contradiction + typos in `manifests/harness/default.md`.
 5. License: MIT at repo root covers the fork contents (the code is the

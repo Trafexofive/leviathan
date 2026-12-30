@@ -7,13 +7,13 @@ read this, then follow the pointers. Do not re-derive facts that live here.
 
 | Question | File |
 |----------|------|
-| What is the runtime, how do layers separate | `docs/CONTINUATION.md` |
-| Current status + session history + open decisions | `docs/AGENDA.md` |
-| Compaction/filtering design, invariants, decisions | `docs/COMPACTION_PLAN.md` |
+| What is the runtime, how do layers separate | `docs/notes/CONTINUATION.md` |
+| Current status + session history + open decisions | `docs/notes/AGENDA.md` |
+| Compaction/filtering design, invariants, decisions | `docs/plans/COMPACTION_PLAN.md` |
 | Idea-level backlog (unscheduled) | `manifests/PLANNED.md` |
-| Ticket-level (scheduled, evidence-linked) | `docs/TICKETS.md` |
+| Ticket-level (scheduled, evidence-linked) | `docs/notes/TICKETS.md` |
 | Keybinds | `docs/TUI_KEYBINDS.md` |
-| Perf notes | `docs/CORTEX_PERFORMANCE.md` |
+| Perf notes | `docs/LEVIATHAN_PERFORMANCE.md` |
 
 ## Verify before you claim anything
 
@@ -34,7 +34,7 @@ All 57 subtasks landed (A1-A8, B1-B4, C1-C3, D1-D3, E1/E2, F1-F3); gate:
 `make eval-compaction` (planted fact elides to archive; ledger ctx:// +
 context_peek recovers it; archive_first/balanced verified live, aggressive
 honestly loses). Elided originals archive too (A8.1); fail-closed gates.
-Design/decisions: `docs/COMPACTION_PLAN.md`.
+Design/decisions: `docs/plans/COMPACTION_PLAN.md`.
 
 ## 2. TUI / chat
 
@@ -125,7 +125,7 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       `y` on Sessions copies selected session id to clipboard/fallback and sets
       yankBuffer; session refs usable in prompt/context. TODO stale, verified in
       `hub_keys.hpp` Sessions `y` branch.
-- [ ] **Agent loop audit remediation** — see docs/AGENT_RUNTIME_AUDIT.md:
+- [ ] **Agent loop audit remediation** — see docs/audits/AGENT_RUNTIME_AUDIT.md:
       P0s: SIGPIPE ignore, streamed finalResponseSeen_, sandbox normalization/
       realpath/aliases/argv, workflow parallel_race detached UAF, server
       shared_ptr/locking; P1s: waitForActions cancellation, retry reset wiping
@@ -167,7 +167,7 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
 
 - [ ] **Sandboxing audit + all modes review incl. full VM mode** (operator
       2026-12-18 01:44) — **initial audit + quick fixes shipped** in
-      `docs/SANDBOX_AUDIT.md` (22 findings, mode matrix, VM design proposal/options).
+      `docs/audits/SANDBOX_AUDIT.md` (22 findings, mode matrix, VM design proposal/options).
       Fixed: command prefix collision, styled-JSON path bypass, yank dest/source
       sandbox guards, patch move target validation, tree/squeezer gating, no
       arbitrary absolute symlink writes. Remaining: policy jsoncpp parsing,
@@ -204,7 +204,7 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       answered/count semantics; helper tests 22/22; README rewritten. Live TUI
       smoke covered by scene/chat tests.
 - [ ] **Chat page finalization + polish overhaul** (operator 2026-12-18 07:32):
-      plan written `docs/CHAT_PAGE_POLISH.md`; immediate fixes: remove duplicate
+      plan written `docs/plans/CHAT_PAGE_POLISH.md`; immediate fixes: remove duplicate
       command preview from action header, fix `z to expand` and truncation footer
       hint. REMAIN slices C1 header/meta grammar + result lead summary, C2
       truncation/expand UX, C3 rail/selection/Alt inspector polish, C4 footer/
@@ -220,7 +220,7 @@ Design/decisions: `docs/COMPACTION_PLAN.md`.
       FeedScene, export/import/archive/tree/all, action strip + feed empty state,
       help registry, palette NAV entry, ui-model tests updated; all-tests PASS.
 - [ ] **Manifest debug views + page overhaul plan** (operator 2026-12-18 05:40):
-      plan written `docs/MANIFEST_VIEWS_OVERHAUL.md`. **A0 done**: Agent debug
+      plan written `docs/plans/MANIFEST_VIEWS_OVERHAUL.md`. **A0 done**: Agent debug
       page v1 inside chat Ctrl-O cycle (stream→compact→alt→agent debug) showing
       identity/runtime/failover ring/context/tools/subagents/manifest/prompts/
       sandbox/pages; footer tags+help+settings enum updated. REMAIN: A1 shared

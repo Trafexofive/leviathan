@@ -18,7 +18,7 @@ description: >
 `manifest-expert`. Protocol law → `docs/protocol/CANON.md`. Compliance grind →
 `harness-tuner`.
 
-**Repo:** `/home/mlamkadm/repos/active/substrate/projects/leviathan`  
+**Repo:** the root of the leviathan checkout  
 **Docs index:** `docs/manifests/`  
 **Loader:** `src/core/manifest_loader.hpp` · **types:** `src/core/types.hpp`
 

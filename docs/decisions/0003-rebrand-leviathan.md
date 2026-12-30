@@ -30,6 +30,6 @@ work — full rebrand now while the entry is still young.
 
 - All repo links in docs/launch drafts point at `Trafexofive/leviathan`.
 - Judges see the LEVIATHAN name; running `leviathan` or `cortex-mk3` both work.
-- `agent-lib-cpp` keeps its repo name and history; its `docs/CONTEXTMAXXING.md`
+- `agent-lib-cpp` keeps its repo name and history; its `docs/contest/CONTEXTMAXXING.md`
   pointer records the LEVIATHAN fork name.
 - Old name ("CORTEX 4M" / repo cortex-4m) is only historical in ADR 0001–0002.

@@ -293,7 +293,7 @@ None yet. When we promote any of these to a real PR, the companion would be:
 - `manifests/harness/versions/default.v2026-XX-XX-<tag>.md` — a new harness version documenting the new syntax
 - `src/protocol/parser.cpp` + tests — the parser change
 - `src/core/agent.cpp` + tests — the runtime change
-- A one-line bump in `docs/TICKETS.md` to mark each shipped slice
+- A one-line bump in `docs/notes/TICKETS.md` to mark each shipped slice
 
 ---
 

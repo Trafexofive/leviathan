@@ -62,7 +62,7 @@ QOL & Additions:
 - [x] compaction: per-tag keep policy honored for action/result/response/thought in keep phase (A1.1/A1.5, 0847ca9; explicit kind table A1.3 dc26982)
 - [x] compaction: truncation marked in-content with quantified elision markers (A2 0847ca9; marker budget A2.3 a954c79; addresses ctx:// C2 4eaa342)
 - [x] compaction: <context_ledger> per-class drop/elide/intact manifest replaces count note (C1 6fd1dda)
-- [x] compaction: Source-of-truth protection classes enforced (A3 f754cd9; matrix + audit docs/COMPACTION_AUDIT.md)
+- [x] compaction: Source-of-truth protection classes enforced (A3 f754cd9; matrix + audit docs/audits/COMPACTION_AUDIT.md)
 - [x] compaction: summarize_llm implemented — dropped-narrative slice, hard cap, costed ledger, loud rules fallback (C3 9fee654)
 - [x] compaction: invariant gate make test-compaction incl. 10k-case property fuzz (E be05d4d; A8 atomic archive 3e60e02)
 - [ ] chat context powers: pop/undo a block, select blocks, V-line style range selection piped into a tool, and /ask with explicitly highlighted context.

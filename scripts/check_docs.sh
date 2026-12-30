@@ -7,7 +7,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
 
-DOCS=(TODO.md docs/AGENDA.md docs/CONTINUATION.md docs/COMPACTION_PLAN.md manifests/PLANNED.md)
+DOCS=(TODO.md docs/notes/AGENDA.md docs/notes/CONTINUATION.md docs/plans/COMPACTION_PLAN.md manifests/PLANNED.md)
 TOPS="src|docs|manifests|scripts|evals|config|include|tests|share|infra"
 missing=0
 checked=0

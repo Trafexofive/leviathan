@@ -55,12 +55,12 @@ POC demos live under `inkcell/examples/_archive/`.
 2. Unify `runInkcell*` into one runtime RAII (tick/flush/atexit)  
 3. Peel ShellModel: EventReducer, TimelineStore, Projection, ViewModel  
 4. Collapse focus + routes  
-5. QoL packs under `docs/tui-qol/` (feel / composer / nested) — optional detour  
+5. QoL packs under `docs/plans/tui-qol/` (feel / composer / nested) — optional detour  
 
 ## Related docs
 
-- `docs/INKCELL_MIGRATION.md` — cutover / archive (mostly done)  
-- `docs/tui-qol/*` — operator QoL packs  
+- `docs/plans/INKCELL_MIGRATION.md` — cutover / archive (mostly done)  
+- `docs/plans/tui-qol/*` — operator QoL packs  
 - `AUDITS/REPORTS/2026-07-26-*.md` — session / perf / modularity  
 - inkcell `docs/DESIGN_PRINCIPLES.md`, `COOKBOOK.md`, `dev-qol-backlog.md`  
 
@@ -86,7 +86,7 @@ src/ui/app/mk3_tui_app.hpp
 src/ui/model/dashboard_controller.hpp
 src/ui/model/inkcell_app_model.hpp
 src/ui/scenes/main_scene.hpp
-docs/tui-qol/
+docs/plans/tui-qol/
 docs/INKCELL_INTEGRATION.md
 ```
 

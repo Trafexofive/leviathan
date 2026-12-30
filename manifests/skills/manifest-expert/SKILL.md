@@ -33,7 +33,7 @@ If you only write `agent.yml` and dump a chatbot persona into `persona.agent`,
 you shipped a demo. If you only tune the harness and ignore imports/sandbox,
 you shipped a fragile specialist. **Do both.**
 
-**Repo:** `/home/mlamkadm/repos/active/substrate/projects/leviathan`  
+**Repo:** the root of the leviathan checkout  
 **Skill source of truth:** `manifests/skills/manifest-expert/SKILL.md`  
 **Promote to:** `.pi/skills/manifest-expert/` · `~/.pi/agent/skills/manifest-expert/`
 

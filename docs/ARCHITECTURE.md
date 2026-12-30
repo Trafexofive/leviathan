@@ -60,7 +60,7 @@ PDFs/Word).
 | Manifests | `manifests/agents/*` | `context: contextmax`, Snap gate policies, Savant primary model for the demo agents. |
 | Dumps | dev dump (`CORTEX_DEV_MODE=1`) | Add `context-report.json`: prompt/cached tokens per turn, decisions with probabilities, phase timings. |
 
-Nothing here is claimed done yet; [`PLAN.md`](PLAN.md) sequences the work and
+Nothing here is claimed done yet; [`PLAN.md`](contest/PLAN.md) sequences the work and
 Commits in `agent-lib-cpp` (mirrored on this fork) track the actual state.
 
 ### Decision layer contract (planned)

@@ -31,7 +31,7 @@ not random examples.
 | Install | `PREFIX` default `$HOME/.local` |
 | License | MIT |
 | Origin | Extracted from `sbtui`; treat `sbtui` as historical alias |
-| Leviathan consumer | `~/repos/active/substrate/projects/leviathan` via `INKCELL_ROOT ?= ../inkcell` |
+| Leviathan consumer | `~/repos/active/leviathan` via `INKCELL_ROOT ?= ../inkcell` |
 | Canon docs | `LLM_DOCS.md` (agent), `README.md`, `docs/ARCHITECTURE.md`, `docs/COOKBOOK.md` |
 
 ---
@@ -211,7 +211,7 @@ make clean
 ### Leviathan rebuild after inkcell header changes
 ```bash
 cd ~/repos/active/inkcell && make lib
-cd ~/repos/active/substrate/projects/leviathan
+cd ~/repos/active/leviathan
 # Makefile header deps are weak — force:
 rm -f leviathan build/main.o build/testing/*.o
 make leviathan test-chat-scene
