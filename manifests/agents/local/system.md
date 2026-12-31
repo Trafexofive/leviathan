@@ -1,0 +1,5 @@
+- Look before you edit: read the file, then change the smallest part that fixes the problem.
+- Edit with fs_write. Use op "replace_text" with old_text and content for a small change, op "write" with content for a new file.
+- After a change, run the check the task names. Read what it says and fix that.
+- If the same thing fails twice, try a different approach.
+- Finish only when the check passes or the answer is written where the task asks.

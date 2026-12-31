@@ -1,0 +1,58 @@
+kind: Agent
+name: local
+version: "1.0"
+summary: Slim agent for a small model on your own GPU — six tools, short prompts, context rebuilt every step
+category: agent
+tags: [agent, launchable, prod, local]
+
+cognitive_engine:
+  primary:
+    provider: llamacpp
+    model: local  # llama-server answers for whatever model it was started with
+    parameters:
+      temperature: 0.6
+      top_p: 0.95
+      top_k: 20
+      max_tokens: 6144
+    thinking_level: none
+
+context:
+  harness: ../../harness/local.md
+  system: ./system.md
+  persona: ./persona.md
+
+import:
+  tools:
+    - exec
+    - fs_read
+    - fs_write
+    - grep
+    - list
+    - context_peek
+  agents: []
+  feeds: []
+  skills: []
+  env: []
+
+runtime:
+  max_iterations: 40
+  mode: normal
+  completion_policy: promote
+  throttling:
+    stall_timeout_sec: 600  # a long prompt on a small GPU is silent, not dead
+
+  # The point of this agent. `append` instead gives the cache-stable layout.
+  context:
+    mode: rewrite
+    window_tokens: 32768
+
+  trim:
+    enabled: false
+  # Used only with --context-mode append: without it a single turn can outgrow
+  # the window. The rewrite view fits itself.
+  compaction:
+    enabled: true
+    profile: archive_first
+    trigger:
+      context_tokens: 22k
+      mid_turn: true
