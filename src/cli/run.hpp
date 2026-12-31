@@ -437,6 +437,13 @@ static int cmdRun(CliConfig& cli) {
     Agent agent(acfg, provider);
     if (cli.iterations > 0)
         agent.setIterationCap(cli.iterations);
+    if (!cli.contextMode.empty()) {
+        if (cli.contextMode != "append" && cli.contextMode != "rewrite") {
+            std::cerr << "Error: --context-mode wants append or rewrite, got '" << cli.contextMode << "'\n";
+            return 1;
+        }
+        agent.setContextRewrite(cli.contextMode == "rewrite");
+    }
     if (cli.maxCostUsd > 0.0) {
         acfg.maxCostUsd = cli.maxCostUsd;
         agent.setMaxCostUsd(cli.maxCostUsd);

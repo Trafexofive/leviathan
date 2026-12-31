@@ -370,6 +370,7 @@ class Agent {
             provider_->setModel(config_.model);
         }
         provider_->setTemperature(config_.temperature);
+        provider_->setThinkingLevel(config_.thinkingLevel);
         if (!lastCacheKey_.empty()) provider_->setPromptCacheKey(lastCacheKey_);
         provider_->setMaxTokens(config_.maxTokens > 0 ? config_.maxTokens
                                                       : provider_->getMaxTokens());
@@ -391,6 +392,7 @@ class Agent {
     // back to agent.yml (documented gap in docs/COMMANDS.md).
     void setThinkingLevel(const std::string& level) {
         config_.thinkingLevel = level == "off" ? std::string() : level;
+        if (provider_) provider_->setThinkingLevel(level);
     }
     void setMaxTokens(int n) {
         config_.maxTokens = n > 0 ? n : 0;
@@ -482,6 +484,9 @@ class Agent {
     void setIterationCap(int cap) {
         config_.iterationCap = cap;
     }
+    void setContextRewrite(bool on) {
+        config_.rewrite.enabled = on;
+    }
     void setMaxCostUsd(double usd) {
         config_.maxCostUsd = usd > 0.0 ? usd : 0.0;
     }
@@ -551,6 +556,11 @@ class Agent {
     std::string buildSystemPrompt(const AgentContext& ctx) const;
     void appendTranscriptMessages(const AgentContext& ctx, ChatMessages& out) const;
     std::string buildDynamicContextPrompt() const;
+    // Free-rewrite mode: transcript messages into out, <open_files> returned.
+    std::string appendRewrittenTranscript(const AgentContext& ctx, ChatMessages& out,
+                                          size_t reservedTokens) const;
+    // compaction.trigger.mid_turn: token triggers checked between generations.
+    void compactMidTurnIfNeeded(const AgentContext& ctx);
     // Tool dispatch
     Json::Value dispatchTool(const protocol::ParsedAction& action, bool streamLive = false,
                              const std::function<void()>& nudge = {});
@@ -652,6 +662,8 @@ class Agent {
     // -1 = never compacted (must NOT trip triggerTurns on first prompt).
     mutable int lastCompactAtUserTurn_ = -1;
     mutable int64_t lastCompactWallMs_ = 0;
+    size_t midTurnFloor_ = 0;         // tokens left by the last mid-turn pass
+    mutable int lastViewTokens_ = 0;  // size of the last rewrite-mode request
     mutable std::string lastCompactNote_;
     mutable std::string lastCompactArchive_;  // optional cold body from last compact
     // One-shot UI badge after a compact fires (prompt still keeps lastCompactNote_).

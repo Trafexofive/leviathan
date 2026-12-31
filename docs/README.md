@@ -10,6 +10,7 @@ history, not kept up to date, and some of them still use the older name Cortex.
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the runtime is put together |
 | [ARCHITECTURE_FOUNDATION.md](ARCHITECTURE_FOUNDATION.md) | Boundaries between LEVIATHAN and inkcell |
 | [protocol/CANON.md](protocol/CANON.md) | The XML action protocol; this file is the authority |
+| [CONTEXT_MODES.md](CONTEXT_MODES.md) | How the prompt is built: append for paid caches, rewrite for local models |
 | [COMMANDS.md](COMMANDS.md) | Slash commands and command manifests |
 | [TUI_KEYBINDS.md](TUI_KEYBINDS.md) | Keys in the terminal interface |
 | [SERVER_MODE.md](SERVER_MODE.md) | `leviathan serve`: REST, SSE and WebSocket |

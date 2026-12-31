@@ -37,6 +37,8 @@ Global flags:
   --agent [name|path]  Alias for --manifest
   --iterations <n>     Max turns before forced response (default: 20)
   --max-cost <usd>     Money cap: stop when spend reaches $ (0 = off)
+  --context-mode <append|rewrite>  append keeps the prompt cache-stable;
+                       rewrite rebuilds it every step (docs/CONTEXT_MODES.md)
 )";
     // Provider list is generated (CLI overhaul P2) — was a hardcoded
     // string that drifted from list --providers. qa_cli.sh asserts parity.
@@ -496,6 +498,9 @@ static CliConfig parseArgs(int argc, char* argv[]) {
 
             case 1040:
                 applyFlag(cli, CliFlagId::MaxCost, optarg);
+                break;
+            case 1041:
+                applyFlag(cli, CliFlagId::ContextMode, optarg);
                 break;
 
             // Serve

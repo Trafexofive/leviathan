@@ -73,6 +73,7 @@ enum class CliFlagId : int {
     ConfigSet = 3041,
     ConfigInit = 3042,
     MaxCost = 3043,
+    ContextMode = 3046,
     ListManifests = 3044,
     ListKind = 3045,
 };
@@ -115,6 +116,7 @@ inline const std::vector<CliFlag>& cliFlags() {
         {CliFlagId::ManifestDir, "manifest-dir", 'G', 'G', CliArgKind::Required, "<dir>", "Extra manifests/ root (global surface is manifests/ only)", ScopeGlobal},
         {CliFlagId::Iterations, "iterations", 'X', 'X', CliArgKind::Required, "<n>", "Max turns before forced response (default: 20)", ScopeGlobal},
         {CliFlagId::MaxCost, "max-cost", 0, 1040, CliArgKind::Required, "<usd>", "Money cap: stop turn when spend reaches $ (0 = off)", ScopeGlobal},
+        {CliFlagId::ContextMode, "context-mode", 0, 1041, CliArgKind::Required, "<append|rewrite>", "append: cache-stable transcript; rewrite: prompt rebuilt each step (local models)", ScopeGlobal},
         {CliFlagId::Model, "model", 'M', 'M', CliArgKind::Required, "<name>", "Model name", ScopeGlobal},
         {CliFlagId::Sandbox, "sandbox", 'S', 'S', CliArgKind::None, "", "Enable sandbox mode (tool restrictions)", ScopeGlobal},
         {CliFlagId::SandboxRo, "sandbox-ro", 'R', 'R', CliArgKind::None, "", "Read-only sandbox (no writes, restricted exec)", ScopeGlobal},
@@ -193,6 +195,7 @@ inline void applyFlag(CliConfig& cli, CliFlagId id, const char* optarg) {
         case CliFlagId::ManifestDir: cli.manifestDir = optarg; break;
         case CliFlagId::Iterations: cli.iterations = std::stoi(optarg); break;
         case CliFlagId::MaxCost: cli.maxCostUsd = std::stod(optarg); break;
+        case CliFlagId::ContextMode: cli.contextMode = optarg; break;
         case CliFlagId::Model: cli.model = optarg; cli.modelSet = true; break;
         case CliFlagId::Sandbox: cli.sandbox = true; break;
         case CliFlagId::SandboxRo: cli.sandbox = true; cli.sandboxReadOnly = true; break;

@@ -6,6 +6,7 @@
 #include "agent_xml.hpp"
 #include "agent_run_helpers.hpp"
 #include "../economy/compaction.hpp"
+#include "../economy/rewrite.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -87,8 +88,9 @@ std::string Agent::buildSystemPrompt(const AgentContext &ctx) const {
         ss << "  </system_prompt>\n";
     }
 
-    // Always expose thinking_level so the model knows the operator budget.
-    {
+    // Expose thinking_level so the model knows the operator budget. "none" has
+    // no budget to explain.
+    if (config_.thinkingLevel != "none") {
         const std::string lvl =
             config_.thinkingLevel.empty() ? std::string("medium")
                                           : config_.thinkingLevel;
@@ -402,6 +404,56 @@ void Agent::appendTranscriptMessages(const AgentContext &ctx,
     }
 }
 
+std::string Agent::appendRewrittenTranscript(const AgentContext &ctx, ChatMessages &out,
+                                             size_t reservedTokens) const {
+    // Same gate as the fs_read that opened the file, so the view can never show
+    // what the sandbox would refuse.
+    auto reader = [this](const std::string &path) -> std::optional<std::string> {
+        std::string real = path;
+        if (sandboxPolicy_.enabled) {
+            Json::Value p(Json::objectValue);
+            p["path"] = path;
+            Json::StreamWriterBuilder w;
+            w["indentation"] = "";
+            const std::string js = Json::writeString(w, p);
+            if (!sandboxPolicy_.validate("fs_read", js).empty()) return std::nullopt;
+            Json::Value rw;
+            std::istringstream in(sandboxPolicy_.rewritePath("fs_read", js));
+            std::string errs;
+            if (Json::parseFromStream(Json::CharReaderBuilder(), in, &rw, &errs) &&
+                rw.get("path", "").isString() && !rw.get("path", "").asString().empty())
+                real = rw["path"].asString();
+        }
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(real, ec) ||
+            std::filesystem::file_size(real, ec) > 4 * kContextSizeLimit)
+            return std::nullopt;
+        std::ifstream f(real, std::ios::binary);
+        if (!f) return std::nullopt;
+        return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    };
+    rewrite::View view =
+        rewrite::buildView(history_, config_.rewrite, reader, ctx.sessionId, reservedTokens);
+    for (auto &m : view.messages) out.push_back(std::move(m));
+    lastViewTokens_ = static_cast<int>(view.stats.tokens + reservedTokens);
+    return view.openFiles;
+}
+
+void Agent::compactMidTurnIfNeeded(const AgentContext &ctx) {
+    const CompactionConfig &c = config_.compaction;
+    if (!c.enabled || !c.triggerMidTurn || config_.rewrite.enabled) return;
+    const size_t tokens = compaction::estimateTokens(history_) + 4000;
+    const bool over =
+        (c.triggerContextTokens > 0 && tokens >= static_cast<size_t>(c.triggerContextTokens)) ||
+        (c.triggerContextPct > 0 && c.modelContextTokens > 0 &&
+         static_cast<double>(tokens) >= c.triggerContextPct * c.modelContextTokens);
+    // What a pass could not shrink stays: wait for real growth before the next
+    // one, or it would run (and cost the cache) on every generation.
+    if (!over || tokens < midTurnFloor_ + midTurnFloor_ / 4) return;
+    applyCtxEconomyInPlace(ctx.iteration, /*force=*/true, ctx.sessionId);
+    midTurnFloor_ = compaction::estimateTokens(history_) + 4000;
+}
+
 std::string Agent::buildDynamicContextPrompt() const {
     std::ostringstream ss;
 
@@ -563,6 +615,33 @@ std::string Agent::sanitize(const std::string &output) {
 // ═══════════════════════════════════════════════════════════════════════
 
 ChatMessages Agent::buildChatPrompt(const AgentContext &ctx) const {
+    if (config_.rewrite.enabled) {
+        // Free-rewrite layout. Only the system message is stable:
+        //   [system]    static, as below
+        //   [user/asst] task, <work_log> of finished steps, newest generations
+        //   [user]      <open_files> from disk, dynamic ctx, continue note
+        ChatMessages msgs;
+        msgs.push_back(ChatMessage::system(buildSystemPrompt(ctx)));
+        const std::string dynamic = buildDynamicContextPrompt();
+        const size_t reserved = compaction::estimateTokens(msgs.front().content) +
+                                compaction::estimateTokens(dynamic) + 100;
+        std::string tail = appendRewrittenTranscript(ctx, msgs, reserved);
+        tail += dynamic;
+        if (ctx.iteration > 1)
+            tail += "<harness kind=\"runtime\" code=\"continue\" iteration=\"" +
+                    std::to_string(ctx.iteration) +
+                    "\">\nDo the next step of the task: emit the next <action> batch, or "
+                    "<response final=\"true\"> if it is done.\n"
+                    "Use a new id for every action.\n</harness>\n";
+        if (tail.find_first_not_of(" \t\n\r") != std::string::npos) {
+            if (msgs.back().role == ChatRole::USER) msgs.back().content += "\n" + tail;
+            else msgs.push_back(ChatMessage::user(tail));
+        }
+        if (msgs.size() == 1)
+            msgs.push_back(ChatMessage::user(
+                "<harness code=\"continue\">Continue. Emit action or final response.</harness>"));
+        return msgs;
+    }
     // Layout (cache contract):
     //   [system]    static: protocol, persona, full catalog   → cached
     //   [user/asst] transcript, append-only                   → cached
@@ -604,6 +683,7 @@ ChatMessages Agent::buildChatPrompt(const AgentContext &ctx) const {
 }
 
 int Agent::estimatedPromptTokens() const {
+    if (config_.rewrite.enabled && lastViewTokens_ > 0) return lastViewTokens_;
     // The footer calls this EVERY frame while a turn is live. estimateTokens
     // is a per-byte UTF-8 scan; full-SoT history on a long session is MBs,
     // so the scan was 3ms+ per frame at 2.4MB and scales linearly — the
@@ -633,6 +713,9 @@ int Agent::estimatedPromptTokens() const {
 bool Agent::applyCtxEconomyInPlace(int iteration, bool force,
                                    const std::string& sessionId) const {
     if (history_.empty())
+        return false;
+    // The rewrite view shortens at render time; its log must stay whole.
+    if (config_.rewrite.enabled && !force)
         return false;
     const int userTurns = compaction::countUserTurns(history_);
     const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
