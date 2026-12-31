@@ -72,6 +72,12 @@ help:
 	@echo -e "$(YELLOW)Testing:$(NC)"
 	@echo -e "  make test-parser test-ui-model test-chat-scene"
 	@echo -e "  make all-tests    Run all core and integration tests"
+	@echo -e ""
+	@echo -e "$(YELLOW)Local model:$(NC)"
+	@echo -e "  make local-up     Fetch LOCAL_MODEL and serve it on 127.0.0.1:8080"
+	@echo -e "  make local-down   Stop it"
+	@echo -e "  make race         Compare the two context modes on it (evals/local-race)"
+	@echo -e "  make race-clean   Stop everything and drop the race image"
 	@echo -e "$(BLUE)=========================================================================$(NC)"
 
 # ── Environment Management ──
@@ -854,6 +860,38 @@ bench-baseline:
 
 bench-list:
 	python3 tests/bench.py --list
+
+# ── Local model (llama.cpp in a container) and the context race ──
+LOCAL_MODELS_DIR ?= $(HOME)/.cache/leviathan/models
+LOCAL_MODEL_REPO ?= unsloth/Qwen3.5-4B-GGUF
+LOCAL_MODEL      ?= Qwen3.5-4B-Q4_K_M.gguf
+RACE_ARGS        ?=
+RACE_USER        := $(shell id -u):$(shell id -g)
+RACE_COMMIT      := $(BUILD_STAMP)
+LOCAL_COMPOSE    := docker compose -f infra/docker-compose.yml
+
+$(LOCAL_MODELS_DIR)/$(LOCAL_MODEL):
+	@mkdir -p $(@D)
+	curl -fL -C - --retry 5 -o $@.part https://huggingface.co/$(LOCAL_MODEL_REPO)/resolve/main/$(LOCAL_MODEL)
+	mv $@.part $@
+
+local-up: $(LOCAL_MODELS_DIR)/$(LOCAL_MODEL)
+	$(LOCAL_COMPOSE) --profile local-inference up -d --wait llamacpp
+
+local-down:
+	$(LOCAL_COMPOSE) --profile local-inference --profile race down
+
+# RACE_ARGS="--repeats 1 --tasks bugs" for a short one; see evals/local-race/README.md
+race: $(LOCAL_MODELS_DIR)/$(LOCAL_MODEL)
+	@mkdir -p runs
+	$(LOCAL_COMPOSE) --profile race build race
+	$(LOCAL_COMPOSE) --profile race run --rm race run $(RACE_ARGS)
+
+race-clean: local-down
+	docker image rm -f leviathan-race
+	@echo "Weights stay in $(LOCAL_MODELS_DIR), results in runs/local-race"
+
+.PHONY: local-up local-down race race-clean
 
 # ── Self-evolving agent loop ──
 EVOLVE_ARGS ?=
