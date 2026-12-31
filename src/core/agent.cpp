@@ -57,6 +57,7 @@ Agent::Agent(AgentConfig cfg, LlmProviderPtr provider)
     provider_->setTemperature(config_.temperature);
     provider_->setMaxTokens(config_.maxTokens > 0 ? config_.maxTokens
                                                   : provider_->getMaxTokens());
+    provider_->setThinkingLevel(config_.thinkingLevel);
     provider_->setTopP(config_.topP);
     provider_->setTopK(config_.topK);
     provider_->setPresencePenalty(config_.presencePenalty);
