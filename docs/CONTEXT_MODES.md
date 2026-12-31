@@ -25,10 +25,10 @@ runtime:
 2. The user's message, never shortened.
 3. `<work_log>`: finished steps, one line each. The newest eight keep an excerpt. A check that ran again
    says which later step replaced it.
-4. `<open_files>`: each file the agent read or wrote, once, read from disk at that moment. A file unused
+4. The last two generations and their results, verbatim.
+5. `<open_files>`: each file the agent read or wrote, once, read from disk at that moment. A file unused
    for 12 generations closes.
-5. The last two generations and their results, verbatim.
-6. The runtime tail, with pinned and peeked files.
+6. Pinned and peeked files, then the note that asks for the next step.
 
 If that is still too big, excerpts shrink first, then open files, then log lines.
 
