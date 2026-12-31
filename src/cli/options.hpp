@@ -494,6 +494,10 @@ static CliConfig parseArgs(int argc, char* argv[]) {
                 cli.truncateBodies = false;
                 break;
 
+            case 1040:
+                applyFlag(cli, CliFlagId::MaxCost, optarg);
+                break;
+
             // Serve
             case 'o':
                 cli.serverHost = optarg;
