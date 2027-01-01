@@ -437,7 +437,7 @@ steps:
         # kept
         if [ -d '${input.dir}' ]; then
 
-          ls
+          ls ${HOME} ${nope.x}
         fi
       depth: "${input.depth}"
       nested: { list: [a, { b: "${input.dir}" }] }
@@ -447,7 +447,7 @@ steps:
     params: { picked: "${first-step.nested.list.1.b}", whole: "${first-step.nested}" }
 )YAML", Json::Value(), &seen);
     CHECK(r.success, r.error);
-    CHECK(seen[0]["command"].asString() == "# kept\nif [ -d 'src' ]; then\n\n  ls\nfi", "script lost its shape");
+    CHECK(seen[0]["command"].asString() == "# kept\nif [ -d 'src' ]; then\n\n  ls ${HOME} null\nfi", "script lost its shape");
     CHECK(seen[0]["depth"] == Json::Value(2), "a lone reference lost its type");
     CHECK(seen[1]["picked"].asString() == "src", "a.b.0.c reference");
     CHECK(seen[1]["whole"].isObject(), "an object reference became text");

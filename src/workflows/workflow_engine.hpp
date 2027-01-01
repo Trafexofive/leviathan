@@ -768,7 +768,10 @@ class WorkflowEngine {
         for (std::smatch m; std::regex_search(at, s.cend(), m, refRe()); at = m.suffix().first) {
             out += m.prefix();
             const Json::Value* v = lookup(m[1], symbols);
-            out += v ? toText(*v) : "null";
+            // ${HOME} in a command is the shell's, not ours.
+            const std::string path = m[1];
+            const bool foreign = path.find('.') == std::string::npos && !symbols.count(path);
+            out += v ? toText(*v) : foreign ? m[0].str() : "null";
         }
         return out.append(at, s.cend());
     }
@@ -782,8 +785,8 @@ class WorkflowEngine {
             std::smatch m;
             if (std::regex_match(s, m, refRe())) {
                 const Json::Value* found = lookup(m[1], symbols);
-                if (!found || !found->isString())
-                    return found ? *found : Json::Value("null");
+                if (found && !found->isString())
+                    return *found;
             }
             std::string expanded = resolveString(s, symbols);
             if (!expanded.empty() && (expanded.front() == '{' || expanded.front() == '[')) {
