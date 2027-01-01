@@ -901,7 +901,11 @@ race: $(LOCAL_MODELS_DIR)/$(LOCAL_MODEL)
 	$(LOCAL_COMPOSE) --profile race build race
 	$(LOCAL_COMPOSE) --profile race run --rm race run $(RACE_ARGS)
 
-# RELAY_URL, RELAY_MODEL and RELAY_KEY come from the environment.
+# Any OpenAI-compatible API. The key is taken from the environment, never an argument.
+race-cloud: export RELAY_URL   ?= https://integrate.api.nvidia.com/v1
+race-cloud: export RELAY_MODEL ?= nvidia/nemotron-3.5-lightning-30b-a3b
+race-cloud: export RELAY_KEY   ?= $(NVIDIA_API_KEY)
+race-cloud: export RELAY_EXTRA ?= {"chat_template_kwargs":{"enable_thinking":false}}
 race-cloud:
 	@mkdir -p runs
 	$(LOCAL_COMPOSE) --profile race build race

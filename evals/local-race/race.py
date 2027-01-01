@@ -166,8 +166,11 @@ def run(a) -> None:
     rec = Recorder(a.server)
     for _ in range(180):
         try:
-            if rec.ask("GET", "/health")[0] == 200:
+            status, health = rec.ask("GET", "/health")
+            if status == 200:
                 break
+            if status == 500:
+                sys.exit(f"the relay cannot use the API: {health['error']}")
         except OSError:
             pass
         time.sleep(1)
@@ -195,6 +198,8 @@ def run(a) -> None:
         r = one_run(rec, Path(a.binary).resolve(), t, m, seed, out / "runs" / f"{t}-{seed}-{m}")
         if not r["steps"]:
             sys.exit(f"{t} {m}: no request reached the model, see {out}/runs")
+        if rec.cloud and r["errors"]:  # the API's fault, so it is nobody's loss; the same command continues
+            sys.exit(f"{t} {m}: the API refused, this run is not counted: {r['errors'][0]}\nContinue with --out {os.path.relpath(out, ROOT)}")
         with open(results, "a") as f:
             f.write(json.dumps(r) + "\n")
         print(f"[{n}/{len(todo)}] {t:<10} {m:<8} {'ok  ' if r['solved'] else 'FAIL'} {r['wall_s']:6.1f}s "

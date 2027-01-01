@@ -18,12 +18,15 @@ again after a driver update). The agent runs in a container that can reach the m
 ## Without a GPU
 
 ```bash
-export RELAY_URL=https://integrate.api.nvidia.com/v1 RELAY_MODEL=… RELAY_KEY=…   # any OpenAI-compatible API
-make race-cloud
+make race-cloud                                       # NVIDIA NIM, key from NVIDIA_API_KEY
+make race-cloud RACE_ARGS="--repeats 1 --tasks bugs"  # a quick look
+RELAY_KEY=$OTHER_KEY make race-cloud RELAY_URL=https://…/v1 RELAY_MODEL=… RELAY_EXTRA={}   # another API
 ```
 
 `relay.py` takes llama-server's place, in a container of its own, so the agent never sees the key and still
-reaches nothing else. `RELAY_RPM` paces the requests (default 30) and refused ones are retried.
+reaches nothing else. `RELAY_RPM` paces the requests (default 30) and refused ones are retried. One tiny request is sent first, so
+a bad key or model stops the race before it starts. If the API gives up halfway, that run is not counted and
+`--out` continues.
 
 A shared endpoint cannot show local speed or a local prompt cache, so this answers a smaller question:
 
