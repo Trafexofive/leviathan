@@ -1,0 +1,67 @@
+kind: Tool
+name: checkpoint
+version: "1.0"
+summary: "Save the working tree, and put it back when an edit went wrong"
+description: >
+  Snapshots every tracked and untracked file without touching the branch, the staged changes or the
+  stash. save before a risky edit; diff shows what changed since; restore brings files back, and
+  saves the present state first so a restore can be undone. Ignored files are left alone. Keeps the
+  last 50.
+category: git
+tags: [git, undo, snapshot]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 120
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    op:
+      type: string
+      description: "save, list, diff or restore"
+      default: "save"
+    id:
+      type: string
+      description: "Which checkpoint, or its first characters; the newest without it."
+      default: ""
+    note:
+      type: string
+      description: "What the checkpoint is for."
+      default: ""
+    files:
+      type: array
+      description: "Only these paths, for diff and restore."
+      default: []
+    path:
+      type: string
+      description: "Any path inside the repository."
+      default: "."
+    max_chars:
+      type: integer
+      description: "Most of a diff to return."
+      default: 12000
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    id: { type: string }
+    new: { type: boolean }
+    checkpoints: { type: array }
+    changed_since: { type: array }
+    diff: { type: string }
+    restored: { type: array }
+    removed: { type: array }
+    undo: { type: string }
+    error: { type: string }
+
+examples:
+  - description: "save the working tree"
+    params:
+      op: "save"
+      note: "before the parser rewrite"

@@ -1,0 +1,52 @@
+kind: Tool
+name: secret_scan
+version: "1.0"
+summary: "Keys and passwords in your changes, files or git history"
+description: >
+  Looks for provider keys, private keys, tokens, webhooks and passwords in URLs, and for
+  high-entropy values assigned to names like token or password. Values come back masked. Run it with
+  scope staged before a commit and with scope history before a repository goes public.
+category: security
+tags: [secrets, git, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 300
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    scope:
+      type: string
+      description: "staged, changes (staged, unstaged and new files), files or history"
+      default: "changes"
+    path:
+      type: string
+      description: "The repository."
+      default: "."
+    max_commits:
+      type: integer
+      description: "For history."
+      default: 2000
+    limit:
+      type: integer
+      description: "Most findings."
+      default: 60
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    clean: { type: boolean }
+    count: { type: integer }
+    found: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "keys and passwords in your changes"
+    params:
+      scope: "staged"

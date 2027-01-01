@@ -1,0 +1,64 @@
+kind: Tool
+name: session_search
+version: "1.0"
+summary: "Find what was said or done in earlier sessions"
+description: >
+  Searches saved leviathan sessions by words and shows the best passage of each. With an id it
+  returns that session as text. Use it when the user refers to earlier work.
+category: memory
+tags: [sessions, history, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 60
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    query:
+      type: string
+      description: "Words to look for; the latest sessions without it."
+      default: ""
+    id:
+      type: string
+      description: "Read this session, or the one that starts with this."
+      default: ""
+    agent:
+      type: string
+      description: "Only sessions of this agent."
+      default: ""
+    limit:
+      type: integer
+      description: "Most sessions."
+      default: 8
+    around:
+      type: integer
+      description: "Characters of each passage."
+      default: 240
+    max_chars:
+      type: integer
+      description: "Most of one session."
+      default: 12000
+    dir:
+      type: string
+      description: "Another sessions directory."
+      default: ""
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    searched: { type: integer }
+    count: { type: integer }
+    sessions: { type: array }
+    text: { type: string }
+    error: { type: string }
+
+examples:
+  - description: "find what was said or done in earlier sessions"
+    params:
+      query: "sandbox bubblewrap"

@@ -1,0 +1,64 @@
+kind: Tool
+name: mcp
+version: "1.0"
+summary: "Use any MCP server: list its tools, call one, read its resources"
+description: >
+  Reads mcpServers from .mcp.json, .leviathan/mcp.json or ~/.config/leviathan/mcp.json, in the
+  format Claude Code and Cursor use. Start with op tools, which names each tool and what it takes;
+  op tools with a name gives its full schema; then op call. Starts a command server for the call and
+  stops it after; speaks HTTP to a url server.
+category: integration
+tags: [mcp, servers]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 180
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    op:
+      type: string
+      description: "servers, tools, call, resources or read"
+      default: "servers"
+    server:
+      type: string
+      description: "Name from the config; not needed when there is one."
+      default: ""
+    name:
+      type: string
+      description: "Tool to call or describe, or the resource uri to read."
+      default: ""
+    arguments:
+      type: object
+      description: "What the tool takes."
+      default: {}
+    timeout:
+      type: integer
+      description: "Seconds to wait for the server."
+      default: 60
+    max_chars:
+      type: integer
+      description: "Most text to return."
+      default: 20000
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    servers: { type: object }
+    tools: { type: array }
+    tool: { type: object }
+    text: { type: string }
+    data: { type: object }
+    error: { type: string }
+
+examples:
+  - description: "use any mcp server"
+    params:
+      op: "tools"
+      server: "files"

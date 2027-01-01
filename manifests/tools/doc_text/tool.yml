@@ -1,0 +1,52 @@
+kind: Tool
+name: doc_text
+version: "1.0"
+summary: "The text of a PDF, Word, EPUB or HTML file, or only the pages that matter"
+description: >
+  fs_read shows bytes for these. Give find to get the pages that hold all of the words, or pages to
+  read a range. A datasheet of 600 pages is fine.
+category: files
+tags: [pdf, docx, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 150
+  input_type: json
+
+input_schema:
+  type: object
+  required: [path]
+  properties:
+    path:
+      type: string
+      description: "The file."
+    pages:
+      type: string
+      description: "3, 3-7 or 12-; sections for anything but a PDF."
+      default: ""
+    find:
+      type: string
+      description: "Only the pages or sections that hold all these words, the best five."
+      default: ""
+    max_chars:
+      type: integer
+      description: "Most text."
+      default: 20000
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    file: { type: string }
+    text: { type: string }
+    shown: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "the text of a pdf"
+    params:
+      path: "datasheet.pdf"
+      find: "absolute maximum ratings"

@@ -1,0 +1,69 @@
+kind: Tool
+name: java_api
+version: "1.0"
+summary: "The real signatures of a class in your jars, and its source"
+description: >
+  Finds a class in the project's jars, the Gradle cache and ~/.m2, and shows its methods and fields
+  as the jar has them. For NeoForge and other modding, where names change between versions and
+  memory is wrong. member narrows it to one method; source: true reads the sources jar. Wildcards
+  find classes: *ItemHandler*.
+category: code
+tags: [java, minecraft, neoforge, gradle]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 120
+  input_type: json
+
+input_schema:
+  type: object
+  required: [name]
+  properties:
+    name:
+      type: string
+      description: "Simple or full class name; Outer$Inner for a nested one; * and ? match several."
+    member:
+      type: string
+      description: "Only this method or field."
+      default: ""
+    source:
+      type: boolean
+      description: "Show the source instead, when a sources jar is there."
+      default: false
+    private:
+      type: boolean
+      description: "Include private members."
+      default: false
+    jars:
+      type: array
+      description: "Jars or directories to look in, instead of the usual ones."
+      default: []
+    limit:
+      type: integer
+      description: "Most classes for a wildcard."
+      default: 30
+    max_chars:
+      type: integer
+      description: "Most text."
+      default: 12000
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    class: { type: string }
+    jar: { type: string }
+    declaration: { type: string }
+    members: { type: string }
+    source: { type: string }
+    classes: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "the real signatures of a class in your jars"
+    params:
+      name: "IItemHandler"
+      member: "insertItem"
