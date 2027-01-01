@@ -413,46 +413,17 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
     const std::string& liveId = model_->activeSessionId;
     const bool liveTurn = model_->running;
 
-    // ── Composition ───────────────────────────────────────────────────────
-    // Three tiers instead of one layout squeezed three ways:
-    //   wide   (>=96) list + a real detail pane side by side
-    //   medium (64..95) list full width + a compact detail footer
-    //   narrow (<64) one line per session, no columns, no detail
+    // Wide: list beside the selected session's last exchange. Medium: list over
+    // two lines about the selection. Narrow: one line per session.
     enum class Tier { Wide, Medium, Narrow };
-    const Tier tier = frame.w >= 120 ? Tier::Wide
-                    : frame.w >= 64 ? Tier::Medium
-                                    : Tier::Narrow;
-    const bool showColumns = tier != Tier::Narrow;
+    const Tier tier = frame.w >= 104 ? Tier::Wide : frame.w >= 60 ? Tier::Medium : Tier::Narrow;
+    const std::time_t wall = std::time(nullptr);
 
-    // ── Header ────────────────────────────────────────────────────────────
-    surface.text({frame.x, frame.y}, "SESSIONS", theme::bright());
-    {
-        int onDisk = 0, armed = 0;
-        for (const auto& s : dash.sessions)
-            if (s.id == dash.armedSessionId && s.turnCount == 0) ++armed;
-            else ++onDisk;
-        std::string stat = "  " + std::to_string(onDisk) + " on disk";
-        if (armed > 0) stat += "  \u00b7  " + std::to_string(armed) + " armed";
-        if (!dash.showSubSessions) stat += "  \u00b7  subs hidden (u)";
-        if (!liveId.empty()) stat += liveTurn ? "  \u00b7  1 live" : "  \u00b7  1 open";
-        if (dash.showArchivedSessions) stat += "  \u00b7  ARCHIVED VIEW (V restores, v back)";
-        surface.text({frame.x + 9, frame.y},
-                     inkcell::text::truncate(stat, frame.w - 9), theme::italic_dim());
-        // Compact key hint row (row 1 is otherwise unused); full registry in ?.
-        surface.text({frame.x, frame.y + 1},
-                     inkcell::text::truncate(
-                         "j/k move · Enter resume · n new · r rename · i describe · f fork · "
-                         "V archive/restore · v archived · d delete · y yank · / search · ? help",
-                         frame.w),
-                     theme::dim());
-    }
-
-    int y = frame.y + 2;
+    int y = frame.y;
     if (dash.sessions.empty()) {
-        surface.text({frame.x, y++}, "No sessions yet.", theme::text());
-        surface.text({frame.x, y++}, "  n    start one \u2014 it arms here until the first turn",
-                     theme::muted());
-        surface.text({frame.x, y++}, "  a    browse agents to launch", theme::muted());
+        theme::inkFit(surface, frame.x + 1, y, frame.w - 2,
+                      dash.searchQuery.empty() ? "Nothing here yet. Press n to start a session." : "Nothing matches.",
+                      theme::muted());
         return;
     }
 
@@ -497,230 +468,135 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         if (!placed[static_cast<size_t>(i)]) orphans.push_back(i);
     std::stable_sort(orphans.begin(), orphans.end(), byLiveRecency);
     for (int oi : orphans) order.push_back(oi);
+
     // ── Geometry ──────────────────────────────────────────────────────────
-    const int detailW = tier == Tier::Wide ? std::min(56, std::max(30, frame.w / 3)) : 0;
-    const int listW = frame.w - detailW - (detailW > 0 ? 2 : 0);
-    const int footerRow = frame.bottom() - 1;
-    const int listBottom = (tier == Tier::Medium) ? frame.bottom() - 4 : footerRow;
+    const int detailW = tier == Tier::Wide ? std::max(36, frame.w * 43 / 100) : 0;
+    const int listW = frame.w - detailW - (detailW ? 4 : 0);
+    const int listBottom = frame.bottom() - (tier == Tier::Medium && frame.h >= 10 ? 3 : 0);
+    const int agentW = tier == Tier::Narrow ? 0 : std::min(14, listW / 5);
+    const int right = frame.x + listW - 1;
+    const int xTurns = right - 8;                      // right edge of the turn count
+    const int xAgent = xTurns - 5 - agentW;
+    const int titleEnd = (agentW ? xAgent : right - 7) - 1;
 
-    const int caretW = 1;
-    const int dotW = 2;
-    const int agentW = showColumns ? (tier == Tier::Wide ? 9 : 9) : 0;
-    const int turnsW = showColumns ? 5 : 0;
-    const int whenW = showColumns ? 9 : 0;
-    const bool showId = (tier == Tier::Wide);
-    const int idW = showId ? std::min(29, std::max(18, listW / 4)) : 0;
-    const int xDot = frame.x + caretW;
-    const int xAgent = xDot + dotW;
-    const int xTitle = xAgent + agentW + (agentW ? 1 : 0);
-    const int xWhen = frame.x + listW - whenW;
-    const int xTurns = xWhen - turnsW - 1;
-    const int xId = showId ? (xTurns - idW - 1) : xTurns;
-    const int titleW = std::max(10, (showId ? xId : xTurns) - xTitle - 1);
-
-    if (showColumns && y < listBottom) {
-        const auto head = theme::dim();
-        surface.text({xAgent, y}, "AGENT", head);
-        surface.text({xTitle, y}, "TITLE", head);
-        if (showId) surface.text({xId, y}, "SESSION ID", head);
-        surface.text({xTurns, y}, "TURNS", head);
-        surface.text({xWhen, y}, "UPDATED", head);
+    if (tier != Tier::Narrow && frame.h >= 8) {
+        theme::ink(surface, {frame.x + 2, y}, "Session", theme::dim());
+        theme::inkFit(surface, xAgent, y, agentW, "Agent", theme::dim());
+        theme::inkRight(surface, xTurns, y, "Turns", theme::dim());
+        theme::inkRight(surface, right, y, "Last", theme::dim());
         ++y;
     }
-
-    // ── Scroll window ─────────────────────────────────────────────────────
-    int selPos = 0;
-    for (int i = 0; i < static_cast<int>(order.size()); ++i)
-        if (order[static_cast<size_t>(i)] == dash.sessionIndex) { selPos = i; break; }
-    const int visible = std::max(1, listBottom - y);
-    int start = std::max(0, std::min(selPos - visible / 2,
-                                     static_cast<int>(order.size()) - visible));
-    if (start < 0) start = 0;
 
     // ── List ──────────────────────────────────────────────────────────────
+    const int total = static_cast<int>(order.size());
+    int selPos = 0;
+    for (int i = 0; i < total; ++i)
+        if (order[static_cast<size_t>(i)] == dash.sessionIndex) { selPos = i; break; }
+    const int listTop = y, visible = std::max(1, listBottom - y);
+    const int start = homeui::firstRecent(total, visible, selPos);
     const auto* sel = dash.selectedSession();
-    for (int row = start; row < static_cast<int>(order.size()) && y < listBottom; ++row) {
+    for (int row = start; row < total && y < listBottom; ++row, ++y) {
         const int i = order[static_cast<size_t>(row)];
         const auto& s = dash.sessions[static_cast<size_t>(i)];
-        const bool selected = i == dash.sessionIndex;
+        const bool on = i == dash.sessionIndex;
         const bool active = !liveId.empty() && s.id == liveId;
-        const bool armedRow = s.id == dash.armedSessionId && s.turnCount == 0;
+        const bool armed = s.id == dash.armedSessionId && s.turnCount == 0;
+        const bool child = s.isSubagent() || s.isFork();
+        if (on)
+            homeui::selectBar(surface, {frame.x, y, listW, 1},
+                              selAnimTFor(dash, static_cast<int>(dash.section) * 1000000 + dash.sessionIndex));
 
-        auto rowBg = active ? theme::panel_2() : theme::panel_bg();
-        if (selected) {
-            float t = selAnimTFor(dash, static_cast<int>(dash.section) * 1000000 + dash.sessionIndex);
-            auto mixc = [](inkcell::Color a, inkcell::Color b, float tt) {
-                auto m = [&](int x, int y) { return static_cast<int>(std::lround(x + (y - x) * tt)); };
-                return inkcell::Color::rgb((uint8_t)m(a.r, b.r), (uint8_t)m(a.g, b.g), (uint8_t)m(a.b, b.b));
-            };
-            rowBg = theme::panel_3().with_bg(mixc(theme::panel_bg().bg, theme::panel_3().bg, t));
+        int x = frame.x + 2;
+        if (child) {
+            const bool last = row + 1 >= total || !(dash.sessions[static_cast<size_t>(order[static_cast<size_t>(row + 1)])].isSubagent() ||
+                                                    dash.sessions[static_cast<size_t>(order[static_cast<size_t>(row + 1)])].isFork());
+            x = theme::ink(surface, {x, y}, last ? "└ " : "├ ", theme::dim());
         }
-        surface.fill({frame.x, y, listW, 1}, " ", rowBg);
-        if (selected) surface.text({frame.x, y}, "\u258c", theme::cyan().with_bg(rowBg.bg));
+        if (active) x = theme::ink(surface, {x, y}, liveTurn ? homeui::spin(model::DashboardState::nowMs()) : "●",
+                                   liveTurn ? theme::green() : theme::green_soft()) + 1;
+        else if (armed) x = theme::ink(surface, {x, y}, "○ ", theme::amber());
+        if (!armed && dash.favoriteSessionIds.count(s.id)) x = theme::ink(surface, {x, y}, "★ ", theme::amber());
 
-        // Status: live > open > armed > idle. One glyph, one colour.
-        const char* dot = "\u00b7";
-        auto dotSt = theme::dim();
-        if (active && liveTurn) { dot = "\u25cf"; dotSt = theme::green(); }
-        else if (active) { dot = "\u25c9"; dotSt = theme::cyan(); }
-        else if (armedRow) { dot = "\u25cb"; dotSt = theme::amber(); }
-        const bool childRow = s.isSubagent() || s.isFork();
-        const int rowXDot = xDot + (childRow ? 2 : 0);
-        surface.text({rowXDot, y}, dot, dotSt.with_bg(rowBg.bg));
+        std::string title = armed ? "New session, starts on the first turn" : homeui::sessionTitle(s);
+        if (s.isSubagent()) title = nonempty(s.subName, nonempty(s.agentName, title));
+        else if (!armed && s.title.empty()) title = "untitled " + suffix(s.id);
+        auto st = on ? theme::bright() : child ? theme::muted() : active ? theme::text()
+                  : theme::text().with_fg(theme::mix(theme::muted().fg, theme::text().fg, .55f));
+        if (armed) st = theme::amber_soft();
+        theme::inkFit(surface, x, y, titleEnd - x, title, st);
 
-        std::string label = !s.title.empty() ? s.title : suffix(s.id);
-        if (s.isSubagent() && s.title.empty()) label = s.subName;
-        auto st = (selected ? theme::bright() : theme::text()).with_bg(rowBg.bg);
-        if (active || armedRow) st.bold = true;
-
-        if (showColumns) {
-            const int agentX = xAgent + (childRow ? 2 : 0);
-            surface.text({agentX, y},
-                         inkcell::text::truncate(nonempty(s.agentName, "?"), std::max(3, agentW - (childRow ? 2 : 0))), st);
-            std::string title = armedRow ? "(new \u00b7 armed)" : label;
-            if (s.isFork()) title = "\u21b3 " + title;
-            if (!armedRow && dash.favoriteSessionIds.count(s.id))
-                title = "★ " + title;
-            if (active && liveTurn) title += "  \u00b7 live";
-            const int titleX = xTitle + (childRow ? 2 : 0);
-            surface.text({titleX, y}, inkcell::text::truncate(title, std::max(4, titleW - (childRow ? 2 : 0))),
-                         armedRow ? theme::amber().with_bg(rowBg.bg) : st);
-            if (showId)
-                surface.text({xId, y},
-                             inkcell::text::truncate(s.id, idW),
-                             (selected ? theme::dim().with_bg(rowBg.bg)
-                                       : theme::muted().with_bg(rowBg.bg)));
-            surface.text({xTurns, y}, std::to_string(s.turnCount) + "t",
-                         theme::dim().with_bg(rowBg.bg));
-            surface.text({xWhen, y},
-                         inkcell::text::truncate(model::relativeTimeAgo(s.updated), whenW),
-                         theme::dim().with_bg(rowBg.bg));
-        } else {
-            std::string one = std::string(armedRow ? "(new) " : "") + label;
-            if (active && liveTurn) one += " \u00b7 live";
-            one += "  " + nonempty(s.agentName, "?");
-            if (s.turnCount) one += "  " + std::to_string(s.turnCount) + "t";
-            one += "  " + suffix(s.id);
-            surface.text({xDot + dotW, y},
-                         inkcell::text::truncate(one, listW - dotW - 1), st);
+        if (agentW) {
+            theme::inkFit(surface, xAgent, y, agentW, s.isSubagent() ? "sub-agent" : s.isFork() ? "fork" : nonempty(s.agentName, "?"),
+                          theme::dim());
+            if (!armed) theme::inkRight(surface, xTurns, y, std::to_string(s.turnCount), theme::dim());
         }
-        ++y;
+        theme::inkRight(surface, right, y, active && liveTurn ? "live" : homeui::shortAge(homeui::parseIso(s.updated), wall),
+                        active && liveTurn ? theme::green() : theme::dim());
+    }
+    if (start > 0) theme::inkRight(surface, frame.x + listW, listTop, "↑", theme::cyan_soft());
+    if (start + visible < total) theme::inkRight(surface, frame.x + listW, listBottom - 1, "↓", theme::cyan_soft());
+    if (!sel || tier == Tier::Narrow) return;
+
+    // ── Selection ─────────────────────────────────────────────────────────
+    const bool renaming = !dash.renameSessionId.empty() && dash.renameSessionId == sel->id;
+    const bool describing = !dash.describeSessionId.empty() && dash.describeSessionId == sel->id;
+    auto editor = [&](int x, int yy, int w) {
+        const std::string& buf = renaming ? dash.renameBuffer : dash.describeBuffer;
+        theme::lift(surface, {x, yy, w, 1}, 1.f, .1f);
+        const int tx = theme::ink(surface, {x + 1, yy}, renaming ? "Name  " : "About  ", theme::cyan_soft());
+        // Keep the end of the line in view: that is where typing happens.
+        std::string shown = buf;
+        while (inkcell::text::display_width(shown) > w - (tx - x) - 3 && !shown.empty()) {
+            shown.erase(0, 1);
+            while (!shown.empty() && (static_cast<unsigned char>(shown[0]) & 0xC0) == 0x80) shown.erase(0, 1);
+        }
+        theme::ink(surface, {theme::ink(surface, {tx, yy}, shown, theme::bright()), yy}, "▊", theme::bright());
+    };
+    const std::string meta = nonempty(sel->agentName, "?") + "   " + nonempty(sel->model, "model unknown") + "   " +
+                             homeui::plural(static_cast<long long>(sel->turnCount), "turn");
+
+    if (tier == Tier::Medium) {
+        if (listBottom == frame.bottom()) return;
+        const int py = frame.bottom() - 2;
+        if (renaming || describing) editor(frame.x, py, frame.w);
+        else theme::inkFit(surface, frame.x + 2, py, frame.w - 3, homeui::sessionTitle(*sel), theme::bright());
+        theme::inkFit(surface, frame.x + 2, py + 1, frame.w - 3, meta + "   " + sel->id, theme::dim());
+        return;
     }
 
-    // ── Detail pane (wide) ────────────────────────────────────────────────
-    // A session is not just a title: agent, model, turn count, age and what the
-    // keys do belong in view, not in a three-line footer.
-    if (tier == Tier::Wide && sel) {
-        const int dx = frame.x + listW + 2;
-        // Start below the list header row; a rule on the header row reads as
-        // a strikethrough over the column titles.
-        const int dy0 = frame.y + 3;
-        const int dw = detailW;
-        const int dh = frame.bottom() - dy0 - 1;
-        if (dw >= 20 && dh >= 6) {
-            surface.fill({dx, dy0, dw, dh}, " ", theme::panel_bg());
-            int dy = dy0;
-            const bool armedRow = sel->id == dash.armedSessionId && sel->turnCount == 0;
-            const bool active = !liveId.empty() && sel->id == liveId;
-
-            // Title, wrapped to at most two lines so long prompts stay readable.
-            {
-                auto lines = chat::wrapWordsLossless(
-                    nonempty(sel->title, suffix(sel->id)), dw);
-                int shown = 0;
-                for (const auto& ln : lines) {
-                    if (shown >= 3 || dy >= dy0 + dh - 10) break;
-                    surface.text({dx, dy++}, ln, theme::bright());
-                    ++shown;
-                }
-            }
-            surface.text({dx, dy++},
-                         inkcell::text::truncate(
-                             nonempty(sel->agentName, "?") + "  \u00b7  " +
-                                 nonempty(sel->model, "model unknown"),
-                             dw),
-                         theme::kindAccent("agent", true));
-            if (dy < dy0 + dh) ++dy;
-
-            auto field = [&](const char* k, const std::string& v, inkcell::Style vs) {
-                if (dy >= dy0 + dh - 3) return;
-                surface.text({dx, dy}, k, theme::dim());
-                constexpr int kLabelCol = 9;  // longest label + gap
-                surface.text({dx + kLabelCol, dy},
-                             inkcell::text::truncate(v, std::max(0, dw - kLabelCol)),
-                             vs);
-                ++dy;
-            };
-            field("agent", nonempty(sel->agentName, "?"), theme::kindAccent("agent", true));
-            field("model", nonempty(sel->model, "model unknown"), theme::text());
-        { auto lc = dash.lastCompaction.find(sel->id);
-          if (lc != dash.lastCompaction.end()) field("compact", lc->second, theme::dim()); }
-            field("turns", std::to_string(sel->turnCount), theme::text());
-            field("updated", model::relativeTimeAgo(sel->updated), theme::text());
-            if (!sel->description.empty())
-                field("desc", sel->description, theme::text());
-            field("id", sel->id, theme::text());
-            if (sel->isSubagent()) field("parent", suffix(sel->parentId), theme::dim());
-            if (sel->isFork()) field("forked", suffix(sel->forkedFrom), theme::dim());
-            if (sel->hasUiTimeline) field("view", "ui timeline", theme::text());
-
-            if (!dash.renameSessionId.empty() && dash.renameSessionId == sel->id &&
-                dy < dy0 + dh - 3) {
-                surface.text({dx, dy}, "rename>", theme::kindAccent("session", true));
-                surface.text({dx + 8, dy},
-                             inkcell::text::truncate(dash.renameBuffer + "▊",
-                                                     std::max(0, dw - 8)),
-                             theme::bright());
-                ++dy;
-                if (dy < dy0 + dh - 3) {
-                    surface.text({dx, dy}, "↵ commit · Esc cancel", theme::dim());
-                    ++dy;
-                }
-            }
-            if (!dash.describeSessionId.empty() && dash.describeSessionId == sel->id &&
-                dy < dy0 + dh - 3) {
-                surface.text({dx, dy}, "describe>", theme::kindAccent("session", true));
-                surface.text({dx + 10, dy},
-                             inkcell::text::truncate(dash.describeBuffer + "▊",
-                                                     std::max(0, dw - 10)),
-                             theme::bright());
-                ++dy;
-                if (dy < dy0 + dh - 3) {
-                    surface.text({dx, dy}, "↵ commit · Esc cancel", theme::dim());
-                    ++dy;
-                }
-            }
-
-            if (dy < dy0 + dh - 4) {
-                ++dy;
-                surface.text({dx, dy++}, armedRow ? "ARMED" : (active ? "OPEN" : "ACTIONS"),
-                             armedRow ? theme::amber() : theme::violet());
-                if (armedRow) {
-                    surface.text({dx, dy++}, "\u21b5  start the first turn", theme::text());
-                    surface.text({dx, dy++}, "d  discard", theme::text());
-                } else {
-                    surface.text({dx, dy++}, "\u21b5  resume   y  yank id", theme::text());
-                    surface.text({dx, dy++}, "f  fork   d  delete   r  rename   i  describe", theme::text());
-                    if (active && liveTurn)
-                        surface.text({dx, dy++}, "k  stop the running turn", theme::amber());
-                }
-            }
+    const inkcell::Rect d{frame.right() - detailW, frame.y, detailW, frame.h};
+    int dy = d.y;
+    if (renaming) editor(d.x, dy++, d.w);
+    else {
+        int n = 0;
+        for (const auto& ln : chat::wrapWordsLossless(homeui::sessionTitle(*sel), d.w)) {
+            if (n++ >= 2) break;
+            theme::inkFit(surface, d.x, dy++, d.w, ln, theme::bright());
         }
     }
+    theme::inkFit(surface, d.x, dy++, d.w, meta, theme::dim());
+    if (describing) editor(d.x, dy++, d.w);
+    else if (!sel->description.empty())
+        dy = homeui::paragraph(surface, d.x, dy, d.w, 2, sel->description, theme::muted());
+    if (renaming || describing) theme::inkFit(surface, d.x, dy++, d.w, "↵ save   esc cancel", theme::dim());
 
-    // ── Compact detail (medium): two lines under the list ─────────────────
-    if (tier == Tier::Medium && sel) {
-        const int py = frame.bottom() - 3;
-        std::string l1 = nonempty(sel->title, suffix(sel->id));
-        surface.text({frame.x, py + 1}, inkcell::text::truncate(l1, frame.w), theme::bright());
-        std::string l2 = nonempty(sel->agentName, "?") + "  \u00b7  " +
-                         nonempty(sel->model, "model unknown") + "  \u00b7  " +
-                         std::to_string(sel->turnCount) + " turns  \u00b7  " +
-                         model::relativeTimeAgo(sel->updated) + "  \u00b7  " + sel->id;
-        surface.text({frame.x, py + 2},
-                     inkcell::text::truncate(l2, frame.w), theme::dim());
-    }
-
+    // Facts at the bottom, the conversation in between.
+    std::vector<std::pair<std::string, std::string>> facts;
+    facts.push_back({"id", sel->id});
+    if (sel->isSubagent()) facts.push_back({"parent", sel->parentId});
+    if (sel->isFork()) facts.push_back({"fork of", sel->forkedFrom});
+    if (auto lc = dash.lastCompaction.find(sel->id); lc != dash.lastCompaction.end())
+        facts.push_back({"compact", lc->second});
+    const int factsH = static_cast<int>(facts.size());
+    const int exchangeH = d.bottom() - factsH - 1 - (dy + 1);
+    if (exchangeH >= 2) homeui::drawExchange(surface, {d.x, dy + 1, d.w, exchangeH}, *sel);
+    int fy = d.bottom() - factsH;
+    if (fy > dy)
+        for (const auto& [k, v] : facts) {
+            theme::ink(surface, {d.x, fy}, k, theme::dim());
+            theme::inkFit(surface, d.x + 9, fy, d.w - 9, v, theme::dim());
+            ++fy;
+        }
 }
 // Live relic health, cached 2s. Refresh runs on a worker thread:
 // isHealthy() shells out to curl per relic — never block draw on it.
@@ -741,250 +617,77 @@ inline void refreshRelicHealthIfStale(model::DashboardState& dash) {
     }).detach();
 }
 
-inline void MainScene::paintManifestDetail(inkcell::Surface& s, inkcell::Rect inner, float alpha,
-                                        const catalog::ManifestEntry& m) const {
-        bool ghost = alpha < 0.55f;
-        auto titleSt = ghost ? theme::muted() : theme::bright();
-        auto kindSt = ghost ? theme::dim() : theme::kindAccent(m.kind, true);
-        const std::string am = activeManifest();
-        const std::string an = activeName();
-        auto bodySt = ghost ? theme::italic_dim() : theme::text();
-        int dy = inner.y;
-        int ix = inner.x;
-        int iw = inner.w;
-        if (dy >= inner.bottom()) return;
+inline void MainScene::paintManifestDetail(inkcell::Surface& s, inkcell::Rect r, float,
+                                           const catalog::ManifestEntry& m) const {
+    if (r.w < 12 || r.h < 2) return;
+    const std::string am = activeManifest(), an = activeName();
+    const bool isLive = m.kind == "agent" && ((!am.empty() && m.path == am) || (!an.empty() && m.name == an));
+    int y = r.y;
+    const int nx = theme::inkFit(s, r.x, y, r.w, m.name, theme::bright());
+    theme::inkFit(s, nx + 2, y, r.right() - nx - 2, m.version.empty() ? "" : "v" + m.version, theme::dim());
+    ++y;
+    std::string what = m.kind;
+    if (!m.category.empty() && m.category != m.kind) what += "   " + m.category;
+    if (m.builtin) what += "   builtin";
+    if (isLive) what += "   running here";
+    if (y < r.bottom()) theme::inkFit(s, r.x, y++, r.w, what, theme::kindAccent(m.kind, false));
+    const std::string about = !m.summary.empty() ? m.summary : m.description;
+    if (!about.empty() && r.bottom() - y >= 3) {
+        ++y;
+        y = homeui::paragraph(s, r.x, y, r.w, std::min(5, r.bottom() - y), about, theme::text());
+    }
 
-        // Title row: name + version chip
-        std::string title = m.name;
-        if (!m.version.empty()) title += "  v" + m.version;
-        s.text({ix, dy++}, inkcell::text::truncate(title, iw), titleSt);
-        if (dy >= inner.bottom()) return;
+    // Facts, one per row. Only what this module actually declares.
+    std::vector<std::pair<std::string, std::string>> facts;
+    auto add = [&](const std::string& k, const std::string& v) { if (!v.empty()) facts.push_back({k, v}); };
+    if (m.kind == "agent" && (!m.provider.empty() || !m.model.empty()))
+        add("engine", nonempty(m.provider, "?") + "/" + nonempty(m.model, "?"));
+    std::vector<std::string> eps;
+    if (m.kind == "relic") {
+        eps = m.endpoints;
+        if (eps.empty() && model_->dashboard.relicRun.relicName == m.name) eps = model_->dashboard.relicRun.endpoints;
+        refreshRelicHealthIfStale(const_cast<model::DashboardState&>(model_->dashboard));
+        const auto& hc = model_->dashboard.relicHealth;
+        auto hit = hc.find(m.name);
+        add("health", hit == hc.end() ? "not registered" : hit->second ? "up" : "down");
+        for (size_t i = 0; i < eps.size(); ++i) add(i ? "" : "endpoints", eps[i]);
+        if (eps.empty()) add("endpoints", "none declared");
+    }
+    add("runtime", m.runtime);
+    add("entry", m.entrypoint);
+    for (const auto& kv : m.extraMeta) {
+        const auto colon = kv.find(':');
+        if (colon == std::string::npos) { add("", kv); continue; }
+        size_t v = colon + 1;
+        while (v < kv.size() && kv[v] == ' ') ++v;
+        const std::string k = kv.substr(0, colon);
+        if (k != "runtime" && k != "entry" && k != "entrypoint") add(k, kv.substr(v));
+    }
+    add("part of", m.ownerName);
+    int owned = 0;
+    for (const auto& o : model_->dashboard.manifests)
+        if (o.path != m.path && !m.path.empty() && o.ownerPath == m.path) ++owned;
+    if (owned) add("brings", homeui::plural(owned, "module"));
+    std::string tags;
+    for (const auto& t : m.tags) tags += (tags.empty() ? "" : " ") + t;
+    add("tags", tags);
+    std::string root = m.manifestsRoot.empty() ? std::string() : std::filesystem::path(m.manifestsRoot).filename().string();
+    add("file", m.relPath.empty() ? m.path : root.empty() ? m.relPath : root + "/" + m.relPath);
+    if (!m.source.empty() && m.source != "override") add("source", m.source);
 
-        // Kind · category · flags
-        std::string meta = std::string(assets::kindLabel(m.kind)) + " · " + m.category;
-        if (m.nested) meta += " · nested";
-        if (m.builtin) meta += " · builtin";
-        if (m.launchable) meta += " · launchable";
-        s.text({ix, dy++}, inkcell::text::truncate(meta, iw), kindSt);
-
-        if (!m.summary.empty() && dy < inner.bottom() - 10) {
-            for (const auto& line : chat::wrapWordsLossless(m.summary, iw)) {
-                if (dy >= inner.bottom() - 10) break;
-                s.text({ix, dy++}, line, bodySt);
-            }
-        }
-        if (dy < inner.bottom()) ++dy;
-
-        // Shared identity fields — always useful.
-        if (dy < inner.bottom())
-            components::fieldLine(s, ix, dy++, iw, "kind", m.kind);
-        if (dy < inner.bottom() && !m.version.empty())
-            components::fieldLine(s, ix, dy++, iw, "version", m.version);
-        if (dy < inner.bottom())
-            components::fieldLine(s, ix, dy++, iw, "category", m.category);
-        if (dy < inner.bottom() && !m.ownerName.empty())
-            components::fieldLine(s, ix, dy++, iw, "owner", m.ownerName);
-        if (dy < inner.bottom() && (!m.manifestsRoot.empty() || !m.source.empty())) {
-            std::string rootName = m.manifestsRoot.empty()
-                                       ? std::string()
-                                       : std::filesystem::path(m.manifestsRoot)
-                                             .filename().string();
-            std::string origin = rootName.empty() ? m.source
-                                                  : (rootName + (m.source.empty() ? ""
-                                                                               : " · " + m.source));
-            components::fieldLine(s, ix, dy++, iw, "origin", origin);
-        }
-
-        // ── Per-kind card data (operator-visible, not path soup) ──
-        if (m.kind == "agent") {
-            if (dy < inner.bottom() && (!m.provider.empty() || !m.model.empty()))
-                components::fieldLine(s, ix, dy++, iw, "engine",
-                                      nonempty(m.provider, "?") + "/" +
-                                          nonempty(m.model, "?"));
-        } else if (m.kind == "tool") {
-            if (dy < inner.bottom() && !m.runtime.empty())
-                components::fieldLine(s, ix, dy++, iw, "runtime", m.runtime);
-            if (dy < inner.bottom() && !m.entrypoint.empty())
-                components::fieldLine(s, ix, dy++, iw, "entry", m.entrypoint);
-        } else if (m.kind == "skill") {
-            // Frontmatter is the product surface for skills — show it.
-            if (dy < inner.bottom() && !m.summary.empty()) {
-                // summary already painted above when non-empty; frontmatter extras:
-            }
-            for (const auto& meta : m.extraMeta) {
-                if (dy >= inner.bottom() - 4) break;
-                auto colon = meta.find(':');
-                if (colon != std::string::npos)
-                    components::fieldLine(s, ix, dy++, iw, meta.substr(0, colon),
-                                          meta.substr(colon + 1));
-                else if (dy < inner.bottom())
-                    s.text({ix, dy++}, inkcell::text::truncate(meta, iw), bodySt);
-            }
-            if (m.extraMeta.empty() && dy < inner.bottom())
-                components::fieldLine(s, ix, dy++, iw, "module",
-                                      m.relPath.empty() ? m.name : m.relPath);
-        } else if (m.kind == "relic") {
-            // Prefer catalog-parsed endpoints; fall back to last inspect cache.
-            std::vector<std::string> eps = m.endpoints;
-            if (eps.empty() && model_->dashboard.relicRun.relicName == m.name)
-                eps = model_->dashboard.relicRun.endpoints;
-            {
-                refreshRelicHealthIfStale(const_cast<model::DashboardState&>(model_->dashboard));
-                const auto& hc = model_->dashboard.relicHealth;
-                auto hit = hc.find(m.name);
-                std::string hv = hit == hc.end() ? "unregistered"
-                                   : (hit->second ? "● healthy" : "○ down");
-                components::fieldLine(s, ix, dy++, iw, "health", hv);
-            }
-            if (dy < inner.bottom()) {
-                char buf[24];
-                std::snprintf(buf, sizeof(buf), "%zu", eps.size());
-                components::fieldLine(s, ix, dy++, iw, "endpoints", buf);
-            }
-            for (size_t i = 0; i < eps.size() && dy < inner.bottom() - 3; ++i) {
-                s.text({ix, dy++},
-                       inkcell::text::truncate(std::string("  · ") + eps[i], iw),
-                       bodySt);
-            }
-            if (eps.empty() && dy < inner.bottom())
-                s.text({ix, dy++}, "no endpoints in manifest", theme::italic_dim());
-        } else if (m.kind == "workflow") {
-            // Card stays lean — full canvas lives on the Workflows page / ↵ open.
-            if (dy < inner.bottom() && !m.summary.empty()) {
-                /* summary already shown */
-            }
-            if (dy < inner.bottom())
-                components::fieldLine(s, ix, dy++, iw, "open",
-                                      "↵ workflow page · run from there");
-        } else if (m.kind == "feed") {
-            if (dy < inner.bottom() && !m.runtime.empty())
-                components::fieldLine(s, ix, dy++, iw, "runtime", m.runtime);
-            if (dy < inner.bottom() && !m.entrypoint.empty())
-                components::fieldLine(s, ix, dy++, iw, "entry", m.entrypoint);
-        } else if (m.kind == "harness" || m.kind == "prompt") {
-            if (dy < inner.bottom())
-                components::fieldLine(s, ix, dy++, iw, "module",
-                                      m.relPath.empty() ? m.name : m.relPath);
-        }
-
-        // Rich manifest metadata for tool/feed/relic/workflow cards (catalog
-        // extraMeta + first description line) — no path soup.
-        if (m.kind == "tool" || m.kind == "feed" || m.kind == "relic" ||
-            m.kind == "workflow") {
-            for (const auto& meta : m.extraMeta) {
-                if (dy >= inner.bottom() - 4) break;
-                auto colon = meta.find(':');
-                if (colon != std::string::npos)
-                    components::fieldLine(s, ix, dy++, iw, meta.substr(0, colon),
-                                          meta.substr(colon + 1));
-                else if (dy < inner.bottom())
-                    s.text({ix, dy++}, inkcell::text::truncate(meta, iw), bodySt);
-            }
-            if (!m.description.empty() && m.description != m.summary &&
-                dy < inner.bottom() - 3) {
-                std::string pe = m.description;
-                auto nl = pe.find('\n');
-                if (nl != std::string::npos) pe = pe.substr(0, nl);
-                if (pe.size() > 100) pe = pe.substr(0, 97) + "…";
-                if (!pe.empty()) {
-                    ++dy;
-                    if (dy < inner.bottom())
-                        s.text({ix, dy++}, inkcell::text::truncate(pe, iw), bodySt);
-                }
-            }
-        }
-
-        // Selected-manifest debug summary + action parity (cheap, from entry
-        // + loaded list; full validation/module/VCS lives under `I`).
-        if (dy < inner.bottom() && !m.tags.empty()) {
-            std::string tags;
-            for (size_t i = 0; i < m.tags.size(); ++i) {
-                if (i) tags += " ";
-                tags += "#" + m.tags[i];
-            }
-            components::fieldLine(s, ix, dy++, iw, "tags", tags);
-        }
-        if (dy < inner.bottom()) {
-            int owned = 0;
-            for (const auto& other : model_->dashboard.manifests)
-                if (other.path != m.path && !m.path.empty() && other.ownerPath == m.path)
-                    ++owned;
-            if (owned > 0)
-                components::fieldLine(s, ix, dy++, iw, "owns",
-                                      std::to_string(owned) + " manifest(s)");
-        }
-        if (dy < inner.bottom()) {
-            std::string action = "I debug · validation/module/VCS";
-            if (m.kind == "tool") action += " · ↵ tool page";
-            else if (m.kind == "relic") action += " · ↵ relic page";
-            else if (m.kind == "feed") action += " · ↵ feed page";
-            else if (m.kind == "workflow") action += " · ↵ workflow page";
-            components::fieldLine(s, ix, dy++, iw, "inspect", action);
-        }
-        if (dy < inner.bottom())
-            components::fieldLine(s, ix, dy++, iw, "source", nonempty(m.source, "—"));
-        if (dy < inner.bottom() && !m.relPath.empty())
-            components::fieldLine(s, ix, dy++, iw, "rel", m.relPath);
-        // Full path only if room — often noise on short cards
-        if (dy < inner.bottom() - 3 && !m.path.empty())
-            components::fieldLine(s, ix, dy++, iw, "path", m.path);
-
-        if (dy < inner.bottom()) {
-            std::string flags;
-            if (m.launchable) flags += "launch ";
-            if (m.nested) flags += "nested ";
-            if (m.builtin) flags += "builtin ";
-            if (flags.empty()) flags = "—";
-            components::fieldLine(s, ix, dy++, iw, "flags", flags);
-        }
-
-        if (dy < inner.bottom()) {
-            ++dy;
-            if (dy < inner.bottom()) {
-                auto tagHead = ghost ? theme::dim() : theme::violet_soft();
-                s.text({ix, dy++}, "TAGS", tagHead);
-            }
-            std::string all;
-            for (const auto& t : m.tags) {
-                if (!all.empty()) all += "  ";
-                all += "#" + t;
-            }
-            auto tagSt = ghost ? theme::italic_dim() : theme::italic();
-            tagSt.fg = theme::violet_soft().fg;
-            for (const auto& line : chat::wrapWordsLossless(all.empty() ? "—" : all, iw)) {
-                if (dy >= inner.bottom() - 2) break;
-                s.text({ix, dy++}, line, tagSt);
-            }
-        }
-        if (m.launchable && m.kind == "agent" && dy < inner.bottom()) {
-            bool isLive =
-                (!am.empty() && m.path == am) || (!an.empty() && m.name == an);
-            if (dy < inner.bottom()) ++dy;
-            if (dy < inner.bottom())
-                s.text({ix, dy++},
-                       isLive ? "LIVE · enter opens chat" : "ENTER LAUNCHES",
-                       ghost ? theme::green_soft() : theme::green());
-        }
-
-        if (m.kind == "tool" && !ghost && dy < inner.bottom()) {
-            if (dy < inner.bottom()) ++dy;
-            if (dy < inner.bottom())
-                s.text({ix, dy++}, inkcell::text::truncate("↵ open tool page", iw),
-                       theme::green_soft());
-        }
-        if (m.kind == "relic" && !ghost && dy < inner.bottom()) {
-            if (dy < inner.bottom()) ++dy;
-            if (dy < inner.bottom())
-                s.text({ix, dy++}, inkcell::text::truncate("↵ open relic page", iw),
-                       theme::green_soft());
-        }
-        if (m.kind == "workflow" && !ghost && dy < inner.bottom()) {
-            if (dy < inner.bottom()) ++dy;
-            if (dy < inner.bottom())
-                s.text({ix, dy++},
-                       inkcell::text::truncate("↵ open workflow page", iw),
-                       theme::green_soft());
-        }
+    if (r.bottom() - y >= 2) ++y;
+    const bool launch = m.launchable && m.kind == "agent" && r.h >= 12;
+    const int end = r.bottom() - (launch ? 2 : 0), label = std::min(12, r.w / 3);
+    for (const auto& [k, v] : facts) {
+        if (y >= end) break;
+        theme::inkFit(s, r.x, y, label - 1, k, theme::dim());
+        auto st = theme::muted();
+        if (k == "health") st = v == "up" ? theme::green() : v == "down" ? theme::red() : theme::dim();
+        const bool wrap = k == "tags" || k == "file";
+        y = homeui::paragraph(s, r.x + label, y, r.w - label, std::min(wrap ? 2 : 1, end - y), v, st);
+    }
+    if (launch && y + 1 < r.bottom())
+        theme::inkFit(s, r.x, y + 1, r.w, isLive ? "↵ back to its chat" : "↵ start a chat with " + m.name, theme::green_soft());
 }
 
 inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect frame,
@@ -994,92 +697,26 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
     const auto& dash = model_->dashboard;
     auto L = layout::manifestLayoutFor(frame.w);
 
-    // Per-kind legend. Lists the binds that affect the focused manifest kind
-    // (so the operator never has to guess which key is live for what type).
-    // Falls back to the global legend when no selection is focused.
-    std::string legend;
-    const auto* focused = dash.selectedManifest();
-    auto fmt = [](const std::string& k, const char* acts) { return k + " " + acts; };
-    if (!focused) {
-        legend = "↵ run/launch · 1-9 kind · f facet · z canvas · tab focus · / search · R reload";
-    } else if (focused->kind == "agent") {
-        legend = fmt("agent", "· ↵ launch · c clone");
-    } else if (focused->kind == "workflow") {
-        legend = fmt("workflow", "· ↵ open workflow page");
-    } else if (focused->kind == "tool") {
-        legend = fmt("tool", "· ↵ open tool page");
-    } else if (focused->kind == "relic") {
-        legend = fmt("relic", "· ↵ open relic page");
-    } else if (focused->kind == "feed") {
-        legend = fmt("feed", "· ↵ inspect");
-    } else if (focused->kind == "harness" || focused->kind == "prompt" || focused->kind == "skill") {
-        legend = fmt(focused->kind, "· ↵ inspect");
-    } else {
-        legend = fmt(focused->kind, "· ↵ inspect");
-    }
-    if (!legendOverride.empty()) legend = legendOverride;
-    sectionHead(surface, frame, title, legend);
-    // Compact per-view action strip on the free row under the title (full
-    // registry stays in ?). Keeps overlooked pages self-describing.
-    if (frame.h > 2) {
-        std::string hint;
-        if (dash.section == model::DashboardSection::Tools) {
-            hint = "j/k select · Enter tool page · I debug · v tree · e export · i import · "
-                   "d,d archive → .trash · a all manifests · ? keys";
-        } else if (dash.section == model::DashboardSection::Feeds) {
-            hint = "j/k select · Enter feed page · I debug · v tree · e export · i import · "
-                   "d,d archive → .trash · a all manifests · ? keys";
-        } else if (dash.section == model::DashboardSection::Relics) {
-            int up = 0, down = 0;
-            for (const auto& kv : dash.relicHealth) {
-                if (kv.second) ++up; else ++down;
-            }
-            hint = "j/k select · Enter relic page · I debug · p probe · ";
-            if (!dash.relicHealth.empty())
-                hint += std::to_string(up) + " up / " + std::to_string(down) + " down · ";
-            hint += "v tree · e export · i import · d,d archive · a all · ? keys";
-        } else {
-            hint = "j/k select · 0-9 kind · f facet · I debug · v tree · e export · i import · "
-                   "d,d archive → .trash · a all · ? keys";
-        }
-        surface.text({frame.x, frame.y + 1},
-                     inkcell::text::truncate(hint, frame.w), theme::dim());
-    }
+    (void)title;
+    (void)legendOverride;
+    int y = frame.y;
 
-    int y = frame.y + 2;  // sectionHead is 2 rows; no dead gap
-
-    // Operable kind chips with indices: [1 agent 12] ...
-    // Counts from refresh-time cache (draw path stays discovery-free).
-    const std::map<std::string, int>& kindCounts = dash.kindCountsCache;
-    const int allForCountSize = dash.allManifestsTotal;
-
-    std::vector<components::Chip> kindChips;
-    kindChips.push_back({"0", "0:all", allForCountSize,
-                         dash.manifestFilter.empty()});
-    const auto& facets = model::DashboardState::kindFacets();
-    for (size_t i = 1; i < facets.size() && i <= 9; ++i) {
-        const std::string& k = facets[i];
-        int c = kindCounts.count(k) ? kindCounts.at(k) : 0;
-        kindChips.push_back({std::to_string(i), std::to_string(i) + ":" + k, c,
-                             dash.manifestFilter == k});
-    }
-    int after = y;
+    // One filter row. On Manifests the digits pick a kind; on the kind pages
+    // the categories are shown for orientation.
+    std::vector<components::Chip> chips;
     if (showKindChips) {
-        components::drawChipStrip(surface, {frame.x, y, frame.w, 2}, kindChips, &after);
-        y = after;
+        chips.push_back({"0", "all", dash.allManifestsTotal, dash.manifestFilter.empty()});
+        const auto& facets = model::DashboardState::kindFacets();
+        for (size_t i = 1; i < facets.size() && i <= 9; ++i) {
+            auto it = dash.kindCountsCache.find(facets[i]);
+            chips.push_back({std::to_string(i), facets[i], it == dash.kindCountsCache.end() ? 0 : it->second,
+                             dash.manifestFilter == facets[i]});
+        }
     }
-
-    // Category strip (secondary) — only when useful
-    std::map<std::string, int> catCounts;
-    for (const auto& m : dash.manifests) catCounts[m.category]++;
-    if (catCounts.size() > 1) {
-        std::vector<components::Chip> catChips;
-        for (const auto& kv : catCounts)
-            catChips.push_back({kv.first, kv.first, kv.second, dash.tagFilter == kv.first});
-        components::drawChipStrip(surface, {frame.x, y, frame.w, 1}, catChips, &after);
-        y = after + 1;
-    } else {
-        ++y;
+    if (!dash.tagFilter.empty()) chips.push_back({"", dash.tagFilter, static_cast<int>(dash.manifests.size()), true});
+    if (!chips.empty()) {
+        components::drawFilterRow(surface, {frame.x, y, frame.w, 1}, chips);
+        y += frame.h >= 14 ? 2 : 1;
     }
 
     if (dash.manifests.empty()) {
@@ -1148,8 +785,7 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
         if (m.depth == 0 && emittedHeaders.insert(g).second) {
             last = g;
             rows.push_back({true,
-                            "▾ " + g + "  (" + std::to_string(groupCounts[g]) + ")",
-                            -1});
+                            g + "  " + std::to_string(groupCounts[g]), -1});
         }
         rows.push_back({false, "", i});
     }
@@ -1181,60 +817,43 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
     for (int ri = start; ri < static_cast<int>(rows.size()) && y < listBottom; ++ri) {
         const auto& row = rows[static_cast<size_t>(ri)];
         if (row.header) {
-            surface.text({frame.x, y++}, inkcell::text::truncate(row.text, listW),
-                         theme::amber_soft());
+            theme::inkFit(surface, frame.x + 1, y++, listW - 1, row.text, theme::amber_soft());
             continue;
         }
         const auto& m = dash.manifests[static_cast<size_t>(row.idx)];
         bool selected = row.idx == dash.manifestIndex;
-        bool wasPrev = swiping && row.idx == dash.cardPrevIndex;
+        const bool wasPrev = swiping && row.idx == dash.cardPrevIndex;
         bool active =
             m.kind == "agent" && ((!an.empty() && m.name == an) || (!am.empty() && m.path == am));
 
         int rowX = frame.x + (selected ? nudge : (wasPrev ? -nudge / 2 : 0));
         int rowW = std::max(8, listW - (rowX - frame.x));
         components::drawCardRow(surface, {rowX, y, rowW, 1}, selected, active, selAnimTFor(dash, static_cast<int>(dash.section) * 1000000 + dash.manifestIndex));
+        // name · kind · what it is. The tree carries ownership; the kind word
+        // only shows where kinds are mixed.
         const int depth = std::max(0, std::min(3, m.depth));
-        const int indent = depth * 2;
-        components::kindChip(surface, rowX + 2 + indent, y, m.kind, selected);
-
-        std::string name = std::string(active ? "● " : "  ");
-        if (depth > 0) name += "\u21b3 ";
-        name += m.name;
-        if (m.launchable && m.kind == "agent") name += selected ? "  ↵ launch" : "";
-        if (m.kind == "workflow") {
-            name += selected ? "  ↵ page" : "  ▷";
-            detail::ScopedProbe probe("workflows.page");
-            auto live = model_->workflowRun.snapshot();
-            if (live.live && (live.path == m.path || live.name == m.name))
-                name += "  ●";
-        } else if (m.kind == "tool") {
-            if (!m.runtime.empty()) name += "  · " + m.runtime;
-            if (selected) name += "  ↵ open";
-        } else if (m.kind == "feed") {
-            if (!m.runtime.empty()) name += "  · " + m.runtime;
-            else if (!m.entrypoint.empty()) name += "  · " + m.entrypoint;
-            if (selected) name += "  ↵ open";
-        } else if (m.kind == "relic") {
+        int nx = rowX + 2 + depth * 2;
+        if (depth > 0) {
+            const bool more = ri + 1 < static_cast<int>(rows.size()) && !rows[static_cast<size_t>(ri + 1)].header &&
+                              dash.manifests[static_cast<size_t>(rows[static_cast<size_t>(ri + 1)].idx)].depth >= m.depth;
+            theme::ink(surface, {nx - 2, y}, more ? "├" : "└", theme::dim());
+        }
+        const int nameW = std::min(34, std::max(18, rowW * 2 / 5));
+        const int kindW = showKindChips && rowW >= 40 ? 10 : 0;
+        const int nameEnd = rowX + 2 + nameW;
+        auto nameSt = selected ? theme::bright() : depth ? theme::muted()
+                      : theme::text().with_fg(theme::mix(theme::muted().fg, theme::text().fg, .7f));
+        int after = theme::inkFit(surface, nx, y, nameEnd - nx - 1, m.name, nameSt);
+        if (active) theme::ink(surface, {after + 1, y}, "●", theme::green());
+        if (m.kind == "relic") {
             auto hit = dash.relicHealth.find(m.name);
-            std::string dot = hit == dash.relicHealth.end()
-                                  ? std::string("○")
-                                  : (hit->second ? std::string("●") : std::string("✗"));
-            name += "  " + dot;
-            if (!m.endpoints.empty())
-                name += " " + std::to_string(m.endpoints.size()) + "ep";
-            if (selected) name += "  ↵ open";
+            if (hit != dash.relicHealth.end())
+                theme::inkFit(surface, after + 1, y, nameEnd - after - 2, hit->second ? "● up" : "○ down",
+                              hit->second ? theme::green() : theme::red());
         }
-        int nameCol = rowX + 8 + indent;
-        int nameBudget = rowW - 10 - indent;
-        if (L.showTagColumn && L.tagColMax > 0) {
-            nameBudget = std::max(10, rowW - 10 - indent - L.tagColMax);
-            components::drawTagChips(surface, nameCol + nameBudget + 1, y, L.tagColMax, m.tags,
-                                     4);
-        }
-        auto nameSt = selected ? theme::bright() : theme::text();
-        if (wasPrev) nameSt = theme::italic_dim();
-        surface.text({nameCol, y}, inkcell::text::truncate(name, nameBudget), nameSt);
+        if (kindW) theme::inkFit(surface, nameEnd, y, kindW - 1, m.kind, theme::kindAccent(m.kind, false));
+        const int sx = nameEnd + kindW;
+        theme::inkFit(surface, sx, y, rowX + rowW - 1 - sx, homeui::oneLine(nonempty(m.summary, m.runtime), 240), theme::dim());
         ++y;
     }
 
@@ -1249,41 +868,12 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
         return;
     }
 
-    // Card well — always a field card. Workflow canvas lives on Workflows page.
-    surface.fill(det, " ", theme::panel_bg());
-
     const auto* sel = dash.selectedManifest();
     if (!sel) return;
-
-    const int cardW = det.w;
-    const int cardH = det.h;
-    // Rest pose fills the well
-    auto restPose = components::CardPose{det.x, det.y, 1.f};
-
-    if (swiping && dash.cardPrevIndex >= 0 &&
-        dash.cardPrevIndex < static_cast<int>(dash.manifests.size())) {
-        const auto& prev = dash.manifests[static_cast<size_t>(dash.cardPrevIndex)];
-        auto outP = components::outgoingPose(det, dash.cardAnimDir, cardT);
-        auto inP = components::incomingPose(det, dash.cardAnimDir, cardT);
-
-        // Outgoing first (under), then incoming on top
-        components::drawSwipedCard(
-            surface, det, outP, cardW, cardH, 0.8f,
-            [&](inkcell::Surface& s, inkcell::Rect inner, float a) {
-                paintManifestDetail(s, inner, a, prev);
-            });
-        components::drawSwipedCard(
-            surface, det, inP, cardW, cardH, 0.15f,
-            [&](inkcell::Surface& s, inkcell::Rect inner, float a) {
-                paintManifestDetail(s, inner, a, *sel);
-            });
-    } else {
-        components::drawSwipedCard(
-            surface, det, restPose, cardW, cardH, 0.15f,
-            [&](inkcell::Surface& s, inkcell::Rect inner, float a) {
-                paintManifestDetail(s, inner, a, *sel);
-            });
-    }
+    // The detail follows the cursor with a short nudge, no card, no shadow.
+    const int dx = swiping ? std::max(0, components::listNudgeX(1, cardT)) : 0;
+    if (L.showDetail) paintManifestDetail(surface, {det.x + 2 + dx, det.y, det.w - 2 - dx, det.h}, 1.f, *sel);
+    else paintManifestDetail(surface, {det.x + 2 + dx, det.y + 1, det.w - 3 - dx, det.h - 1}, 1.f, *sel);
 }
 
 // AAA options: j/k focus · h/l or enter cycle · no redundant dumps

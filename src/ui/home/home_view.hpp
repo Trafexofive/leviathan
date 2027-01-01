@@ -365,6 +365,20 @@ inline int paragraph(Surface& s, int x, int y, int w, int maxRows, const std::st
     return y + row;
 }
 
+// What was asked last, and the answer.
+inline void drawExchange(Surface& s, Rect r, const SessionInfo& se) {
+    const SessionPreview p = previewCache().get(se.id, se.updated);
+    if (!p.ready) return;
+    int y = r.y;
+    if (!p.asked.empty()) {
+        th::ink(s, {r.x, y}, "›", th::cyan_soft());
+        y = paragraph(s, r.x + 2, y, r.w - 2, r.h >= 8 ? 3 : r.h >= 4 ? 2 : 1, p.asked, th::text());
+        if (r.bottom() - y >= 3) ++y;
+    }
+    if (r.bottom() - y >= 1 && !p.answered.empty())
+        paragraph(s, r.x + 2, y, r.w - 2, r.bottom() - y, p.answered, th::muted());
+}
+
 inline void drawPreview(Surface& s, Rect r, const HomeSnap& S) {
     if (r.w < 20 || r.h < 3) return;
     const SessionInfo* se = S.selected();
@@ -386,17 +400,7 @@ inline void drawPreview(Surface& s, Rect r, const HomeSnap& S) {
         ++y;
     }
     if (r.bottom() - y >= 3) ++y;
-    const SessionPreview p = previewCache().get(se->id, se->updated);
-    if (!p.ready) return;
-    const int room = r.bottom() - y;
-    if (room < 1) return;
-    if (!p.asked.empty()) {
-        th::ink(s, {r.x, y}, "›", th::cyan_soft());
-        y = paragraph(s, r.x + 2, y, r.w - 2, room >= 8 ? 3 : room >= 4 ? 2 : 1, p.asked, th::text());
-        if (r.bottom() - y >= 3) ++y;
-    }
-    if (r.bottom() - y >= 1 && !p.answered.empty())
-        paragraph(s, r.x + 2, y, r.w - 2, r.bottom() - y, p.answered, th::muted());
+    if (r.bottom() > y) drawExchange(s, {r.x, y, r.w, r.bottom() - y}, *se);
 }
 
 // Turns per day, last two weeks. Real counts: a session's turns land on the
