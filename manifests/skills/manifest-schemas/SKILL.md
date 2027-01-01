@@ -303,7 +303,10 @@ output_schema:
     status: { type: string }
 ```
 
-Contract: no params; JSON stdout; fast; idempotent; non-zero keeps last value.
+Contract: fast, idempotent, run again on every poll. A JSON object becomes the
+feed's data and its keys the summary; a JSON list is data; anything else is text.
+A non-zero exit fails the poll and shows the end of stderr. `interval_secs` is
+how long an answer stays good; without it the feed runs on every turn.
 
 ---
 
@@ -325,9 +328,15 @@ endpoints:
     description: "Store data"
   retrieve:
     method: GET
-    path: /retrieve
-    description: "Retrieve data"
+    path: "/item/{id}?format=json"     # {id} comes from the params
+    timeout: 30                        # seconds
+    description: "Retrieve {id}"       # the model sees this
+start_timeout: 60                      # container start to first healthy answer
 ```
+
+GET and DELETE put the other params in the query, the rest send them as a JSON
+body. Without `method`: POST with params, GET without. Without `path`: `/name`.
+Managed relics answer only the endpoints listed here, when any are.
 
 Agent call shape (protocol):  
 `<action type="relic" name="my_relic" id="r1">{"endpoint":"store",…}</action>`
@@ -390,7 +399,8 @@ import:
 | `./…/tool.yml` | Path relative to agent.yml |
 | Bare agent name | Global/manifests lookup or sibling module convention |
 | Path agent | Load that `agent.yml` as sub-agent |
-| Bare relic | `manifests/relics/<name>/` (dispatcher) |
+| Bare relic, feed, skill, workflow | `manifests/relics/<name>/relic.yml`, `feeds/<name>/feed.yml`, `skills/<name>/SKILL.md`, `workflows/<name>.yml` |
+| A name that resolves to nothing | Reported on stderr, the agent starts without it |
 | Path feed/workflow | Load manifest at path |
 | `files` entry | Read text → `<module name="…">` in system prompt |
 | `env` `KEY=val` | Set; bare `KEY` pull-through from process env |

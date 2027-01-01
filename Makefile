@@ -209,6 +209,12 @@ test-footer: $(FOOTER_TEST_BIN)
 # Doc integrity: living docs must not reference deleted files or pin test counts.
 test-docs:
 	./scripts/check_docs.sh
+	python3 scripts/catalog.py --check
+
+# Rewrite the tables of manifests/CATALOG.md from the manifests.
+.PHONY: catalog
+catalog:
+	python3 scripts/catalog.py
 
 # Harness evals: real headless turns against a live provider with assertions.
 # Assertion-based, cheap enough to run often (see evals/cases.json).

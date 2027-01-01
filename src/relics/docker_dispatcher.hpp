@@ -333,21 +333,27 @@ class DockerRelicDispatcher {
         auto opt = [](const char* flag, const std::string& v) {
             return v.empty() ? std::string() : std::string(" ") + flag + " " + shellQuote(v);
         };
-        process::Spec spec;
-        spec.shell = true;
-        spec.command = "cd " + shellQuote(def.composeDir) + " && docker compose" +
-                       opt("--project-name", def.projectName) + opt("--env-file", def.envFile) +
-                       opt("-f", def.composeFile) + " up -d 2>&1";
-        spec.timeoutMs = 120000;  // the first start may build or pull
-        spec.maxStdout = 256 * 1024;
-        spec.maxStderr = 64 * 1024;
-        const process::Result pr = process::run(spec);
-        if (!pr.success()) {
-            std::string out = pr.stdoutText;
+        const std::string compose =
+            "cd " + shellQuote(def.composeDir) + " && docker compose" +
+            opt("--project-name", def.projectName) + opt("--env-file", def.envFile) +
+            opt("-f", def.composeFile);
+        auto sh = [](const std::string& command, int timeoutMs) {
+            process::Spec spec;
+            spec.shell = true;
+            spec.command = command;
+            spec.timeoutMs = timeoutMs;
+            spec.maxStdout = 256 * 1024;
+            spec.maxStderr = 64 * 1024;
+            return process::run(spec);
+        };
+        auto tail = [](std::string out) {
             while (!out.empty() && std::isspace((unsigned char)out.back()))
                 out.pop_back();
-            if (out.size() > 600)
-                out = "..." + out.substr(out.size() - 600);
+            return out.size() > 600 ? "..." + out.substr(out.size() - 600) : out;
+        };
+        const process::Result up = sh(compose + " up -d 2>&1", 120000);  // may build or pull
+        if (!up.success()) {
+            const std::string out = tail(up.stdoutText);
             why = "could not start " + def.name + ": " + (out.empty() ? "docker compose failed" : out);
             return false;
         }
@@ -355,6 +361,21 @@ class DockerRelicDispatcher {
             if (healthy(def))
                 return true;
             usleep(250000);
+            if (i % 8 != 7)
+                continue;
+            // A container that died will not get healthy: say why now.
+            std::istringstream ps(
+                sh(compose + " ps -a --status exited --format '{{.Service}} {{.ExitCode}}' 2>/dev/null", 10000)
+                    .stdoutText);
+            std::string service;
+            for (int code = 0; ps >> service >> code;) {
+                if (code == 0)
+                    continue;  // a one-shot service that did its job
+                why = def.name + " stopped with exit code " + std::to_string(code) + ": " +
+                      tail(sh(compose + " logs --no-color --no-log-prefix --tail 20 " +
+                                  shellQuote(service) + " 2>&1", 10000).stdoutText);
+                return false;
+            }
         }
         why = def.name + " started but " + base(def) + def.healthPath + " did not answer within " +
               std::to_string(def.startTimeoutSec) + " s";
