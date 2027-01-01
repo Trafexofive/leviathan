@@ -93,7 +93,7 @@ struct AgentPlanState {
 class Agent {
    public:
     Agent(AgentConfig cfg, LlmProviderPtr provider);
-    ~Agent() = default;
+    ~Agent() { dropFeeds(); }
 
     // ---- Execution ----
     // source/sourceName let sub-agents label history as User vs Parent(agent).
@@ -252,6 +252,9 @@ class Agent {
 
     // ---- Tool management ----
     void addTool(tools::Tool tool);
+    void dropFeeds();
+    // The feed this agent knows by that name (an import can rename one).
+    std::string feedKey(const std::string& label) const;
     void addFeed(const std::string& name) {
         feeds_.insert(name);
     }

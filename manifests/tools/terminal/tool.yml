@@ -1,0 +1,85 @@
+kind: Tool
+name: terminal
+version: "1.0"
+summary: "Drive an interactive program and see its screen"
+description: >
+  Runs a program in a real terminal and returns what it shows: a TUI, a REPL, gdb, an installer that
+  asks questions. start it, send text or keys, read the screen. Keys are tmux names: Enter, Escape,
+  Tab, Up, C-c, M-x, F1. Waits until the screen is still, or until wait_for shows up. Stop it when
+  done.
+category: system
+tags: [tmux, tui, interactive]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 60
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    op:
+      type: string
+      description: "start, send, screen, stop or list"
+      default: "screen"
+    name:
+      type: string
+      description: "Which terminal."
+      default: "main"
+    command:
+      type: string
+      description: "For start: what to run; a shell without it."
+      default: ""
+    text:
+      type: string
+      description: "For send: typed as it is."
+      default: ""
+    keys:
+      type: array
+      description: "For send: pressed after the text."
+      default: []
+    wait_for:
+      type: string
+      description: "Regular expression to wait for."
+      default: ""
+    cwd:
+      type: string
+      description: "For start: directory."
+      default: ""
+    size:
+      type: string
+      description: "For start: columns x lines."
+      default: "100x30"
+    styles:
+      type: boolean
+      description: "Keep color codes in the screen."
+      default: false
+    history:
+      type: integer
+      description: "Lines of scrollback to include."
+      default: 0
+    timeout:
+      type: integer
+      description: "Seconds to wait for wait_for."
+      default: 10
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    screen: { type: string }
+    cursor: { type: object }
+    running: { type: boolean }
+    ended_with: { type: integer }
+    terminals: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "drive an interactive program and see its screen"
+    params:
+      op: "start"
+      name: "app"
+      command: "htop"

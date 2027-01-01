@@ -1,0 +1,71 @@
+kind: Relic
+name: gitea
+version: "1.0"
+summary: "Your own Gitea or Forgejo: repositories, issues, pull requests, releases"
+description: >
+  The API of a server you run. GITEA_URL says where (http://localhost:3000 without it), GITEA_TOKEN
+  who you are. Answers are cut down to a few fields each.
+category: git
+tags: [gitea, forgejo, self-hosted, issues]
+
+mode: remote
+base_url: "${GITEA_URL:-http://localhost:3000}/api/v1"
+headers:
+  Authorization: "token ${GITEA_TOKEN}"
+
+endpoints:
+  version:
+    path: /version
+    method: GET
+    description: "{}"
+  repos:
+    path: /repos/search
+    method: GET
+    description: "{q?, limit?}"
+    from: data
+    pick: [full_name, description, default_branch, open_issues_count, updated_at]
+  create_repo:
+    path: /user/repos
+    method: POST
+    description: "{name, description?, private?, auto_init?}"
+    pick: [full_name, ssh_url, clone_url]
+  issues:
+    path: /repos/{owner}/{repo}/issues
+    method: GET
+    description: "{owner, repo, state?, type? issues or pulls, q?, limit?}"
+    pick: [number, title, state, user.login, comments, updated_at]
+  issue:
+    path: /repos/{owner}/{repo}/issues/{number}
+    method: GET
+    description: "{owner, repo, number}"
+    pick: [number, title, state, user.login, body, comments]
+  create_issue:
+    path: /repos/{owner}/{repo}/issues
+    method: POST
+    description: "{owner, repo, title, body?}"
+    pick: [number, html_url]
+  edit_issue:
+    path: /repos/{owner}/{repo}/issues/{number}
+    method: PATCH
+    description: "{owner, repo, number, title?, body?, state? open or closed}"
+    pick: [number, title, state]
+  comment:
+    path: /repos/{owner}/{repo}/issues/{number}/comments
+    method: POST
+    description: "{owner, repo, number, body}"
+    pick: [id, html_url]
+  pulls:
+    path: /repos/{owner}/{repo}/pulls
+    method: GET
+    description: "{owner, repo, state?, limit?}"
+    pick: [number, title, state, draft, mergeable, head.ref, base.ref]
+  create_pull:
+    path: /repos/{owner}/{repo}/pulls
+    method: POST
+    description: "{owner, repo, title, head, base, body?}"
+    pick: [number, html_url]
+  releases:
+    path: /repos/{owner}/{repo}/releases
+    method: GET
+    description: "{owner, repo, limit?}"
+    pick: [tag_name, name, published_at, body]

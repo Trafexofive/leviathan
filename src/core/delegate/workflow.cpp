@@ -169,21 +169,28 @@ workflows::WorkflowResult Agent::handleWorkflowDelegate(
     // Slice 2: feed callback — uses FeedEngine singleton.
     // If step.action is set, calls it as a feed tool.
     // Otherwise refreshes the feed and returns the latest value.
-    rt.executeFeed = [](const std::string &name,
+    rt.executeFeed = [this](const std::string &name,
                         const Json::Value &query) -> Json::Value {
         auto &eng = feeds::FeedEngine::instance();
         std::string action =
             query.isMember("action") ? query["action"].asString() : "";
         if (!action.empty())
-            return eng.callFeedTool(name, action, query);
-        auto *feed = const_cast<feeds::Feed *>(eng.getFeed(name));
+            return eng.callFeedTool(feedKey(name), action, query);
+        feeds::Feed *feed = eng.getFeed(feedKey(name));
         if (!feed) {
             Json::Value err;
             err["success"] = false;
             err["error"] = "unknown feed: " + name;
             return err;
         }
-        auto result = feed->refresh();
+        // A step is written by whoever wrote the workflow: it may set what an import may.
+        if (const std::string why = feed->refuse(query, false); !why.empty()) {
+            Json::Value err;
+            err["success"] = false;
+            err["error"] = why;
+            return err;
+        }
+        auto result = feed->poll(query, contextStatus());
         Json::Value out;
         out["success"] = result.ok;
         out["name"] = result.name;

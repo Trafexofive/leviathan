@@ -1,0 +1,61 @@
+kind: Tool
+name: commit_split
+version: "1.0"
+summary: "Commit a pile of changes as several commits, hunk by hunk"
+description: >
+  op hunks lists every change against HEAD, each with an id that stays the same while you commit. op
+  commit takes a list of commits, each with a message and the ids (or file names) that belong to it,
+  and makes them in order. Hooks run. Changes you do not name stay in the working tree.
+category: git
+tags: [git, commit, atomic]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 300
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    op:
+      type: string
+      description: "hunks or commit"
+      default: "hunks"
+    commits:
+      type: array
+      description: "[{message, hunks: [id or file, …]}, …] in the order to make them."
+      default: []
+    message:
+      type: string
+      description: "For a single commit."
+      default: ""
+    hunks:
+      type: array
+      description: "For a single commit."
+      default: []
+    path:
+      type: string
+      description: "Any path inside the repository."
+      default: "."
+    verify:
+      type: boolean
+      description: "Run the commit hooks."
+      default: true
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    count: { type: integer }
+    hunks: { type: array }
+    made: { type: array }
+    left: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "commit a pile of changes as several commits"
+    params:
+      op: "hunks"

@@ -1,0 +1,20 @@
+kind: Feed
+name: session
+version: "1.0"
+summary: "The agent's own run: step of how many, context used, cost, background jobs"
+description: |
+  Warns near the last step and when the context fills up, so an agent finishes
+  instead of being cut off. Background exec jobs show up when they end.
+runtime: builtin
+category: core
+tags: [context, budget, jobs]
+# import:
+#   feeds:
+#     - session
+input_schema:
+  type: object
+  properties:
+    context_warn:
+      type: "number"
+      default: 75
+      description: "Percent of the context window from which to say so"

@@ -1,0 +1,22 @@
+kind: Feed
+name: clock
+version: "1.0"
+summary: "Date, time and weekday, as fine as you ask"
+description: |
+  Minute precision by default: a clock with seconds changes the prompt on every
+  step for nothing.
+runtime: builtin
+category: core
+tags: [time, date]
+# import:
+#   feeds:
+#     - clock
+#     - { use: clock, with: { precision: day } }
+input_schema:
+  type: object
+  properties:
+    precision:
+      type: "string"
+      enum: ["day", "minute", "second"]
+      default: "minute"
+      description: "How finely to tell the time; second changes the prompt on every step"

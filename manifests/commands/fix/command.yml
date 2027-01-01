@@ -1,0 +1,14 @@
+kind: command
+name: fix
+description: Find the first error, fix its cause, prove it
+argument_hint: "<command or error>"
+prompt: |
+  Make this pass: $ARGUMENTS
+  If that is empty, take the build or test that failed last in this conversation, or run the project's own.
+
+  1. Run it and read the first error. Later ones often follow from it.
+  2. Say the cause in one sentence before you edit. If you have checkpoint, save one.
+  3. Change the smallest part that removes the cause. Never loosen a test or silence a warning.
+  4. Run it again. Two failed tries on one theory: go back and take another.
+
+  End with what was wrong, what you changed, and the run that passes.

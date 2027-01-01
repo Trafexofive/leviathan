@@ -1,0 +1,53 @@
+kind: Agent
+name: mod-smith
+version: "1.0"
+summary: "Writes NeoForge mods against the jars you build with, not from memory"
+category: agent
+tags: [agent, launchable, prod, local]
+
+# Runs on your own model. Another one: leviathan -m mod-smith --provider=NAME --model=NAME run
+cognitive_engine:
+  primary:
+    provider: llamacpp
+    model: local
+    parameters:
+      temperature: 0.4
+      max_tokens: 4096
+    thinking_level: none
+
+context:
+  harness: ../../harness/local.md
+  system: ./system.md
+  persona: ../../persona/brief.md
+
+runtime:
+  max_iterations: 40
+  mode: normal
+  completion_policy: promote
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+  throttling:
+    stall_timeout_sec: 600
+  compaction:
+    enabled: true
+    profile: archive_first
+    trigger:
+      context_tokens: 22k
+      mid_turn: true
+
+import:
+  tools:
+    - fs_read
+    - fs_write
+    - grep
+    - exec
+    - java_api
+    - log_digest
+    - checkpoint
+  feeds:
+    - { use: workspace, with: { show: [path, git, changes, project] } }
+    - { use: watch, as: game_log, with: { file: run/logs/latest.log, match: "error|exception|fatal", lines: 10 } }
+    - session
+  skills:
+    - neoforge-1-21

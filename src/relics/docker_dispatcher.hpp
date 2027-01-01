@@ -34,6 +34,8 @@ struct RelicEndpoint {
     std::string path;    // may hold {param} and a fixed query; empty: /name
     std::string description;
     long timeoutSec = 30;
+    std::string from;               // where in the answer the useful part is: data.items
+    std::vector<std::string> pick;  // fields to keep of it, or of each entry: user.login
 };
 
 // ── Relic definition (loaded from relic.yml) ──
@@ -42,6 +44,8 @@ struct DockerRelicDef {
     std::string mode;  // managed | remote
     std::string summary;
     int port = 0;
+    std::string baseUrl;  // remote: where its endpoints are, ${VAR} and ${VAR:-default} filled in
+    std::map<std::string, std::string> headers;  // the same; left out while a ${VAR} is unset
     std::string composeDir;   // path to directory with docker-compose.yml
     std::string composeFile;  // optional explicit compose file
     std::string envFile;      // optional --env-file for compose
@@ -93,6 +97,10 @@ class DockerRelicDispatcher {
         def.envFile = ManifestYaml::get(root, "env_file");
         def.projectName = ManifestYaml::get(root, "project_name");
         def.healthPath = ManifestYaml::get(root, "health_path", "/health");
+        def.baseUrl = ManifestYaml::get(root, "base_url");
+        if (auto* h = ManifestYaml::find(root, "headers"))
+            for (const auto& c : h->children)
+                def.headers[c.key] = c.value;
         def.inputSchema = yamlSchemaToString(ManifestYaml::find(root, "input_schema"));
         def.outputSchema = yamlSchemaToString(ManifestYaml::find(root, "output_schema"));
         def.inputType = ManifestYaml::get(root, "input_type", "json");
@@ -112,6 +120,8 @@ class DockerRelicDispatcher {
                     e.path = c.value;  // store: /store
                 e.description = ManifestYaml::field(c, "description");
                 e.timeoutSec = std::max(1, toInt(ManifestYaml::field(c, "timeout"), 30));
+                e.from = ManifestYaml::field(c, "from");
+                e.pick = ManifestYaml::getList(c, "pick");
                 if (!e.name.empty())
                     def.endpoints.push_back(std::move(e));
             }
@@ -213,7 +223,7 @@ class DockerRelicDispatcher {
     // ── Shared by every caller that holds a definition ──
 
     static bool healthy(const DockerRelicDef& def) {
-        return http("GET", base(def) + def.healthPath, Json::Value(), 3, true).success;
+        return http("GET", base(def) + def.healthPath, Json::Value(), 3, true, {}).success;
     }
 
     // Start the relic if it is managed and down, then make the request the
@@ -232,7 +242,7 @@ class DockerRelicDispatcher {
             }
         }
         const bool remote = def.mode == "remote";
-        if (!declared && !def.endpoints.empty() && !remote) {
+        if (!declared && !def.endpoints.empty() && (!remote || !def.baseUrl.empty())) {
             std::string known;
             for (const auto& e : def.endpoints)
                 known += (known.empty() ? "" : ", ") + e.name;
@@ -258,6 +268,11 @@ class DockerRelicDispatcher {
             if (!ensureUp(def, why))
                 return failed(why);
             url = base(def) + (path[0] == '/' ? "" : "/") + path;
+        } else if (!def.baseUrl.empty()) {
+            std::string missing;
+            url = filled(def.baseUrl, missing) + (path[0] == '/' ? "" : "/") + path;
+            if (!missing.empty())
+                return failed(def.name + " needs " + missing + " in the environment");
         }
         std::string method = ep.method;
         if (method.empty())
@@ -268,7 +283,80 @@ class DockerRelicDispatcher {
                        urlEncode(text(params[k]));
             params = Json::Value();
         }
-        return http(method, url, params, ep.timeoutSec, !remote);
+        std::vector<std::string> headers;
+        for (const auto& [name, value] : def.headers) {
+            if (remote && def.baseUrl.empty())
+                break;  // the address came from the model: no secret goes there
+            std::string missing;
+            const std::string v = filled(value, missing);
+            if (missing.empty())
+                headers.push_back(name + ": " + v);
+        }
+        DockerRelicResult r = http(method, url, params, ep.timeoutSec, !remote, headers);
+        if (r.success && (!ep.pick.empty() || !ep.from.empty()))
+            r.data = picked(r.data, ep);
+        return r;
+    }
+
+    // ${VAR} and ${VAR:-default} from the environment; `missing` names what is not there.
+    static std::string filled(std::string s, std::string& missing) {
+        for (size_t at = 0; (at = s.find("${", at)) != std::string::npos;) {
+            const size_t end = s.find('}', at);
+            if (end == std::string::npos)
+                break;
+            std::string name = s.substr(at + 2, end - at - 2), otherwise;
+            const size_t alt = name.find(":-");
+            if (alt != std::string::npos) {
+                otherwise = name.substr(alt + 2);
+                name = name.substr(0, alt);
+            }
+            const char* env = std::getenv(name.c_str());
+            const std::string value = env && *env ? env : otherwise;
+            if (value.empty() && alt == std::string::npos)
+                missing = name;
+            s.replace(at, end - at + 1, value);
+            at += value.size();
+        }
+        return s;
+    }
+
+    // A REST answer carries a hundred fields an agent has no use for: keep the
+    // ones the endpoint names. An answer of another shape stays as it is.
+    static std::string picked(const std::string& data, const RelicEndpoint& ep) {
+        Json::Value v;
+        Json::CharReaderBuilder rb;
+        std::string errs;
+        std::istringstream in(data);
+        if (!Json::parseFromStream(rb, in, &v, &errs))
+            return data;
+        if (!ep.from.empty())
+            v = reach(v, ep.from);
+        const auto keep = [&](const Json::Value& one) {
+            if (!one.isObject() || ep.pick.empty())
+                return one;
+            Json::Value out(Json::objectValue);
+            for (const auto& path : ep.pick)
+                if (const Json::Value found = reach(one, path); !found.isNull())
+                    out[path] = found;
+            return out;
+        };
+        if (!v.isArray())
+            return text(keep(v));
+        Json::Value out(Json::arrayValue);
+        for (const auto& one : v)
+            out.append(keep(one));
+        return text(out);
+    }
+
+    static Json::Value reach(Json::Value v, const std::string& path) {
+        std::istringstream in(path);
+        for (std::string key; std::getline(in, key, '.');) {
+            if (!v.isObject() || !v.isMember(key))
+                return {};
+            const Json::Value next = v[key];
+            v = next;
+        }
+        return v;
     }
 
    private:
@@ -383,7 +471,8 @@ class DockerRelicDispatcher {
     }
 
     static DockerRelicResult http(const std::string& method, const std::string& url,
-                                  const Json::Value& body, long timeoutSec, bool local) {
+                                  const Json::Value& body, long timeoutSec, bool local,
+                                  const std::vector<std::string>& extra) {
         CURL* curl = curl_easy_init();
         if (!curl)
             return failed("curl_init failed");
@@ -403,10 +492,14 @@ class DockerRelicDispatcher {
         } else if (method != "GET") {
             payload = body.isNull() ? "{}" : text(body);
             headers = curl_slist_append(headers, "Content-Type: application/json");
-            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
             curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload.c_str());
             curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
         }
+        for (const auto& h : extra)
+            headers = curl_slist_append(headers, h.c_str());
+        if (headers)
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "leviathan");
         const CURLcode res = curl_easy_perform(curl);
         if (res == CURLE_OK) {
             long code = 0;

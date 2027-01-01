@@ -23,7 +23,6 @@ this branch.
 | 8 | `timeout` on a workflow step is parsed and ignored. | perf-compare, wait-until | `src/workflows/workflow_engine.hpp:1082` | Pass it to `executeTool` as `timeoutSec`; the script runner has the mechanism. | S |
 | 9 | A reference to a step that does not exist becomes the text `null` without a word. | host-health, local-model-check | `resolveString`, `src/workflows/workflow_engine.hpp` | Check references against step ids at load; at run time add a diagnostic. | S |
 | 10 | A relic endpoint has a description but no schema, so the model learns its parameters from prose. | memory, searxng, ntfy, llama_cpp | `RelicEndpoint`, `src/relics/docker_dispatcher.hpp` | `params:` per endpoint, shown in the card and checked by item 1. | S |
-| 11 | Parameters reach a feed through the process environment (`setenv`), so two agents in one process can read each other's. | feed tools | `src/core/dispatch.hpp:203`, `:233` | Pass them in `process::Spec::env` like `CALL_TOOL`. | S |
 | 12 | Loading one agent reads and parses the same agent.yml about nine times. | every agent | `src/manifest/manifest_loader.hpp` | Parse once into a `LoadedManifest` and hand that to the loaders. | M |
 | 13 | A human step in a workflow answers itself with its default. `production-deploy` would approve its own gate (read from the code: its run stops earlier, its `code-quality` agent does not exist). | production-deploy | `src/core/delegate/workflow.cpp:140` | Ask through the `ask_tool` handler; without a TTY stop the run instead of taking the default. | S |
 | 14 | A relic starts on demand and never stops. | all relics | `src/relics/docker_dispatcher.hpp` | `idle_stop: 15m`, or stop on session end when this session started it. | S |
@@ -49,6 +48,27 @@ Number 13 is the one to take first if `production-deploy` is ever used for real.
 | 12 | `grep {"pattern": "TODO"}` was refused as an empty body because it has no path. | grep, list, tree | `parser.cpp` |
 | 13 | `leviathan run -m NAME`, the form in the help, started the default agent. | every agent | `options.hpp:569` |
 | 14 | A compiled tool imported by bare name lost its build step. | binary tools | `manifest_loader.hpp` |
+
+## Second round, same day
+
+Six configurable feeds, ten tools, two REST relics, six slash commands. What the
+runtime did to them:
+
+| # | Finding | Shown by | Where | Proposal | Size |
+|---|---|---|---|---|---|
+| 16 | Only feeds can be set up in an import. A tool cannot be pinned to one database, one host or one directory, so the model is told in prose. | pg_query, ssh_run, sqlite_query, mcp, checkpoint | `loadTools`, `src/manifest/manifest_loader.hpp` | The feed form for tools and relics: `{ use: pg_query, as: shop_db, with: { dsn: ... } }`, pinned parameters taken out of the schema the model sees. | M |
+| 17 | The news of a feed is in the prompt for one step and then gone: the end of the context is rebuilt and never kept. | watch | `src/core/agent_prompts.cpp` | Number 7: write a change into the transcript as a `<feed>` block. | M |
+| 18 | MCP works through one generic tool, so the model needs two calls before it knows a server's tools. | mcp | `loadTools` | `import.mcp: [server]`: list once at load, one tool per MCP tool with its real schema, one process per session. | L |
+| 19 | A server-backed tool starts its server on every call: clangd 1 to 3 s, longer on a big tree. | lsp, mcp | `tools::Tool` | `implementation.keep_alive: 10m`: the script stays up and gets one JSON line per call. | M |
+| 20 | Slash commands exist only in the chat screen. `leviathan run -p "/fix make test"` sends the text as it is, and `make play` cannot reach them. | all commands | `src/ui/chat/chat_command_catalog.hpp` | Move discovery and expansion to `src/manifest`, call it from both. | S |
+| 21 | A command with the name of a compiled one never runs and nobody says so. `undo` became `rollback` for that. | rollback | same | Warn at discovery. | S |
+| 22 | `exit_code` disappears from a successful result: the result tag only shows it on failure. | terminal (renamed to `ended_with`) | `src/core/agent_run_helpers.hpp` | Keep the field in the body whenever it is not 0. | S |
+| 23 | Any agent can poll any feed the process knows, imported or not. | watch | `src/core/delegate/action.cpp` | Refuse a feed outside the agent's import, as tools do. | S |
+
+Fixed in this round: feed parameters through the process environment (was open
+number 11), a feed's schema defaults never filled in, feeds polled twice when the
+prompt was built twice for one turn, a loaded session replacing the feeds of its
+manifest, remote relics without a base address or headers.
 
 ## Not played here
 
