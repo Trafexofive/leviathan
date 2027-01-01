@@ -26,23 +26,24 @@ int main() {
     check(log.snapshot()->size() == 1 && log.back() == "System: compacted", "compaction replaces the lines");
 
     std::atomic<bool> done{false};
-    size_t seen = 0;
+    std::atomic<size_t> seen{0};
     bool whole = true;
     std::thread reader([&] {
         while (!done.load()) {
             const auto lines = log.snapshot();
             for (const auto& l : *lines) whole = whole && l.size() > 7;
-            seen = std::max(seen, log.count());
+            if (log.count() > 1) ++seen;
             (void)log.tokens();
         }
     });
-    for (int round = 0; round < 20; ++round) {
+    // Until the reader has really overlapped the writes, however busy the machine.
+    for (int round = 0; round < 20 || seen.load() < 3; ++round) {
         for (int i = 0; i < 300; ++i) log.push_back("Agent: line " + std::string(static_cast<size_t>(i), 'y'));
         log = std::vector<std::string>{"System: compacted"};
     }
     done = true;
     reader.join();
-    check(whole && seen > 1, "a reader on another thread only sees whole lines");
+    check(whole && seen.load() >= 3, "a reader on another thread only sees whole lines");
     std::printf("history log: %s\n", failures ? "FAILED" : "ok");
     return failures != 0;
 }
