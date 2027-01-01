@@ -90,6 +90,7 @@ class ManifestAutoload {
                 std::string name = manifestName(p.string(), p.parent_path().filename().string());
                 if (name.empty() || seenRelics.count(name))
                     continue;
+                relics::Reliquary::instance().loadDockerRelic(p.parent_path().string());
                 seenRelics.insert(name);
                 report.relics.push_back(name);
                 agent.addRelic(name);

@@ -660,6 +660,39 @@ runtime:
     PASS();
 }
 
+void test_bare_names_resolve_from_the_shared_manifests() {
+    TEST("bare feed, relic, skill, workflow and tool names resolve to shared manifests");
+    fs::path root = fs::temp_directory_path() / "leviathan-bare-names" / "manifests";
+    fs::remove_all(root.parent_path());
+    writeFile(root / "feeds/shared_feed/feed.yml", "kind: Feed\nname: shared_feed\nruntime: bash\nentrypoint: ./f.sh\n");
+    writeFile(root / "feeds/shared_feed/f.sh", "echo '{\"a\": 1}'\n");
+    writeFile(root / "relics/shared_relic/relic.yml", "kind: Relic\nname: shared_relic\nmode: managed\nport: 1\nsummary: box\nendpoints:\n  put: { description: keeps }\n");
+    writeFile(root / "skills/shared_skill/SKILL.md", "---\nname: shared_skill\n---\n" + std::string(1500, 'x') + "é");
+    writeFile(root / "workflows/shared_flow.yml", "kind: Workflow\nname: shared_flow\nsteps:\n  - id: a\n    type: return\n    value: 1\n");
+    writeFile(root / "tools/shared_tool/tool.yml", "kind: Tool\nname: shared_tool\nimplementation:\n  runtime: binary\n  entrypoint: ./out\n  build: { command: make, output: ./out }\n");
+    fs::path agentYml = root / "agents/a/agent.yml";
+    writeFile(agentYml, "kind: Agent\nname: a\nimport:\n  tools: [shared_tool]\n  feeds: [shared_feed, no_feed]\n"
+                        "  relics: [shared_relic]\n  skills: [shared_skill]\n  workflows: [shared_flow]\n");
+    AgentConfig cfg = ManifestLoader::loadAgentConfig(agentYml.string());
+    Agent agent(cfg, providers::createProvider("llamacpp", "local"));
+    std::ostringstream said;
+    auto* old = std::cerr.rdbuf(said.rdbuf());
+    ManifestLoader::loadFeeds(agentYml.string(), agent);
+    ManifestLoader::loadRelics(agentYml.string(), agent);
+    auto schemas = ManifestLoader::loadTools(agentYml.string(), agent);
+    std::string skills = ManifestLoader::loadSkillsXml(agentYml.string());
+    std::string flows = ManifestLoader::loadWorkflows(agentYml.string());
+    std::cerr.rdbuf(old);
+    CHECK(feeds::FeedEngine::instance().has("shared_feed"), "feed");
+    CHECK(relics::Reliquary::instance().has("shared_relic"), "relic");
+    CHECK(skills.find("bytes; the rest is in " + (root / "skills/shared_skill/SKILL.md").string()) != std::string::npos, "skill, and where its rest is");
+    CHECK(flows.find("shared_flow") != std::string::npos, "workflow");
+    CHECK(schemas.size() == 1 && schemas[0].buildCommand == "make", "tool");
+    CHECK(said.str().find("feed no_feed: no such feed") != std::string::npos, "a name that resolves to nothing is reported: " + said.str());
+    fs::remove_all(root.parent_path());
+    PASS();
+}
+
 void test_result_tag_keeps_what_the_tool_said() {
     TEST("result tag: errors and every field of a script tool's object");
     Json::Value r;
@@ -709,6 +742,7 @@ int main() {
     test_trim_peer_of_compaction();
     test_coder_trim_and_compaction_window();
     test_alt_tier_and_per_tier_retry_policy();
+    test_bare_names_resolve_from_the_shared_manifests();
     test_result_tag_keeps_what_the_tool_said();
 
     std::cout << "\n──────────────────────────────────────────\n";

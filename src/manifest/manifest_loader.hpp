@@ -29,7 +29,7 @@
 #include "../relics/reliquary.hpp"
 #include "../tools/registry.hpp"
 #include "../workflows/workflow_engine.hpp"
-#include "mini_yaml.hpp"
+#include "yaml_json.hpp"
 
 namespace leviathan {
 
@@ -1046,20 +1046,50 @@ class ManifestLoader {
         for (auto& name : feedNames) {
             if (name.size() >= 2 && name.front() == '"' && name.back() == '"')
                 name = name.substr(1, name.size() - 2);
+            std::string path;
             if (isPathImport(name)) {
-                fs::path feedPath = fs::path(manifestPath).parent_path() / name;
-                if (!fs::exists(feedPath)) {
-                    std::cerr << "[manifest] feed path not found: " << feedPath.string()
-                              << " (imported from " << manifestPath << ")\n";
+                path = importedFile(manifestPath, name, "feed.yml");
+            } else {
+                name = stripBuiltinPrefix(name);
+                // A feed compiled into the runtime wins over a file of its name.
+                if (!feeds::FeedEngine::instance().has(name))
+                    path = catalog::findShared("feeds/" + name + "/feed.yml", manifestPath);
+                if (path.empty()) {
+                    if (!feeds::FeedEngine::instance().has(name))
+                        warnImport("feed", name, manifestPath, "no such feed");
+                    agent.addFeed(name);
                     continue;
                 }
-                auto mr = feeds::FeedEngine::instance().loadFeedManifest(feedPath.string());
-                if (mr.success && !mr.name.empty())
-                    agent.addFeed(mr.name);
-            } else {
-                agent.addFeed(stripBuiltinPrefix(name));
             }
+            if (!fs::exists(path)) {
+                warnImport("feed", name, manifestPath, "path not found: " + path);
+                continue;
+            }
+            auto mr = feeds::FeedEngine::instance().loadFeedManifest(path);
+            if (mr.success && !mr.name.empty())
+                agent.addFeed(mr.name);
+            else
+                warnImport("feed", name, manifestPath, mr.error);
         }
+    }
+
+    // An import that gives the agent nothing is always said out loud.
+    static void warnImport(const std::string& kind, const std::string& name,
+                           const std::string& manifestPath, const std::string& why) {
+        std::cerr << "[manifest] " << kind << " " << name << ": " << why << " (imported from "
+                  << manifestPath << ")\n";
+    }
+
+    // A path import names the module's file or its directory.
+    static std::string importedFile(const std::string& manifestPath, const std::string& raw,
+                                    const char* file) {
+        fs::path p(raw);
+        if (p.is_relative())
+            p = fs::path(manifestPath).parent_path() / p;
+        std::error_code ec;
+        if (fs::is_directory(p, ec))
+            p /= file;
+        return p.lexically_normal().string();
     }
 
     static void loadRelics(const std::string& manifestPath, Agent& agent) {
@@ -1074,19 +1104,24 @@ class ManifestLoader {
         for (auto& name : relicNames) {
             if (name.size() >= 2 && name.front() == '"' && name.back() == '"')
                 name = name.substr(1, name.size() - 2);
-            if (isPathImport(name)) {
-                fs::path relicPath = fs::path(manifestPath).parent_path() / name;
-                fs::path relicYml = relicPath / "relic.yml";
-                if (!fs::exists(relicYml)) {
-                    std::cerr << "[manifest] relic path not found: " << relicYml.string()
-                              << " (imported from " << manifestPath << ")\n";
+            auto& reliquary = relics::Reliquary::instance();
+            std::string path;
+            if (isPathImport(name))
+                path = importedFile(manifestPath, name, "relic.yml");
+            else if (!reliquary.has(name))
+                path = catalog::findShared("relics/" + name + "/relic.yml", manifestPath);
+            if (!path.empty()) {
+                const std::string loaded =
+                    reliquary.loadDockerRelic(fs::path(path).parent_path().string());
+                if (loaded.empty()) {
+                    warnImport("relic", name, manifestPath,
+                               fs::exists(path) ? path + " needs a name and a mode"
+                                                : "path not found: " + path);
                     continue;
                 }
-                // Register the relic into the unified Reliquary (a
-                // Relic subclass that wraps Docker dispatch). The legacy
-                // DockerRelicDispatcher is left untouched for any direct
-                // callers; new dispatch paths should go through Reliquary.
-                relics::Reliquary::instance().loadDockerRelicsFrom(relicPath.string());
+                name = loaded;
+            } else if (!reliquary.has(name)) {
+                warnImport("relic", name, manifestPath, "no such relic");
             }
             agent.addRelic(name);
         }
@@ -1108,6 +1143,37 @@ class ManifestLoader {
             if (eq != std::string::npos)
                 cfg.environment[entry.substr(0, eq)] = entry.substr(eq + 1);
         }
+    }
+
+    // Tools the agent loop answers itself: no registry entry, no script.
+    static bool isRuntimeTool(const std::string& name) {
+        return name.rfind("context_", 0) == 0 || name.rfind("manifest_", 0) == 0 ||
+               name == "yank" || name == "plan_todo" || name == "hot_reload" || name == "self_manifest";
+    }
+
+    // The executable tool behind a schema: a script with its build step when the
+    // manifest names one, a native otherwise.
+    static tools::Tool bindTool(const ToolSchema& schema, const fs::path& toolPath) {
+        ToolDef td;
+        td.name = schema.name;
+        td.description = schema.description;
+        td.inputType = schema.inputType.empty() ? "json" : schema.inputType;
+        td.textParam = schema.textParam;
+        td.timeoutSec = schema.timeoutSec;
+        td.inputSchema = schema.inputSchema;
+        td.outputSchema = schema.outputSchema;
+        td.isNative = toolPath.empty() || schema.entrypoint.empty() || schema.runtime.empty() ||
+                      schema.runtime == "builtin";
+        if (td.isNative)
+            return tools::Tool(td);
+        const fs::path dir = toolPath.parent_path();
+        auto in = [&](const std::string& p) { return (dir / p).lexically_normal().string(); };
+        td.scriptRuntime = schema.runtime;
+        td.scriptPath = in(schema.entrypoint);
+        td.buildCommand = schema.buildCommand;
+        td.buildCwd = schema.buildCwd.empty() ? dir.string() : in(schema.buildCwd);
+        td.buildOutput = schema.buildOutput.empty() ? "" : in(schema.buildOutput);
+        return tools::Tool(td, td.scriptPath, td.scriptRuntime);
     }
 
     static std::vector<ToolSchema> loadTools(const std::string& manifestPath, Agent& agent) {
@@ -1139,32 +1205,12 @@ class ManifestLoader {
                     continue;
                 }
                 auto schema = loadToolSchema(toolPath.string());
-                if (!schema.name.empty()) {
-                    schemas.push_back(schema);
-                    ToolDef td;
-                    td.name = schema.name;
-                    td.description = schema.description;
-                    td.inputType = schema.inputType.empty() ? "json" : schema.inputType;
-                    td.textParam = schema.textParam;
-                    td.timeoutSec = schema.timeoutSec;
-                    td.inputSchema = schema.inputSchema;
-                    td.outputSchema = schema.outputSchema;
-                    if (!schema.runtime.empty() && !schema.entrypoint.empty()) {
-                        td.isNative = false;
-                        td.scriptRuntime = schema.runtime;
-                        td.scriptPath = (toolPath.parent_path() / schema.entrypoint).lexically_normal().string();
-                        td.buildCommand = schema.buildCommand;
-                        td.buildCwd = schema.buildCwd.empty()
-                                          ? toolPath.parent_path().string()
-                                          : (toolPath.parent_path() / schema.buildCwd).lexically_normal().string();
-                        td.buildOutput = schema.buildOutput.empty()
-                                             ? ""
-                                             : (toolPath.parent_path() / schema.buildOutput).lexically_normal().string();
-                        agent.addTool(tools::Tool(td, td.scriptPath, td.scriptRuntime));
-                    } else {
-                        agent.addTool(tools::Tool(td));
-                    }
+                if (schema.name.empty()) {
+                    warnImport("tool", name, manifestPath, toolPath.string() + " has no name");
+                    continue;
                 }
+                schemas.push_back(schema);
+                agent.addTool(bindTool(schema, toolPath));
             } else {
                 // Bare name (incl. legacy "builtin/exec" prefix) → built-in tool.
                 std::string bareName = stripBuiltinPrefix(name);
@@ -1182,52 +1228,18 @@ class ManifestLoader {
                     const tools::Tool* reg = tools::ToolRegistry::instance().findTool(bareName);
                     if (reg) {
                         agent.addTool(*reg);
-                    } else if (!schema.entrypoint.empty() &&
-                               schema.runtime != "builtin") {
-                        std::string found =
-                            catalog::findShared(std::string("built-in/tools/") +
-                                                    bareName + "/tool.yml",
-                                                schemaHint);
-                        if (found.empty())
-                            found = catalog::findShared(
-                                std::string("tools/") + bareName + "/tool.yml",
-                                schemaHint);
-                        if (!found.empty()) {
-                            fs::path toolPath(found);
-                            ToolDef td;
-                            td.name = schema.name;
-                            td.description = schema.description;
-                            td.inputType =
-                                schema.inputType.empty() ? "json" : schema.inputType;
-                            td.textParam = schema.textParam;
-                            td.timeoutSec = schema.timeoutSec;
-                    td.inputSchema = schema.inputSchema;
-                    td.outputSchema = schema.outputSchema;
-                            td.isNative = false;
-                            td.scriptRuntime = schema.runtime;
-                            td.scriptPath =
-                                (toolPath.parent_path() / schema.entrypoint)
-                                    .lexically_normal()
-                                    .string();
-                            agent.addTool(
-                                tools::Tool(td, td.scriptPath, td.scriptRuntime));
-                        } else {
-                            ToolDef td;
-                            td.name = schema.name;
-                            td.description = schema.description;
-                            td.isNative = true;
-                            agent.addTool(tools::Tool(td));
-                        }
                     } else {
-                        ToolDef td;
-                        td.name = schema.name;
-                        td.description = schema.description;
-                        td.inputType = schema.inputType.empty() ? "json" : schema.inputType;
-                        td.textParam = schema.textParam;
-                        td.isNative = true;
-                        agent.addTool(tools::Tool(td));
+                        std::string found = catalog::findShared(
+                            "built-in/tools/" + bareName + "/tool.yml", schemaHint);
+                        if (found.empty())
+                            found = catalog::findShared("tools/" + bareName + "/tool.yml",
+                                                        schemaHint);
+                        agent.addTool(bindTool(schema, found));
                     }
                 } else {
+                    if (!tools::ToolRegistry::instance().findTool(bareName) &&
+                        !isRuntimeTool(bareName))
+                        warnImport("tool", name, manifestPath, "no such tool");
                     ToolDef td;
                     td.name = bareName;
                     td.isNative = true;
@@ -1324,8 +1336,10 @@ class ManifestLoader {
         auto agentNames = ManifestYaml::getList(*importNode, "agents");
         for (auto& name : agentNames) {
             fs::path agentManifest = resolveSubAgentManifest(fs::path(manifestPath), name);
-            if (agentManifest.empty())
+            if (agentManifest.empty()) {
+                warnImport("agent", name, manifestPath, "no such agent");
                 continue;
+            }
 
             auto subCfg = loadAgentConfig(agentManifest.string());
             // Sub-agents are explicit manifest scopes. Their cognitive_engine
@@ -1345,6 +1359,7 @@ class ManifestLoader {
 
             auto provider = providers::createProvider(subCfg.provider, subCfg.model);
             if (!provider) {
+                warnImport("agent", name, manifestPath, "no provider " + subCfg.provider);
                 continue;
             }
 
@@ -1393,16 +1408,19 @@ class ManifestLoader {
         }();
         std::ostringstream ss;
         for (auto& wfName : wfList) {
+            std::error_code ec;
             fs::path wfPath = fs::path(manifestPath).parent_path() / wfName;
-            if (!fs::exists(wfPath)) {
-                // Try manifests/workflows/
-                wfPath = fs::path("manifests/workflows") / (wfName + ".yml");
-                if (!fs::exists(wfPath))
-                    continue;
+            if (!fs::is_regular_file(wfPath, ec))
+                wfPath = catalog::findShared("workflows/" + wfName + ".yml", manifestPath);
+            if (wfPath.empty()) {
+                warnImport("workflow", wfName, manifestPath, "no such workflow");
+                continue;
             }
             auto& wf = workflows::WorkflowEngine::instance().load(wfPath.string());
-            if (!wf.isValid())
+            if (!wf.isValid()) {
+                warnImport("workflow", wfName, manifestPath, wfPath.string() + " has no name");
                 continue;
+            }
             const auto& m = wf.manifest();
             if (fullXml) {
                 ss << workflows::WorkflowEngine::instance().toXml(m);
@@ -1480,6 +1498,9 @@ class ManifestLoader {
             if (fs::exists(n, ec) && fs::is_regular_file(n, ec))
                 return n;
         }
+        // Bare names fall back to the shared skills, like bare tools do.
+        if (name.find('/') == std::string::npos)
+            return catalog::findShared("skills/" + name + "/SKILL.md", agentManifest.string());
         return {};
     }
 
@@ -1544,14 +1565,25 @@ class ManifestLoader {
                 title = name;
             // Cap body so skills stay laws, not essays.
             const size_t kCap = 900;
-            if (body.size() > kCap)
-                body = body.substr(0, kCap - 1) + "…";
+            body = capText(body, kCap, sp.string());
             ss << "<skill name=\"" << title << "\">\n";
             if (!body.empty())
                 ss << indentBlock(body, 2);
             ss << "</skill>\n";
         }
         return ss.str();
+    }
+
+    // Cut text at the cap, on a character boundary, and say where the rest is:
+    // an agent that can read files then can.
+    static std::string capText(const std::string& s, size_t cap, const std::string& path) {
+        if (s.size() <= cap)
+            return s;
+        size_t n = cap;
+        while (n && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80)
+            --n;
+        return s.substr(0, n) + "…\n[first " + std::to_string(n) + " of " +
+               std::to_string(s.size()) + " bytes; the rest is in " + path + "]";
     }
 
     // Optional prompt modules from import.files (markdown snippets).
@@ -1569,14 +1601,15 @@ class ManifestLoader {
             // Skip non-text / huge dumps
             std::error_code ec;
             auto sz = fs::file_size(p, ec);
-            if (ec || sz > 24000)
+            if (ec || sz > 24000) {
+                warnImport("file", p, manifestPath, "left out of the prompt: over 24000 bytes");
                 continue;
+            }
             std::string raw = readFile(p);
             if (raw.empty())
                 continue;
             const size_t kCap = 1200;
-            if (raw.size() > kCap)
-                raw = raw.substr(0, kCap - 1) + "…";
+            raw = capText(raw, kCap, p);
             std::string stem = fs::path(p).stem().string();
             ss << "<module name=\"" << stem << "\">\n";
             ss << indentBlock(raw, 2);
@@ -1917,10 +1950,10 @@ class ManifestLoader {
             Json::Value examples(Json::arrayValue);
             for (auto& ex : examplesNode->children) {
                 Json::Value entry;
-                entry["description"] = ManifestYaml::get(ex, "description");
+                entry["description"] = ManifestYaml::field(ex, "description");
                 auto* params = ManifestYaml::find(ex, "params");
                 if (params)
-                    entry["params"] = nodeToJsonValue(*params);
+                    entry["params"] = yamlNodeToJsonValue(*params);
                 examples.append(entry);
             }
             Json::StreamWriterBuilder w;
@@ -1991,57 +2024,7 @@ class ManifestLoader {
     }
 
     static std::string nodeToJson(const ManifestYaml::Node& node) {
-        Json::Value v = nodeToJsonValue(node);
-        Json::StreamWriterBuilder w;
-        w["indentation"] = "";
-        return Json::writeString(w, v);
-    }
-
-    static Json::Value nodeToJsonValue(const ManifestYaml::Node& node) {
-        if (node.children.empty()) {
-            // Leaf value
-            std::string v = node.value.empty() ? node.key : node.value;
-            // Try as bool
-            if (v == "true")
-                return true;
-            if (v == "false")
-                return false;
-            // Try as number
-            try {
-                return std::stoi(v);
-            } catch (...) {
-            }
-            try {
-                return std::stod(v);
-            } catch (...) {
-            }
-            return v;
-        }
-
-        // Check if it's an object or array
-        bool isObj = false;
-        for (auto& c : node.children) {
-            if (!c.key.empty()) {
-                isObj = true;
-                break;
-            }
-        }
-
-        if (isObj) {
-            Json::Value obj(Json::objectValue);
-            for (auto& c : node.children) {
-                if (!c.key.empty()) {
-                    obj[c.key] = nodeToJsonValue(c);
-                }
-            }
-            return obj;
-        } else {
-            Json::Value arr(Json::arrayValue);
-            for (auto& c : node.children) {
-                arr.append(nodeToJsonValue(c));
-            }
-            return arr;
-        }
+        return yamlSchemaToString(&node);
     }
 };
 
