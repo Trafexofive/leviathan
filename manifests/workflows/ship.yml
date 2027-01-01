@@ -1,0 +1,125 @@
+kind: Workflow
+name: ship
+summary: "Build and review a branch at the same time, ask, then merge, tag and push, or put it all back"
+
+models:
+  reader: nvidia/qwen/qwen3.8-27b
+  judge: deepseek/deepseek-v4-pro
+
+input:
+  branch: string
+  into: string = main
+  tag: string?
+  push: boolean = false
+
+import:
+  tools: [git_diff, test_run]
+
+limits: { time: 45m, cost: 1.00 }
+concurrency: { key: "ship-${input.into}", busy: wait }
+
+steps:
+  evidence:
+    parallel:
+      builds:
+        matrix: { cxx: [g++, clang++], opt: [-O0, -O2] }
+        at_once: 2
+        lock: cpu
+        run: |
+          out=$(mktemp -d)
+          git worktree add --detach "$out" ${input.branch} >/dev/null
+          trap 'git worktree remove --force "$out"' EXIT
+          make -C "$out" -j4 CXX=${matrix.cxx} CXXFLAGS=${matrix.opt}
+        timeout: 15m
+
+      tests:
+        tool: test_run
+        with: { path: . }
+        timeout: 10m
+
+      review:
+        steps:
+          diff:
+            tool: git_diff
+            with: { base: "${input.into}", head: "${input.branch}", max_chars: 24000 }
+          read:
+            each: ${diff.files|take:30}
+            as: file
+            at_once: 4
+            llm: |
+              Review this change to ${file.path}. Report only bugs, leaks, races and broken callers.
+              ${diff.diff}
+            model: [reader, judge]
+            returns:
+              findings:
+                - { what: string, line: integer, severity: blocker | minor }
+          verdict:
+            set:
+              findings: ${read.*.findings|flat}
+              blockers: ${read.*.findings|flat|where:severity,blocker}
+
+  approve:
+    ask: "Merge ${input.branch} into ${input.into}?"
+    show: |
+      Tests: ${tests.passed ? 'green' : 'red'}
+      Blockers: ${verdict.blockers|len}
+      ${verdict.blockers|pluck:what|join:'\n'}
+    options: [ship, hold]
+    timeout: 4h
+    default: hold
+
+  held:
+    when: approve != ship
+    return: { verdict: held, blockers: "${verdict.blockers}" }
+
+  merge:
+    run: |
+      git switch ${input.into}
+      git rev-parse HEAD
+      git merge --no-ff --no-edit ${input.branch} >&2
+    undo:
+      back: { run: "git reset --hard ${merge}" }
+
+  tag:
+    when: input.tag
+    run: git tag -a ${input.tag} -m ${input.tag}
+    undo:
+      untag: { run: "git tag -d ${input.tag}" }
+
+  push:
+    when: input.push
+    run: git push --follow-tags origin ${input.into}
+    retry: { max: 3, wait: 5s, backoff: 2 }
+
+  announce:
+    emit: ship.done
+    with: { branch: "${input.branch}", tag: "${input.tag}" }
+
+output:
+  verdict: { type: shipped | held, value: shipped }
+  blockers: ${verdict.blockers}
+
+tests:
+  a blocker and a no:
+    input: { branch: feat/x }
+    mock:
+      builds: ok
+      tests: { passed: true }
+      diff: { files: [{ path: a.cpp }], diff: "+x" }
+      read: { findings: [{ what: "leaks fd", line: 3, severity: blocker }] }
+      approve: hold
+    expect: { status: succeeded, output: { verdict: held }, skipped: [merge, push] }
+  a push that fails takes the merge and the tag back:
+    input: { branch: feat/x, tag: v2, push: true }
+    mock:
+      builds: ok
+      tests: { passed: true }
+      diff: { files: [{ path: a.cpp }], diff: "+x" }
+      read: { findings: [] }
+      approve: ship
+      merge: "0a1b2c3"
+      tag: ok
+      push: { fail: "remote hung up" }
+      untag: ok
+      back: ok
+    expect: { status: failed, undone: [tag, merge] }

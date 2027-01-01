@@ -1,0 +1,82 @@
+kind: Workflow
+name: model-race
+summary: "Same tasks on every local model, one at a time on the GPU, scored by the tests and not by taste"
+
+input:
+  models: path[]                       # GGUF files
+  tasks: path = evals/local-race/tasks
+  port: integer = 8099
+  ctx: integer = 32768
+
+import:
+  tools: [gguf_info, llm_server]
+
+steps:
+  tasks:
+    run: ls -d ${input.tasks}/*/
+
+  race:
+    each: ${input.models}
+    as: model
+    steps:
+      fits:
+        tool: gguf_info
+        with: { path: "${model}", ctx: "${input.ctx}" }
+        cache: { files: ["${model}"] }
+
+      scored:
+        lock: { name: gpu, wait: 2h }
+        steps:
+          up:
+            run: |
+              nohup llama-server -m ${model} -c ${input.ctx} --port ${input.port} >${run.dir}/files/server.log 2>&1 &
+              echo $!
+          ready:
+            run: curl -sf http://127.0.0.1:${input.port}/health
+            repeat: { until: ready.ok, every: 2s, max: 90 }
+          speed:
+            tool: llm_server
+            with: { op: bench, url: "http://127.0.0.1:${input.port}" }
+          solve:
+            each: ${tasks|lines}
+            as: task
+            run: ./evals/local-race/one.sh ${task}
+            env: { LLAMACPP_BASE_URL: "http://127.0.0.1:${input.port}" }
+            timeout: 10m
+            on_fail: continue
+            returns: { passed: boolean, turns: integer, tokens: integer }
+        finally:
+          down: { run: "kill ${up} 2>/dev/null || true" }
+
+      score:
+        set:
+          model: ${model|basename}
+          passed: ${solve|where:passed,true|len}
+          of: ${solve|len}
+          tokens: ${solve|pluck:tokens|sum}
+
+  table:
+    set: { rows: "${race.*.score|sort:passed|reverse}" }
+    remember: { best: "${table.rows.0.model}" }
+
+output:
+  best: ${table.rows.0.model}
+  was: ${state.best}
+  table: ${table.rows}
+
+tests:
+  best first:
+    input: { models: [README.md, LICENSE] }
+    mock:
+      tasks: "a/\nb/"
+      fits: ok
+      up: "42"
+      ready: ok
+      speed: ok
+      down: ok
+      solve:
+        - { passed: false, turns: 9, tokens: 100 }
+        - { passed: true, turns: 4, tokens: 50 }
+        - { passed: true, turns: 3, tokens: 40 }
+        - { passed: true, turns: 5, tokens: 60 }
+    expect: { status: succeeded, output: { best: LICENSE } }

@@ -1,0 +1,56 @@
+kind: Workflow
+name: unit-watch
+summary: "When a systemd unit fails, find out why with a small model and push one line to the phone"
+
+on:
+  - feed: failed_units
+    changes: system
+    when: trigger.system != 'none failed'
+    input: { units: "${trigger.system|split:', '}" }
+
+models:
+  small: nvidia/qwen/qwen3.8-27b
+
+input:
+  units: string[]
+  topic: string = host
+
+import:
+  tools: [journal_search]
+  relics: [ntfy]
+
+limits: { time: 5m, tokens: 40k }
+
+steps:
+  look:
+    each: ${input.units|take:5}
+    as: unit
+    steps:
+      log:
+        tool: journal_search
+        with: { unit: "${unit}", since: "30 minutes ago", priority: warning }
+      why:
+        llm: |
+          ${unit} failed. Say why in one sentence, and the one command that would confirm it.
+          ${log|json|cut:6000}
+        model: small
+        returns: { cause: string, check: string, mine: config | crash | dependency | resources }
+      told:
+        relic: ntfy.publish
+        with:
+          topic: ${input.topic}
+          title: ${unit} failed
+          message: "${why.cause}\n${why.check}"
+          priority: "${why.mine == resources ? 5 : 3}"
+
+output:
+  causes: ${look.*.why}
+
+tests:
+  one unit, one message:
+    input: { units: [nginx.service] }
+    mock:
+      log: { messages: ["bind() to 0.0.0.0:80 failed"] }
+      why: { cause: "port 80 is taken", check: "ss -ltnp 'sport = :80'", mine: config }
+      told: ok
+    expect: { status: succeeded, ran: [look, told] }
