@@ -12,6 +12,7 @@ namespace leviathan::ui::scenes {
 
 inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     using inkcell::KeyCode;
+    if (askKey(event)) return true;
     auto& dash = model_->dashboard;
 
     // Settings is a widget-owned surface. Dispatch here, before the global

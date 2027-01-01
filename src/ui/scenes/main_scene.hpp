@@ -95,6 +95,7 @@ class MainScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override;
     void draw(inkcell::Surface& surface) const override {
+        const auto ask = askOverlay(surface);
         auto& dash = model_->dashboard;
         // Home has a full Tiny/Portrait solver; allow narrow/tall terminals
         // there (operator asked any aspect/size). Other hub pages keep a

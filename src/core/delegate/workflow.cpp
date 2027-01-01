@@ -28,7 +28,7 @@ namespace leviathan {
 // What a later step can refer to is what the tool said, not how we ran it.
 static Json::Value withoutRuntimeKeys(Json::Value v) {
     if (v.isObject())
-        for (const char *k : {"_structured", "_elapsed_ms"})
+        for (const char *k : {"_structured", "_elapsed_ms", "_card"})
             v.removeMember(k);
     return v;
 }
