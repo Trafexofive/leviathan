@@ -1,0 +1,56 @@
+kind: Feed
+name: watch
+version: "1.0"
+summary: "What changed since the last turn in a log, a command, a URL, a port, a process or a unit"
+description: |
+  The agent sees new lines and changed states without asking. Calling the feed
+  reads the present state and leaves the mark where it is. What to watch is set
+  in the import and cannot be changed by the model.
+runtime: builtin
+category: core
+tags: [log, monitor, process]
+# import:
+#   feeds:
+#     - { use: watch, as: build_log, with: { file: build.log, match: "error|warning" } }
+#     - { use: watch, as: server, with: { url: "http://127.0.0.1:8080/health", process: llama-server } }
+#     - { use: watch, as: tests, with: { command: make -s test, timeout_secs: 60 }, every: 30 }
+input_schema:
+  type: object
+  properties:
+    file:
+      type: ["string", "array"]
+      import_only: true
+      description: "Path or glob; shows the lines that are new since the last turn"
+    command:
+      type: ["string", "array"]
+      import_only: true
+      description: "Shell command; shows its output when it changed"
+    url:
+      type: ["string", "array"]
+      import_only: true
+      description: "Address; shows status and body when they changed"
+    port:
+      type: ["string", "array"]
+      import_only: true
+      description: "host:port or a port on this machine; open or closed"
+    process:
+      type: ["string", "array"]
+      import_only: true
+      description: "Process name or pid; running or not"
+    unit:
+      type: ["string", "array"]
+      import_only: true
+      description: "systemd unit, system or user; its state"
+    match:
+      type: "string"
+      default: ""
+      description: "Only file lines that match this regular expression, any case"
+    lines:
+      type: "integer"
+      default: 20
+      description: "Most lines to show of each"
+    timeout_secs:
+      type: "integer"
+      default: 5
+      import_only: true
+      description: "How long a command, url or port may take"

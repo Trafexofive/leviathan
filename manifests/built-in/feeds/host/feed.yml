@@ -1,0 +1,35 @@
+kind: Feed
+name: host
+version: "1.0"
+summary: "This machine: load, memory, disks, GPU, failed units, journal errors, containers, ports"
+description: |
+  Ask for the parts an agent needs. They are read side by side and kept for 15
+  seconds. only_trouble names a part only when it needs attention.
+runtime: builtin
+category: core
+tags: [system, gpu, docker]
+# import:
+#   feeds:
+#     - { use: host, with: { show: [gpu, memory] }, every: 5 }
+#     - { use: host, as: trouble, with: { show: [disk, memory, units, errors, containers], only_trouble: true }, every: 60 }
+input_schema:
+  type: object
+  properties:
+    show:
+      type: "array"
+      items:
+        enum: ["os", "load", "memory", "disk", "gpu", "units", "errors", "containers", "ports"]
+      default: ["load", "memory", "disk"]
+      description: "Which parts: os, load, memory, disk, gpu, units, errors, containers, ports"
+    only_trouble:
+      type: "boolean"
+      default: false
+      description: "Name only the parts that need attention"
+    disk_warn:
+      type: "number"
+      default: 90
+      description: "Percent used from which a disk is trouble"
+    memory_warn:
+      type: "number"
+      default: 90
+      description: "Percent used from which memory is trouble"

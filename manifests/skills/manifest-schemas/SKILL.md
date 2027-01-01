@@ -306,7 +306,26 @@ output_schema:
 Contract: fast, idempotent, run again on every poll. A JSON object becomes the
 feed's data and its keys the summary; a JSON list is data; anything else is text.
 A non-zero exit fails the poll and shows the end of stderr. `interval_secs` is
-how long an answer stays good; without it the feed runs on every turn.
+how long an answer stays good; without it the feed runs on every turn. Parameters
+(`input_schema`, its defaults filled in) arrive as JSON in `FEED_PARAMS`.
+`import_only: true` on a property keeps the model from setting it.
+
+An import sets a feed up, so one feed serves many agents:
+
+```yaml
+import:
+  feeds:
+    - workspace                     # as it is
+    - use: watch                    # which feed
+      as: build_log                 # what this agent calls it
+      with: { file: build.log }     # its parameters
+      every: 5                      # seconds an answer stays good
+      show: changed                 # once, then "unchanged"; default always
+      max_chars: 2000               # of one turn; default 6000
+```
+
+Compiled in: `workspace`, `host`, `watch`, `session`, `inbox`, `clock`. Read
+`built-in/feeds/<name>/feed.yml` before you write a new one.
 
 ---
 
@@ -337,6 +356,20 @@ start_timeout: 60                      # container start to first healthy answer
 GET and DELETE put the other params in the query, the rest send them as a JSON
 body. Without `method`: POST with params, GET without. Without `path`: `/name`.
 Managed relics answer only the endpoints listed here, when any are.
+
+Any REST API is a relic too (`relics/gitea`, `relics/github`):
+
+```yaml
+mode: remote
+base_url: "${GITEA_URL:-http://localhost:3000}/api/v1"   # from the environment
+headers:
+  Authorization: "token ${GITEA_TOKEN}"   # left out while the variable is unset
+endpoints:
+  repos:
+    path: /repos/search
+    from: data                            # where in the answer the rows are
+    pick: [full_name, updated_at]         # the fields the model gets, user.login works
+```
 
 Agent call shape (protocol):  
 `<action type="relic" name="my_relic" id="r1">{"endpoint":"store",…}</action>`
@@ -385,7 +418,7 @@ steps:
 ```yaml
 import:
   tools: [exec, ./tools/x/tool.yml]
-  feeds: [system-clock, ./feeds/y/feed.yml]
+  feeds: [clock, ./feeds/y/feed.yml, { use: host, with: { show: [gpu] } }]
   agents: [default, ./agents/child/agent.yml, reviewer]
   relics: [artifact_store]
   workflows: [./workflows/deploy.yml]

@@ -46,8 +46,8 @@ import:
     - c_check
     - crash_trace
   feeds:
-    - git_repo
-    - project
+    - { use: workspace, with: { show: [path, git, changes, commits, project] } }
+    - session
     - toolchain
   skills:
     - c-debugging

@@ -1,0 +1,58 @@
+kind: Tool
+name: log_digest
+version: "1.0"
+summary: "A long log in a page: each kind of line once, with how often and when"
+description: >
+  Groups lines that differ only in numbers, times, paths or ids, worst level first, with a stack
+  trace kept under the line it belongs to. Use it before reading a build log, a game log or a server
+  log that would not fit. Takes a glob and reads .gz.
+category: system
+tags: [logs, errors, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 120
+  input_type: json
+
+input_schema:
+  type: object
+  required: [path]
+  properties:
+    path:
+      type: string
+      description: "File or glob."
+    only:
+      type: string
+      description: "fatal, error or warning."
+      default: ""
+    match:
+      type: string
+      description: "Only lines that match this regular expression."
+      default: ""
+    top:
+      type: integer
+      description: "Most kinds of lines."
+      default: 25
+    max_mb:
+      type: integer
+      description: "Most to read."
+      default: 64
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    lines: { type: integer }
+    levels: { type: object }
+    kinds: { type: integer }
+    shown: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "a long log in a page"
+    params:
+      path: "logs/latest.log"
+      only: "error"

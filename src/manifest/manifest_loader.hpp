@@ -1042,35 +1042,94 @@ class ManifestLoader {
         auto* importNode = ManifestYaml::find(root, "import");
         if (!importNode)
             return;
-        auto feedNames = ManifestYaml::getList(*importNode, "feeds");
-        for (auto& name : feedNames) {
-            if (name.size() >= 2 && name.front() == '"' && name.back() == '"')
-                name = name.substr(1, name.size() - 2);
-            std::string path;
+        auto* list = ManifestYaml::find(*importNode, "feeds");
+        if (!list)
+            return;
+        auto& engine = feeds::FeedEngine::instance();
+        const Json::Value entries = yamlNodeToJsonValue(*list);
+        for (const auto& entry : entries.isArray() ? entries : Json::Value(Json::arrayValue)) {
+            std::string name, label;
+            feeds::FeedSetup setup;
+            if (const std::string why = readFeedImport(entry, name, label, setup); !why.empty()) {
+                warnImport("feed", name.empty() ? "?" : name, manifestPath, why);
+                continue;
+            }
+            std::string path, base = name;
             if (isPathImport(name)) {
                 path = importedFile(manifestPath, name, "feed.yml");
+                if (!fs::exists(path)) {
+                    warnImport("feed", name, manifestPath, "path not found: " + path);
+                    continue;
+                }
             } else {
-                name = stripBuiltinPrefix(name);
+                base = stripBuiltinPrefix(name);
                 // A feed compiled into the runtime wins over a file of its name.
-                if (!feeds::FeedEngine::instance().has(name))
-                    path = catalog::findShared("feeds/" + name + "/feed.yml", manifestPath);
-                if (path.empty()) {
-                    if (!feeds::FeedEngine::instance().has(name))
-                        warnImport("feed", name, manifestPath, "no such feed");
-                    agent.addFeed(name);
+                if (!engine.has(base))
+                    path = catalog::findShared("feeds/" + base + "/feed.yml", manifestPath);
+                if (path.empty() && !engine.has(base)) {
+                    warnImport("feed", base, manifestPath, "no such feed");
                     continue;
                 }
             }
-            if (!fs::exists(path)) {
-                warnImport("feed", name, manifestPath, "path not found: " + path);
+            if (!path.empty()) {
+                const auto mr = engine.loadFeedManifest(path, setup.with);
+                if (!mr.success || mr.name.empty()) {
+                    warnImport("feed", name, manifestPath, mr.error);
+                    continue;
+                }
+                base = mr.name;
+            }
+            if (const std::string why = engine.getFeed(base)->refuse(setup.with, false); !why.empty()) {
+                warnImport("feed", base, manifestPath, why);
                 continue;
             }
-            auto mr = feeds::FeedEngine::instance().loadFeedManifest(path);
-            if (mr.success && !mr.name.empty())
-                agent.addFeed(mr.name);
-            else
-                warnImport("feed", name, manifestPath, mr.error);
+            agent.addFeed(engine.setUp(base, label.empty() ? base : label, setup));
         }
+    }
+
+    // One entry of import.feeds: a name, or how to set the feed up:
+    //   - { use: watch, as: build_log, with: { file: build.log }, every: 5,
+    //       show: changed, max_chars: 2000 }
+    // Returns why it cannot be read, "" when it can.
+    static std::string readFeedImport(const Json::Value& entry, std::string& name, std::string& label,
+                                      feeds::FeedSetup& setup) {
+        if (entry.isString()) {
+            name = entry.asString();
+            return {};
+        }
+        if (!entry.isObject())
+            return "an import is a name or {use: name, with: {…}}";
+        name = entry.get("use", "").asString();
+        label = entry.get("as", "").asString();
+        static const std::set<std::string> known = {"use", "as", "with", "every", "show", "max_chars"};
+        for (const auto& key : entry.getMemberNames())
+            if (!known.count(key))
+                return "no import setting " + key + "; known: use, as, with, every, show, max_chars";
+        if (name.empty())
+            return "the import needs use: <feed name>";
+        if (!label.empty() && (label.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos ||
+                               !(std::isalpha(static_cast<unsigned char>(label[0])) || label[0] == '_')))
+            return "as: has to be letters, digits, _ and -: " + label;
+        if (entry.isMember("with")) {
+            if (!entry["with"].isObject())
+                return "with: has to be a map";
+            setup.with = entry["with"];
+        }
+        const auto whole = [&](const char* key, int& out) {
+            if (!entry.isMember(key)) return true;
+            if (!entry[key].isIntegral() || entry[key].asInt() < 0) return false;
+            out = entry[key].asInt();
+            return true;
+        };
+        int chars = static_cast<int>(setup.maxChars);
+        if (!whole("every", setup.every) || !whole("max_chars", chars))
+            return "every: and max_chars: take a whole number";
+        setup.maxChars = static_cast<size_t>(chars);
+        const std::string show = entry.get("show", "always").asString();
+        if (show != "always" && show != "changed")
+            return "show: is always or changed";
+        setup.onlyChanges = show == "changed";
+        return {};
     }
 
     // An import that gives the agent nothing is always said out loud.
