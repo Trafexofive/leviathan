@@ -105,6 +105,17 @@ static std::vector<std::string> runtimeArgv(const std::string& runtime, const st
     return {rt, entrypoint, inputFile};
 }
 
+// What a script that failed has to say: its exit code and the end of stderr.
+static std::string exitError(const process::Result& pr) {
+    std::string err = pr.stderrText;
+    while (!err.empty() && std::isspace(static_cast<unsigned char>(err.back())))
+        err.pop_back();
+    constexpr size_t kTail = 2000;
+    if (err.size() > kTail)
+        err = "..." + err.substr(err.size() - kTail);
+    return "exit code " + std::to_string(pr.exitCode) + (err.empty() ? "" : ": " + err);
+}
+
 static Json::Value ensureToolBuilt(const tools::Tool& tool) {
     Json::Value ok;
     ok["success"] = true;
@@ -494,10 +505,12 @@ Json::Value Agent::executeScriptTool(const tools::Tool& tool, const Json::Value&
                 if (!parsed.isMember("error"))
                     parsed["error"] = "timed out";
             } else if (pr.exitCode != 0 && !parsed.isMember("error")) {
-                parsed["error"] = "exit code " + std::to_string(pr.exitCode);
+                parsed["error"] = exitError(pr);
             }
+            parsed["_structured"] = true;  // the tool chose these fields: show them all
             parsed["exit_code"] = pr.exitCode;
-            parsed["ms"] = (Json::Int64)pr.elapsedMs;
+            if (!parsed.isMember("ms"))  // a tool may measure something itself
+                parsed["ms"] = (Json::Int64)pr.elapsedMs;
             if (pr.stdoutTruncated)
                 parsed["stdout_truncated"] = true;
             if (!pr.stderrText.empty() && !parsed.isMember("stderr"))
@@ -524,7 +537,7 @@ Json::Value Agent::executeScriptTool(const tools::Tool& tool, const Json::Value&
     if (pr.timedOut)
         r["error"] = "timed out";
     else if (pr.exitCode != 0)
-        r["error"] = "exit code " + std::to_string(pr.exitCode);
+        r["error"] = exitError(pr);
     return r;
 }
 

@@ -354,48 +354,50 @@ inline std::string buildResultTag(const std::string &id,
     if (ms > 0)
         os << " ms=\"" << std::fixed << std::setprecision(1) << ms << "\"";
 
-    // Extract primary output body
-    std::string body;
+    // Body: the error, then the main output, then whatever else the tool said.
+    auto compactJson = [](const Json::Value& v) {
+        Json::StreamWriterBuilder w;
+        w["indentation"] = "";
+        w["emitUTF8"] = true;
+        return Json::writeString(w, v);
+    };
+    std::string body, primary;
     for (const char *key : {"content", "output", "stdout", "result", "results",
                             "data", "value", "tree"}) {
         if (!result.isMember(key))
             continue;
-        if (result[key].isString()) {
-            body = result[key].asString();
-        } else {
-            Json::StreamWriterBuilder w;
-            w["indentation"] = "";
-            body = Json::writeString(w, result[key]);
-        }
+        primary = key;
+        body = result[key].isString() ? result[key].asString() : compactJson(result[key]);
         break;
     }
-    if (body.empty() && result.isMember("error") && result["error"].isString())
-        body = "error: " + result["error"].asString();
-    // Structured object results with NO known output key: keep the whole
-    // payload instead of dropping it.
-    // Whitelisting silently dropped those to a bare {"success":true}, so the
-    // model never saw tool data. Serialize all non-metadata keys instead of
-    // throwing the payload away. Metadata keys (success/exit_*/ms/_elapsed_/
-    // stdout_/stderr_/signal) stay out of the body — they are runtime noise,
-    // carried in the <result> attributes when meaningful.
-    if (body.empty() && result.isObject()) {
-        static const std::set<std::string> meta = {
-            "success", "exit", "exit_code", "signal", "ms", "_elapsed_ms",
-            "timed_out", "stdout_truncated", "stderr_truncated",
-            "stdout", "stderr", "truncated", "error"};
+    // A script tool prints an object whose fields its author chose, so all of
+    // them count. Results built in C++ carry bookkeeping next to their main
+    // field; the rest of those is shown only when there is no main field.
+    const bool structured = result.isObject() && result["_structured"].asBool();
+    if (result.isObject() && (body.empty() || structured)) {
+        static const std::set<std::string> runtimeKeys = {
+            "success", "exit_code", "ms", "_elapsed_ms", "_structured",
+            "stdout_truncated", "stderr", "error"};
+        static const std::set<std::string> nativeKeys = {
+            "exit", "signal", "timed_out", "stderr_truncated", "stdout", "truncated"};
         Json::Value slim;
-        for (auto it = result.begin(); it != result.end(); ++it) {
-            const std::string k = it.key().asString();
-            if (meta.count(k))
-                continue;
-            slim[k] = *it;
-        }
-        if (!slim.empty()) {
-            Json::StreamWriterBuilder w;
-            w["indentation"] = "";
-            body = Json::writeString(w, slim);
+        for (const auto& k : result.getMemberNames())
+            if (!runtimeKeys.count(k) && (structured || !nativeKeys.count(k)))
+                slim[k] = result[k];
+        const bool textMain = !primary.empty() && result[primary].isString();
+        if (body.empty() || !textMain) {
+            if (!slim.empty() && slim.size() > (body.empty() ? 0u : 1u))
+                body = compactJson(slim);
+        } else {
+            slim.removeMember(primary);
+            if (!slim.empty())
+                body += (body.back() == '\n' ? "" : "\n") + compactJson(slim);
         }
     }
+    if (!ok && result.isMember("error") && result["error"].isString() &&
+        !result["error"].asString().empty() &&
+        body.find(result["error"].asString()) == std::string::npos)
+        body = "error: " + result["error"].asString() + (body.empty() ? "" : "\n") + body;
 
     if (!body.empty()) {
         const size_t bytes = body.size();

@@ -660,6 +660,33 @@ runtime:
     PASS();
 }
 
+void test_result_tag_keeps_what_the_tool_said() {
+    TEST("result tag: errors and every field of a script tool's object");
+    Json::Value r;
+    r["success"] = true;
+    r["_structured"] = true;
+    r["tree"] = "a\nb";
+    r["truncated"] = true;
+    CHECK(buildResultTag("t", r).find(">a\nb\n{\"truncated\":true}</result>") != std::string::npos, buildResultTag("t", r));
+    Json::Value f;
+    f["success"] = false;
+    f["_structured"] = true;
+    f["error"] = "2 errors";
+    f["signal"] = "SIGSEGV";
+    CHECK(buildResultTag("t", f).find(">error: 2 errors\n{\"signal\":\"SIGSEGV\"}</result>") != std::string::npos, buildResultTag("t", f));
+    Json::Value n;  // built in C++: bookkeeping stays out
+    n["success"] = true;
+    n["content"] = "text";
+    n["bytes_total"] = 4;
+    CHECK(buildResultTag("t", n).find(">text</result>") != std::string::npos, buildResultTag("t", n));
+    Json::Value e;
+    e["success"] = false;
+    e["output"] = "half";
+    e["error"] = "timed out";
+    CHECK(buildResultTag("t", e).find(">error: timed out\nhalf</result>") != std::string::npos, buildResultTag("t", e));
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -682,6 +709,7 @@ int main() {
     test_trim_peer_of_compaction();
     test_coder_trim_and_compaction_window();
     test_alt_tier_and_per_tier_retry_policy();
+    test_result_tag_keeps_what_the_tool_said();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";
