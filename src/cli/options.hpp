@@ -246,6 +246,36 @@ static void applyConfig(CliConfig& cli, const std::map<std::string, std::string>
 // ═══════════════════════════════════════════════════════════════════════
 // Argument parsing
 // ═══════════════════════════════════════════════════════════════════════
+static bool isSubcommand(const std::string& t) {
+    for (const char* c : {"run", "serve", "list", "config", "completions", "version", "help",
+                          "sessions", "manifest", "manifests", "pkg", "voice"})
+        if (t == c) return true;
+    return false;
+}
+
+// getopt's optional arguments only bind as --flag=value. Write `-m NAME` and
+// `--provider NAME` that way before it runs: it moves free words behind the
+// flags, and a name that followed `run -m` was lost there.
+static std::vector<std::string> bindSeparateValues(int argc, char* argv[]) {
+    std::vector<std::string> out;
+    for (int i = 0; i < argc; ++i) {
+        const std::string a = argv[i];
+        const char* name = a == "-m" || a == "--manifest"   ? "--manifest="
+                           : a == "-P" || a == "--provider" ? "--provider="
+                                                            : nullptr;
+        if (a == "--") {
+            out.insert(out.end(), argv + i, argv + argc);
+            break;
+        }
+        if (i && name && i + 1 < argc && argv[i + 1][0] && argv[i + 1][0] != '-' &&
+            !isSubcommand(argv[i + 1]))
+            out.push_back(name + std::string(argv[++i]));
+        else
+            out.push_back(a);
+    }
+    return out;
+}
+
 static CliConfig parseArgs(int argc, char* argv[]) {
     CliConfig cli;
     // /deepsearch entry: --deepsearch[=Q] (or --deepsearch Q) launches the
@@ -285,6 +315,15 @@ static CliConfig parseArgs(int argc, char* argv[]) {
     argc = effArgc;
     argv = effArgv;
 
+    std::vector<std::string> boundArgs;
+    std::vector<char*> boundArgv;
+    if (argc < 2 || std::string(argv[1]) != "list") {  // list has its own rules
+        boundArgs = bindSeparateValues(argc, argv);
+        for (auto& b : boundArgs) boundArgv.push_back(b.data());
+        argc = (int)boundArgv.size();
+        boundArgv.push_back(nullptr);
+        argv = boundArgv.data();
+    }
 
     // Long options + shorts derived from the flag registry (P7): cliFlags()
     // is the single source for names, arg kinds, scopes and return vals.
@@ -572,10 +611,7 @@ static CliConfig parseArgs(int argc, char* argv[]) {
         while (freeStart + static_cast<int>(free.size()) < argc &&
                !isFlagTok(argv[freeStart + static_cast<int>(free.size())])) {
             std::string t = argv[freeStart + static_cast<int>(free.size())];
-            if (t == "run" || t == "serve" || t == "list" || t == "config" ||
-                t == "completions" || t == "version" || t == "help" ||
-                t == "sessions" || t == "manifest" || t == "manifests" || t == "pkg" ||
-                t == "voice")
+            if (isSubcommand(t))
                 break;
             free.push_back(t);
         }
@@ -642,9 +678,7 @@ static CliConfig parseArgs(int argc, char* argv[]) {
     // Subcommand (first positional after flags)
     if (optind < argc) {
         std::string cmd = argv[optind];
-        if (cmd == "run" || cmd == "serve" || cmd == "list" || cmd == "config" ||
-            cmd == "completions" || cmd == "version" || cmd == "help" || cmd == "sessions" ||
-            cmd == "manifest" || cmd == "manifests" || cmd == "pkg" || cmd == "voice") {
+        if (isSubcommand(cmd)) {
             cli.command = (cmd == "manifests" || cmd == "pkg") ? "manifest" : cmd;
             optind++;
         } else {
