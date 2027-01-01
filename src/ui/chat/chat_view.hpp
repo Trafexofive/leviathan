@@ -22,6 +22,7 @@
 #include "src/ui/chat/notification.hpp"
 #include "src/ui/chat/transcript_cache.hpp"
 #include "src/ui/model/timeline_codec.hpp"
+#include "src/ui/chat/reply_ink.hpp"
 #include "src/ui/theme/glass.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 #include "src/ui/gfx/field_raster.hpp"
@@ -1088,6 +1089,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
         int visible = std::min(body.h, static_cast<int>(displayLines.size()));
         int firstY = body.y;
         int blockWidth = std::max(1, body.w - (total > body.h ? 1 : 0));
+        ReplyState reply;
         for (int y = 0; y < visible; ++y) {
             const auto& line = displayLines[static_cast<size_t>(y)];
             ChatBlockKind kind =
@@ -1109,8 +1111,11 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
                 auto rail = blockRailStyle(kind, header, selected, m.nowMs);
                 surface.text({body.x, firstY + y},
                              blockRailGlyph(kind, header, selected), rail);
-                surface.text({body.x + 1, firstY + y},
-                             inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
+                if (kind == ChatBlockKind::Assistant && !header)
+                    paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 2), paint, reply);
+                else
+                    surface.text({body.x + 1, firstY + y},
+                                 inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
             } else {
                 surface.text({body.x, firstY + y}, inkcell::text::fit_left(line, body.w),
                              theme::text());
@@ -1148,6 +1153,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
     if (m.contentHWriteback) *m.contentHWriteback = total;
     int visible = std::min(body.h, total - offset);
     int firstY = body.y;
+    ReplyState reply;
     for (int y = 0; y < visible; ++y) {
         int idx = offset + y;
         const auto& line = displayLines[static_cast<size_t>(idx)];
@@ -1165,8 +1171,11 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
             auto rail = blockRailStyle(kind, header, selected, m.nowMs);
             surface.text({body.x, firstY + y},
                          blockRailGlyph(kind, header, selected), rail);
-            surface.text({body.x + 1, firstY + y},
-                         inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
+            if (kind == ChatBlockKind::Assistant && !header)
+                paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 2), paint, reply);
+            else
+                surface.text({body.x + 1, firstY + y},
+                             inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
         } else {
             surface.text({body.x, firstY + y}, inkcell::text::fit_left(line, body.w), theme::text());
         }
