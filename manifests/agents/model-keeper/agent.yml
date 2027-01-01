@@ -44,7 +44,7 @@ import:
     - docker_info
     - fs_read
   feeds:
-    - gpu
+    - { use: host, with: { show: [gpu, memory] }, every: 5 }
     - llama_server
   skills:
     - local-llm-serving

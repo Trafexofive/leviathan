@@ -1,0 +1,10 @@
+kind: command
+name: rollback
+description: Put the files back to how they were before the last edits
+argument_hint: "<what to go back to>"
+prompt: |
+  Go back to an earlier state of the files. $ARGUMENTS
+
+  Look at what is there first: checkpoint list and diff, or git status and git diff without that tool.
+  Say which files change and how, then restore exactly those. Leave other uncommitted work alone: if it cannot be kept apart, stop and ask.
+  Never use git reset --hard, git clean or git checkout on the whole tree.

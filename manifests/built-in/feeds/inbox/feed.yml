@@ -1,0 +1,36 @@
+kind: Feed
+name: inbox
+version: "1.0"
+summary: "Messages for a running agent: any script, hook or other agent drops a file, the agent reads it"
+description: |
+  echo "CI failed on main" > .leviathan/inbox/main/ci.txt reaches the agent on
+  its next step and stays until it calls inbox.done. Agents with boxes of their
+  own write to each other with inbox.send. Says nothing while it is empty.
+runtime: builtin
+category: core
+tags: [messages, agents, hooks]
+# import:
+#   feeds:
+#     - inbox
+#     - { use: inbox, with: { box: worker } }
+input_schema:
+  type: object
+  properties:
+    box:
+      type: "string"
+      default: "main"
+      import_only: true
+      description: "Whose messages: a folder under path"
+    path:
+      type: "string"
+      default: ".leviathan/inbox"
+      import_only: true
+      description: "Where the boxes are"
+    limit:
+      type: "integer"
+      default: 5
+      description: "Most messages to show"
+    chars:
+      type: "integer"
+      default: 1200
+      description: "Most characters of one message"

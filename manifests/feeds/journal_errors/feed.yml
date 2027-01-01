@@ -1,7 +1,0 @@
-kind: Feed
-name: journal_errors
-version: "1.0"
-summary: "How many errors the journal took in the last hour, and from whom"
-runtime: bash
-entrypoint: ./poll.sh
-interval_secs: 60

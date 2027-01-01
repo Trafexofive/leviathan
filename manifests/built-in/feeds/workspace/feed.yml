@@ -1,0 +1,37 @@
+kind: Feed
+name: workspace
+version: "1.0"
+summary: "The directory the agent works in: git state, changes, commits, recent files, what kind of project it is"
+description: |
+  One git call per turn and no lock, so it never gets in the way of a commit.
+  Says when a merge, rebase or bisect is half done.
+runtime: builtin
+category: core
+tags: [git, project, files]
+# import:
+#   feeds:
+#     - { use: workspace, with: { show: [path, git, changes, commits] } }
+#     - { use: workspace, as: project, with: { show: [project] }, every: 300 }
+#     - { use: workspace, as: library, with: { path: ../inkcell, show: [git, recent] } }
+input_schema:
+  type: object
+  properties:
+    show:
+      type: "array"
+      items:
+        enum: ["path", "git", "changes", "commits", "recent", "project"]
+      default: ["path", "git", "changes"]
+      description: "Which parts: path, git, changes, commits, recent, project"
+    limit:
+      type: "integer"
+      default: 12
+      description: "Most files or commits to name"
+    hours:
+      type: "number"
+      default: 24
+      description: "How far back recent looks"
+    path:
+      type: "string"
+      default: "."
+      import_only: true
+      description: "Directory to look at"

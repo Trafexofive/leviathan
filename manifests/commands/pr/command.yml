@@ -1,0 +1,14 @@
+kind: command
+name: pr
+description: Draft a pull request from this branch
+argument_hint: "<base branch>"
+prompt: |
+  Write the title and description of a pull request for this branch against ${1}, or against the default branch if that is empty.
+
+  Read the commits and the whole diff, and run the tests first. Follow the repository's template if there is one.
+  - Title: what changes for a user of the code, under 70 characters.
+  - Before and after, in plain words.
+  - How it was tested: the commands and what they said. Say so if something was not tested.
+  - What a reviewer should look at twice.
+
+  Claim nothing the diff does not show. Show the text and open nothing until I say so.

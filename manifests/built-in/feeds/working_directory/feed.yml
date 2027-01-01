@@ -1,27 +1,34 @@
 kind: Feed
 name: working_directory
-version: "1.0"
-summary: "Working directory and git context"
-
+version: "2.0"
+summary: "workspace with show: [path, git], under the name older agents import"
 description: |
-  Provides the current working directory and, if inside a git repo,
-  the root path, branch name, and dirty state. Always available —
-  compiled into the binary as a built-in feed.
+  The same feed as workspace, with less shown unless the import says otherwise.
+runtime: builtin
 category: core
-tags: [directory, git, workspace]
-
-output_schema:
+tags: [cwd, git]
+# import:
+#   feeds:
+#     - working_directory
+input_schema:
   type: object
   properties:
+    show:
+      type: "array"
+      items:
+        enum: ["path", "git", "changes", "commits", "recent", "project"]
+      default: ["path", "git"]
+      description: "Which parts: path, git, changes, commits, recent, project"
+    limit:
+      type: "integer"
+      default: 12
+      description: "Most files or commits to name"
+    hours:
+      type: "number"
+      default: 24
+      description: "How far back recent looks"
     path:
-      type: string
-    git_repo:
-      type: boolean
-    git_root:
-      type: string
-    git_branch:
-      type: string
-    git_dirty:
-      type: boolean
-    git_commit:
-      type: string
+      type: "string"
+      default: "."
+      import_only: true
+      description: "Directory to look at"

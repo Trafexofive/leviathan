@@ -1,7 +1,0 @@
-kind: Feed
-name: recent_files
-version: "1.0"
-summary: "Files changed in the last hours under the working directory, newest first"
-runtime: python3
-entrypoint: ./poll.py
-interval_secs: 30

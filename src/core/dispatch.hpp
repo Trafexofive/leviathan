@@ -137,7 +137,8 @@ inline Json::Value dispatchAgent(const protocol::ParsedAction& action, AgentDisp
 // Dotted form is always interpreted as a tool call — it never silently falls
 // through to polling the dotted literal as a feed name. This keeps errors
 // unambiguous when the model misspells a feed tool.
-inline Json::Value dispatchFeed(const protocol::ParsedAction& action) {
+// `agent` is what context_status says about the asking agent.
+inline Json::Value dispatchFeed(const protocol::ParsedAction& action, const Json::Value& agent = {}) {
     auto& engine = feeds::FeedEngine::instance();
 
     // Tool call path: name = "<feed>.<tool>"
@@ -188,69 +189,41 @@ inline Json::Value dispatchFeed(const protocol::ParsedAction& action) {
         return result;
     }
 
-    // Poll path: name = "<feed>" (existing behavior)
-    // Pass action params to feed script as FEED_PARAMS env var.
-    if (!action.content.empty() && engine.feedInputType(action.name) == "text" &&
-        action.params.empty()) {
-        std::string tp = engine.feedTextParam(action.name);
-        if (!tp.empty()) {
-            Json::Value tpParams(Json::objectValue);
-            tpParams[tp] = action.content;
-            std::string pj;
-            Json::StreamWriterBuilder w;
-            w["indentation"] = "";
-            pj = Json::writeString(w, tpParams);
-            setenv("FEED_PARAMS", pj.c_str(), 1);
-            auto fr = engine.pollOne(action.name, true);
-            Json::Value result;
-            result["success"] = fr.ok;
-            if (fr.ok) {
-                if (!fr.json.empty()) {
-                    Json::Value parsed;
-                    Json::CharReaderBuilder r;
-                    std::string errs;
-                    std::istringstream ss(fr.json);
-                    if (Json::parseFromStream(r, ss, &parsed, &errs))
-                        result["data"] = parsed;
-                    else
-                        result["data"] = fr.json;
-                }
-                result["summary"] = fr.summary;
-            } else {
-                result["error"] = fr.summary;
-            }
+    // Poll path: name = "<feed>", its params going over what the import set.
+    Json::Value params = action.params;
+    if (params.empty() && !action.content.empty()) {
+        const std::string text = engine.feedInputType(action.name) == "text" ? engine.feedTextParam(action.name) : "";
+        Json::CharReaderBuilder r;
+        std::string errs;
+        std::istringstream ss(action.content);
+        if (!text.empty())
+            params[text] = action.content;
+        else if (!Json::parseFromStream(r, ss, &params, &errs) || !params.isObject())
+            params = Json::Value(Json::objectValue);
+    }
+    Json::Value result;
+    if (const feeds::Feed* feed = engine.getFeed(action.name)) {
+        const std::string why = feed->refuse(params, true);
+        if (!why.empty()) {
+            result["success"] = false;
+            result["error"] = why;
             return result;
         }
     }
-    std::string paramsJson;
-    if (!action.params.isNull() && !action.params.empty()) {
-        Json::StreamWriterBuilder w;
-        w["indentation"] = "";
-        paramsJson = Json::writeString(w, action.params);
-    } else if (!action.content.empty()) {
-        paramsJson = action.content;
-    }
-    setenv("FEED_PARAMS", paramsJson.c_str(), 1);
-
-    auto fr = engine.pollOne(action.name, true);
-
-    Json::Value result;
+    const auto fr = engine.pollOne(action.name, true, params, agent);
     result["success"] = fr.ok;
-    if (fr.ok) {
-        if (!fr.json.empty()) {
-            Json::Value parsed;
-            Json::CharReaderBuilder r;
-            std::string errs;
-            std::istringstream ss(fr.json);
-            if (Json::parseFromStream(r, ss, &parsed, &errs))
-                result["data"] = parsed;
-            else
-                result["data"] = fr.json;
-        }
-        result["summary"] = fr.summary;
-    } else {
+    if (!fr.ok) {
         result["error"] = fr.summary;
+        return result;
     }
+    if (!fr.json.empty()) {
+        Json::Value parsed;
+        Json::CharReaderBuilder r;
+        std::string errs;
+        std::istringstream ss(fr.json);
+        result["data"] = Json::parseFromStream(r, ss, &parsed, &errs) ? parsed : Json::Value(fr.json);
+    }
+    result["summary"] = fr.summary;
     return result;
 }
 

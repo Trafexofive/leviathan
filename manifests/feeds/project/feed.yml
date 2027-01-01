@@ -1,7 +1,0 @@
-kind: Feed
-name: project
-version: "1.0"
-summary: "Languages, build system, test runner and entry points of the working directory"
-runtime: python3
-entrypoint: ./poll.py
-interval_secs: 300

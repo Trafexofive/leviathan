@@ -1,7 +1,0 @@
-kind: Feed
-name: docker_ps
-version: "1.0"
-summary: "Running containers, and the ones that are unhealthy or restarting"
-runtime: bash
-entrypoint: ./poll.sh
-interval_secs: 20

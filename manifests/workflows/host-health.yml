@@ -10,7 +10,7 @@ input_schema:
 
 import:
   tools: [systemd_units, journal_search, docker_info, ports]
-  feeds: [disk, gpu]
+  feeds: [host]
 
 steps:
   - id: units
@@ -40,7 +40,8 @@ steps:
     on_error: skip
   - id: space
     type: feed
-    feed: disk
+    feed: host
+    params: { show: [disk] }
   - id: done
     type: return
     value:
