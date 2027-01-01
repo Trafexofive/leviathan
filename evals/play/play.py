@@ -136,7 +136,7 @@ def act(kind: str, name: str, body: Any = None, id: str = "a1", **attrs: Any) ->
     return f'<action type="{kind}" name="{name}" id="{id}"{extra}>{text}</action>'
 
 
-def agent_yaml(imports: dict[str, list[str]], where: Path) -> str:
+def agent_yaml(imports: dict[str, list[str] | str], where: Path) -> str:
     lines = [
         "kind: Agent", "name: player", 'version: "1.0"', "summary: plays one module",
         "cognitive_engine:", "  primary:", "    provider: llamacpp", "    model: local",
@@ -145,7 +145,7 @@ def agent_yaml(imports: dict[str, list[str]], where: Path) -> str:
     ]
     for kind, names in imports.items():
         lines.append(f"  {kind}:")
-        lines += [f"    - {n}" for n in names]
+        lines += [names.strip("\n")] if isinstance(names, str) else [f"    - {n}" for n in names]
     return "\n".join(lines) + "\n"
 
 
@@ -207,7 +207,7 @@ def play(case: Case, keep: Path | None) -> tuple[str, str, float]:
             target = str(ROOT / case.agent)
             extra = ["--provider=llamacpp", "--model=local"]
         else:
-            (agent_dir / "agent.yml").write_text(agent_yaml(case.imports, agent_dir))
+            (agent_dir / "agent.yml").write_text(fill(agent_yaml(case.imports, agent_dir)))
             target, extra = str(agent_dir / "agent.yml"), []
         which = case.argv or [*extra, "run", f"--manifest={target}"]
         cmd = [str(BIN), *which, "--ephemeral", "--no-session", "--no-ansi", "-p", "play the module"]

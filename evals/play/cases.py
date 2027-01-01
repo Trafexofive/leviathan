@@ -102,9 +102,39 @@ def _(p): assert p["a1"].ok and (p.ws / "out/summary.md").exists(), p["a1"]
 
 
 # ── feeds ──
-for f in ("system_clock", "system_stats", "working_directory"):
-    @case(f"feed:{f}", {"feeds": [f]}, act("feed", f))
+for f in ("system_clock", "system_stats", "working_directory", "clock", "workspace", "host", "session", "inbox"):
+    @case(f"feed:{f}", {"feeds": [f]}, act("feed", f), setup=lambda ws: repo(ws))
     def _(p, f=f): assert p["a1"].ok and len(p["a1"].body) > 2, p["a1"]
+
+WATCH = """
+    - { use: watch, as: build_log, with: { file: "@ws@/build.log", match: "error|warning" } }
+    - { use: watch, as: answer, with: { command: "cat @ws@/answer.txt" } }
+    - { use: workspace, as: place, with: { show: [git, commits] }, show: changed }
+    - { use: host, as: everything, with: { show: [os, load, memory, disk, gpu, units, errors, containers, ports] } }
+    - { use: host, as: trouble, with: { show: [disk, memory], only_trouble: true, disk_warn: 0 } }
+    - { use: watch, as: wrong, with: { fiel: x } }
+    - session
+    - inbox"""
+
+def watched(ws):
+    repo(ws)
+    (ws / "build.log").write_text("cc a.c\na.c:3: error: one\n")
+    (ws / "answer.txt").write_text("41\n")
+    (ws / ".leviathan/inbox/main").mkdir(parents=True)
+    (ws / ".leviathan/inbox/main/ci.txt").write_text("CI is red on main")
+
+def more(text): return act("tool", "exec", {"command": "echo 'b.c:9: error: two' >> build.log; echo 42 > answer.txt"}, id="a1")
+
+@case("feed:setup", {"tools": ["exec"], "feeds": WATCH}, more, act("feed", "inbox.done", {"id": "ci.txt"}, id="a2"), act("feed", "build_log", {"match": "one"}, id="a3"),
+      act("feed", "answer", {"command": "id"}, id="a4"), act("feed", "everything", {}, id="a5"), setup=watched)
+def _(p):
+    tail = [t[t.rindex("<feeds>"):] for t in p.prompts]
+    assert "error: one" in tail[0] and "cc a.c" not in tail[0] and "41" in tail[0] and "CI is red" in tail[0], tail[0]
+    assert "error: two" in tail[1] and "error: one" not in tail[1] and "42" in tail[1], tail[1]
+    assert "nothing new" in tail[2] and "CI is red" not in tail[2] and "unchanged" in tail[2], tail[2]
+    assert "NEARLY FULL" in tail[0] and "feat: subtract" in tail[0] and "step 1 of" in tail[0], tail[0]
+    assert "error: one" in p["a3"].body and not p["a4"].ok and "set where the agent imports" in p["a4"].body, p.results
+    assert "no parameter fiel" in p.stderr and p["a5"].ok and "ports" in p["a5"].body, p.stderr[-600:]
 
 for lang in ("bash", "python"):
     @case(f"feed:example-{lang}", {"feeds": [f"{ROOT}/examples/feeds/example-{lang}/feed.yml"]}, act("feed", f"example_{lang}"))
@@ -533,3 +563,176 @@ for yml in sorted((ROOT / "manifests/agents").rglob("agent.yml")):
         bad = [l for l in p.stderr.splitlines() if "not found" in l or "missing" in l or "unknown" in l.lower()]
         assert not bad, bad[:4]
         assert "schema not loaded" not in p.prompts[0], [l.strip()[:160] for l in p.prompts[0].splitlines() if "schema not loaded" in l][:3]
+
+
+# ── second round: what nobody had listed ──
+def two_c(ws):
+    (ws / "m.h").write_text("int add(int a, int b);\n")
+    (ws / "a.c").write_text('#include "m.h"\nint add(int a, int b) { return a + b; }\n')
+    (ws / "b.c").write_text('#include "m.h"\nint main(void) { int x = add(1, 2); return y; }\n')
+    sh(ws, "git init -q -b main")
+
+def with_commands(ws):
+    import json
+    two_c(ws)
+    (ws / "compile_commands.json").write_text(json.dumps([{"directory": str(ws), "command": f"cc -c {f}", "file": f} for f in ("a.c", "b.c")]))
+
+def with_make(ws):
+    two_c(ws)
+    (ws / "Makefile").write_text("help:\n\t@echo hi\nall: a.o b.o\n%.o: %.c\n\t$(CC) -DDEBUG \\\n\t  -c $< -o $@\n")
+
+@case("tool:lsp-make", {"tools": ["lsp"]}, act("tool", "lsp", {"op": "references", "file": "a.c", "symbol": "add"}), setup=with_make, needs=["clangd"])
+def _(p): assert p["a1"].json["count"] == 3 and not (p.ws / "compile_commands.json").exists() and not (p.ws / ".cache").exists(), p["a1"]
+
+@case("tool:lsp-blind", {"tools": ["lsp"]}, act("tool", "lsp", {"op": "rename", "file": "a.c", "symbol": "add", "new_name": "plus", "apply": True}), setup=two_c, needs=["clangd"])
+def _(p): assert not p["a1"].ok and "m.h" in p["a1"].body and "compile_commands" in p["a1"].body and "add" in (p.ws / "a.c").read_text(), p["a1"]
+
+@case("tool:lsp", {"tools": ["lsp"]}, act("tool", "lsp", {"op": "diagnostics", "file": "b.c"}), act("tool", "lsp", {"op": "references", "file": "a.c", "symbol": "add"}, id="a2"),
+      act("tool", "lsp", {"op": "definition", "file": "b.c", "symbol": "add"}, id="a3"), act("tool", "lsp", {"op": "hover", "file": "b.c", "symbol": "add"}, id="a4"),
+      act("tool", "lsp", {"op": "rename", "file": "a.c", "symbol": "add", "new_name": "plus", "apply": True}, id="a5"), act("tool", "lsp", {"op": "symbols", "file": "b.c"}, id="a6"), setup=with_commands, needs=["clangd"])
+def _(p):
+    assert p["a1"].json["errors"] == 1 and "'y'" in p["a1"].json["diagnostics"][0]["message"], p["a1"]
+    assert {r["file"] for r in p["a2"].json["places"]} == {"m.h", "a.c", "b.c"}, p["a2"]
+    assert p["a3"].json["places"][0]["file"] == "a.c" and "int" in p["a4"].json["text"], p.results
+    assert "plus(1, 2)" in (p.ws / "b.c").read_text() and "plus" in (p.ws / "m.h").read_text() and p["a6"].json["symbols"][0]["name"] == "main", p["a5"]
+
+@case("tool:lsp-python", {"tools": ["lsp"]}, act("tool", "lsp", {"op": "diagnostics", "file": "x.py"}), setup=lambda ws: (ws / "x.py").write_text("import os\nos.nope()\n") and None, needs=["pyright-langserver"])
+def _(p): assert "nope" in p["a1"].json["diagnostics"][0]["message"], p["a1"]
+
+MCP = """import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m: continue
+    p = m.get("params") or {}
+    r = {"initialize": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "toy"}},
+         "tools/list": {"tools": [{"name": "double", "description": "Twice a number", "inputSchema": {"type": "object", "required": ["n"], "properties": {"n": {"type": "number"}}}}]},
+         "tools/call": {"content": [{"type": "text", "text": str(2 * p.get("arguments", {}).get("n", 0))}]}}[m["method"]]
+    print("a stray log line"); print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+"""
+
+def toy_mcp(ws):
+    import json
+    (ws / "toy.py").write_text(MCP)
+    (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {"toy": {"command": "python3", "args": ["${TOY_DIR}/toy.py"]}, "gone": {"command": "no-such-program"}}}))
+    return {"env": {"TOY_DIR": str(ws)}}
+
+@case("tool:mcp", {"tools": ["mcp"]}, act("tool", "mcp", {"op": "servers"}), act("tool", "mcp", {"op": "tools", "server": "toy"}, id="a2"), act("tool", "mcp", {"op": "call", "server": "toy", "name": "double", "arguments": {"n": 21}}, id="a3"),
+      act("tool", "mcp", {"op": "tools", "server": "gone"}, id="a4"), setup=toy_mcp)
+def _(p):
+    assert set(p["a1"].json["servers"]) == {"toy", "gone"} and p["a2"].json["tools"] == [{"name": "double", "what": "Twice a number", "takes": ["n"]}], p.results
+    assert p["a3"].json["text"] == "42" and not p["a4"].ok and "does not start" in p["a4"].body, p.results
+
+@case("tool:checkpoint", {"tools": ["checkpoint", "exec"]}, act("tool", "checkpoint", {"op": "save", "note": "good"}), act("tool", "exec", {"command": "git add n.txt; echo broken > a.c; rm n.txt; echo x > junk.txt"}, id="a2"),
+      act("tool", "checkpoint", {"op": "diff"}, id="a3"), act("tool", "checkpoint", {"op": "restore"}, id="a4"), act("tool", "checkpoint", {"op": "list"}, id="a5"), setup=repo)
+def _(p):
+    assert p["a1"].json["new"] and sorted(p["a3"].json["changed_since"]) == ["a.c", "junk.txt", "n.txt"] and "broken" in p["a3"].json["diff"], p["a3"]
+    assert "// note" in (p.ws / "a.c").read_text() and (p.ws / "n.txt").read_text() == "new\n" and not (p.ws / "junk.txt").exists(), p["a4"]
+    at = subprocess.run(["git", "status", "--short", "--branch"], cwd=p.ws, capture_output=True, text=True).stdout
+    assert "## main" in at and "A  n.txt" in at and len(p["a5"].json["checkpoints"]) == 2 and p["a4"].json["undo"].startswith("restore "), (at, p["a5"])
+
+def three_reasons(ws):
+    (ws / "a.py").write_text("".join(f"v{i} = {i}\n" for i in range(40)))
+    sh(ws, "git init -q -b main; git config user.name t; git config user.email t@t; git add .; git commit -qm start; sed -i 's/^v2 = 2$/v2 = 200/; s/^v30 = 30$/v30 = 300/' a.py; echo new > b.py; echo staged > s.txt; git add s.txt")
+
+def split_it(text):
+    import json, re
+    found = json.loads(re.findall(r'<result id="a1"[^>]*>(.*?)</result>', text, re.S)[-1])["hunks"]
+    one = next(h["id"] for h in found if h["at"].startswith("+1"))
+    return act("tool", "commit_split", {"op": "commit", "commits": [{"message": "fix: v2\n\nwhy", "hunks": [one]}, {"message": "feat: b", "hunks": ["b.py"]}]}, id="a2")
+
+@case("tool:commit_split", {"tools": ["commit_split"]}, act("tool", "commit_split", {"op": "hunks"}), split_it, act("tool", "commit_split", {"op": "commit", "message": "x", "hunks": ["nope"]}, id="a3"), setup=three_reasons)
+def _(p):
+    assert p["a1"].json["count"] == 4 and [m["message"] for m in p["a2"].json["made"]] == ["fix: v2", "feat: b"], p["a2"]
+    git = lambda *a: subprocess.run(["git", *a], cwd=p.ws, capture_output=True, text=True).stdout
+    assert "v2 = 200" in git("show", "HEAD~1") and "v30" not in git("show", "HEAD~1", "--format="), git("show", "HEAD~1")
+    assert git("status", "--short") == " M a.py\nA  s.txt\n" and len(p["a2"].json["left"]) == 2 and not p["a3"].ok, git("status", "--short")
+
+def over(name):
+    return lambda ws: subprocess.run(["tmux", "-L", f"leviathan-{__import__('os').getuid()}", "kill-session", "-t", name], capture_output=True)
+
+@case("tool:terminal", {"tools": ["terminal"]}, act("tool", "terminal", {"op": "start", "name": "playpy", "command": "python3 -q", "wait_for": ">>>"}),
+      act("tool", "terminal", {"op": "send", "name": "playpy", "text": "print(6 * 7)", "keys": ["Enter"], "wait_for": "(?m)^42"}, id="a2"), act("tool", "terminal", {"op": "send", "name": "playpy", "text": "exit(3)", "keys": ["Enter"]}, id="a3"),
+      act("tool", "terminal", {"op": "screen", "name": "playpy"}, id="a4"), act("tool", "terminal", {"op": "stop", "name": "playpy"}, id="a5"), needs=["tmux"], teardown=over("playpy"))
+def _(p):
+    assert p["a1"].json["running"] and p["a1"].json["size"] == "100x30" and "42" in p["a2"].json["screen"], p.results
+    assert p["a4"].json["running"] is False and p["a4"].json["ended_with"] == 3 and p["a5"].ok, p["a4"]
+
+def a_jar(ws):
+    (ws / "src/x/y").mkdir(parents=True)
+    (ws / "libs").mkdir()
+    (ws / "src/x/y/Box.java").write_text("package x.y;\npublic class Box<T> {\n  private T in;\n  public T swap(T next) {\n    T old = in;\n    in = next;\n    return old;\n  }\n  public static class Lid {}\n}\n")
+    sh(ws, "mkdir out; javac -d out src/x/y/Box.java; jar cf libs/box.jar -C out .; jar cf libs/box-sources.jar -C src .")
+
+@case("tool:java_api", {"tools": ["java_api"]}, act("tool", "java_api", {"name": "Box"}), act("tool", "java_api", {"name": "x.y.Box", "member": "swap", "source": True}, id="a2"), act("tool", "java_api", {"name": "Box$Lid"}, id="a3"),
+      act("tool", "java_api", {"name": "Bo"}, id="a4"), act("tool", "java_api", {"name": "*Box*"}, id="a5"), setup=a_jar, needs=["javac", "jar"])
+def _(p):
+    assert p["a1"].json["members"] == "public x.y.Box();\npublic T swap(T);".replace(";", "") and "return old" in p["a2"].json["source"] and "9:" not in p["a2"].json["source"], p.results
+    assert p["a3"].json["class"] == "x.y.Box$Lid" and "x.y.Box$Lid" in p["a4"].body and p["a5"].json["count"] == 2, p.results
+
+def leaky(ws):
+    key = "gsk_" + "aB3dE5fG7h" * 5  # made up here so that no scanner finds it in this file
+    (ws / "old.env").write_text(f"GROQ={key}\n")
+    sh(ws, "git init -q -b main; git add .; git commit -qm one; git rm -q old.env; git commit -qm two")
+    (ws / "c.py").write_text("token = os.environ['TOKEN']\npassword = 'changeme-please'\nurl = 'postgres://me:" + "s3cr3tpw" + "@db/x'\n")
+
+@case("tool:secret_scan", {"tools": ["secret_scan"]}, act("tool", "secret_scan", {"scope": "history"}), act("tool", "secret_scan", {"scope": "changes"}, id="a2"), act("tool", "secret_scan", {"scope": "staged"}, id="a3"), setup=leaky)
+def _(p):
+    assert [f["kind"] for f in p["a1"].json["found"]] == ["Groq key"] and "aB3dE5fG7haB3" not in p["a1"].body and "old.env" in p["a1"].body, p["a1"]
+    assert [(f["kind"], f["line"]) for f in p["a2"].json["found"]] == [("password in a URL", 3)] and p["a3"].json["clean"], p.results
+
+def noisy(ws):
+    rows = [f"2026-12-31 10:00:{i % 60:02d} INFO tick {i} took {i}ms" for i in range(500)]
+    rows[100:100] = ["2026-12-31 10:01:40 ERROR cannot load /srv/a/b.json", "java.lang.NullPointerException: x", "\tat a.B.c(B.java:10)", "\tat a.B.d(B.java:20)"]
+    rows += ["2026-12-31 10:09:00 ERROR cannot load /srv/a/c.json"]
+    (ws / "l.log").write_text("\n".join(rows) + "\n")
+
+@tool("log_digest", {"path": "l.log"}, setup=noisy)
+def _(p):
+    j = p["a1"].json
+    assert j["lines"] == 505 and j["kinds"] == 2 and j["shown"][0]["count"] == 2 and j["shown"][0]["to"].endswith("10:09:00"), j
+    assert any("B.java:10" in " ".join(r.get("trace", [])) for r in j["shown"]) and j["shown"][-1]["count"] == 500, j
+
+def old_sessions(ws):
+    import json
+    d = ws / "s"
+    d.mkdir()
+    for i, text in (("aa1", "the parser drops tabs"), ("bb2", "deploy the site")):
+        (d / f"{i}.json").write_text(json.dumps({"id": i, "agent_name": "default", "updated": "2026-12-30", "records": [{"role": "user", "content": text}, {"role": "agent", "content": "done with " + text}]}))
+
+@case("tool:session_search", {"tools": ["session_search"]}, act("tool", "session_search", {"query": "parser tabs", "dir": "@ws@/s"}), act("tool", "session_search", {"id": "bb", "dir": "@ws@/s"}, id="a2"), setup=old_sessions)
+def _(p): assert [s["id"] for s in p["a1"].json["sessions"]] == ["aa1"] and "deploy the site" in p["a2"].json["text"], p.results
+
+def a_page(ws):
+    (ws / "d.html").write_text("<h1>One</h1><p>first</p><h1>Two</h1><p>the maximum voltage is 5 V</p>")
+
+@case("tool:doc_text", {"tools": ["doc_text"]}, act("tool", "doc_text", {"path": "d.html", "find": "maximum voltage"}), act("tool", "doc_text", {"path": "d.html", "find": "nothing like it"}, id="a2"), setup=a_page, needs=["pandoc"])
+def _(p): assert p["a1"].json["shown"] == [2] and "5 V" in p["a1"].json["text"] and not p["a2"].ok, p.results
+
+
+def small_rest(ws):
+    """Stands in for the real server: says back who asked and for what, with a field too many."""
+    import json, threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *_): pass
+        def do_GET(self):
+            one = {"number": 7, "title": self.path, "state": self.headers.get("Authorization", "nobody"), "user": {"login": "me", "id": 1}, "url": "noise"}
+            data = json.dumps([one] if "/issues?" in self.path or self.path.endswith("/issues") else one).encode()
+            self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+        def do_POST(self):
+            got = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            data = json.dumps({"number": 8, "html_url": got["title"], "noise": 1}).encode()
+            self.send_response(201); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return {"env": {"GITEA_URL": f"http://127.0.0.1:{srv.server_port}", "GITEA_TOKEN": "t0k"}}
+
+@case("relic:gitea", {"relics": ["gitea"]}, act("relic", "gitea", {"endpoint": "issues", "owner": "o", "repo": "r", "state": "open"}), act("relic", "gitea", {"endpoint": "create_issue", "owner": "o", "repo": "r", "title": "hi"}, id="a2"),
+      act("relic", "gitea", {"endpoint": "nope"}, id="a3"), setup=small_rest)
+def _(p):
+    assert "/api/v1/repos/o/r/issues?state=open" in p["a1"].body and "token t0k" in p["a1"].body and "noise" not in p["a1"].body and "user.login" in p["a1"].body, p["a1"]
+    assert "hi" in p["a2"].body and "noise" not in p["a2"].body and "has no endpoint nope" in p["a3"].body, p.results
+
+@case("relic:github", {"relics": ["github"]}, act("relic", "github", {"endpoint": "repo", "owner": "torvalds", "repo": "linux"}), needs=["$PLAY_NET"])
+def _(p): assert "torvalds/linux" in p["a1"].body and "node_id" not in p["a1"].body, p["a1"]

@@ -13,9 +13,9 @@
 #include <future>
 #include <map>
 #include <set>
+#include <shared_mutex>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "../manifest/mini_yaml.hpp"
@@ -54,18 +54,14 @@ class FeedEngine {
         return engine;
     }
 
-    ~FeedEngine() {
-        if (refreshThread_.joinable())
-            refreshThread_.join();
-    }
-
     // ── Registration ──
 
     /// Register a Feed object (sovereign)
     bool registerFeed(Feed&& feed) {
         if (!feed.isValid())
             return false;
-        if (has(feed.name()))
+        std::unique_lock<std::shared_mutex> lock(mapMu_);
+        if (feeds_.count(feed.name()))
             return false;  // dedup
         feeds_[feed.name()] = std::move(feed);
         return true;
@@ -75,19 +71,19 @@ class FeedEngine {
     /// is unknown. Backward-compatible — feeds without tools still poll.
     bool registerFeedTool(const std::string& feedName, const std::string& toolName,
                           FeedToolFn handler) {
-        auto it = feeds_.find(feedName);
-        if (it == feeds_.end())
+        Feed* feed = at(feedName);
+        if (!feed)
             return false;
-        it->second.registerTool(toolName, std::move(handler));
+        feed->registerTool(toolName, std::move(handler));
         return true;
     }
 
     /// Register a tool descriptor (prompt-side metadata) on an existing feed.
     bool registerFeedToolSpec(const std::string& feedName, const FeedToolSpec& spec) {
-        auto it = feeds_.find(feedName);
-        if (it == feeds_.end())
+        Feed* feed = at(feedName);
+        if (!feed)
             return false;
-        it->second.registerToolSpec(spec);
+        feed->registerToolSpec(spec);
         return true;
     }
 
@@ -95,32 +91,27 @@ class FeedEngine {
     /// error Json::Value if the feed or tool is unknown.
     Json::Value callFeedTool(const std::string& feedName, const std::string& toolName,
                              const Json::Value& params) {
-        auto it = feeds_.find(feedName);
-        if (it == feeds_.end()) {
+        Feed* feed = at(feedName);
+        if (!feed) {
             Json::Value err;
             err["success"] = false;
             err["error"] = "unknown feed: " + feedName;
             return err;
         }
-        if (!it->second.hasTool(toolName)) {
-            Json::Value err;
-            err["success"] = false;
-            err["error"] = "feed has no tool: " + toolName;
-            return err;
-        }
-        return it->second.callTool(toolName, params);
+        return feed->callTool(toolName, params);
     }
 
     /// Returns true if the feed has a registered tool with the given name.
     bool feedHasTool(const std::string& feedName, const std::string& toolName) const {
-        auto it = feeds_.find(feedName);
-        return (it != feeds_.end()) && it->second.hasTool(toolName);
+        const Feed* feed = at(feedName);
+        return feed && feed->hasTool(toolName);
     }
 
     /// Snapshot of all registered tool specs, grouped by feed name. Useful for
     /// prompt injection so the model knows what it can reconfigure.
     std::map<std::string, std::vector<FeedToolSpec>> feedToolSpecs() const {
         std::map<std::string, std::vector<FeedToolSpec>> out;
+        std::shared_lock<std::shared_mutex> lock(mapMu_);
         for (const auto& [name, feed] : feeds_) {
             auto specs = feed.toolSpecs();
             if (!specs.empty())
@@ -131,31 +122,57 @@ class FeedEngine {
 
     /// Register a feed by name + poll function (backward-compat convenience)
     void registerFeed(const std::string& name, FeedFn fn) {
-        if (has(name))
-            return;                            // dedup
-        Feed feed(name, std::move(fn), true);  // poll immediate
-        feeds_[name] = std::move(feed);
-
-        // Async refresh (legacy behavior — keeps the refresh thread pattern)
-        if (refreshThread_.joinable())
-            refreshThread_.join();
-        refreshThread_ = std::thread([this, name]() {
-            auto it = feeds_.find(name);
-            if (it != feeds_.end()) {
-                it->second.poll();
-            }
-        });
+        if (!has(name))
+            registerFeed(Feed(name, std::move(fn), true));  // poll immediate
     }
 
     /// Check if a feed is registered
     bool has(const std::string& name) const {
-        return feeds_.find(name) != feeds_.end();
+        return at(name) != nullptr;
     }
 
-    /// Get a feed by name (returns nullptr if not found)
+    /// Get a feed by name (returns nullptr if not found). Feeds are never
+    /// removed, so the pointer stays good.
     const Feed* getFeed(const std::string& name) const {
-        auto it = feeds_.find(name);
-        return (it != feeds_.end()) ? &it->second : nullptr;
+        return at(name);
+    }
+    Feed* getFeed(const std::string& name) {
+        return at(name);
+    }
+
+    // ── Setting a feed up for an agent ──
+
+    /// The feed `base` under the name `label`, set up as an import asks.
+    /// Agents that want the same share one; a feed that remembers what it said
+    /// gets one per agent. Returns its name here, "" when there is no `base`.
+    std::string setUp(const std::string& base, const std::string& label, const FeedSetup& setup) {
+        std::unique_lock<std::shared_mutex> lock(mapMu_);
+        auto from = feeds_.find(base);
+        if (from == feeds_.end())
+            return {};
+        const bool own = from->second.remembers();
+        std::string key = label;
+        for (int n = 2;; ++n) {
+            auto it = feeds_.find(key);
+            if (it == feeds_.end())
+                it = feeds_.emplace(key, from->second.derive(key, label, setup)).first;
+            Feed& f = it->second;
+            if (f.label() == label && f.base() == base && f.setup() == setup && !(own && f.taken)) {
+                f.taken = true;
+                return key;
+            }
+            key = label + "@" + std::to_string(n);
+        }
+    }
+
+    /// An agent is gone: what its feeds remembered is nobody's.
+    void release(const std::set<std::string>& names) {
+        std::unique_lock<std::shared_mutex> lock(mapMu_);
+        for (const auto& name : names) {
+            auto it = feeds_.find(name);
+            if (it != feeds_.end() && it->second.remembers())
+                it->second.forget();
+        }
     }
 
     // ── Polling ──
@@ -163,29 +180,30 @@ class FeedEngine {
     /// Poll all feeds and return their results
     std::vector<FeedResult> pollAll() {
         std::vector<FeedResult> results;
-        for (auto& [name, feed] : feeds_) {
-            results.push_back(feed.poll());
-        }
+        for (Feed* feed : all())
+            results.push_back(feed->poll());
         return results;
     }
 
     /// What a turn needs: these feeds only, each polled when its interval has
     /// passed and read from its last answer otherwise. Scripts run together.
-    std::vector<FeedResult> pollDue(const std::set<std::string>& names) {
+    std::vector<FeedResult> pollDue(const std::set<std::string>& names, const Json::Value& agent = {},
+                                    size_t step = 0) {
         std::vector<FeedResult> results;
         std::vector<std::pair<size_t, std::future<FeedResult>>> running;
-        for (auto& [name, feed] : feeds_) {
-            if (!names.count(name))
+        for (Feed* feed : all()) {
+            if (!names.count(feed->name()))
                 continue;
-            const bool due = feed.due();
-            results.push_back(due ? FeedResult{} : feed.cached());
+            const bool due = feed->due(step);
+            results.push_back(due ? FeedResult{} : feed->cached());
             if (!due)
                 continue;
-            if (feed.isolated())
-                running.emplace_back(results.size() - 1,
-                                     std::async(std::launch::async, [&f = feed] { return f.poll(); }));
+            if (feed->isolated())
+                running.emplace_back(results.size() - 1, std::async(std::launch::async, [feed, &agent, step] {
+                                         return feed->poll({}, agent, step);
+                                     }));
             else
-                results.back() = feed.poll();
+                results.back() = feed->poll({}, agent, step);
         }
         for (auto& [i, f] : running)
             results[i] = f.get();
@@ -193,18 +211,18 @@ class FeedEngine {
     }
 
     /// Poll a single feed by name. Returns empty result if not found.
-    FeedResult pollOne(const std::string& name, bool forceFresh = false) {
-        auto it = feeds_.find(name);
-        if (it == feeds_.end())
+    FeedResult pollOne(const std::string& name, bool forceFresh = false,
+                       const Json::Value& given = {}, const Json::Value& agent = {}) {
+        Feed* feed = at(name);
+        if (!feed)
             return {name, "unknown feed", "{}", false};
-        if (forceFresh)
-            return it->second.poll();
-        return it->second.get();
+        return forceFresh ? feed->poll(given, agent) : feed->get();
     }
 
     /// Get all cached results without polling
     std::vector<FeedResult> getAllCached() const {
         std::vector<FeedResult> results;
+        std::shared_lock<std::shared_mutex> lock(mapMu_);
         for (const auto& [name, feed] : feeds_) {
             results.push_back(feed.cached());
         }
@@ -214,6 +232,7 @@ class FeedEngine {
     /// List registered feed names
     std::vector<std::string> listFeeds() const {
         std::vector<std::string> names;
+        std::shared_lock<std::shared_mutex> lock(mapMu_);
         for (const auto& [name, _] : feeds_)
             names.push_back(name);
         return names;
@@ -222,27 +241,6 @@ class FeedEngine {
     /// Feed count
     size_t count() const {
         return feeds_.size();
-    }
-
-    // ── Prompt injection ──
-
-    /// Format all feeds as a Markdown section for prompt injection
-    std::string injectIntoPrompt() {
-        if (feeds_.empty())
-            return "";
-        std::ostringstream ss;
-        ss << "\n## System Feeds\n";
-        bool wrote = false;
-        for (auto& [name, feed] : feeds_) {
-            FeedResult r = feed.get();
-            if (!r.ok)
-                continue;
-            wrote = true;
-            ss << "### " << name << "\n";
-            if (!r.summary.empty())
-                ss << r.summary << "\n";
-        }
-        return wrote ? ss.str() : "";
     }
 
     // ── Manifest loading ──
@@ -255,7 +253,7 @@ class FeedEngine {
         std::vector<ManifestFeedTool> tools;
     };
 
-    ManifestResult loadFeedManifest(const std::string& path) {
+    ManifestResult loadFeedManifest(const std::string& path, const Json::Value& with = {}) {
         ManifestResult mr;
         std::ifstream f(path);
         if (!f) {
@@ -376,7 +374,7 @@ class FeedEngine {
                 fr.json = "{}";
                 return fr;
             });
-            registerManifestToolHandlers(feeds_.at(name), mr.tools, manifestDir);
+            registerManifestToolHandlers(*at(name), mr.tools, manifestDir);
             mr.success = true;
             mr.summary = "builtin feed " + name;
             return mr;
@@ -390,13 +388,13 @@ class FeedEngine {
         // The script runs again on every poll, whatever it prints.
         Feed feed(name,
                   [name, runtime, scriptPath, toolPath = findCallTool(), buildCommand, buildDir,
-                   buildArtifact, allowEmpty]() -> FeedResult {
+                   buildArtifact, allowEmpty](const FeedContext& ctx) -> FeedResult {
                       if (!ensureBuilt(buildCommand, buildDir.string(), buildArtifact.string()))
                           return {name, "build failed", "{}", false};
-                      return pollScript(name, runtime, scriptPath, toolPath, allowEmpty);
-                  },
-                  true);
-        const FeedResult first = feed.cached();
+                      return pollScript(name, runtime, scriptPath, toolPath, allowEmpty, ctx.params);
+                  });
+        feed.setSchema(feedInputSchema);
+        const FeedResult first = feed.poll(with);
         if (!first.ok) {
             mr.error = first.summary;
             return mr;
@@ -409,7 +407,7 @@ class FeedEngine {
         }
         feed.setIsolated(true);
         registerFeed(std::move(feed));
-        registerManifestToolHandlers(feeds_.at(name), mr.tools, manifestDir);
+        registerManifestToolHandlers(*at(name), mr.tools, manifestDir);
         return mr;
     }
 
@@ -501,13 +499,29 @@ class FeedEngine {
     }
 
    private:
+    Feed* at(const std::string& name) {
+        std::shared_lock<std::shared_mutex> lock(mapMu_);
+        auto it = feeds_.find(name);
+        return it == feeds_.end() ? nullptr : &it->second;
+    }
+    const Feed* at(const std::string& name) const {
+        return const_cast<FeedEngine*>(this)->at(name);
+    }
+    std::vector<Feed*> all() {
+        std::vector<Feed*> out;
+        std::shared_lock<std::shared_mutex> lock(mapMu_);
+        for (auto& [_, feed] : feeds_)
+            out.push_back(&feed);
+        return out;
+    }
+
+    mutable std::shared_mutex mapMu_;  // the map, not the feeds: those stay put
     std::map<std::string, Feed> feeds_;
     std::map<std::string, std::vector<ManifestFeedTool>> manifestFeedTools_;
     std::map<std::string, std::string> feedInputSchemas_;
     std::map<std::string, std::string> feedOutputSchemas_;
     std::map<std::string, std::string> feedInputTypes_;
     std::map<std::string, std::string> feedTextParams_;
-    std::thread refreshThread_;
 
     // ── Script execution helpers (kept for manifest loading) ──
 
@@ -536,8 +550,11 @@ class FeedEngine {
     // names the helper a script can use to call tools.
     static FeedResult pollScript(const std::string& name, const std::string& runtime,
                                  const std::filesystem::path& script,
-                                 const std::string& callToolPath, bool allowEmpty) {
+                                 const std::string& callToolPath, bool allowEmpty,
+                                 const Json::Value& params) {
         std::map<std::string, std::string> env;
+        if (!params.empty())
+            env["FEED_PARAMS"] = Feed::compact(params);
         if (!callToolPath.empty())
             env["CALL_TOOL"] = callToolPath;
         const process::Result pr = runFeedScript(runtime, script, std::move(env));
@@ -683,11 +700,6 @@ class FeedEngine {
         return "call-tool";  // hope it's in PATH
     }
 };
-
-// ── Built-in feed functions ──
-FeedResult pollSystemClock();
-FeedResult pollSystemStats();
-FeedResult pollWorkingDirectory();
 
 // ── Register all built-in feeds as sovereign Feed objects ──
 void registerFeeds();

@@ -1,7 +1,0 @@
-kind: Feed
-name: failed_units
-version: "1.0"
-summary: "Failed systemd units, system and user"
-runtime: bash
-entrypoint: ./poll.sh
-interval_secs: 60

@@ -45,9 +45,15 @@ import:
     - test_run
     - c_check
     - crash_trace
+    - lsp
+    - checkpoint
+    - commit_split
+    - terminal
+    - log_digest
+    - secret_scan
   feeds:
-    - git_repo
-    - project
+    - { use: workspace, with: { show: [path, git, changes, commits, project] } }
+    - session
     - toolchain
   skills:
     - c-debugging

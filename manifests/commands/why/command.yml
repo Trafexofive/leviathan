@@ -1,0 +1,11 @@
+kind: command
+name: why
+description: Why is this code the way it is
+argument_hint: "<file:line or symbol>"
+prompt: |
+  Explain why $ARGUMENTS is the way it is. Find the evidence, do not guess from the code alone.
+
+  - git blame the lines, then read the commits that shaped them and the tests that came with them.
+  - Look for who depends on it: callers, config, docs.
+  - Answer in a few sentences: the reason, the commit that shows it, and what would break if it were simpler.
+  - If the history does not say, say that, and mark your own reading as a guess.

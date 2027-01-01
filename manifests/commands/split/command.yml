@@ -1,0 +1,14 @@
+kind: command
+name: split
+description: Commit the working tree as commits that each do one thing
+argument_hint: "<hint about the grouping>"
+prompt: |
+  Turn the uncommitted changes into atomic commits. $ARGUMENTS
+
+  1. List every change with its hunks (commit_split, or git diff without it).
+  2. Group them by reason, not by file. Something that fits nowhere stays uncommitted: name it.
+  3. Order them so each commit builds on its own.
+  4. Write messages in the repository's own convention (git log), the why in the body.
+  5. Show the plan as a list, then commit.
+
+  Do not commit secrets, generated files or debug prints. Do not push.

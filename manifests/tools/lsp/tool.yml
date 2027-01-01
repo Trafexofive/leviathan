@@ -1,0 +1,80 @@
+kind: Tool
+name: lsp
+version: "1.0"
+summary: "Ask the language server: errors, definition, references, hover, symbols, rename"
+description: >
+  What the compiler's own view of the code is, from clangd, pyright, rust-analyzer, gopls and
+  others, whichever is installed. A project with a Makefile needs no compile_commands.json. Give a symbol by name, with a line when the name appears more than
+  once. Use references and rename instead of grep when a name is common. rename only shows what it
+  would change until apply is true, and refuses when it would leave files behind.
+category: code
+tags: [lsp, clangd, pyright]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 90
+  input_type: json
+
+input_schema:
+  type: object
+  required: [op, file]
+  properties:
+    op:
+      type: string
+      description: "diagnostics, symbols, definition, references, implementation, hover or rename"
+    file:
+      type: string
+      description: "Source file the question is about."
+    symbol:
+      type: string
+      description: "Name to ask about; the first word of the line without it."
+      default: ""
+    line:
+      type: integer
+      description: "Line the symbol is on, 0 for its first appearance."
+      default: 0
+    new_name:
+      type: string
+      description: "For rename."
+      default: ""
+    apply:
+      type: boolean
+      description: "Write the rename to disk."
+      default: false
+    partial:
+      type: boolean
+      description: "Rename even though other files say the same name."
+      default: false
+    server:
+      type: string
+      description: "Another server command, such as \"pylsp\"."
+      default: ""
+    limit:
+      type: integer
+      description: "Most rows."
+      default: 60
+    timeout:
+      type: integer
+      description: "Seconds for the whole question; a big project indexes first."
+      default: 60
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    places: { type: array }
+    diagnostics: { type: array }
+    symbols: { type: array }
+    text: { type: string }
+    files: { type: object }
+    error: { type: string }
+
+examples:
+  - description: "ask the language server"
+    params:
+      op: "references"
+      file: "src/main.c"
+      symbol: "add"

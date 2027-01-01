@@ -259,10 +259,13 @@ std::string Agent::buildSystemPrompt(const AgentContext &ctx) const {
     if (!feedNames().empty()) {
         ss << "    <feeds>\n";
         auto& eng = feeds::FeedEngine::instance();
-        for (const auto &name : feedNames()) {
-            const std::string in = eng.feedInputSchema(name);
-            const std::string out = eng.feedOutputSchema(name);
-            const auto tools = eng.feedManifestTools(name);
+        for (const auto &key : feedNames()) {
+            const feeds::Feed *feed = eng.getFeed(key);
+            const std::string name = feed ? feed->label() : key;
+            const std::string base = feed ? feed->base() : key;
+            const std::string in = feed ? feed->modelSchema() : std::string();
+            const std::string out = eng.feedOutputSchema(base);
+            const auto tools = eng.feedManifestTools(base);
             if (in.empty() && out.empty() && tools.empty()) {
                 ss << "        <feed name=\"" << xmlAttr(name) << "\"/>\n";
             } else {
@@ -466,6 +469,21 @@ void Agent::compactMidTurnIfNeeded(const AgentContext &ctx) {
     midTurnFloor_ = compaction::estimateTokens(history_) + 4000;
 }
 
+void Agent::dropFeeds() {
+    if (feeds_.empty())
+        return;
+    feeds::FeedEngine::instance().release(feeds_);
+    feeds_.clear();
+}
+
+std::string Agent::feedKey(const std::string &label) const {
+    auto &engine = feeds::FeedEngine::instance();
+    for (const auto &key : feeds_)
+        if (const feeds::Feed *feed = engine.getFeed(key); feed && feed->label() == label)
+            return key;
+    return label;
+}
+
 std::string Agent::buildDynamicContextPrompt() const {
     std::ostringstream ss;
     // Pins and peeks show the file as it is now; the text from when it was added
@@ -517,43 +535,41 @@ std::string Agent::buildDynamicContextPrompt() const {
     }
 
     if (!feeds_.empty()) {
-        auto feedResults = feeds::FeedEngine::instance().pollDue(feeds_);
-        auto toolSpecs = feeds::FeedEngine::instance().feedToolSpecs();
-        bool any = false;
-        for (auto &fr : feedResults) {
-            if (!any) {
-                if (ss.tellp() > 0)
-                    ss << "\n";
-                ss << "<feeds>\n  <description>Dynamic system context "
-                      "refreshed each turn. "
-                      "Bottom-loaded for prompt-cache stability. "
-                      "Each feed may also expose tools — invoke via "
-                      "<action type=\"feed\" name=\"<feed>.<tool>\" "
-                      ".../>.</description>\n";
-                any = true;
-            }
-            ss << "  <" << fr.name << ">\n";
-            ss << "  " << fr.summary << "\n";
-            auto specIt = toolSpecs.find(fr.name);
-            if (specIt != toolSpecs.end() && !specIt->second.empty()) {
-                ss << "    <tools>\n";
-                for (const auto &spec : specIt->second) {
-                    if (spec.inputSchema.empty()) {
-                        ss << "      <tool name=\"" << spec.name
-                           << "\" description=\"" << xmlAttr(spec.description) << "\"/>\n";
-                    } else {
-                        ss << "      <tool name=\"" << spec.name
-                           << "\" description=\"" << xmlAttr(spec.description) << "\">\n"
-                           << "        <input_schema>" << xmlTextEsc(spec.inputSchema)
-                           << "</input_schema>\n      </tool>\n";
-                    }
+        auto &engine = feeds::FeedEngine::instance();
+        std::ostringstream body;
+        // Names the turn: building its prompt twice must not ask the feeds twice.
+        const size_t step = std::hash<std::string>{}(
+            std::to_string(history_.size()) + (history_.empty() ? "" : history_.back())) | 1;
+        for (const auto &fr : engine.pollDue(feeds_, contextStatus(), step)) {
+            feeds::Feed *feed = engine.getFeed(feedKey(fr.name));
+            if (!feed)
+                continue;
+            const std::string text = feed->render(fr, step);
+            if (fr.ok && text.empty())
+                continue;  // nothing to say this turn
+            body << "  <" << fr.name << ">\n  " << text << "\n";
+            const auto specs = feed->toolSpecs();
+            if (!specs.empty()) {
+                body << "    <tools>\n";
+                for (const auto &spec : specs) {
+                    body << "      <tool name=\"" << spec.name << "\" description=\""
+                         << xmlAttr(spec.description) << "\"";
+                    if (spec.inputSchema.empty())
+                        body << "/>\n";
+                    else
+                        body << ">\n        <input_schema>" << xmlTextEsc(spec.inputSchema)
+                             << "</input_schema>\n      </tool>\n";
                 }
-                ss << "    </tools>\n";
+                body << "    </tools>\n";
             }
-            ss << "  </" << fr.name << ">\n";
+            body << "  </" << fr.name << ">\n";
         }
-        if (any)
-            ss << "</feeds>\n";
+        if (body.tellp() > 0)
+            ss << (ss.tellp() > 0 ? "\n" : "")
+               << "<feeds>\n  <description>Dynamic system context refreshed each turn. "
+                  "Bottom-loaded for prompt-cache stability. Each feed may also expose tools — "
+                  "invoke via <action type=\"feed\" name=\"<feed>.<tool>\" .../>.</description>\n"
+               << body.str() << "</feeds>\n";
     }
 
     {

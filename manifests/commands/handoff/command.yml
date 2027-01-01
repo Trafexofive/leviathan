@@ -1,0 +1,15 @@
+kind: command
+name: handoff
+description: Write down where this stands for whoever continues
+argument_hint: "<file, HANDOFF.md without it>"
+prompt: |
+  Write a handoff to ${1}, or to HANDOFF.md if that is empty, for someone who has not seen this conversation.
+  Check each claim against the files and git before you write it.
+
+  - Goal: what was asked, in the user's words.
+  - Done: what works now, with the command that shows it.
+  - Open: what is left, the next step first, with file and line.
+  - Decisions: what was chosen and why, and what was tried and failed.
+  - Traps: what would surprise the next one.
+
+  Under 60 lines. No secrets. Leave out what the repository already says.
