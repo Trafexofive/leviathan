@@ -99,12 +99,26 @@ struct TimelineStore {
                 row.startMs = rootRows[static_cast<size_t>(mapped)].startMs;
             rootRows[static_cast<size_t>(mapped)] = std::move(row);
             markProjDirty(static_cast<size_t>(mapped));
+        } else if (isRetryNote(row) && !rootRows.empty() && isRetryNote(rootRows.back())) {
+            // One line for a run of retries: nine attempts used to be eighteen
+            // blocks. The counted line wins over the prose about it.
+            mapped = static_cast<int>(rootRows.size()) - 1;
+            TimelineRow& last = rootRows.back();
+            if (row.body.find(" attempt ") != std::string::npos) {
+                row.startMs = last.startMs;
+                last = std::move(row);
+                markProjDirty(static_cast<size_t>(mapped));
+            }
         } else {
             mapped = static_cast<int>(rootRows.size());
             rootRows.push_back(std::move(row));
             markProjDirty(static_cast<size_t>(mapped));
         }
         timelineState = PageState::Populated;
+    }
+
+    static bool isRetryNote(const TimelineRow& r) {
+        return r.kind == TimelineKind::Status && r.body.rfind("[RETRY]", 0) == 0;
     }
 
     void setStreamProgress(int bytes) {

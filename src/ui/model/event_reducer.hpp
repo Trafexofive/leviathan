@@ -303,7 +303,8 @@ inline ReduceEffects reduceUiEvent(TimelineStore& store, TurnState& turn, const 
             // Always close the chat with a visible terminal block — including
             // cancel — so a stop never looks like a silent hang. Prefer the
             // protocol RESPONSE when present; otherwise paint Final from TurnDone.
-            if (!hasResponse && !e.text.empty()) {
+            // A failed turn already closed with its error row.
+            if (!hasResponse && !e.text.empty() && !turn.failed) {
                 std::string body = e.text;
                 if (cancelled && body != "[cancelled]" &&
                     body.find("cancelled") != std::string::npos)
