@@ -1,0 +1,7 @@
+kind: Feed
+name: llama_server
+version: "1.0"
+summary: "Model, context and load of the local llama-server"
+runtime: python3
+entrypoint: ./poll.py
+interval_secs: 10

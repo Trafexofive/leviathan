@@ -1,0 +1,9 @@
+# The same service as `make local-up`; set LOCAL_MODELS_DIR and LOCAL_MODEL when
+# the relic has to start it. A server that is already up is used as it is.
+services:
+  llamacpp:
+    extends:
+      file: ../../../infra/docker-compose.yml
+      service: llamacpp
+    networks: !reset []
+    profiles: !reset []

@@ -1,0 +1,22 @@
+kind: Relic
+name: searxng
+version: "1.0"
+summary: "Your own metasearch: web results without an API key"
+description: >
+  SearXNG on localhost with JSON turned on. The web_search tool uses the same server and returns
+  tidier rows; call the relic when you want the raw answer.
+category: net
+tags: [search, web]
+
+mode: managed
+port: 8877
+health_path: /healthz
+compose_file: docker-compose.yml
+project_name: leviathan-searxng
+
+endpoints:
+  search:
+    method: GET
+    path: /search?format=json
+    timeout: 25
+    description: "Search with {q, categories?, time_range?, pageno?}."

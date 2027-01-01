@@ -1,0 +1,12 @@
+services:
+  searxng:
+    image: searxng/searxng:latest
+    environment:
+      # Signs cookies and image links of a server only this machine can reach.
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-leviathan-localhost-only}
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    ports:
+      - "127.0.0.1:8877:8080"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]

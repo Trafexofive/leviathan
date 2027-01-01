@@ -1,0 +1,7 @@
+kind: Feed
+name: disk
+version: "1.0"
+summary: "Free space on real filesystems, loudest when one is nearly full"
+runtime: bash
+entrypoint: ./poll.sh
+interval_secs: 120

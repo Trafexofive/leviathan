@@ -1,0 +1,25 @@
+kind: Relic
+name: ntfy
+version: "1.0"
+summary: "Push messages from a long run to your phone or desktop"
+description: >
+  A private ntfy server on localhost. publish sends a message to a topic, messages reads a topic back.
+  Put it behind your own proxy to reach a phone.
+category: net
+tags: [notify]
+
+mode: managed
+port: 8873
+health_path: /v1/health
+compose_file: docker-compose.yml
+project_name: leviathan-ntfy
+
+endpoints:
+  publish:
+    method: POST
+    path: /
+    description: "Send {topic, message, title?, priority? 1-5, tags?}."
+  messages:
+    method: GET
+    path: /{topic}/json?poll=1
+    description: "What {topic} received, {since? such as 10m}."
