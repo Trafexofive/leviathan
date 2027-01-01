@@ -286,12 +286,24 @@ inline Json::Value dispatchWorkflow(const protocol::ParsedAction& action,
             summary << ", ";
         summary << wfResult.stepIds[i];
         auto it = wfResult.outputs.find(wfResult.stepIds[i]);
-        if (it != wfResult.outputs.end() && it->second.isMember("success"))
+        if (it != wfResult.outputs.end() && it->second.isObject() &&
+            it->second.isMember("success"))
             summary << (it->second["success"].asBool() ? ":ok" : ":fail");
     }
     summary << "]";
     if (!wfResult.error.empty())
         summary << " error=" << wfResult.error;
+    for (const auto& d : wfResult.diagnostics)
+        summary << "\n" << d;
+    // What the run produced: the value of its return step, or every step's answer.
+    {
+        Json::StreamWriterBuilder w;
+        w["indentation"] = "";
+        w["emitUTF8"] = true;
+        const bool returned = wfResult.success && !wfResult.returned.isNull();
+        if (returned || !outputs.empty())
+            summary << "\n" << Json::writeString(w, returned ? wfResult.returned : outputs);
+    }
     result["output"] = summary.str();
     if (!wfResult.error.empty())
         result["error"] = wfResult.error;

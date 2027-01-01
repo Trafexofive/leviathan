@@ -47,16 +47,17 @@ struct WorkflowStep {
     std::string feed;            // for type: feed
     std::string emitEvent;       // for type: emit — event name
     Json::Value emitPayload;     // for type: emit
-    std::string over;            // for type: map/reduce — list to iterate
+    Json::Value over;            // for type: map/reduce — list, or a reference to one
+    int maxIterations = 100;     // for type: loop
     std::string asVar;           // for type: map/reduce — bound name
     std::string accVar = "acc";  // for type: reduce
     std::string initial;         // for type: reduce
     std::string switchOn;        // for type: switch — what to switch on
     std::vector<std::pair<std::string, std::vector<WorkflowStep>>> switchCases;  // for type: switch
     std::vector<WorkflowStep> switchDefault;  // for type: switch fallback
-    std::string checkpointState; // for type: checkpoint — state to save
+    Json::Value checkpointState; // for type: checkpoint — state to save
     std::string checkpointMessage;  // for type: checkpoint
-    std::string returnValue;     // for type: return
+    Json::Value returnValue;     // for type: return
     std::vector<WorkflowStep> tryBody;   // for type: try_catch
     std::vector<WorkflowStep> catchBody; // for type: try_catch
     std::vector<WorkflowStep> finallyBody; // for type: try_catch
@@ -109,6 +110,7 @@ struct WorkflowResult {
     std::vector<std::string> diagnostics;
     double elapsedMs = 0.0;
     std::string error;
+    Json::Value returned;  // value of the return step that ended the run, if any
 
     Json::Value toJson() const {
         Json::Value j;
