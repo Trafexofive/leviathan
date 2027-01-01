@@ -1,6 +1,6 @@
 # What the runtime did to the modules
 
-2027-01-01. Found by writing about 65 manifest modules and playing them, and the
+2027-01-01. Found by writing 73 manifest modules and playing them, and the
 ones that were here already, through the real binary with a scripted model
 (`make play`, `evals/play/`). On the runtime before this work (a78e29f) 71 cases
 ran and 45 of them failed. After it none of the ones that run fails.
