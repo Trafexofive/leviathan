@@ -281,8 +281,8 @@ test-perf: $(PERF_TEST_BIN) | inkcell-lib
 YAML_TEST_SRC := src/testing/yaml_test.cpp
 YAML_TEST_BIN := $(BUILD_DIR)/yaml-test
 
-$(YAML_TEST_BIN): $(YAML_TEST_SRC) src/manifest/mini_yaml.hpp
-	$(CXX) $(CXXFLAGS) $(YAML_TEST_SRC) -o $@
+$(YAML_TEST_BIN): $(YAML_TEST_SRC) src/manifest/mini_yaml.hpp src/manifest/yaml_json.hpp
+	$(CXX) $(CXXFLAGS) $(YAML_TEST_SRC) -o $@ -ljsoncpp
 
 test-yaml: $(YAML_TEST_BIN)
 	./$(YAML_TEST_BIN)
