@@ -57,8 +57,6 @@ services:
     build:
       context: ..
       dockerfile: evals/local-race/Dockerfile
-      additional_contexts:
-        inkcell: ${INKCELL_ROOT:-../../inkcell}
     user: "${RACE_USER:-1000:1000}"
     environment:
       RACE_SERVER: http://llamacpp:8080

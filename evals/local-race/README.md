@@ -10,8 +10,8 @@ make race LOCAL_MODEL_REPO=… LOCAL_MODEL=….gguf  # another model
 make race-clean                                  # stop and remove the containers
 ```
 
-Needs docker with the NVIDIA CDI devices, and inkcell next to this repo (`INKCELL_ROOT`). The agent runs
-in a container that can reach the model and nothing else. Results land in `runs/local-race/<time>/`:
+Needs docker with the NVIDIA CDI devices (`sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`,
+again after a driver update). The agent runs in a container that can reach the model and nothing else. Results land in `runs/local-race/<time>/`:
 `report.md`, `results.jsonl`, and every prompt and answer. An interrupted race continues with
 `--out runs/local-race/<time>`.
 
