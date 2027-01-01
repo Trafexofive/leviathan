@@ -3022,9 +3022,12 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 std::string text = result.pinArg;
                 if (text.empty()) text = model_->selectedBlocksText();
                 if (text.empty()) {
-                    noticeLines("pin", {"usage: /pin <text>  (or select blocks with v/V first)"});
+                    noticeLines("pin", {"usage: /pin <file|text>  (or select blocks with v/V first)"});
                 } else {
-                    Json::Value r = slashAg->contextPinText("slash-pin", text, true);
+                    std::error_code ec;
+                    Json::Value r = std::filesystem::is_regular_file(text, ec)
+                                        ? slashAg->contextPin(text, true)
+                                        : slashAg->contextPinText("slash-pin", text, true);
                     if (r.get("success", false).asBool()) {
                         noticeLines("pin", {"pinned " + std::to_string(r.get("bytes", 0).asUInt64()) +
                                             "B · " + std::to_string(r.get("pinned_count", 0).asInt()) +
@@ -3055,9 +3058,11 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 noticeLines("peek", {"usage: /peek <ctx://...|path>"});
             } else {
                 Json::Value r = slashAg->contextPeek(result.peekArg, 1, true);
-                std::string body = r.get("content", r.get("output", r.get("note", ""))).asString();
-                if (body.empty()) body = r.get("error", "no content").asString();
-                noticeLines("peek", splitLinesCapped(body, 40));
+                std::string line = r.get("error", r.get("note", "")).asString();
+                if (line.empty())
+                    line = std::to_string(r.get("bytes", 0).asUInt64()) + "B of " + result.peekArg +
+                           " go along with your next message";
+                noticeLines("peek", {line});
             }
         }
         if (result.listRefs) {

@@ -128,6 +128,15 @@ void test_unpin_removes() {
     PASS();
 }
 
+void test_unpin_by_label() {
+    TEST("unpin removes inline text by its label");
+    auto agent = makeAgent();
+    agent->contextPinText("slash-pin", "remember this");
+    CHECK(agent->contextUnpin("slash-pin")["success"].asBool(), "label matches");
+    CHECK(agent->contextSnapshot()["pinned"].size() == 0, "gone");
+    PASS();
+}
+
 void test_unpin_not_found() {
     TEST("unpin of unknown path returns success=false");
     auto agent = makeAgent();
@@ -580,6 +589,7 @@ int main() {
     test_pin_same_path_two_forms();
     test_peek_cycles_decrement();
     test_unpin_removes();
+    test_unpin_by_label();
     test_unpin_not_found();
     test_size_guard_rejects();
     test_size_guard_force();
