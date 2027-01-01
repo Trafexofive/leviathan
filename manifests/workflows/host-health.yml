@@ -1,0 +1,52 @@
+kind: Workflow
+name: host-health
+version: "1.0"
+summary: "Failed units, journal errors, disk, containers and open ports of this machine"
+
+input_schema:
+  type: object
+  properties:
+    since: { type: string, default: "24 hours ago" }
+
+import:
+  tools: [systemd_units, journal_search, docker_info, ports]
+  feeds: [disk, gpu]
+
+steps:
+  - id: units
+    type: tool
+    tool: systemd_units
+    params: { show: failed }
+    on_error: skip
+  - id: user_units
+    type: tool
+    tool: systemd_units
+    params: { show: failed, user: true }
+    on_error: skip
+  - id: errors
+    type: tool
+    tool: journal_search
+    params: { priority: err, since: "${input.since}", limit: 15 }
+    on_error: skip
+  - id: containers
+    type: tool
+    tool: docker_info
+    params: { show: ps }
+    on_error: skip
+  - id: exposed
+    type: tool
+    tool: ports
+    params: { public_only: true }
+    on_error: skip
+  - id: space
+    type: feed
+    feed: disk
+  - id: done
+    type: return
+    value:
+      failed_units: "${units.units}"
+      failed_user_units: "${user_units.units}"
+      journal: "${errors.messages}"
+      containers: "${containers.containers}"
+      reachable_ports: "${exposed.listening}"
+      disk: "${space.summary}"

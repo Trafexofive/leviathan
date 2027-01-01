@@ -1,0 +1,29 @@
+kind: Workflow
+name: wait-until
+version: "1.0"
+summary: "Repeat a check until it passes, with a pause and a limit"
+
+input_schema:
+  type: object
+  required: [check]
+  properties:
+    check: { type: string, description: "Shell command; exit 0 means it is ready." }
+    pause: { type: number, default: 1 }
+    tries: { type: integer, default: 30 }
+
+import:
+  tools: [exec]
+
+steps:
+  - id: wait
+    type: tool
+    tool: exec
+    params:
+      command: |
+        i=0
+        while ! ( ${input.check} ); do
+          i=$((i + 1))
+          [ "$i" -ge '${input.tries}' ] && { echo "still failing after $i tries" >&2; exit 1; }
+          sleep '${input.pause}'
+        done
+        echo "ready after $i retries"

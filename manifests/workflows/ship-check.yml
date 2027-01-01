@@ -1,0 +1,67 @@
+kind: Workflow
+name: ship-check
+version: "1.0"
+summary: "Build, test and diff a branch, then say whether it can ship"
+description: "Stops at nothing: every step reports, and the verdict names what is red."
+
+input_schema:
+  type: object
+  properties:
+    path: { type: string, default: "." }
+    base: { type: string, default: main }
+
+import:
+  tools: [project_build, test_run, git_status, git_diff]
+
+steps:
+  - id: tree
+    type: tool
+    tool: git_status
+    params:
+      path: "${input.path}"
+  - id: compile
+    type: tool
+    tool: project_build
+    params:
+      path: "${input.path}"
+    on_error: skip
+  - id: tests
+    type: tool
+    tool: test_run
+    params:
+      path: "${input.path}"
+    on_error: skip
+  - id: change
+    type: tool
+    tool: git_diff
+    params:
+      path: "${input.path}"
+      base: "${input.base}"
+      max_chars: 12000
+    on_error: skip
+  - id: gate
+    type: condition
+    condition: "${compile.built} == true"
+    then:
+      - id: gate_tests
+        type: condition
+        condition: "${tests.passed} == true"
+        then:
+          - id: ship
+            type: return
+            value:
+              verdict: ship
+              clean_tree: "${tree.clean}"
+              change: "${change.summary}"
+        else:
+          - id: red_tests
+            type: return
+            value:
+              verdict: "tests are red"
+              failures: "${tests.failures}"
+    else:
+      - id: red_build
+        type: return
+        value:
+          verdict: "it does not build"
+          diagnostics: "${compile.diagnostics}"

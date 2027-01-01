@@ -1,0 +1,42 @@
+kind: Workflow
+name: perf-compare
+version: "1.0"
+summary: "Time two commands against each other and show what the slower one asks of the kernel"
+
+input_schema:
+  type: object
+  required: [before, after]
+  properties:
+    before: { type: string }
+    after: { type: string }
+    runs: { type: integer, default: 10 }
+
+import:
+  tools: [bench, syscall_trace]
+
+steps:
+  - id: race
+    type: tool
+    tool: bench
+    params:
+      commands: '["${input.before}", "${input.after}"]'
+      runs: "${input.runs}"
+  - id: calls
+    type: map
+    over: '["${input.before}", "${input.after}"]'
+    as: line
+    step:
+      id: trace
+      type: tool
+      tool: syscall_trace
+      params:
+        command: '["bash", "-c", "${line}"]'
+        limit: 6
+  - id: done
+    type: return
+    value:
+      fastest: "${race.fastest}"
+      times_faster: "${race.times_faster}"
+      clear_of_noise: "${race.clear_of_noise}"
+      timings: "${race.timings}"
+      syscalls: "${calls}"

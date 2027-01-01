@@ -1,0 +1,41 @@
+kind: Workflow
+name: local-model-check
+version: "1.0"
+summary: "Does this GGUF fit the GPU, and is the server up with it"
+
+input_schema:
+  type: object
+  required: [model]
+  properties:
+    model: { type: string }
+    ctx: { type: integer, default: 32768 }
+    cache_type: { type: string, default: q8_0 }
+
+import:
+  tools: [gguf_info, llm_server]
+  feeds: [gpu]
+
+steps:
+  - id: file
+    type: tool
+    tool: gguf_info
+    params:
+      path: "${input.model}"
+      ctx: "${input.ctx}"
+      cache_type: "${input.cache_type}"
+  - id: server
+    type: tool
+    tool: llm_server
+    params: { op: status }
+    on_error: skip
+  - id: card
+    type: feed
+    feed: gpu
+  - id: done
+    type: return
+    value:
+      model: "${file.name}"
+      bits_per_weight: "${file.bits_per_weight}"
+      plan: "${file.plan}"
+      serving: "${server.model}"
+      gpu: "${card.summary}"

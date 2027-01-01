@@ -1,0 +1,48 @@
+kind: Workflow
+name: repo-intake
+version: "1.0"
+summary: "First look at a repository: shape, entry points, hot files, open marks"
+
+input_schema:
+  type: object
+  properties:
+    path: { type: string, default: "." }
+
+import:
+  tools: [tree, git_log, exec, disk_usage]
+
+steps:
+  - id: look
+    type: parallel
+    steps:
+      - id: layout
+        type: tool
+        tool: tree
+        params: { path: "${input.path}", max_depth: 2 }
+      - id: history
+        type: tool
+        tool: git_log
+        params: { path: "${input.path}", limit: 10, files: false }
+      - id: hot
+        type: tool
+        tool: exec
+        params:
+          command: |
+            cd '${input.path}' || exit 1
+            # The files that change most are where the work is.
+            git log --since='6 months ago' --format= --name-only | sort | uniq -c | sort -rn | head -15
+      - id: marks
+        type: tool
+        tool: exec
+        params:
+          command: |
+            cd '${input.path}' || exit 1
+            git grep -nE '(TODO|FIXME|HACK|XXX)[:( ]' | cut -c1-160 | head -25
+            exit 0
+  - id: done
+    type: return
+    value:
+      layout: "${layout.tree}"
+      history: "${history.commits}"
+      hot_files: "${hot.stdout}"
+      open_marks: "${marks.stdout}"
