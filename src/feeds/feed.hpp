@@ -68,7 +68,10 @@ class Feed {
     Feed(Feed&& other) noexcept
         : name_(std::move(other.name_)),
           pollFn_(std::move(other.pollFn_)),
-          latest_(std::move(other.latest_)) {
+          latest_(std::move(other.latest_)),
+          lastPoll_(other.lastPoll_),
+          intervalSecs_(other.intervalSecs_),
+          isolated_(other.isolated_) {
     }
 
     Feed& operator=(Feed&& other) noexcept {
@@ -76,6 +79,9 @@ class Feed {
             name_ = std::move(other.name_);
             pollFn_ = std::move(other.pollFn_);
             latest_ = std::move(other.latest_);
+            lastPoll_ = other.lastPoll_;
+            intervalSecs_ = other.intervalSecs_;
+            isolated_ = other.isolated_;
         }
         return *this;
     }
@@ -217,6 +223,14 @@ class Feed {
         return std::chrono::duration_cast<std::chrono::seconds>(age).count() < maxAgeSecs;
     }
 
+    /// How long an answer stays good (interval_secs); 0 polls every turn.
+    void setInterval(int secs) { intervalSecs_ = secs; }
+    bool due() const { return intervalSecs_ <= 0 || !isFresh(intervalSecs_); }
+
+    /// A feed that runs as its own process can be polled next to others.
+    void setIsolated(bool v) { isolated_ = v; }
+    bool isolated() const { return isolated_; }
+
     /// Clear the cache (forces next get() to poll)
     void clearCache() {
         std::lock_guard<std::mutex> lock(cacheMu_);
@@ -269,6 +283,8 @@ class Feed {
     mutable std::mutex cacheMu_;
     std::optional<FeedResult> latest_;
     std::chrono::steady_clock::time_point lastPoll_;
+    int intervalSecs_ = 0;
+    bool isolated_ = false;
 
     mutable std::mutex toolsMu_;
     std::map<std::string, FeedToolFn> tools_;

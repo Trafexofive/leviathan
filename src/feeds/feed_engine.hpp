@@ -10,7 +10,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -164,6 +166,29 @@ class FeedEngine {
         for (auto& [name, feed] : feeds_) {
             results.push_back(feed.poll());
         }
+        return results;
+    }
+
+    /// What a turn needs: these feeds only, each polled when its interval has
+    /// passed and read from its last answer otherwise. Scripts run together.
+    std::vector<FeedResult> pollDue(const std::set<std::string>& names) {
+        std::vector<FeedResult> results;
+        std::vector<std::pair<size_t, std::future<FeedResult>>> running;
+        for (auto& [name, feed] : feeds_) {
+            if (!names.count(name))
+                continue;
+            const bool due = feed.due();
+            results.push_back(due ? FeedResult{} : feed.cached());
+            if (!due)
+                continue;
+            if (feed.isolated())
+                running.emplace_back(results.size() - 1,
+                                     std::async(std::launch::async, [&f = feed] { return f.poll(); }));
+            else
+                results.back() = feed.poll();
+        }
+        for (auto& [i, f] : running)
+            results[i] = f.get();
         return results;
     }
 
@@ -378,6 +403,11 @@ class FeedEngine {
         }
         mr.success = true;
         mr.summary = first.summary;
+        try {
+            feed.setInterval(std::stoi(ManifestYaml::get(root, "interval_secs", "0")));
+        } catch (...) {
+        }
+        feed.setIsolated(true);
         registerFeed(std::move(feed));
         registerManifestToolHandlers(feeds_.at(name), mr.tools, manifestDir);
         return mr;

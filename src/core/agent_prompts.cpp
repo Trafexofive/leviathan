@@ -517,12 +517,10 @@ std::string Agent::buildDynamicContextPrompt() const {
     }
 
     if (!feeds_.empty()) {
-        auto feedResults = feeds::FeedEngine::instance().pollAll();
+        auto feedResults = feeds::FeedEngine::instance().pollDue(feeds_);
         auto toolSpecs = feeds::FeedEngine::instance().feedToolSpecs();
         bool any = false;
         for (auto &fr : feedResults) {
-            if (!feeds_.count(fr.name))
-                continue;
             if (!any) {
                 if (ss.tellp() > 0)
                     ss << "\n";
