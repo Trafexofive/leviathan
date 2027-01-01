@@ -259,3 +259,31 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
 ### Sessions tree overlay
 - `t` on Sessions opens fork/subagent lineage (├─/└─, active ●).
 - `j/k` select · `g/G` ends · `Enter` resume selected · `y` yank id · `r` refresh · `Esc/q/t` close.
+
+## Ask card
+
+When the agent asks something, the card opens where the composer sits, on any
+page. The chat above it stays readable. Answers land in the chat as
+"question → answer", with secrets hidden.
+
+| Key | Does |
+|---|---|
+| `↑` `↓`, `j` `k`, `g` `G` | Move between options (in a text field, `j` and `k` are letters) |
+| `1` to `9` | Jump to an option |
+| `/` | Filter a long list; `Esc` clears the filter |
+| `Space` | Pick or unpick (several choices); pick up or drop (ranking) |
+| `J` `K`, `Shift-↑` `Shift-↓` | Carry an option up or down (ranking) |
+| `y` `n`, `←` `→` | Answer a yes or no question |
+| `Enter` | Take the answer, or the greyed default |
+| `Tab` | Put the greyed default in the field to edit it |
+| `Ctrl-J`, `Shift-Enter` | New line in a multi-line answer |
+| `Ctrl-U` | Clear the line |
+| `Shift-Tab` | Back to the previous question, answer kept |
+| `PgUp` `PgDn` | Scroll a long message above the question |
+| `Alt-↑` `Alt-↓` | Scroll the chat behind the card |
+| `Esc` | Cancel (asks once more when answers would be lost) |
+| `Ctrl-C` | Cancel now |
+| `Ctrl-X` | Stop the whole run |
+
+The clock in the corner is for the first key. After that you get at least five
+minutes from each key press. Questions that arrive together wait their turn.

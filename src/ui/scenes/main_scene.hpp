@@ -92,6 +92,7 @@ class MainScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override;
     void draw(inkcell::Surface& surface) const override {
+        const auto ask = askOverlay(surface);
         auto& dash = model_->dashboard;
         // Home solves down to 24x8; the list pages still need room for a row.
         const bool home = dash.section == model::DashboardSection::Home;

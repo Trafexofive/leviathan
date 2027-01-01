@@ -2,10 +2,12 @@
 """One question to a language server: start it, open what matters, ask, leave."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
 import re
+import shlex
 import shutil
 import subprocess
 import threading
@@ -104,6 +106,37 @@ def pick(file: Path, server: str) -> tuple[str, list[str]]:
     raise Fail(f"no language server known for {file.suffix or file.name}")
 
 
+def from_make(root: Path) -> Path | None:
+    """What `make` would compile, as the compile_commands.json clangd wants. Kept in the cache, not in the project."""
+    makefile = next((root / n for n in ("GNUmakefile", "makefile", "Makefile") if (root / n).is_file()), None)
+    if not makefile:
+        return None
+    home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "leviathan/compdb" / hashlib.sha1(str(root).encode()).hexdigest()[:12]
+    db = home / "compile_commands.json"
+    if db.is_file() and db.stat().st_mtime > max(makefile.stat().st_mtime, time.time() - 86400):
+        return home
+    rows, seen = [], set()
+    for goal in (["all"], []):  # a default goal is often help
+        out = run(["make", "-nBk", "--no-print-directory", *goal], cwd=str(root), ok=None, timeout=30).stdout.replace("\\\n", " ")
+        for line in out.splitlines():
+            for cmd in re.split(r"&&|;", line):
+                try:
+                    words = shlex.split(cmd)
+                except ValueError:
+                    continue
+                if len(words) > 2 and re.fullmatch(r"(.*/)?(ccache|(\w+-)*(cc|c\+\+|gcc|g\+\+|clang|clang\+\+)(-\d+)?)", words[0]):
+                    for src in (w for w in words[1:] if re.search(r"\.(c|cc|cpp|cxx)$", w) and w not in seen and (root / w).is_file()):
+                        seen.add(src)
+                        rows.append({"directory": str(root), "file": src, "arguments": words})
+        if rows:
+            break
+    if not rows:
+        return None
+    home.mkdir(parents=True, exist_ok=True)
+    db.write_text(json.dumps(rows))
+    return home
+
+
 def to_path(uri: str) -> Path:
     return Path(unquote(urlparse(uri).path))
 
@@ -115,6 +148,9 @@ def main(op: str, file: str, symbol: str = "", line: int = 0, new_name: str = ""
         raise Fail(f"no such file: {file}")
     lang, argv = pick(src, server)
     root = next((d for mark in ROOTS for d in src.parents if (d / mark).exists()), src.parent)
+    known = argv[0] != "clangd" or any((root / d / "compile_commands.json").exists() for d in (".", "build"))
+    if not known and (made := from_make(root)):
+        argv, known = [*argv, f"--compile-commands-dir={made}"], True
     lines = src.read_text(errors="replace").splitlines()
     here = os.getcwd()
     show = lambda p: os.path.relpath(p, here) if str(p).startswith(here + "/") else str(p)
@@ -161,7 +197,8 @@ def main(op: str, file: str, symbol: str = "", line: int = 0, new_name: str = ""
             s.send(method="textDocument/didOpen", params={"textDocument": {"uri": f.as_uri(), "languageId": lang, "version": 1, "text": f.read_text(errors="replace")}})
         doc = {"textDocument": {"uri": src.as_uri()}}
         if op != "symbols":
-            while time.monotonic() < s.deadline and src.as_uri() not in s.found:
+            due = {f.as_uri() for f in (files if op in ("references", "rename") else [src])}  # it knows a file once it has reported on it
+            while time.monotonic() < s.deadline and not due <= s.found.keys():
                 s.step(0.2)
             s.settle(1.0 if op == "diagnostics" else 0.3)
         out: dict = {"server": argv[0], "root": str(root)}
@@ -183,7 +220,7 @@ def main(op: str, file: str, symbol: str = "", line: int = 0, new_name: str = ""
         def missed(seen: set[Path]) -> dict:
             """Files that say the name and that the server did not count: another thing, a comment, or its blind spot."""
             rest = sorted(show(f) for f in named if f not in seen)
-            why = {} if argv[0] != "clangd" or (root / "compile_commands.json").exists() else {"hint": "no compile_commands.json: clangd guesses, and headers can go missing. `bear -- make` or -DCMAKE_EXPORT_COMPILE_COMMANDS=ON makes one"}
+            why = {} if known else {"hint": "no compile_commands.json and no Makefile that says how: clangd guesses, and headers can go missing. -DCMAKE_EXPORT_COMPILE_COMMANDS=ON makes one"}
             return {"also_named_in": rest[:20], **why} if rest else {}
         if op == "hover":
             c = (s.ask("textDocument/hover", pos) or {}).get("contents") or ""

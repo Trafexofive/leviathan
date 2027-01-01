@@ -6,8 +6,9 @@ description: |
   WHEN: material ambiguity, destructive confirmation, or operator-requested structured input.
   WHY: one sharp question beats wrong assumptions or interview spam.
   HOW: specific title; message with why; minimal cards; process results and continue — do not re-ask the same thing.
-  RESULT: success → read results map; cancelled → stop, do not re-ask;
-  timed_out → proceed on the most reasonable assumption and say so.
+  RESULT: success → one "id: answer" line per card; cancelled → stop, do not re-ask;
+  timed_out → proceed on the most reasonable assumption and say so. Answers given
+  before a cancel or timeout come back too. Nobody at the terminal → an error at once.
   CHANNEL: the only way to ask the operator; prose questions stall the turn.
   ANTI: not small talk; not questions tools can answer; not multi-card interrogations when one choice suffices.
   TURN ECONOMY: at most one ask chain when blocked; otherwise act.
@@ -30,7 +31,8 @@ input_schema:
       type: integer
       default: 120
       description: >
-        Seconds to wait before the ask times out (cancelled=true, timed_out=true).
+        Seconds to wait for a first key press. Once the operator starts
+        answering they get at least 5 more minutes from each key.
         <=0 or omitted uses the 120s default. Legacy alias: timeout.
     question:
       type: string
@@ -98,15 +100,15 @@ input_schema:
               Input kind. Prefer structured types when the answer space is
               known: choice/multi_choice over free text; type_confirm for
               destructive gates (exact word); confirm for y/n; number for
-              bounds-checked ints/floats; secret masks input in the TUI.
-              note/info/section_header are non-interactive (auto-advance).
-              Unsupported legacy: treat unknown types as text only if you must.
+              bounds-checked ints/floats; ranker to order options; key_value
+              for KEY=value lines. secret hides typing on screen, but you and
+              the session file get it as typed. note/info/section_header only
+              show text, above the next question.
           title:
             type: string
             description: >
               The question displayed to the user. Keep it under one line.
-              Be direct: "Your name" not "Please enter your name". The
-              prompt character ">" is appended automatically.
+              Be direct: "Your name" not "Please enter your name".
           message:
             type: string
             description: >
@@ -122,6 +124,17 @@ input_schema:
           default:
             type: string
             description: "Legacy alias for defaultValue."
+          options:
+            type: array
+            description: >
+              Required for choice, multi_choice and ranker. Strings, or objects
+              with label, value (what you get back), description and disabled.
+              Example: [{label: Staging, value: staging, description: "no users"}]
+          allowOther:
+            type: boolean
+            description: >
+              Adds a "Something else" row for a typed answer. Default true for
+              choice, false for multi_choice. Set false when only the options work.
           required:
             type: boolean
             default: true
@@ -132,8 +145,11 @@ input_schema:
             description: "type_confirm exact word (case-sensitive)."
           numberMin: { type: number, description: "number lower bound (inclusive)." }
           numberMax: { type: number, description: "number upper bound (inclusive)." }
+          step: { type: number, default: 1, description: "number: how far the arrow keys move it." }
           minSelect: { type: integer, description: "multi_choice minimum selected count." }
           maxSelect: { type: integer, description: "multi_choice maximum selected count." }
+          yesLabel: { type: string, default: "Yes", description: "confirm: what yes does, e.g. Push." }
+          noLabel: { type: string, default: "No", description: "confirm: what no does." }
 
 output_schema:
   type: object
@@ -146,7 +162,7 @@ output_schema:
       description: Operator hit Esc / cancelled (timed_out has cancelled=false). Do not re-ask the same chain.
     timed_out:
       type: boolean
-      description: Wait exceeded timeout_sec (default 120). Derive success=false; results={} and error explains.
+      description: Nobody answered in timeout_sec (default 120). success=false; results holds what was answered before that.
     results:
       type: object
       description: >
@@ -189,6 +205,7 @@ examples:
           type: choice
           title: "Worker"
           options: [reader, tester, reviewer]
+          allowOther: false
 
   - description: >
       Gather structured project configuration. The agent needs a project name

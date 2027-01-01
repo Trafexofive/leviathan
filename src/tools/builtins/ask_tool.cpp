@@ -8,25 +8,17 @@
 #include <cstdlib>
 #include <iostream>
 #include <poll.h>
+#include <termios.h>
 #include <unistd.h>
 
 #include "../ask_protocol.hpp"
 
 namespace leviathan::tools::builtins {
 
-static std::string defaultForCard(const Json::Value& card) {
-    if (card.isMember("defaultValue"))
-        return card["defaultValue"].asString();
-    if (card.isMember("default"))
-        return card["default"].asString();
-    return {};
-}
-
 // TTY stdin fallback must honor the same timeout_sec contract as the TUI
 // bridge (default 120s) instead of blocking an agent turn forever.
-static std::string readLineWithTimeout(
-    const Json::Value& card, std::chrono::steady_clock::time_point deadline,
-    bool& timedOut) {
+static std::string readLineWithTimeout(std::chrono::steady_clock::time_point deadline,
+                                       bool& timedOut, bool& closed) {
     std::string answer;
     for (;;) {
         const auto now = std::chrono::steady_clock::now();
@@ -52,14 +44,17 @@ static std::string readLineWithTimeout(
                 return {};
             }
             if (pr == 0) continue;
-            if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-                if (!(pfd.revents & POLLIN)) break;
+            if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) && !(pfd.revents & POLLIN)) {
+                closed = true;
+                return answer;
             }
         }
         char ch = 0;
-        if (!std::cin.get(ch)) break;
-        if (ch == '\n')
-            return answer.empty() ? defaultForCard(card) : answer;
+        if (!std::cin.get(ch)) {
+            closed = true;
+            return answer;
+        }
+        if (ch == '\n') return answer;
         if (ch == '\r') continue;
         if (ch == '\b' || ch == 127) {
             if (!answer.empty()) answer.pop_back();
@@ -67,25 +62,29 @@ static std::string readLineWithTimeout(
         }
         answer.push_back(ch);
     }
-    if (answer.empty()) return defaultForCard(card);
-    return answer;
 }
 
-static std::string optionLabel(const Json::Value& opt) {
-    if (opt.isString())
-        return opt.asString();
-    if (opt.isObject())
-        return opt.get("label", opt.get("value", opt.get("id", ""))).asString();
-    return {};
-}
+// No echo while a secret is typed; back to normal on every way out.
+class EchoOff {
+   public:
+    explicit EchoOff(bool on) : on_(on && ::tcgetattr(STDIN_FILENO, &was_) == 0) {
+        if (!on_) return;
+        termios t = was_;
+        t.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+        ::tcsetattr(STDIN_FILENO, TCSANOW, &t);
+    }
+    ~EchoOff() {
+        if (!on_) return;
+        ::tcsetattr(STDIN_FILENO, TCSANOW, &was_);
+        std::cerr << "\n";
+    }
+    EchoOff(const EchoOff&) = delete;
+    EchoOff& operator=(const EchoOff&) = delete;
 
-static std::string optionValue(const Json::Value& opt) {
-    if (opt.isString())
-        return opt.asString();
-    if (opt.isObject())
-        return opt.get("value", opt.get("id", opt.get("label", ""))).asString();
-    return {};
-}
+   private:
+    termios was_{};
+    bool on_;
+};
 
 std::string ask_tool(const Json::Value& p) {
     return askToolStreaming(p, {});
@@ -93,93 +92,68 @@ std::string ask_tool(const Json::Value& p) {
 
 std::string askToolStreaming(const Json::Value& raw,
                              const std::function<void(const std::string&, bool)>& stream) {
-    Json::Value p = tools::normalizeAskParams(raw);
-    if (p.isMember("cards") && !p["cards"].isArray())
-        return jsonErr("cards must be an array");
+    const Json::Value p = tools::normalizeAskParams(raw);
+    std::vector<tools::AskCard> cards;
+    std::string bad;
+    if (!tools::parseAskCards(p, cards, bad))
+        return jsonStr(tools::askFailure("ask_tool: " + bad));
 
-    const std::string title = p.get("title", "Agent asks").asString();
-    const std::string message = p.get("message", "").asString();
-    if (stream) {
-        stream("ask_tool: " + title + "\n", false);
-        if (!message.empty())
-            stream(message + "\n", false);
-    }
-    std::cerr << "ask_tool: " << title << "\n";
-    if (!message.empty())
-        std::cerr << message << "\n";
+    auto say = [&](const std::string& line) {
+        std::cerr << line << "\n";
+        if (stream) stream(line + "\n", false);
+    };
+    say(p["title"].asString());
+    if (!tools::askText(p["message"]).empty()) say(tools::askText(p["message"]));
 
     Json::Value results(Json::objectValue);
-    const int timeoutSec = p.get("timeout_sec", 120).asInt() > 0
-                               ? p.get("timeout_sec", 120).asInt()
-                               : 120;
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSec);
-    bool timedOut = false;
-    const Json::Value& cards = p["cards"];
-    for (Json::ArrayIndex i = 0; i < cards.size(); ++i) {
-        const auto& card = cards[i];
-        if (!card.isObject())
-            return jsonErr("card " + std::to_string(i) + " must be an object");
-        std::string id = card.get("id", "").asString();
-        if (id.empty())
-            return jsonErr("card " + std::to_string(i) + " missing id");
-        const std::string type = card.get("type", "text").asString();
-        if (type == "note" || type == "info" || type == "section_header")
-            continue;
-
-        const std::string ct = card.get("title", id).asString();
-        const std::string cm = card.get("message", "").asString();
-        std::cerr << "[" << id << "] " << ct << "\n";
-        if (!cm.empty())
-            std::cerr << cm << "\n";
-        if (stream) {
-            stream("[" + id + "] " + ct + "\n", false);
-            if (!cm.empty())
-                stream(cm + "\n", false);
+    const int timeoutSec = p["timeout_sec"].asInt();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSec);
+    for (const auto& card : cards) {
+        say("");
+        if (!card.title.empty() && card.title != p["title"].asString()) say(card.title);
+        if (!card.message.empty()) say(card.message);
+        if (card.isNote()) continue;
+        if (!card.help.empty()) say(card.help);
+        for (size_t i = 0; i < card.options.size(); ++i) {
+            const auto& o = card.options[i];
+            say("  " + std::to_string(i + 1) + ") " + o.label +
+                (o.description.empty() ? "" : "  " + o.description) +
+                (o.disabled ? "  (not available)" : ""));
         }
+        std::string how;
+        if (card.type == "choice") how = card.allowOther ? "number, or your own answer" : "number";
+        else if (card.type == "multi_choice") how = "numbers, like 1,3";
+        else if (card.type == "ranker") how = "numbers in order, like 2,1,3";
+        else if (card.type == "confirm") how = "y/n";
+        else if (card.type == "type_confirm") how = "type " + card.confirmWord + " to go on";
+        else if (card.type == "number") how = tools::askRange(card);
+        else if (card.type == "key_value") how = "KEY=value, KEY=value";
+        if (!card.defaultText().empty() && card.type != "secret" && card.type != "type_confirm")
+            how += (how.empty() ? "" : "; ") + ("Enter for " + card.defaultText());
 
-        if (type == "choice" && card.isMember("options") && card["options"].isArray()) {
-            for (Json::ArrayIndex o = 0; o < card["options"].size(); ++o) {
-                std::cerr << "  " << (o + 1) << ") " << optionLabel(card["options"][o]) << "\n";
+        for (;;) {
+            std::cerr << (how.empty() ? "> " : "(" + how + ") > ") << std::flush;
+            bool timedOut = false, closed = false;
+            const std::string line = [&] {
+                EchoOff quiet(card.type == "secret");
+                return readLineWithTimeout(deadline, timedOut, closed);
+            }();
+            if (timedOut)
+                return jsonStr(tools::askResult(false, false, true, results,
+                                                "ask_tool timed out waiting for stdin input (" +
+                                                    std::to_string(timeoutSec) + "s)"));
+            // End of input is not an answer, whatever the default says.
+            if (closed && line.empty()) return jsonStr(tools::askResult(false, true, false, results));
+            Json::Value v;
+            std::string err;
+            if (tools::askAnswerFromText(card, line, v, err)) {
+                results[card.id] = v;
+                break;
             }
-        } else if (type == "confirm") {
-            std::cerr << "  y/n\n";
-        } else if (type == "type_confirm") {
-            std::cerr << "  type exactly: " << card.get("confirmWord", "CONFIRM").asString()
-                      << "\n";
+            say(err);
+            if (closed) return jsonStr(tools::askResult(false, true, false, results));
         }
-
-        std::cerr << "> " << std::flush;
-        std::string line = readLineWithTimeout(card, deadline, timedOut);
-        if (timedOut)
-            return jsonStr(tools::askResult(
-                false, false, true, Json::Value(Json::objectValue),
-                "ask_tool timed out waiting for stdin input (" +
-                    std::to_string(timeoutSec) + "s)"));
-
-        if (type == "choice" && card.isMember("options")) {
-            char* end = nullptr;
-            long idx = std::strtol(line.c_str(), &end, 10);
-            if (end && *end == '\0' && idx > 0 &&
-                static_cast<Json::ArrayIndex>(idx) <= card["options"].size())
-                line = optionValue(card["options"][static_cast<Json::ArrayIndex>(idx - 1)]);
-        } else if (type == "confirm") {
-            std::string s = line;
-            for (char& c : s)
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (s == "y" || s == "yes" || s == "true" || s == "1")
-                results[id] = true;
-            else
-                results[id] = false;
-            continue;
-        } else if (type == "type_confirm") {
-            const std::string word = card.get("confirmWord", "CONFIRM").asString();
-            results[id] = (line == word);
-            continue;
-        }
-        results[id] = line;
     }
-
     return jsonStr(tools::askResult(true, false, false, results));
 }
 

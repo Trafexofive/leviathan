@@ -351,6 +351,22 @@ inline inkcell::Style blockLineStyle(ChatBlockKind kind, bool header, const std:
         return st;
     };
 
+    // Tool cards: the command, answers, and diff lines ("12 + text").
+    if (t.rfind("$ ", 0) == 0) {
+        st.bold = true;
+        return st;
+    }
+    if (kind == ChatBlockKind::ResultOk || kind == ChatBlockKind::ResultError) {
+        if (t.find("  →  ") != std::string::npos)
+            return withFg(theme::text().fg, theme::text().fg);
+        size_t d = 0;
+        while (d < t.size() && t[d] >= '0' && t[d] <= '9') ++d;
+        if (d && d + 1 < t.size() && t[d] == ' ') {
+            if (t[d + 1] == '+') return withFg(theme::green().fg, theme::green().fg);
+            if (t[d + 1] == '-') return withFg(theme::red().fg, theme::red().fg);
+        }
+    }
+
     // Errors / fail
     if (t.rfind("error", 0) == 0 || t.rfind("Error", 0) == 0 ||
         t.find("ERROR") != std::string::npos || t.rfind("✗", 0) == 0 ||

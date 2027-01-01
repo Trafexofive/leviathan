@@ -128,7 +128,13 @@ Json::Value Agent::handleActionExecute(
     if (!ctx.raw) {
         bool ok = result.get("success", false).asBool();
         std::string summary;
-        if (ok) {
+        // A tool that has something better to show the operator than the text
+        // the model reads (answers with secrets masked, a diff) sends `_card`.
+        const std::string card =
+            result["_card"].isString() ? result["_card"].asString() : std::string();
+        if (ok && !card.empty()) {
+            summary = card;
+        } else if (ok) {
             std::string out = result.get("stdout", "").asString();
             if (!out.empty())
                 summary = out;
@@ -210,6 +216,7 @@ Json::Value Agent::handleActionExecute(
                 diag.pop_back();
             // Header already carries "✗ … exit N"; lead with the diagnosis.
             if (!diag.empty()) summary = diag;
+            if (!card.empty()) summary = card;
         }
         ProtocolResult protocolResult{
             action.id,

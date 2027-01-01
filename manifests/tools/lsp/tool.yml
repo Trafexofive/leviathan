@@ -4,7 +4,7 @@ version: "1.0"
 summary: "Ask the language server: errors, definition, references, hover, symbols, rename"
 description: >
   What the compiler's own view of the code is, from clangd, pyright, rust-analyzer, gopls and
-  others, whichever is installed. Give a symbol by name, with a line when the name appears more than
+  others, whichever is installed. A project with a Makefile needs no compile_commands.json. Give a symbol by name, with a line when the name appears more than
   once. Use references and rename instead of grep when a name is common. rename only shows what it
   would change until apply is true, and refuses when it would leave files behind.
 category: code
