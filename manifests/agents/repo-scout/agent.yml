@@ -1,0 +1,54 @@
+kind: Agent
+name: repo-scout
+version: "1.0"
+summary: "Reads a repository and answers questions about it, with file, line and commit"
+category: agent
+tags: [agent, launchable, prod, local]
+
+# Runs on your own model. Another one: leviathan -m repo-scout --provider=NAME --model=NAME run
+cognitive_engine:
+  primary:
+    provider: llamacpp
+    model: local
+    parameters:
+      temperature: 0.4
+      max_tokens: 4096
+    thinking_level: none
+
+context:
+  harness: ../../harness/local.md
+  system: ./system.md
+  persona: ../../persona/brief.md
+
+runtime:
+  max_iterations: 30
+  mode: normal
+  completion_policy: promote
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+  throttling:
+    stall_timeout_sec: 600
+  compaction:
+    enabled: true
+    profile: archive_first
+    trigger:
+      context_tokens: 22k
+      mid_turn: true
+
+import:
+  tools:
+    - fs_read
+    - grep
+    - tree
+    - squeezer
+    - git_log
+    - git_blame
+    - git_diff
+    - include_graph
+  feeds:
+    - git_repo
+    - project
+    - recent_files
+  workflows:
+    - repo-intake
