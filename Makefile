@@ -901,11 +901,18 @@ race: $(LOCAL_MODELS_DIR)/$(LOCAL_MODEL)
 	$(LOCAL_COMPOSE) --profile race build race
 	$(LOCAL_COMPOSE) --profile race run --rm race run $(RACE_ARGS)
 
+# RELAY_URL, RELAY_MODEL and RELAY_KEY come from the environment.
+race-cloud:
+	@mkdir -p runs
+	$(LOCAL_COMPOSE) --profile race build race
+	$(LOCAL_COMPOSE) --profile race-cloud run --rm race-cloud run $(RACE_ARGS); s=$$?; \
+	$(LOCAL_COMPOSE) --profile race-cloud rm -sf race-relay; exit $$s
+
 race-clean: local-down
 	docker image rm -f leviathan-race
 	@echo "Weights stay in $(LOCAL_MODELS_DIR), results in runs/local-race"
 
-.PHONY: local-up local-down race race-clean
+.PHONY: local-up local-down race race-cloud race-clean
 
 # ── Self-evolving agent loop ──
 EVOLVE_ARGS ?=

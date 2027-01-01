@@ -15,6 +15,23 @@ again after a driver update). The agent runs in a container that can reach the m
 `report.md`, `results.jsonl`, and every prompt and answer. An interrupted race continues with
 `--out runs/local-race/<time>`.
 
+## Without a GPU
+
+```bash
+export RELAY_URL=https://integrate.api.nvidia.com/v1 RELAY_MODEL=… RELAY_KEY=…   # any OpenAI-compatible API
+make race-cloud
+```
+
+`relay.py` takes llama-server's place, in a container of its own, so the agent never sees the key and still
+reaches nothing else. `RELAY_RPM` paces the requests (default 30) and refused ones are retried.
+
+A shared endpoint cannot show local speed or a local prompt cache, so this answers a smaller question:
+
+- **Rule, fixed before the first run:** does rewrite solve at least as many runs as append?
+- **Reported beside it:** steps, tokens, and how much of each prompt's text did not repeat the prompt
+  before it, which is what a local server would have to read again.
+- **Not claimed:** anything about time.
+
 ## Fixed before the first run
 
 - **Rule:** rewrite wins if it solves at least as many runs as append and spends less wall time over all

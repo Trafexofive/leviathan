@@ -73,6 +73,30 @@ services:
     profiles:
       - race
 
+  # The same race on a model behind a cloud API. Only the relay has the key and a
+  # way out; the agent reaches the relay and nothing else.
+  race-relay:
+    image: leviathan-race
+    entrypoint: ["python3", "evals/local-race/relay.py"]
+    user: "${RACE_USER:-1000:1000}"
+    environment:
+      RELAY_URL: ${RELAY_URL:-}
+      RELAY_MODEL: ${RELAY_MODEL:-}
+      RELAY_KEY: ${RELAY_KEY:-}
+      RELAY_RPM: ${RELAY_RPM:-30}
+      RELAY_EXTRA: ${RELAY_EXTRA:-}
+    volumes:
+      - ../evals/local-race:/src/leviathan/evals/local-race:ro
+    networks: [default, race]
+    profiles: [race-cloud]
+
+  race-cloud:
+    extends: race
+    environment:
+      RACE_SERVER: http://race-relay:8080
+    depends_on: !override [race-relay]
+    profiles: !override [race-cloud]
+
   # Ollama container for local models
   ollama:
     image: ollama/ollama:latest
