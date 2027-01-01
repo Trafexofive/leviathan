@@ -145,7 +145,8 @@ class ManifestConfigScene final : public BaseScene {
         if (layout::render_min_size_notice(surface)) return;
         auto p = layout::page(surface);
         p.y += model_->routeEntryLift();
-        surface.clear(theme::base_bg());
+        theme::stage(surface);
+        theme::Glass glass(surface, surface.bounds());
 
         // App bar (matches ToolScene chrome).
         auto barBg = theme::panel_2();
@@ -218,8 +219,10 @@ class ManifestConfigScene final : public BaseScene {
         (void)footY;
 
         if (model_->cmdPalette.open || model_->cmdPalette.closing)
+            glass.finish();
             components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
         if (model_->helpVisible)
+            glass.finish();
             chat::drawHelpOverlay(surface, p);
     }
 

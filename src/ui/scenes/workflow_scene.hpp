@@ -276,14 +276,17 @@ class WorkflowScene final : public BaseScene {
         if (layout::render_min_size_notice(surface)) return;
         auto p = layout::page(surface);
         p.y += model_->routeEntryLift();
-        surface.clear(theme::base_bg());
+        theme::stage(surface);
+        theme::Glass glass(surface, surface.bounds());
         // One page per manifest kind: the Workflows kind page lists the
         // active agent's owned workflows before opening one.
         if (model_->pageKindList) {
             components::drawKindListPage(surface, p, *model_, "workflow", "WORKFLOWS");
             if (model_->cmdPalette.open || model_->cmdPalette.closing)
+                glass.finish();
                 components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
             if (model_->helpVisible)
+                glass.finish();
                 chat::drawHelpOverlay(surface, p,
                     model::manifestSceneHelpRegistry("workflow", false),
                     "HELP  ·  WORKFLOWS", model::helpOpenElapsed(model_->helpOpenedAtMs));
@@ -351,6 +354,7 @@ class WorkflowScene final : public BaseScene {
                 surface.text({panel.x + 1, py}, "(no input schema fields)", theme::italic_dim());
         }
         if (model_->helpVisible)
+            glass.finish();
             chat::drawHelpOverlay(surface, p,
                 model::manifestSceneHelpRegistry("workflow", true),
                 "HELP  ·  WORKFLOW", model::helpOpenElapsed(model_->helpOpenedAtMs));
