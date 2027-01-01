@@ -338,9 +338,6 @@ class FeedEngine {
         std::filesystem::path buildDir = buildCwd.empty() ? manifestDir : manifestDir / buildCwd;
         std::filesystem::path buildArtifact = buildOutput.empty() ? std::filesystem::path() : manifestDir / buildOutput;
 
-        // Execute and capture output — pass CALL_TOOL env var so scripts can invoke tools.
-        // runtime: process/binary/direct runs the entrypoint directly for compiled feeds.
-        std::string output;
         if (runtime == "builtin") {
             // Builtin manifests still register a Feed so manifest-declared
             // tools can be wired onto it. The poll function is a no-op since
@@ -365,83 +362,24 @@ class FeedEngine {
             return mr;
         }
 
-        std::string callToolPath = findCallTool();
-        output = runScriptWithEnv(runtime, scriptPath.string(), callToolPath);
-
-        if (output.empty()) {
-            if (!allowEmpty) {
-                mr.success = false;
-                mr.error = "feed script returned empty output (set allow_empty: true to allow)";
-                mr.summary = "";
-                return mr;
-            }
-            registerFeed(name, [name]() -> FeedResult { return {name, "", "{}", true}; });
-            registerManifestToolHandlers(feeds_.at(name), mr.tools, manifestDir);
-            mr.success = true;
-            mr.summary = "";
+        // The script runs again on every poll, whatever it prints.
+        Feed feed(name,
+                  [name, runtime, scriptPath, toolPath = findCallTool(), buildCommand, buildDir,
+                   buildArtifact, allowEmpty]() -> FeedResult {
+                      if (!ensureBuilt(buildCommand, buildDir.string(), buildArtifact.string()))
+                          return {name, "build failed", "{}", false};
+                      return pollScript(name, runtime, scriptPath, toolPath, allowEmpty);
+                  },
+                  true);
+        const FeedResult first = feed.cached();
+        if (!first.ok) {
+            mr.error = first.summary;
             return mr;
         }
-
-        // Parse JSON output from script
-        Json::Value parsed;
-        Json::CharReaderBuilder r;
-        std::string errs;
-        std::istringstream ss(output);
-        if (!Json::parseFromStream(r, ss, &parsed, &errs)) {
-            registerFeed(name,
-                         [name, output]() -> FeedResult { return {name, output, "{}", true}; });
-            registerManifestToolHandlers(feeds_.at(name), mr.tools, manifestDir);
-            mr.success = true;
-            mr.summary = output;
-            return mr;
-        }
-
-        // Register feed that re-executes on each poll (with tool-call support)
-        std::string toolPath = callToolPath;
-        auto pollFn = [name, runtime, scriptPath, toolPath, buildCommand, buildDir,
-                       buildArtifact]() -> FeedResult {
-            FeedResult fr;
-            fr.name = name;
-            fr.ok = true;
-            if (!ensureBuilt(buildCommand, buildDir.string(), buildArtifact.string())) {
-                fr.ok = false;
-                fr.summary = "build failed";
-                return fr;
-            }
-            std::string out = runScriptWithEnvStatic(runtime, scriptPath.string(), toolPath);
-            if (out.empty()) {
-                fr.summary = "(empty)";
-                return fr;
-            }
-            Json::Value p;
-            Json::CharReaderBuilder r2;
-            std::string e2;
-            std::istringstream ss2(out);
-            if (!Json::parseFromStream(r2, ss2, &p, &e2)) {
-                fr.summary = out;
-                return fr;
-            }
-            std::ostringstream sum;
-            for (auto& key : p.getMemberNames()) {
-                if (!sum.str().empty())
-                    sum << "\n";
-                if (p[key].isString())
-                    sum << key << ": " << p[key].asString();
-                else {
-                    Json::StreamWriterBuilder wb;
-                    wb["indentation"] = "";
-                    sum << key << ": " << Json::writeString(wb, p[key]);
-                }
-            }
-            fr.summary = sum.str();
-            fr.json = out;
-            return fr;
-        };
-
-        registerFeed(name, pollFn);
-        registerManifestToolHandlers(feeds_.at(name), mr.tools, manifestDir);
         mr.success = true;
-        mr.summary = "loaded feed with tool-call support from " + scriptPath.string();
+        mr.summary = first.summary;
+        registerFeed(std::move(feed));
+        registerManifestToolHandlers(feeds_.at(name), mr.tools, manifestDir);
         return mr;
     }
 
@@ -563,19 +501,57 @@ class FeedEngine {
     // Feed poll view: returns trimmed stdout text. Empty string on timeout
     // (caller decides whether empty means "no data" or "error"). The child
     // sees the env additions but the parent process env is not mutated.
-    static std::string runFeedPoll(const std::string& runtime,
-                                    const std::filesystem::path& script,
-                                    const std::string& callToolPath) {
+    // One run of a feed script. A JSON object is the feed's data and its keys
+    // the summary; a JSON list is data too; anything else is text. CALL_TOOL
+    // names the helper a script can use to call tools.
+    static FeedResult pollScript(const std::string& name, const std::string& runtime,
+                                 const std::filesystem::path& script,
+                                 const std::string& callToolPath, bool allowEmpty) {
         std::map<std::string, std::string> env;
         if (!callToolPath.empty())
             env["CALL_TOOL"] = callToolPath;
-        process::Result pr = runFeedScript(runtime, script, std::move(env));
+        const process::Result pr = runFeedScript(runtime, script, std::move(env));
+        auto trimmed = [](std::string s) {
+            while (!s.empty() && (s.back() == '\n' || s.back() == '\r'))
+                s.pop_back();
+            return s;
+        };
+        const std::string out = trimmed(pr.stdoutText);
         if (pr.timedOut)
-            return "";
-        std::string out = pr.stdoutText;
-        while (!out.empty() && (out.back() == '\n' || out.back() == '\r'))
-            out.pop_back();
-        return out;
+            return {name, "feed script timed out", "{}", false};
+        if (!pr.success()) {
+            std::string err = trimmed(pr.stderrText);
+            if (err.size() > 600)
+                err = "..." + err.substr(err.size() - 600);
+            return {name, "feed script failed" + (err.empty() ? std::string() : ": " + err), "{}", false};
+        }
+        if (out.empty())
+            return allowEmpty ? FeedResult{name, "", "{}", true}
+                              : FeedResult{name,
+                                           "feed script returned empty output (set allow_empty: "
+                                           "true to allow)",
+                                           "{}", false};
+        Json::Value p;
+        Json::CharReaderBuilder r;
+        r["failIfExtra"] = true;
+        std::string errs;
+        std::istringstream ss(out);
+        if (!Json::parseFromStream(r, ss, &p, &errs) || !(p.isObject() || p.isArray())) {
+            Json::StreamWriterBuilder w;
+            w["indentation"] = "";
+            return {name, out, Json::writeString(w, Json::Value(out)), true};
+        }
+        if (p.isArray())
+            return {name, out, out, true};
+        std::ostringstream sum;
+        for (const auto& key : p.getMemberNames()) {
+            if (sum.tellp() > 0)
+                sum << "\n";
+            Json::StreamWriterBuilder w;
+            w["indentation"] = "";
+            sum << key << ": " << (p[key].isString() ? p[key].asString() : Json::writeString(w, p[key]));
+        }
+        return {name, sum.str(), out, true};
     }
 
     // Feed tool view: passes params as FEED_TOOL_PARAMS env, parses stdout
@@ -626,19 +602,6 @@ class FeedEngine {
         return result;
     }
 
-    static std::string runScript(const std::string& runtime, const std::string& script) {
-        return runScriptStatic(runtime, script);
-    }
-
-    static std::string runScriptWithEnv(const std::string& runtime, const std::string& script,
-                                        const std::string& callToolPath) {
-        return runScriptWithEnvStatic(runtime, script, callToolPath);
-    }
-
-    static std::string runScriptStatic(const std::string& runtime, const std::string& script) {
-        return runScriptWithEnvStatic(runtime, script, "");
-    }
-
     static bool ensureBuilt(const std::string& command, const std::string& cwd,
                             const std::string& output) {
         if (command.empty())
@@ -654,11 +617,6 @@ class FeedEngine {
         spec.maxStderr = 64 * 1024;
         process::Result pr = process::run(spec);
         return pr.success() && (output.empty() || std::filesystem::exists(output));
-    }
-
-    static std::string runScriptWithEnvStatic(const std::string& runtime, const std::string& script,
-                                              const std::string& callToolPath) {
-        return runFeedPoll(runtime, std::filesystem::path(script), callToolPath);
     }
 
     static std::string runtimeCommand(const std::string& runtime, const std::string& entrypoint) {

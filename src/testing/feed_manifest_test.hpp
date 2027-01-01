@@ -47,6 +47,7 @@ struct FeedManifestTest {
         testFeedRuntimePerCallEnv();
         testFeedToolPerCallEnv();
         testFeedEmptyOutputFailsWithoutAllowEmpty();
+        testAnyOutputIsPolled();
         cleanup();
 
         std::cout << "\n  " << passed << "/" << (passed + failed) << " passed\n";
@@ -536,6 +537,28 @@ struct FeedManifestTest {
         check(permissive.success, "permissive empty-output feed should load");
         check(engine.has("permissive_empty"),
               "permissive empty-output feed should be registered");
+    }
+
+    // ── Test: text and lists are live data, and a failing script says why ──
+    void testAnyOutputIsPolled() {
+        fs::path dir = fs::temp_directory_path() / "leviathan_feed_output_test";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        auto feed = [&](const std::string& name, const std::string& script) {
+            std::ofstream(dir / (name + ".sh")) << "cd '" << dir.string() << "'\n" << script << "\n";
+            std::ofstream(dir / (name + ".yml")) << "kind: Feed\nname: " << name << "\nruntime: bash\nentrypoint: ./" << name << ".sh\n";
+            return feeds::FeedEngine::instance().loadFeedManifest((dir / (name + ".yml")).string());
+        };
+        auto& engine = feeds::FeedEngine::instance();
+        check(feed("text_out", "echo x >> n; echo \"run $(wc -l < n)\"").success, "text feed loads");
+        check(engine.pollOne("text_out").summary == "run 1", "loading polls once");
+        auto again = engine.pollOne("text_out", true);
+        check(again.summary == "run 2" && again.json == "\"run 2\"", "text feed is polled again: " + again.summary);
+        check(feed("list_out", "echo '[1, 2]'").success, "list feed loads");
+        check(engine.pollOne("list_out", true).json == "[1, 2]", "list output is data");
+        auto bad = feed("bad_out", "echo '{}'; echo 'no such device' >&2; exit 3");
+        check(!bad.success && bad.error.find("no such device") != std::string::npos, "stderr of a failed feed: " + bad.error);
+        fs::remove_all(dir);
     }
 
     // ── Test: feed injection into prompt produces XML ──
