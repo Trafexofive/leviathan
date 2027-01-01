@@ -15,6 +15,7 @@
 #include "manifest_debug_action.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/components/page_chrome.hpp"
+#include "src/ui/model/section_help.hpp"
 #include "src/ui/model/ui_prefs.hpp"
 
 namespace leviathan::ui::scenes {

@@ -15,6 +15,7 @@
 #include "src/ui/components/workflow_stage.hpp"
 #include "src/ui/components/workflow_run.hpp"
 #include "src/ui/gfx/shaders_dedsec.hpp"
+#include "src/ui/model/section_help.hpp"
 #include "src/ui/model/ui_prefs.hpp"
 #include "src/ui/model/workflow_run_model.hpp"
 #include "src/ui/model/workflow_runner.hpp"
