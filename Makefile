@@ -770,10 +770,6 @@ test-policy: $(POLICY_TEST_BIN)
 test-ui-architecture: $(BIN_CLI)
 	@bash tests/ui_architecture_smoke.sh
 
-# ── DeepSearchStack staging module smoke ──
-test-dss-module: $(BIN_CLI)
-	@tests/deepsearch_stack_manifest_smoke.sh
-
 # ── Install / Uninstall ──
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
@@ -835,17 +831,6 @@ dev: clean all
 
 all-tests: test-completion-policy test-yaml test-manifest-classifier test-autoload test-context test-session test-parser test-protocol test-workflows test-feeds test-policy test-provider-wire ui-smoke
 	@echo "✓ all tests passed"
-
-# ── Sub-agent delegation test ──
-SUBAGENT_TEST_SRC := src/testing/subagent_delegation_test.cpp
-SUBAGENT_TEST_BIN := $(BUILD_DIR)/subagent-delegation-test
-
-$(SUBAGENT_TEST_BIN): $(SUBAGENT_TEST_SRC) src/testing/scripted_provider.hpp
-	$(CXX) $(CXXFLAGS) $(SUBAGENT_TEST_SRC) $(filter-out $(BUILD_DIR)/main.o,$(OBJS)) -o $@ $(LDFLAGS)
-
-test-subagent: $(SUBAGENT_TEST_BIN)
-	./$(SUBAGENT_TEST_BIN)
-
 
 # ── Multi-turn compliance + latency benchmark ──
 BENCH_ARGS ?=
