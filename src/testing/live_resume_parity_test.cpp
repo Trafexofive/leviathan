@@ -58,6 +58,11 @@ int main() {
     auto agent = std::make_shared<Agent>(
         acfg, std::make_shared<ScriptedProvider>());
 
+    // A resumed agent row opens only when that sub-agent still exists.
+    AgentConfig ccfg = acfg;
+    ccfg.name = "discovery";
+    agent->addSubAgent(std::make_shared<Agent>(ccfg, std::make_shared<ScriptedProvider>()));
+
     auto model = std::make_shared<ShellModel>();
     model->setRootAgent(agent.get());
     model->activeSessionId = "par-sess-1";
@@ -68,25 +73,26 @@ int main() {
     // Live transcript the operator saw.
     model->rootRows.clear();
     model->rootRows.push_back(
-        {TimelineKind::User, "you", "what is on the team", true, "", "", "", false});
+        {TimelineKind::User, "you", "what is on the team", true, "", "", "", "", "", false});
     model->rootRows.push_back(
-        {TimelineKind::Thought, "thought", "plan a discovery scout", true, "", "", "", false});
+        {TimelineKind::Thought, "thought", "plan a discovery scout", true, "", "", "", "", "", false});
     model->rootRows.push_back(
-        {TimelineKind::Action, "agent:discovery #a1", "probe", true, "agent", "discovery", "a1", true});
+        {TimelineKind::Action, "agent:discovery #a1  ↳ enter", "probe", true, "agent", "discovery", "a1", "", "", true});
     model->rootRows.push_back(
-        {TimelineKind::Result, "#a1 discovery", "found 3 items", true, "agent", "discovery", "a1", true});
+        {TimelineKind::Result, "#a1 discovery  ↳ enter", "found 3 items", true, "agent", "discovery", "a1", "", "", true});
     model->rootRows.push_back(
-        {TimelineKind::Response, "response", "scout ran cleanly", true, "", "", "", false});
+        {TimelineKind::Response, "response", "scout ran cleanly", true, "", "", "", "", "", false});
     // Ephemeral chrome — must not survive.
     model->rootRows.push_back(
-        {TimelineKind::Stream, "stream", "12 bytes", true, "", "", "", false});
+        {TimelineKind::Stream, "stream", "12 bytes", true, "", "", "", "", "", false});
     model->rootRows.push_back(
-        {TimelineKind::Status, "status", "agent running", true, "", "", "", false});
+        {TimelineKind::Status, "status", "agent running", true, "", "", "", "", "", false});
 
     const auto liveSnapshot = model->rootRows;  // before persist filters
 
     // Snapshot (TurnDone / leave-chat path).
     model->persistUiTimeline();
+    session::AsyncUiTimelineWriter::instance().flush();  // the write is queued
 
     session::SessionManager sm;
     CHECK_OK(sm.exists("par-sess-1"), "session file written");

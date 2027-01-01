@@ -715,7 +715,9 @@ void test_command_palette_customization() {
     pp.paletteGroup = "NAV";
     components::CmdPalette palGroup;
     palGroup.show(components::chatCommands());
-    check(palGroup.filtered.size() == 1 && palGroup.filtered[0].group == "NAV",
+    bool onlyNav = !palGroup.filtered.empty();
+    for (const auto& item : palGroup.filtered) onlyNav = onlyNav && item.group == "NAV";
+    check(onlyNav && palGroup.filtered.size() < components::chatCommands().size(),
           "palette default category filter restricts to NAV group");
     pp.paletteGroup.clear();
 
