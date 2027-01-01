@@ -827,6 +827,21 @@ smoke: $(BIN_CLI)
 	@echo "=== smoke: built ===" && ls -lh $(BIN_CLI)
 
 # Offline UI gate for inkcell product surface (no live LLM).
+# ── Play: run manifest modules through the real binary with a scripted model ──
+# make play                 everything this machine can run
+# make play ONLY="relic: git"   cases whose id contains a word
+# make play-up / play-down  PostgreSQL and Redis for the database tools
+# make play-relics          start the shipped relics in Docker and use them
+.PHONY: play play-up play-down play-relics
+play: $(BIN_CLI)
+	python3 evals/play/play.py $(ONLY)
+play-up:
+	docker compose -f evals/play/compose.yml up -d --wait
+play-down:
+	docker compose -f evals/play/compose.yml down
+play-relics: $(BIN_CLI)
+	PLAY_DOCKER=1 python3 evals/play/play.py -j 1 relic:
+
 .PHONY: ui-smoke test-session-controller
 ui-smoke: test-chat-scene test-ui-model test-session-controller
 	@echo "✓ ui-smoke (chat-scene + ui-model + session-controller) passed"
