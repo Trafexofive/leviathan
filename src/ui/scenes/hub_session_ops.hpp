@@ -96,7 +96,7 @@ inline void MainScene::activate() {
         if (c >= model::DashboardState::kHomeActionN) {
             int r = c - model::DashboardState::kHomeActionN;
             // Shared ordering with the Home recents panel (live, starred, disk).
-            const auto recentIdx = homeui::recentIdx(dash, model_->activeSessionId, 6);
+            const auto recentIdx = homeui::recentIdx(dash, model_->activeSessionId);
             if (r >= 0 && r < static_cast<int>(recentIdx.size())) {
                 dash.sessionIndex = recentIdx[static_cast<size_t>(r)];
                 resumeSelectedSession();
@@ -504,6 +504,29 @@ inline void MainScene::createSession() {
     model_->dashboard.armedModel = nonempty(model_->agentModel, cfg_.model);
     model_->dashboard.refreshSessions(session::SessionManager(), model_->globalSessions);
     model_->requestRoute(PendingRoute::Agent);
+}
+
+// Send what was typed on Home. Idle: a new session, and the chat opens on it.
+// Mid-turn: it steers the running turn, same as typing it in the chat. Shell
+// escapes and slash commands belong to the chat, so they open there unsent.
+inline void MainScene::submitHomePrompt() {
+    std::string& text = model_->composer.value;
+    const size_t a = text.find_first_not_of(" \n\t");
+    if (a == std::string::npos) return;
+    if (!model_->running) {
+        const std::string keep = text;
+        createSession();  // arms the session and routes to the chat
+        if (model_->pendingRoute != PendingRoute::Agent) return;  // refused; the draft stays
+        text = keep;
+        model_->composer.cursor = static_cast<int>(keep.size());
+    } else {
+        model_->requestRoute(PendingRoute::Agent);
+    }
+    // Whoever typed here keeps typing there.
+    model_->timelineFocus = false;
+    model_->composer.focused = true;
+    if (text[text.find_first_not_of(" \n\t")] != '/' && text[text.find_first_not_of(" \n\t")] != '!')
+        model_->submitComposer();
 }
 
 inline void MainScene::killLiveSession() {

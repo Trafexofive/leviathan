@@ -247,8 +247,15 @@ inline inkcell::Color blockBackground(ChatBlockKind kind, bool selected = false,
                                    std::min(255, wash.g + lift + 2),
                                    std::min(255, wash.b + lift + 4));
     }
-    if (kind == ChatBlockKind::None) return theme::panel_bg().bg;
-    return wash;
+    const auto page = theme::panel_bg().bg;
+    if (kind == ChatBlockKind::None) return page;
+    // The answer is the page: no slab. Everything else is a tint of it, strong
+    // enough to group a card's rows and weak enough to read past.
+    auto soften = [&](uint8_t v, uint8_t base, float t) {
+        return static_cast<uint8_t>(std::lround(base + (static_cast<float>(v) - base) * t));
+    };
+    const float t = selected ? .8f : kind == ChatBlockKind::Assistant ? 0.f : header ? .7f : .45f;
+    return inkcell::Color::rgb(soften(wash.r, page.r, t), soften(wash.g, page.g, t), soften(wash.b, page.b, t));
 }
 
 // Kind-colored gutter. Headers get full rail; body gets a quieter tick.

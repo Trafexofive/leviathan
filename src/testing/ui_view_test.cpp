@@ -667,7 +667,7 @@ void test_command_palette_customization() {
     const std::string txt = allRowsText(s);
     check(txt.find("COMMANDS") != std::string::npos && txt.find("Home") != std::string::npos,
           "command palette renders commands with custom options");
-    check(txt.find("operator overview") != std::string::npos,
+    check(txt.find("recent sessions") != std::string::npos,
           "palette keys-off shows description hints");
     check(txt.find("NAV") == std::string::npos,
           "palette group headers toggle hides NAV group header");

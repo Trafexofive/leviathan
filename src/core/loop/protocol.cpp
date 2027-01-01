@@ -143,6 +143,12 @@ void Agent::handleProtocolEvent(AgentContext &ctx, ProtocolStreamState &st,
                     evs[i].text += paint;
                     return;
                 }
+                // A tool ran since that response: this is a new one. Walking
+                // past the action glued the final answer onto the opening
+                // narration, above every tool card of the turn.
+                if (evs[i].kind == ProtocolEventKind::ACTION ||
+                    evs[i].kind == ProtocolEventKind::RESULT)
+                    break;
             }
             evs.push_back({ProtocolEventKind::RESPONSE, paint, {}, {}});
         });

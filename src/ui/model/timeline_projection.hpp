@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "inkcell/text.hpp"
+#include "src/ui/chat/reply_ink.hpp"
 
 namespace leviathan::ui {
 
@@ -471,6 +472,8 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
                 flat += ml.text;
             }
             renderedBody = std::move(flat);
+        } else if ((row.kind == TimelineKind::Response || row.kind == TimelineKind::Final) && !showRaw) {
+            renderedBody = chat::alignTables(row.body);
         }
         if (row.kind == TimelineKind::Action) {
             // Progressive mode renders args as clean YAML-ish key/value lines

@@ -255,6 +255,24 @@ $(PILL_TEST_BIN): src/testing/pill_nav_test.cpp src/ui/components/pill_nav.hpp
 test-pill: $(PILL_TEST_BIN)
 	./$(PILL_TEST_BIN)
 
+# Hub, dock and Home solvers across the terminal size matrix
+LAYOUT_TEST_BIN := $(BUILD_DIR)/layout-test
+$(LAYOUT_TEST_BIN): src/testing/layout_test.cpp src/ui/layout/hub_layout.hpp src/ui/home/home_layout.hpp \
+		src/ui/components/dock.hpp src/ui/gfx/pixel_type.hpp src/ui/theme/ink.hpp
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+
+test-layout: $(LAYOUT_TEST_BIN)
+	./$(LAYOUT_TEST_BIN)
+
+REPLY_INK_TEST_BIN := $(BUILD_DIR)/reply-ink-test
+$(REPLY_INK_TEST_BIN): src/testing/reply_ink_test.cpp src/ui/chat/reply_ink.hpp src/ui/theme/ink.hpp
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+
+test-reply-ink: $(REPLY_INK_TEST_BIN)
+	./$(REPLY_INK_TEST_BIN)
+
 # Dev bench — per-frame chat draw + ctx-meter costs (not a gate)
 CHAT_BENCH_SRC := src/testing/chat_draw_bench.cpp
 CHAT_BENCH_BIN := $(BUILD_DIR)/chat-draw-bench
@@ -856,8 +874,8 @@ play-relics: $(BIN_CLI)
 	PLAY_DOCKER=1 python3 evals/play/play.py -j 1 relic:
 
 .PHONY: ui-smoke test-session-controller
-ui-smoke: test-chat-scene test-ui-model test-session-controller
-	@echo "✓ ui-smoke (chat-scene + ui-model + session-controller) passed"
+ui-smoke: test-layout test-reply-ink test-chat-scene test-ui-model test-session-controller
+	@echo "✓ ui-smoke (layout + chat-scene + ui-model + session-controller) passed"
 
 dev: clean all
 	@$(MAKE) -s smoke

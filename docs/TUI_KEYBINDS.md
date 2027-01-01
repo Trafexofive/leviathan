@@ -25,7 +25,10 @@ leviathan run --ephemeral -p "…"           # headless one-shot
 | `l` | Relics |
 | `w` | Workflows hub |
 | `s` | Sessions |
-| `g` | Home |
+| `f` | Feeds |
+| `e` | Evals |
+| `o` | Home |
+| `,` | Settings |
 | `Tab` / `Shift-Tab` | Next / previous section (nav pill order) |
 | `Ctrl-J` / `Ctrl-K` | Previous / next page (hub ring), also completion traversal in chat |
 | `?` | Contextual help sheet for current section |
@@ -45,8 +48,10 @@ leviathan run --ephemeral -p "…"           # headless one-shot
 
 | Key | Action |
 |---|---|
-| `j/k` | Move over quick actions (`OPEN`, `NEW`, `SESSIONS`, `REGISTRY`) and recents |
-| `Enter` | Activate focused action |
+| `i` | Type into the prompt. `Enter` sends it into a new session, or steers the turn that is running. `Esc` keeps the draft, `Ctrl-U` clears it |
+| `j/k` | Move over the four actions and the recent sessions |
+| `Enter` | Run the focused action, or resume the focused session |
+| `H` | Next Home layout: Bridge, Tape, Quiet (persisted; also Settings · LOOK · Home Layout) |
 | `n` | Arm a new session and open chat |
 | `c` | Open chat (live transcript) |
 | `m` | Browse manifests |

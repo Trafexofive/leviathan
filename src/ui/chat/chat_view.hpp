@@ -22,6 +22,8 @@
 #include "src/ui/chat/notification.hpp"
 #include "src/ui/chat/transcript_cache.hpp"
 #include "src/ui/model/timeline_codec.hpp"
+#include "src/ui/chat/reply_ink.hpp"
+#include "src/ui/theme/glass.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/model/inkcell_commands.hpp"
@@ -335,24 +337,22 @@ inline int promptBoxHeight(const ChatSurfaceModel& m, int frameW) {
 
 inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const ChatSurfaceModel& m,
                           const ChatFooterModel* foot = nullptr) {
-    // Pi-style composer: rules above/below (no side borders, no rail), status
-    // embedded in the top rule, scroll counters in the rule, text padded.
+    // One lifted block with a state bar on its left, the same shape as Home's
+    // prompt. Top row: what the agent is doing. Bottom row: what is hidden.
     if (box.w <= 0 || box.h < 3) return;
     const bool focusBar = m.inputFocused;
-    auto bg = theme::footer_bg();
-    surface.fill(box, " ", bg);
-
-    auto borderSt = theme::footer_dim().with_bg(bg.bg);
-    if (m.running) borderSt = theme::footer_accent_live().with_bg(bg.bg);
-    else if (m.failed) borderSt = theme::footer_warn().with_bg(bg.bg);
-    else if (focusBar) borderSt = theme::footer_chip().with_bg(bg.bg);
-    auto textSt = theme::footer_text().with_bg(bg.bg);
-    auto dimSt = theme::footer_dim().with_bg(bg.bg);
-    dimSt.dim = false;
-    auto brightSt = theme::footer_bright().with_bg(bg.bg);
-    auto cursorInv = theme::footer_bright().with_bg(
-        theme::color(inkcell::Color::rgb(206, 210, 222), inkcell::Color::rgb(200, 225, 250)));
-    cursorInv.fg = bg.bg;
+    theme::lift(surface, box, 1.f, focusBar ? .1f : .055f);
+    const auto bg = surface.cell({box.x, box.y}).style;
+    auto barSt = theme::cyan_soft();
+    if (m.failed) barSt = theme::red();
+    else if (m.running) barSt = theme::green();
+    else if (!focusBar) barSt = theme::dim();
+    for (int y = box.y; y < box.bottom(); ++y) theme::ink(surface, {box.x, y}, "▌", barSt);
+    const auto textSt = theme::text().with_bg(bg.bg);
+    const auto brightSt = theme::bright().with_bg(bg.bg);
+    auto cursorInv = brightSt;
+    cursorInv.bg = brightSt.fg;
+    cursorInv.fg = theme::base_bg().bg;
     cursorInv.bold = false;
 
     const int padX = 2;
@@ -377,50 +377,25 @@ inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const Ch
     if (cursorRow >= scroll + contentH) scroll = cursorRow - contentH + 1;
     if (scroll < 0) scroll = 0;
 
-    auto ruleRow = [&](int y, const std::string& label, inkcell::Style labelSt) {
-        surface.fill({box.x, y, box.w, 1}, " ", bg);
-        auto dash = [&](int x, int n) {
-            if (n <= 0) return;
-            std::string s;
-            s.reserve(static_cast<size_t>(n) * 3);
-            for (int i = 0; i < n; ++i) s += "─";
-            surface.text({x, y}, s, borderSt);
-        };
-        if (label.empty()) {
-            dash(box.x, box.w);
-            return;
-        }
-        const int lw = static_cast<int>(inkcell::text::display_width(label));
-        if (lw + 6 > box.w) {
-            dash(box.x, box.w);
-            return;
-        }
-        surface.text({box.x, y}, "── ", borderSt);
-        surface.text({box.x + 3, y}, label, labelSt);
-        surface.text({box.x + 3 + lw, y}, " ", borderSt);
-        dash(box.x + 4 + lw, box.w - (4 + lw));
-    };
-
-    // Top rule: scroll-up counter, else live working status, else quiet.
-    std::string topLabel;
-    inkcell::Style topSt = borderSt;
     const int hiddenAbove = scroll;
-    if (hiddenAbove > 0) {
-        topLabel = "↑ " + std::to_string(hiddenAbove) + " more";
-        topSt = dimSt;
-    } else if (foot && (foot->running || foot->failed)) {
+    if (foot && (foot->running || foot->failed)) {
         const bool stalled = footerStalled(*foot);
-        std::string glyph = foot->failed ? "✖" : (stalled ? "▲" : footerSpinner(foot->nowMs));
-        topLabel = glyph + " " + footerStateWord(*foot);
+        const auto st = foot->failed ? theme::red() : stalled ? theme::amber() : theme::green();
+        std::string word = footerStateWord(*foot);
+        if (!word.empty()) word[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(word[0])));
+        int x = theme::ink(surface, {box.x + padX, box.y},
+                           foot->failed ? "✖" : stalled ? "▲" : footerSpinner(foot->nowMs), st) + 1;
+        x = theme::ink(surface, {x, box.y}, word, st) + 2;
         if (foot->running && !foot->failed && foot->turnElapsedMs > 0)
-            topLabel += " · " + footerFmtElapsed(foot->turnElapsedMs);
-        if (foot->failed || stalled) topSt = theme::footer_warn().with_bg(bg.bg);
-        else topSt = theme::footer_live().with_bg(bg.bg);
+            x = theme::ink(surface, {x, box.y}, footerFmtElapsed(foot->turnElapsedMs), theme::dim()) + 2;
+        theme::inkRight(surface, box.right() - padX, box.y,
+                        foot->queuedSteer > 0 ? "steer queued" : foot->running ? "^X stop" : "",
+                        foot->queuedSteer > 0 ? theme::amber() : theme::dim(), x);
     } else if (foot && foot->queuedSteer > 0) {
-        topLabel = "steer queued ×" + std::to_string(foot->queuedSteer);
-        topSt = theme::amber().with_bg(bg.bg);
+        theme::ink(surface, {box.x + padX, box.y}, "Steer queued", theme::amber());
+    } else if (hiddenAbove > 0) {
+        theme::ink(surface, {box.x + padX, box.y}, "↑ " + std::to_string(hiddenAbove) + " more", theme::dim());
     }
-    ruleRow(box.y, topLabel, topSt);
 
     const bool showCursor = cursorVisible(m.nowMs, focusBar);
     for (int r = 0; r < contentH; ++r) {
@@ -428,6 +403,12 @@ inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const Ch
         if (li < 0 || li >= static_cast<int>(lines.size())) continue;
         const std::string& line = lines[static_cast<size_t>(li)];
         const int lx = box.x + padX;
+        if (m.input.empty() && r == 0) {
+            const std::string who = foot && !foot->agentName.empty() ? foot->agentName : "the agent";
+            theme::inkFit(surface, lx + 2, contentTop, maxW - 2,
+                          m.running ? "Steer the running turn" : "Ask " + who + " something   / commands   @ files   ! shell",
+                          theme::dim());
+        }
         if (focusBar && li == cursorRow && showCursor) {
             std::string before;
             int col = 0;
@@ -469,9 +450,9 @@ inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const Ch
     // Bottom rule: scroll-down counter when content continues below.
     const int hiddenBelow =
         std::max(0, static_cast<int>(lines.size()) - (scroll + contentH));
-    std::string botLabel;
-    if (hiddenBelow > 0) botLabel = "↓ " + std::to_string(hiddenBelow) + " more";
-    ruleRow(box.y + box.h - 1, botLabel, dimSt);
+    if (hiddenBelow > 0)
+        theme::ink(surface, {box.x + padX, box.bottom() - 1}, "↓ " + std::to_string(hiddenBelow) + " more",
+                   theme::dim());
 }
 
 // Back-compat name used by older call sites.
@@ -1120,6 +1101,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
         int visible = std::min(body.h, static_cast<int>(displayLines.size()));
         int firstY = body.y;
         int blockWidth = std::max(1, body.w - (total > body.h ? 1 : 0));
+        ReplyState reply;
         for (int y = 0; y < visible; ++y) {
             const auto& line = displayLines[static_cast<size_t>(y)];
             ChatBlockKind kind =
@@ -1141,8 +1123,11 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
                 auto rail = blockRailStyle(kind, header, selected, m.nowMs);
                 surface.text({body.x, firstY + y},
                              blockRailGlyph(kind, header, selected), rail);
-                surface.text({body.x + 1, firstY + y},
-                             inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
+                if (kind == ChatBlockKind::Assistant && !header)
+                    paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 2), paint, reply);
+                else
+                    surface.text({body.x + 1, firstY + y},
+                                 inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
             } else {
                 surface.text({body.x, firstY + y}, inkcell::text::fit_left(line, body.w),
                              theme::text());
@@ -1180,6 +1165,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
     if (m.contentHWriteback) *m.contentHWriteback = total;
     int visible = std::min(body.h, total - offset);
     int firstY = body.y;
+    ReplyState reply;
     for (int y = 0; y < visible; ++y) {
         int idx = offset + y;
         const auto& line = displayLines[static_cast<size_t>(idx)];
@@ -1197,8 +1183,11 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
             auto rail = blockRailStyle(kind, header, selected, m.nowMs);
             surface.text({body.x, firstY + y},
                          blockRailGlyph(kind, header, selected), rail);
-            surface.text({body.x + 1, firstY + y},
-                         inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
+            if (kind == ChatBlockKind::Assistant && !header)
+                paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 2), paint, reply);
+            else
+                surface.text({body.x + 1, firstY + y},
+                             inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
         } else {
             surface.text({body.x, firstY + y}, inkcell::text::fit_left(line, body.w), theme::text());
         }
@@ -1267,24 +1256,14 @@ inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
                                      : page.bottom() - curH);
     if (sheetW < 12 || curH < 2) return;
 
-    auto lerpCol = [](inkcell::Color a, inkcell::Color b, float t) {
-        auto mix = [&](int x, int y) {
-            return static_cast<int>(std::lround(x + (y - x) * t));
-        };
-        return inkcell::Color::rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b));
-    };
-    const float dimStrength =
-        openFrac * (0.55f + 0.18f * static_cast<float>(uprefs.overlayBgDim));
-    auto dimBg = theme::panel_2().with_bg(
-        lerpCol(theme::panel_bg().bg, theme::base_bg().bg, std::min(1.f, dimStrength)));
-    surface.fill(page, " ", dimBg);
+    theme::recede(surface, page, openFrac * std::min(.9f, .45f + .15f * static_cast<float>(uprefs.overlayBgDim)));
 
     inkcell::Rect sheet{px, py, sheetW, curH};
     surface.fill(sheet, " ", theme::panel_2());
-    surface.fill({px, py, 1, curH}, " ", theme::cyan().with_bg(theme::panel_2().bg));
+    for (int yy = py; yy < py + curH; ++yy) surface.text({px, yy}, "▌", theme::cyan_soft().with_bg(theme::panel_2().bg));
 
     surface.fill({px + 1, py, sheetW - 1, 1}, " ", theme::panel_3());
-    surface.text({px + 3, py}, std::string(title) + "  \u00b7  Keys",
+    surface.text({px + 3, py}, std::string(title) + " keys",
                  theme::bright().with_bg(theme::panel_3().bg));
     {
         std::string tag = "? / Esc";
@@ -2011,16 +1990,8 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
 
 inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, const ChatSurfaceModel& m,
                             const ChatFooterModel* footer = nullptr) {
-    if (m.fieldEnabled)
-        gfx::drawFieldBg(surface, surface.bounds(), m.fieldVariant, m.fieldSeconds);
-    else
-        surface.clear(theme::base_bg());
-    // Translucent UI over the field: with compositing on, every later
-    // fill/text/prompt write blends with the half-block underlay (veils for
-    // panel fills, field-tinted bg for glyphs) instead of painting opaque
-    // blocks — the field stays visible on the sides and behind panels.
-    // RAII guard survives every early return below.
-    auto compGuard = surface.scoped_compositing(m.fieldEnabled, gfx::fieldOverlayAlpha8());
+    theme::stage(surface, m.fieldEnabled);
+    theme::Glass glass(surface, surface.bounds());
     if (frame.w <= 0 || frame.h <= 0) return;
     // Layout (bottom-up): footer(5) · prompt · menu · transcript.
     const int promptH = std::max(m.ask ? 1 : 3, promptBoxHeight(m, frame.w));

@@ -112,6 +112,9 @@ struct DashboardState {
     // Home launchpad: 0 OPEN · 1 NEW · 2 SESS · 3 REG, then 4+ = recent rows.
     int homeCursor = 0;
     static constexpr int kHomeActionN = 4;
+    static constexpr int kHomeRecentN = 24;  // recent rows the Home cursor reaches
+    int homeStyle = 0;                       // homeui::HomeStyle, persisted (home_style)
+    bool homePrompt = false;                 // typing into the Home prompt line
 
     // Facets — kind is primary; tag secondary; search tertiary.
     std::string manifestFilter;  // empty = all kinds
@@ -461,7 +464,10 @@ struct DashboardState {
     }
 
     void moveHome(int delta) {
-        int recentN = std::min(6, static_cast<int>(sessions.size()));
+        // Sub-agent files are not listed on Home (see homeui::recentIdx).
+        int recentN = 0;
+        for (const auto& s : sessions)
+            if (!s.isSubagent() && recentN < kHomeRecentN) ++recentN;
         int maxI = kHomeActionN + recentN - 1;
         if (maxI < 0) maxI = 0;
         homeCursor = std::max(0, std::min(maxI, homeCursor + delta));

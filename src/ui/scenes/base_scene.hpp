@@ -7,6 +7,7 @@
 
 #include "inkcell/scene.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
+#include "src/ui/theme/glass.hpp"
 #include "src/ui/views/shell_views.hpp"
 
 namespace leviathan::ui::scenes {

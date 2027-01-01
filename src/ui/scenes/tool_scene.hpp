@@ -346,15 +346,20 @@ class ToolScene final : public BaseScene {
         if (layout::render_min_size_notice(surface)) return;
         auto page = layout::page(surface);
         page.y += model_->routeEntryLift();
-        surface.clear(theme::base_bg());
+        theme::stage(surface);
+        theme::Glass glass(surface, surface.bounds());
         if (model_->pageKindList) {
             components::drawKindListPage(surface, page, *model_, "tool", "TOOLS");
-            if (model_->cmdPalette.open || model_->cmdPalette.closing)
+            if (model_->cmdPalette.open || model_->cmdPalette.closing) {
+                glass.finish();
                 components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
-            if (model_->helpVisible)
+            }
+            if (model_->helpVisible) {
+                glass.finish();
                 chat::drawHelpOverlay(surface, page,
                     model::manifestSceneHelpRegistry("tool", false),
                     "HELP  ·  TOOLS", model::helpOpenElapsed(model_->helpOpenedAtMs));
+            }
             return;
         }
 
@@ -460,10 +465,12 @@ class ToolScene final : public BaseScene {
                      inkcell::text::truncate(rightId, page.w / 2), theme::footer_dim());
 
 
-        if (model_->helpVisible)
+        if (model_->helpVisible) {
+            glass.finish();
             chat::drawHelpOverlay(surface, page,
                 model::manifestSceneHelpRegistry("tool", true),
                 "HELP  ·  TOOL", model::helpOpenElapsed(model_->helpOpenedAtMs));
+        }
     }
 
    private:

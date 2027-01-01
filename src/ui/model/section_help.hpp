@@ -64,12 +64,14 @@ inline inkcell::CommandRegistry sectionHelpRegistry(DashboardSection section) {
     inkcell::CommandRegistry reg;
     switch (section) {
         case DashboardSection::Home:
+            addHelp(reg, "THIS VIEW", "i", "Ask", "type a prompt here; Enter sends it, Esc keeps the draft");
             addHelp(reg, "THIS VIEW", "j/k", "Move", "over actions and recents");
             addHelp(reg, "THIS VIEW", "Enter", "Act", "open the focused action");
             addHelp(reg, "THIS VIEW", "n", "New session", "arm a session and open chat");
             addHelp(reg, "THIS VIEW", "c", "Open chat", "return to the live transcript");
             addHelp(reg, "THIS VIEW", "r", "Resume", "continue the latest session or workflow");
             addHelp(reg, "THIS VIEW", "x", "Stop", "cancel the live turn or running workflow");
+            addHelp(reg, "THIS VIEW", "H", "Layout", "Bridge, Tape, Quiet");
             addHelp(reg, "THIS VIEW", "/", "Sessions", "jump to the session list with a filter");
             break;
         case DashboardSection::Sessions:

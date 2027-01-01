@@ -48,14 +48,15 @@ inline inkcell::Style panel_3() {
 // ── Type ramp ────────────────────────────────────────────────────────
 inline inkcell::Style dim() {
     auto s = panel_bg();
-    s.fg = color(inkcell::Color::rgb(110, 110, 118), inkcell::Color::rgb(100, 112, 136));
-    s.dim = true;
+    // No SGR dim: terminals halve it on top of the colour, and 110 grey came
+    // out near 2:1 on the panel. This is the quietest text that still reads.
+    s.fg = color(inkcell::Color::rgb(124, 128, 140), inkcell::Color::rgb(112, 126, 152));
     return s;
 }
 inline inkcell::Style muted() {
     // dim-ish without SGR dim — readable secondary labels
     auto s = panel_bg();
-    s.fg = color(inkcell::Color::rgb(140, 140, 150), inkcell::Color::rgb(130, 142, 168));
+    s.fg = color(inkcell::Color::rgb(158, 162, 174), inkcell::Color::rgb(146, 160, 188));
     return s;
 }
 inline inkcell::Style text() {

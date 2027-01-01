@@ -73,9 +73,9 @@ int main() {
         f.priceKind = 1;
         render(f, s);
         check(!containsRow(s, "thinking"), "footer drops state word when composer owns it");
-        check(containsRow(s, "i 2/400"), "footer shows run position instead");
-        check(containsRow(s, "cache 87%"), "footer shows cache-hit percent");
-        check(containsRow(s, "11.3k tok"), "footer shows token total");
+        check(containsRow(s, "step 2 of 400"), "footer shows run position instead");
+        check(containsRow(s, "87% cached"), "footer shows cache-hit percent");
+        check(containsRow(s, "11.3k tokens"), "footer shows token total");
         check(containsRow(s, " free"), "free route reads 'free', not $0.0000");
         check(!containsRow(s, "$0.0000"), "no zero-dollar noise on free route");
         f.running = false;
@@ -86,7 +86,7 @@ int main() {
         s.clear(theme::base_bg());
         chat::drawChatFooter(s, {0, 0, s.width(), 3}, f);  // auto density: 3 rows
         check(containsRow(s, "$0.0123"), "metered route shows spend");
-        check(!containsRow(s, "think off") && !containsRow(s, "normal"),
+        check(!containsRow(s, "thinking off") && !containsRow(s, "normal"),
               "default mode/think chips are not repeated");
         check(containsRow(s, "ready"), "idle footer still states ready");
     }

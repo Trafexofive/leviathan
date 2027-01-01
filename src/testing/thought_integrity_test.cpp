@@ -134,6 +134,34 @@ void test_thought_response_thought() {
           "later thought does not overwrite earlier one across a response");
 }
 
+// A turn that narrates, runs a tool and then answers must log the answer after
+// the tool. It used to be appended to the narration, so the chat showed the
+// final answer above every tool card of the turn.
+void test_answer_lands_after_the_tool() {
+    auto p = std::make_shared<ChunkProvider>();
+    p->gens.push_back(split("<response>Checking.</response>\n<action type=\"tool\" name=\"no_such_tool\" id=\"e1\" "
+                            "mode=\"sync\">{}</action>", 9));
+    p->gens.push_back(split("<response final=\"true\">THE ANSWER</response>", 9));
+    AgentConfig cfg;
+    cfg.name = "answer-order";
+    cfg.provider = "scripted";
+    cfg.model = "scripted";
+    cfg.iterationCap = 4;
+    cfg.runtimeMode = "normal";
+    cfg.systemPromptText = "test";
+    Agent agent(cfg, p);
+    agent.prompt("go", "", true);
+    int narration = -1, action = -1, answer = -1, i = 0;
+    for (const auto& pe : agent.protocolEvents()) {
+        if (pe.kind == ProtocolEventKind::RESPONSE && pe.text.find("Checking.") != std::string::npos) narration = i;
+        if (pe.kind == ProtocolEventKind::ACTION && action < 0) action = i;
+        if (pe.kind == ProtocolEventKind::RESPONSE && pe.text.find("THE ANSWER") != std::string::npos) answer = i;
+        ++i;
+    }
+    CHECK(narration >= 0 && action > narration, "narration is logged before the tool");
+    CHECK(answer > action, "the final answer is logged after the tool, as its own block");
+}
+
 void test_unclosed_thought_at_end() {
     auto t = run(split("<thought>never closed but real", 4));
     bool has = false;
@@ -191,6 +219,7 @@ int main() {
     test_tagged_thought_every_split();
     test_two_thoughts_stay_separate();
     test_thought_response_thought();
+    test_answer_lands_after_the_tool();
     test_unclosed_thought_at_end();
     test_thought_then_action_same_generation();
     test_failed_tool_result_keeps_stderr();
