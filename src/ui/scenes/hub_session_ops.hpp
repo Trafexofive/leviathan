@@ -375,7 +375,8 @@ inline void MainScene::resumeSelectedSession() {
     }
     if (full.records.empty() && !records.empty()) full.records = records;
     if (full.records.empty() && model_->rootAgent) {
-        for (const auto& h : model_->rootAgent->history()) {
+        const auto lines = model_->rootAgent->historySnapshot();
+        for (const auto& h : *lines) {
             SessionRecord rec;
             if (h.rfind("User: ", 0) == 0) {
                 rec.role = SessionRecord::USER;

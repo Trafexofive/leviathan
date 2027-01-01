@@ -1329,7 +1329,11 @@ inline void MainScene::drawSettings(inkcell::Surface& surface, inkcell::Rect fra
         st.show_defaults = up.settingsShowDefaults;
         st.show_inspector = up.settingsShowInspector;
     }
-    page.draw(surface, frame, theme::activeInkcellTheme(), true);
+    // The widget draws every unselected label in the muted tone, which is most
+    // of the page: give it the readable one.
+    inkcell::Theme skin = theme::activeInkcellTheme();
+    skin.palette.text_muted = theme::muted().fg;
+    page.draw(surface, frame, skin, true);
 }
 
 
