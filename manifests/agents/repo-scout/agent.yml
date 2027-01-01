@@ -47,8 +47,6 @@ import:
     - git_diff
     - include_graph
   feeds:
-    - git_repo
-    - project
-    - recent_files
+    - { use: workspace, with: { show: [path, git, changes, commits, recent, project] }, every: 30 }
   workflows:
     - repo-intake

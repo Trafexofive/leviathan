@@ -13,7 +13,7 @@ input_schema:
 
 import:
   tools: [gguf_info, llm_server]
-  feeds: [gpu]
+  feeds: [host]
 
 steps:
   - id: file
@@ -30,7 +30,8 @@ steps:
     on_error: skip
   - id: card
     type: feed
-    feed: gpu
+    feed: host
+    params: { show: [gpu] }
   - id: done
     type: return
     value:

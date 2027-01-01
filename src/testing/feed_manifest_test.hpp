@@ -39,6 +39,7 @@ struct FeedManifestTest {
         testLoadBuiltin();
         testLoadPythonFeed();
         testFeedOutputFormat();
+        testFeedSetup();
         testFeedInjectionIntoPrompt();
         testFeedTools();
         testUnknownDottedFeedToolDispatch();
@@ -570,6 +571,92 @@ struct FeedManifestTest {
         auto bad = feed("bad_out", "echo '{}'; echo 'no such device' >&2; exit 3");
         check(!bad.success && bad.error.find("no such device") != std::string::npos, "stderr of a failed feed: " + bad.error);
         fs::remove_all(dir);
+    }
+
+    // ── Test: one feed, set up differently by each import ──
+    void testFeedSetup() {
+        auto& engine = feeds::FeedEngine::instance();
+        const fs::path dir = testDir / "setup";
+        fs::create_directories(dir / "box");
+        const auto write = [&](const char* name, const std::string& text, bool add = false) {
+            std::ofstream(dir / name, add ? std::ios::app : std::ios::out) << text;
+        };
+        const auto json = [](const std::string& text) {
+            Json::Value v;
+            std::istringstream(text) >> v;
+            return v;
+        };
+        const auto setup = [&](const std::string& with) {
+            feeds::FeedSetup s;
+            s.with = json(with);
+            return s;
+        };
+        const auto turn = [&](const std::string& key, size_t step) {
+            return engine.pollDue({key}, json(R"({"iteration":9,"iteration_cap":10,"used_pct":80,"context_window":1000})"), step).at(0);
+        };
+        const auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+
+        // watch: the news of each turn, and asking in between moves nothing
+        write("log", "one\ntwo ERROR\n");
+        const std::string file = "{\"file\":\"" + (dir / "log").string() + "\"}";
+        const std::string a = engine.setUp("watch", "log", setup(file)), b = engine.setUp("watch", "log", setup(file));
+        check(a == "log" && b == "log@2" && engine.getFeed(b)->label() == "log", "two agents get a watch each: " + a + " " + b);
+        check(has(turn(a, 1).summary, "two ERROR"), "first turn shows the end of the log");
+        write("log", "three\nhal", true);
+        check(has(engine.pollOne(a, true).summary, "three"), "asking reads the present state");
+        const std::string news = turn(a, 2).summary;
+        check(has(news, "1 new lines\n  three") && !has(news, "two") && !has(news, "hal"), "next turn shows only what is new: " + news);
+        check(turn(a, 2).summary == news, "the same turn asks once");
+        write("log", "f\n", true);
+        check(has(turn(a, 3).summary, "half"), "a line is news when it is whole");
+        check(has(turn(a, 4).summary, "nothing new"), "no news is said");
+        check(has(turn(b, 4).summary, "two ERROR"), "the other agent's watch has its own mark");
+        write("log", "new\n");
+        check(has(turn(a, 5).summary, "started over"), "a truncated log starts over");
+        const auto asked = engine.pollOne(a, true, json(R"({"match":"NEW"})"));
+        check(has(asked.summary, "matching lines"), "a question brings its own parameters: " + asked.summary);
+        engine.release({b});
+        check(engine.setUp("watch", "log", setup(file)) == "log@2", "a feed is free again when its agent is gone");
+
+        // what only an import may set
+        const auto* watch = engine.getFeed(a);
+        check(!watch->refuse(json(R"({"command":"id"})"), true).empty() && watch->refuse(json(R"({"command":"id"})"), false).empty(),
+              "the model cannot choose what is watched");
+        check(!has(watch->modelSchema(), "command") && has(watch->modelSchema(), "lines"), "nor is it told it could");
+        check(has(watch->refuse(json(R"({"fiel":1})"), false), "known:"), "a wrong parameter names the right ones");
+
+        // one source under two names
+        auto git = setup(R"({"show":["path"]})");
+        git.onlyChanges = true;
+        const std::string place = engine.setUp("workspace", "place", git);
+        auto said = turn(place, 1);
+        auto* feed = engine.getFeed(place);
+        check(said.name == "place" && feed->render(said, 1) == said.summary && feed->render(said, 1) == said.summary, "shown in full on its turn");
+        check(has(feed->render(said, 2), "unchanged"), "show: changed says it once");
+        feeds::FeedSetup small;
+        small.maxChars = 10;
+        check(has(engine.getFeed(engine.setUp("host", "tiny", small))->render({"tiny", std::string(50, 'x'), "{}", true}, 1), "40 more"), "max_chars");
+
+        check(has(turn(engine.setUp("session", "session", {}), 1).summary, "Nearly out of steps"), "session warns before the last step");
+
+        // inbox: a file is a message until it is done
+        const std::string box = engine.setUp("inbox", "inbox", setup("{\"box\":\"box\",\"path\":\"" + dir.string() + "\"}"));
+        check(turn(box, 1).summary.empty(), "an empty inbox says nothing");
+        write("box/ci", "build is red");
+        check(has(turn(box, 2).summary, "build is red"), "a message arrives");
+        check(!engine.callFeedTool(box, "done", json(R"({"id":"../log"})"))["success"].asBool(), "ids stay in the box");
+        check(engine.callFeedTool(box, "done", json(R"({"id":"ci"})"))["success"].asBool() && turn(box, 3).summary.empty(), "done puts it away");
+        engine.callFeedTool(box, "send", json(R"({"to":"other","text":"hi"})"));
+        check(!fs::is_empty(dir / "other"), "send leaves it in the other box");
+
+        // the manifests say what the code does
+        for (const char* name : {"clock", "workspace", "host", "watch", "session", "inbox", "system_clock", "working_directory", "system_stats"}) {
+            std::ifstream in(fs::path("manifests/built-in/feeds") / name / "feed.yml");
+            const std::string text((std::istreambuf_iterator<char>(in)), {});
+            const auto root = ManifestYaml::parse(text);
+            const auto* schema = ManifestYaml::find(root, "input_schema");
+            check(schema && yamlNodeToJsonValue(*schema) == engine.getFeed(name)->schema(), std::string("feed.yml matches the code: ") + name);
+        }
     }
 
     // ── Test: feed injection into prompt produces XML ──

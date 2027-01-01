@@ -864,12 +864,14 @@ Json::Value Agent::manifestReload(const Json::Value& params) {
 
     // Reload tools from scratch (capabilities stay manifest-owned).
     auto oldTools = tools_;
+    auto oldFeeds = feeds_;
     int toolsCount = 0;
     bool oldReloadAvailable = tools_.count("manifest_reload") > 0;
     try {
         tools_.clear();
         auto schemas = ManifestLoader::loadTools(config_.manifestPath, *this);
         toolsCount = static_cast<int>(schemas.size());
+        dropFeeds();
         ManifestLoader::loadFeeds(config_.manifestPath, *this);
         ManifestLoader::loadRelics(config_.manifestPath, *this);
         ManifestLoader::loadSubAgents(config_.manifestPath, *this, config_.provider);
@@ -878,6 +880,7 @@ Json::Value Agent::manifestReload(const Json::Value& params) {
         config_ = old;
         systemPrompt_ = old.systemPromptText;
         tools_ = oldTools;
+        feeds_ = oldFeeds;
         r["error"] = std::string("reload failed; previous state kept: ") + e.what();
         return r;
     }

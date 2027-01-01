@@ -541,7 +541,8 @@ void Agent::loadStateCheckpointJson(const Json::Value& root) {
         for (const auto& v : root["context_feeds"])
             contextFeeds_.push_back(v.asString());
     }
-    if (root.isMember("feeds") && root["feeds"].isArray())
+    // The manifest decides the feeds; a session only speaks for an agent without.
+    if (feeds_.empty() && root.isMember("feeds") && root["feeds"].isArray())
         feeds_ = stringSetFromJson(root["feeds"]);
     if (root.isMember("relics") && root["relics"].isArray())
         relics_ = stringSetFromJson(root["relics"]);

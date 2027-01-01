@@ -47,10 +47,8 @@ import:
     - pacman_query
     - fs_read
   feeds:
-    - failed_units
-    - journal_errors
-    - disk
-    - docker_ps
+    - { use: host, with: { show: [load, memory, disk, units, errors, containers] }, every: 30 }
+    - session
   skills:
     - systemd-services
   workflows:

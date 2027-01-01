@@ -88,6 +88,13 @@ Json::Value Agent::handleActionExecute(
         result = this->dispatchTool(expandedAction, ctx.streaming, [&ctx]() {
             if (ctx.onToken) ctx.onToken("", false);
         });
+    } else if (expandedAction.type == protocol::ActionType::FEED) {
+        // The model uses the import's name for a feed; the engine may know it by another.
+        const size_t dot = expandedAction.name.find('.');
+        const std::string label = expandedAction.name.substr(0, dot);
+        protocol::ParsedAction feedAction = expandedAction;
+        feedAction.name = feedKey(label) + (dot == std::string::npos ? "" : expandedAction.name.substr(dot));
+        result = dispatch::dispatchFeed(feedAction, contextStatus());
     } else {
         result = d.dispatch(expandedAction);
     }
