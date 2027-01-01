@@ -1,0 +1,53 @@
+kind: Tool
+name: test_run
+version: "1.0"
+summary: "Run the tests and get only what failed"
+description: >
+  Finds the runner (pytest, go test, cargo test, ctest, or a make test target) or takes a command.
+  Returns counts and, for each failure, its name and the lines that explain it. A failing suite is
+  a normal answer with passed false.
+category: code
+tags: [test, writes]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 560
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    path:
+      type: string
+      description: "Project directory."
+      default: "."
+    select:
+      type: string
+      description: "Only tests matching this, in the runner own syntax."
+    command:
+      type: array
+      items: { type: string }
+      description: "Exact command to run instead, as a list of words."
+    timeout_sec:
+      type: integer
+      description: "Give up after this long."
+      default: 540
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    passed: { type: boolean }
+    runner: { type: string }
+    counts: { type: object }
+    failures: { type: array }
+    log: { type: string }
+    error: { type: string }
+
+examples:
+  - description: "the whole suite"
+    params:
+      path: "."

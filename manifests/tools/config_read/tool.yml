@@ -1,0 +1,46 @@
+kind: Tool
+name: config_read
+version: "1.0"
+summary: "One value, or the shape, of a TOML, JSON, INI or env file"
+description: >
+  Parses a config file and returns the value at a dotted path, or the key tree with types when no
+  path is given. Values whose key looks like a secret come back masked.
+category: data
+tags: [config, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  required: [file]
+  properties:
+    file:
+      type: string
+      description: "TOML, JSON, INI, .conf or .env file."
+    path:
+      type: string
+      description: "Dotted path such as tool.ruff.line-length or servers.0.host."
+    reveal:
+      type: boolean
+      description: "Show values that look like secrets."
+      default: false
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    shape: { type: object }
+    found: { type: string }
+    error: { type: string }
+
+examples:
+  - description: "a nested key"
+    params:
+      file: "pyproject.toml"
+      path: "project.version"

@@ -1,0 +1,66 @@
+kind: Tool
+name: http_request
+version: "1.0"
+summary: "One HTTP request with everything that came back"
+description: >
+  Sends a request and returns status, headers, timings, the TLS certificate end date and the body,
+  parsed when it is JSON. An error status is a normal answer. Use it for APIs and local services;
+  web_fetch is for reading pages.
+category: net
+tags: [http, writes]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  required: [url]
+  properties:
+    url:
+      type: string
+      description: "http or https address."
+    method:
+      type: string
+      enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS]
+      description: "Method."
+      default: "GET"
+    headers:
+      type: object
+      description: "Request headers."
+    json:
+      description: "Body sent as JSON."
+    body:
+      type: string
+      description: "Body sent as it is."
+    follow:
+      type: boolean
+      description: "Follow redirects."
+      default: false
+    timeout_sec:
+      type: integer
+      description: "Give up after this long."
+      default: 20
+    max_chars:
+      type: integer
+      description: "Body characters returned."
+      default: 20000
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    status: { type: integer }
+    headers: { type: object }
+    json: { type: object }
+    text: { type: string }
+    error: { type: string }
+
+examples:
+  - description: "is the API up"
+    params:
+      url: "http://127.0.0.1:8080/health"

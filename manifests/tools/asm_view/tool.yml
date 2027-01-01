@@ -1,0 +1,63 @@
+kind: Tool
+name: asm_view
+version: "1.0"
+summary: "The assembly a function compiles to"
+description: >
+  Compiles C or C++ and returns the instructions of one function, or of every function, without
+  directives and labels nobody jumps to. Good for checking inlining, vectorising and what -O2 did
+  to a loop.
+category: code
+tags: [c, cpp, asm, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 60
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    code:
+      type: string
+      description: "Source text. Use this or file."
+    file:
+      type: string
+      description: "Source file. Use this or code."
+    lang:
+      type: string
+      enum: [c, c++]
+      description: "Language of code."
+      default: "c"
+    function:
+      type: string
+      description: "Only functions whose name contains this."
+    compiler:
+      type: string
+      enum: [gcc, clang]
+      description: "Compiler."
+      default: "gcc"
+    flags:
+      type: array
+      items: { type: string }
+      description: "Compiler flags."
+      default: ["-O2"]
+    intel:
+      type: boolean
+      description: "Intel syntax."
+      default: true
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    functions: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "what does -O3 do to a sum"
+    params:
+      code: "int s(int*a,int n){int r=0;for(int i=0;i<n;i++)r+=a[i];return r;}"
+      flags: [-O3]

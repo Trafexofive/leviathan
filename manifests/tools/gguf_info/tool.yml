@@ -1,0 +1,60 @@
+kind: Tool
+name: gguf_info
+version: "1.0"
+summary: "What a GGUF model is and whether it fits your GPU"
+description: >
+  Reads the header of a GGUF file: architecture, size, parameters, quantisation mix, trained
+  context, layers and whether a chat template is inside. Then it works out the KV cache for a
+  context length and cache type and says what fits in the free video memory. The file is not
+  loaded.
+category: models
+tags: [gguf, local-models, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  required: [path]
+  properties:
+    path:
+      type: string
+      description: "The .gguf file."
+    ctx:
+      type: integer
+      description: "Context length to plan for."
+      default: 32768
+    cache_type:
+      type: string
+      enum: [f16, q8_0, q4_0]
+      description: "Type of the KV cache."
+      default: "f16"
+    free_mib:
+      type: integer
+      description: "Video memory to plan with. 0 asks nvidia-smi."
+      default: 0
+    metadata:
+      type: string
+      description: "Also return metadata keys containing this."
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    architecture: { type: string }
+    parameters: { type: string }
+    types: { type: object }
+    plan: { type: object }
+    error: { type: string }
+
+examples:
+  - description: "does it fit with 32k"
+    params:
+      path: "model.gguf"
+      ctx: 32768
+      cache_type: "q8_0"

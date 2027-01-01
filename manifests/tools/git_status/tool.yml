@@ -1,0 +1,48 @@
+kind: Tool
+name: git_status
+version: "1.0"
+summary: "Branch, upstream distance and changed files as data"
+description: >
+  Working tree state from porcelain v2: branch, commit, ahead and behind, staged, unstaged,
+  untracked and conflicted paths, stashes, and an unfinished merge or rebase. Call it before
+  editing and before committing.
+category: git
+tags: [git, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    path:
+      type: string
+      description: "Any path inside the repository."
+      default: "."
+    max_files:
+      type: integer
+      description: "Paths listed per group."
+      default: 100
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    branch: { type: string }
+    ahead: { type: integer }
+    behind: { type: integer }
+    clean: { type: boolean }
+    staged: { type: array }
+    unstaged: { type: array }
+    untracked: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "state of this repository"
+    params:
+      path: "."

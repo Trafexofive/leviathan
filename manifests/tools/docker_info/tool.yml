@@ -1,0 +1,58 @@
+kind: Tool
+name: docker_info
+version: "1.0"
+summary: "Containers, images and compose projects, read-only"
+description: >
+  ps lists containers with health, ports, restarts and memory. logs returns the end of a log.
+  inspect gives the parts that matter: image, command, mounts, networks, limits, exit code, and
+  environment names without values. Nothing is started, stopped or removed.
+category: host
+tags: [docker, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    show:
+      type: string
+      enum: [ps, logs, inspect, images, compose, disk]
+      description: "What to report."
+      default: "ps"
+    name:
+      type: string
+      description: "Container, for logs and inspect."
+    lines:
+      type: integer
+      description: "Log lines."
+      default: 80
+    since:
+      type: string
+      description: "Only logs since, such as 10m."
+    all:
+      type: boolean
+      description: "Include stopped containers."
+      default: true
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    containers: { type: array }
+    log: { type: string }
+    error: { type: string }
+
+examples:
+  - description: "what is running"
+    params:
+      show: "ps"
+  - description: "why did it stop"
+    params:
+      show: "inspect"
+      name: "api"

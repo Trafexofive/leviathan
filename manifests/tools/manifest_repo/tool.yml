@@ -1,0 +1,62 @@
+kind: Tool
+name: manifest_repo
+version: "1.0"
+summary: "Search, inspect, check and start leviathan modules"
+description: >
+  search finds tools, feeds, relics, workflows, skills, prompts and agents by word. show prints
+  one. check reads a manifest the way the loader does and lists what it would drop without a word:
+  imports that resolve to nothing, a missing entrypoint, YAML the parser misreads, files over the
+  prompt limits. new writes a working skeleton.
+category: manifests
+tags: [manifests, writes]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    op:
+      type: string
+      enum: [search, show, check, new]
+      description: "What to do."
+      default: "search"
+    query:
+      type: string
+      description: "Words for search."
+    kind:
+      type: string
+      enum: [tool, feed, relic, workflow, skill, prompt, agent]
+      description: "Kind of module."
+    name:
+      type: string
+      description: "Module name, for show and new."
+    path:
+      type: string
+      description: "Manifest or directory for check, target directory for new."
+    limit:
+      type: integer
+      description: "Rows returned."
+      default: 40
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    modules: { type: array }
+    found: { type: array }
+    created: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "anything about git"
+    params:
+      query: "git"
+  - description: "what would the loader drop"
+    params:
+      op: "check"

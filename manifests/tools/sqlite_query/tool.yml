@@ -1,0 +1,67 @@
+kind: Tool
+name: sqlite_query
+version: "1.0"
+summary: "Read a SQLite database: schema, queries and their plans"
+description: >
+  Opens the file read-only unless write is true. Without sql it returns the tables with columns,
+  indexes, foreign keys and row counts. With sql it returns rows; plan true adds the query plan,
+  so a full scan is visible.
+category: data
+tags: [sql, sqlite, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  required: [db]
+  properties:
+    db:
+      type: string
+      description: "Database file."
+    sql:
+      type: string
+      description: "One statement. Empty describes the schema."
+    params:
+      type: array
+      items: { type: string }
+      description: "Values for ? placeholders."
+    plan:
+      type: boolean
+      description: "Also return EXPLAIN QUERY PLAN."
+      default: false
+    limit:
+      type: integer
+      description: "Most rows returned."
+      default: 100
+    write:
+      type: boolean
+      description: "Allow changes, in one transaction."
+      default: false
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    tables: { type: array }
+    columns: { type: array }
+    rows: { type: array }
+    more: { type: boolean }
+    plan: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "the schema"
+    params:
+      db: "app.db"
+  - description: "is this query indexed"
+    params:
+      db: "app.db"
+      sql: "select * from users where email = ?"
+      params: [a@b.c]
+      plan: true

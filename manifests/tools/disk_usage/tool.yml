@@ -1,0 +1,53 @@
+kind: Tool
+name: disk_usage
+version: "1.0"
+summary: "Where the space went"
+description: >
+  The biggest directories and files below a path on one filesystem, with the usage of the
+  filesystem itself and how much sits in caches that can be rebuilt (node_modules, target, build,
+  __pycache__, .venv). Nothing is deleted.
+category: host
+tags: [disk, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 60
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    path:
+      type: string
+      description: "Where to look."
+      default: "."
+    depth:
+      type: integer
+      description: "Directory levels reported."
+      default: 2
+    limit:
+      type: integer
+      description: "Rows returned."
+      default: 20
+    max_seconds:
+      type: integer
+      description: "Stop walking after this long and say so."
+      default: 20
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    total: { type: string }
+    directories: { type: array }
+    files: { type: array }
+    rebuildable: { type: object }
+    error: { type: string }
+
+examples:
+  - description: "what fills this tree"
+    params:
+      path: "."

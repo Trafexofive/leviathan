@@ -1,0 +1,48 @@
+kind: Tool
+name: elf_info
+version: "1.0"
+summary: "What is inside a binary: linkage, sections, symbols, hardening"
+description: >
+  Reads an ELF file with readelf and nm: type and machine, interpreter, needed libraries, RUNPATH,
+  section sizes, the largest symbols, whether it is stripped, and the hardening it was built with
+  (PIE, RELRO, NX, canary, fortify).
+category: code
+tags: [elf, binary, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  required: [path]
+  properties:
+    path:
+      type: string
+      description: "Executable, shared library or object file."
+    symbol:
+      type: string
+      description: "List symbols whose name contains this."
+    largest:
+      type: integer
+      description: "How many of the biggest symbols to list."
+      default: 15
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    type: { type: string }
+    needed: { type: array }
+    hardening: { type: object }
+    largest: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "is this hardened"
+    params:
+      path: "/usr/bin/env"

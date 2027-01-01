@@ -1,0 +1,62 @@
+kind: Tool
+name: project_build
+version: "1.0"
+summary: "Build the project and get the errors as file, line and message"
+description: >
+  Finds the build system (make, cmake, ninja, meson, cargo, go, npm) or takes a command, builds,
+  and returns compiler and linker errors as rows with errors first. A failed build is a normal
+  answer with built false, not a tool failure.
+category: code
+tags: [build, c, cpp, writes]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 560
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    path:
+      type: string
+      description: "Project directory."
+      default: "."
+    target:
+      type: string
+      description: "Target to build."
+    command:
+      type: array
+      items: { type: string }
+      description: "Exact command to run instead, as a list of words."
+    jobs:
+      type: integer
+      description: "Parallel jobs. 0 picks half the cores."
+      default: 0
+    max_diagnostics:
+      type: integer
+      description: "Rows returned."
+      default: 40
+    timeout_sec:
+      type: integer
+      description: "Give up after this long."
+      default: 540
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    built: { type: boolean }
+    system: { type: string }
+    errors: { type: integer }
+    warnings: { type: integer }
+    diagnostics: { type: array }
+    log: { type: string }
+    error: { type: string }
+
+examples:
+  - description: "build one target"
+    params:
+      target: "leviathan"

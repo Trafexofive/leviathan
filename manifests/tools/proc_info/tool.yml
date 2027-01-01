@@ -1,0 +1,54 @@
+kind: Tool
+name: proc_info
+version: "1.0"
+summary: "Processes by CPU or memory, or everything about one"
+description: >
+  top lists the heaviest processes, measured over a short interval rather than since they started.
+  With pid it returns the command, parents, children, open files, sockets, limits, environment
+  names and cgroup of one process.
+category: host
+tags: [process, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    pid:
+      type: integer
+      description: "One process in detail."
+      default: 0
+    sort:
+      type: string
+      enum: [cpu, memory]
+      description: "Order for the list."
+      default: "cpu"
+    match:
+      type: string
+      description: "Only commands containing this."
+    limit:
+      type: integer
+      description: "Rows returned."
+      default: 15
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    processes: { type: array }
+    pid: { type: integer }
+    error: { type: string }
+
+examples:
+  - description: "what eats memory"
+    params:
+      sort: "memory"
+  - description: "one process"
+    params:
+      pid: 1

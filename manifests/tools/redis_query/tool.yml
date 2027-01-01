@@ -1,0 +1,66 @@
+kind: Tool
+name: redis_query
+version: "1.0"
+summary: "Look inside Redis without a client installed"
+description: >
+  Speaks RESP over a socket. inspect samples keys by pattern with type, TTL and memory; command
+  runs one command. Only read commands pass unless write is true, and KEYS is refused because it
+  blocks the server. The address comes from REDIS_URL or host and port.
+category: data
+tags: [redis, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    command:
+      type: array
+      items: { type: string }
+      description: "One Redis command as a list of words. Empty inspects."
+    pattern:
+      type: string
+      description: "Key pattern for inspecting."
+      default: "*"
+    host:
+      type: string
+      description: "Host. Empty uses REDIS_URL, then 127.0.0.1."
+    port:
+      type: integer
+      description: "Port."
+      default: 6379
+    db:
+      type: integer
+      description: "Database number."
+      default: 0
+    limit:
+      type: integer
+      description: "Keys or items returned."
+      default: 50
+    write:
+      type: boolean
+      description: "Allow commands that change data."
+      default: false
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    server: { type: object }
+    dbsize: { type: integer }
+    keys: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "what is under session:"
+    params:
+      pattern: "session:*"
+  - description: "one hash"
+    params:
+      command: [HGETALL, user:1]

@@ -1,0 +1,60 @@
+kind: Tool
+name: web_search
+version: "1.0"
+summary: "Search the web through your own SearXNG"
+description: >
+  Asks a SearXNG instance for results and returns title, address and snippet, merged across
+  engines and ranked by how many agree. The address comes from SEARXNG_URL or url; the searxng
+  relic starts one. When the search cannot run it fails and says why, and engines that did not
+  answer are named.
+category: net
+tags: [search, web, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  required: [query]
+  properties:
+    query:
+      type: string
+      description: "What to look for."
+    site:
+      type: string
+      description: "Only this domain."
+    category:
+      type: string
+      enum: [general, it, science, news]
+      description: "Kind of result."
+      default: "general"
+    time:
+      type: string
+      enum: [day, week, month, year]
+      description: "Only results from the last."
+    limit:
+      type: integer
+      description: "Results returned."
+      default: 8
+    url:
+      type: string
+      description: "SearXNG address. Empty uses SEARXNG_URL, then http://127.0.0.1:8877."
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    hits: { type: array }
+    silent_engines: { type: object }
+    error: { type: string }
+
+examples:
+  - description: "docs on one site"
+    params:
+      query: "bind mount idmap"
+      site: "docs.kernel.org"

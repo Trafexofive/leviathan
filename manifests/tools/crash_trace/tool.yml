@@ -1,0 +1,56 @@
+kind: Tool
+name: crash_trace
+version: "1.0"
+summary: "Run a program under gdb and explain where it died"
+description: >
+  Runs a command under gdb in batch mode. If it dies of a signal you get the signal, the backtrace
+  with locals of the top frames, the faulting instruction and the registers. Build with -g for
+  source lines.
+category: code
+tags: [gdb, debug, writes]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 620
+  input_type: json
+
+input_schema:
+  type: object
+  required: [command]
+  properties:
+    command:
+      type: array
+      items: { type: string }
+      description: "Program and its arguments, as a list of words."
+    cwd:
+      type: string
+      description: "Directory to run in."
+    stdin:
+      type: string
+      description: "Input for the program."
+    frames:
+      type: integer
+      description: "Frames returned."
+      default: 15
+    timeout_sec:
+      type: integer
+      description: "Give up after this long."
+      default: 60
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    crashed: { type: boolean }
+    signal: { type: string }
+    backtrace: { type: array }
+    locals: { type: string }
+    error: { type: string }
+
+examples:
+  - description: "why does it segfault"
+    params:
+      command: [./a.out, input.txt]
