@@ -411,7 +411,8 @@ Part hostDisk(double warn) {
     std::vector<std::string> said;
     for (const auto& line : split(slurp("/proc/self/mounts"))) {
         const auto f = split(line, ' ');
-        if (f.size() < 3 || f[0].rfind("/dev/", 0) != 0 || f[0].rfind("/dev/loop", 0) == 0 || !seen.insert(f[0]).second)
+        if (f.size() < 4 || f[0].rfind("/dev/", 0) != 0 || f[0].rfind("/dev/loop", 0) == 0 ||
+            f[3].rfind("ro", 0) == 0 || !seen.insert(f[0]).second)
             continue;
         struct statvfs v{};
         struct stat st{};
