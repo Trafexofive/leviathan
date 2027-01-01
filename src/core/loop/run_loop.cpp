@@ -974,6 +974,7 @@ std::string Agent::runLoop(AgentContext &ctx) {
         }
         parser.clearResults(); // prevent result leakage to next iteration
         tickContextCycles();   // decrement peek cycles; auto-evict at 0
+        compactMidTurnIfNeeded(ctx);
 
         // Operator steering — inject between iterations (soonest safe boundary).
         // Policy is embedded so the model keeps the plot unless told to drop it.

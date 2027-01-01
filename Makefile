@@ -33,9 +33,17 @@ BUILD_DIR := build
 # inkcell sibling dependency (new TUI path). Override INKCELL_ROOT if installed elsewhere.
 INKCELL_ROOT ?= ../inkcell
 INKCELL_LIB  := $(INKCELL_ROOT)/build/libinkcell.a
+# No inkcell checkout: build everything but the terminal interface (run -p
+# --ephemeral, list, sessions, serve). `make clean` when this changes.
+ifeq ($(wildcard $(INKCELL_ROOT)/Makefile),)
+NO_TUI := 1
+INKCELL_LIB :=
+CXXFLAGS += -DLEVIATHAN_NO_TUI
+$(info inkcell not found at $(INKCELL_ROOT): building without the terminal interface)
+endif
 
 # Include paths
-INC_DIRS  := . $(SRC_DIR) $(shell find $(SRC_DIR) -type d) /usr/include/jsoncpp $(INKCELL_ROOT)/include $(INKCELL_ROOT)/modules/core $(INKCELL_ROOT)/modules/render $(INKCELL_ROOT)/modules/input $(INKCELL_ROOT)/modules/runtime $(INKCELL_ROOT)/modules/ui $(INKCELL_ROOT)/modules/canvas $(INKCELL_ROOT)/modules/widgets
+INC_DIRS  := . vendor $(SRC_DIR) $(shell find $(SRC_DIR) -type d) /usr/include/jsoncpp $(INKCELL_ROOT)/include $(INKCELL_ROOT)/modules/core $(INKCELL_ROOT)/modules/render $(INKCELL_ROOT)/modules/input $(INKCELL_ROOT)/modules/runtime $(INKCELL_ROOT)/modules/ui $(INKCELL_ROOT)/modules/canvas $(INKCELL_ROOT)/modules/widgets
 CXXFLAGS  += $(foreach dir,$(INC_DIRS),-I$(dir))
 
 # Source files (exclude test files)
@@ -61,7 +69,7 @@ help:
 	@echo -e " $(CYAN)LEVIATHAN LEVIATHAN — Production Agent Runtime & inkcell Glass$(NC)"
 	@echo -e "$(BLUE)=========================================================================$(NC)"
 	@echo -e "$(YELLOW)Build targets:$(NC)"
-	@echo -e "  make -j           Build leviathan CLI, server, and libraries"
+	@echo -e "  make -j all       Build leviathan CLI, server, and libraries"
 	@echo -e "  make install      Install leviathan to ~/.local/bin"
 	@echo -e "  make clean        Clean build directory and target binaries"
 	@echo -e ""
@@ -72,6 +80,12 @@ help:
 	@echo -e "$(YELLOW)Testing:$(NC)"
 	@echo -e "  make test-parser test-ui-model test-chat-scene"
 	@echo -e "  make all-tests    Run all core and integration tests"
+	@echo -e ""
+	@echo -e "$(YELLOW)Local model:$(NC)"
+	@echo -e "  make local-up     Fetch LOCAL_MODEL and serve it on 127.0.0.1:8080"
+	@echo -e "  make local-down   Stop it"
+	@echo -e "  make race         Compare the two context modes on it (evals/local-race)"
+	@echo -e "  make race-clean   Stop everything and drop the race image"
 	@echo -e "$(BLUE)=========================================================================$(NC)"
 
 # ── Environment Management ──
@@ -100,7 +114,7 @@ lib: $(LIB_SHARED) $(LIB_STATIC)
 
 # ── CLI binary ──
 inkcell-lib:
-	$(MAKE) -C $(INKCELL_ROOT) lib
+	$(if $(NO_TUI),@true,$(MAKE) -C $(INKCELL_ROOT) lib)
 
 $(BUILD_DIR)/main.o: main.cpp
 	@mkdir -p $(dir $@)
@@ -637,7 +651,7 @@ test-feeds: $(FEED_MANIFEST_TEST_BIN)
 DOCKER_RELIC_TEST_SRC = src/testing/docker_relic_runner.cpp
 DOCKER_RELIC_TEST_BIN = $(BUILD_DIR)/docker-relic-test
 
-$(DOCKER_RELIC_TEST_BIN): $(DOCKER_RELIC_TEST_SRC) build/src/utils/process.o
+$(DOCKER_RELIC_TEST_BIN): $(DOCKER_RELIC_TEST_SRC) src/testing/docker_relic_test.hpp build/src/utils/process.o
 	$(CXX) $(CXXFLAGS) $(DOCKER_RELIC_TEST_SRC) build/src/utils/process.o -o $@ $(LDFLAGS)
 
 test-relics: $(DOCKER_RELIC_TEST_BIN)
@@ -764,10 +778,6 @@ test-policy: $(POLICY_TEST_BIN)
 test-ui-architecture: $(BIN_CLI)
 	@bash tests/ui_architecture_smoke.sh
 
-# ── DeepSearchStack staging module smoke ──
-test-dss-module: $(BIN_CLI)
-	@tests/deepsearch_stack_manifest_smoke.sh
-
 # ── Install / Uninstall ──
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
@@ -830,17 +840,6 @@ dev: clean all
 all-tests: test-completion-policy test-yaml test-manifest-classifier test-autoload test-context test-session test-parser test-protocol test-workflows test-feeds test-policy test-provider-wire ui-smoke
 	@echo "✓ all tests passed"
 
-# ── Sub-agent delegation test ──
-SUBAGENT_TEST_SRC := src/testing/subagent_delegation_test.cpp
-SUBAGENT_TEST_BIN := $(BUILD_DIR)/subagent-delegation-test
-
-$(SUBAGENT_TEST_BIN): $(SUBAGENT_TEST_SRC) src/testing/scripted_provider.hpp
-	$(CXX) $(CXXFLAGS) $(SUBAGENT_TEST_SRC) $(filter-out $(BUILD_DIR)/main.o,$(OBJS)) -o $@ $(LDFLAGS)
-
-test-subagent: $(SUBAGENT_TEST_BIN)
-	./$(SUBAGENT_TEST_BIN)
-
-
 # ── Multi-turn compliance + latency benchmark ──
 BENCH_ARGS ?=
 bench:
@@ -854,6 +853,38 @@ bench-baseline:
 
 bench-list:
 	python3 tests/bench.py --list
+
+# ── Local model (llama.cpp in a container) and the context race ──
+LOCAL_MODELS_DIR ?= $(HOME)/.cache/leviathan/models
+LOCAL_MODEL_REPO ?= unsloth/Qwen3.5-4B-GGUF
+LOCAL_MODEL      ?= Qwen3.5-4B-Q4_K_M.gguf
+RACE_ARGS        ?=
+RACE_USER        := $(shell id -u):$(shell id -g)
+RACE_COMMIT      := $(BUILD_STAMP)
+LOCAL_COMPOSE    := docker compose -f infra/docker-compose.yml
+
+$(LOCAL_MODELS_DIR)/$(LOCAL_MODEL):
+	@mkdir -p $(@D)
+	curl -fL -C - --retry 5 -o $@.part https://huggingface.co/$(LOCAL_MODEL_REPO)/resolve/main/$(LOCAL_MODEL)
+	mv $@.part $@
+
+local-up: $(LOCAL_MODELS_DIR)/$(LOCAL_MODEL)
+	$(LOCAL_COMPOSE) --profile local-inference up -d --wait llamacpp
+
+local-down:
+	$(LOCAL_COMPOSE) --profile local-inference --profile race down
+
+# RACE_ARGS="--repeats 1 --tasks bugs" for a short one; see evals/local-race/README.md
+race: $(LOCAL_MODELS_DIR)/$(LOCAL_MODEL)
+	@mkdir -p runs
+	$(LOCAL_COMPOSE) --profile race build race
+	$(LOCAL_COMPOSE) --profile race run --rm race run $(RACE_ARGS)
+
+race-clean: local-down
+	docker image rm -f leviathan-race
+	@echo "Weights stay in $(LOCAL_MODELS_DIR), results in runs/local-race"
+
+.PHONY: local-up local-down race race-clean
 
 # ── Self-evolving agent loop ──
 EVOLVE_ARGS ?=

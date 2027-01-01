@@ -317,6 +317,9 @@ class GenericOpenAIClient : public ILlmProvider {
     void setMaxTokens(int n) override {
         maxTokens_ = n;
     }
+    void setThinkingLevel(const std::string& level) override {
+        thinkingLevel_ = level;
+    }
     void setTopP(double p) override {
         topP_ = p;
     }
@@ -383,6 +386,7 @@ class GenericOpenAIClient : public ILlmProvider {
     std::string model_;
     double temperature_ = 0.7;
     double topP_ = 0.95;
+    std::string thinkingLevel_;
     int topK_ = 40;
     double presencePenalty_ = 0.0;
     double frequencyPenalty_ = 0.0;
@@ -758,9 +762,14 @@ inline OpenAIProviderConfig nvidiaConfig() {
 // Serves Ornith-1.5-9B (and any local model) from http://localhost:11434.
 // Default model is the fast 32K-context variant; override per-agent via
 // cognitive_engine.primary.model = ornith-1.5:9b-full (64K ctx).
+inline std::string localBaseUrl(const char* env, const char* def) {
+    const char* v = std::getenv(env);
+    return v && *v ? v : def;
+}
+
 inline OpenAIProviderConfig ollamaConfig() {
     return {"ollama",
-            "http://localhost:11434/v1",
+            localBaseUrl("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
             "",
             "ollama",
             "ornith-1.5:9b-fast",
@@ -796,7 +805,7 @@ inline OpenAIProviderConfig ollamaCloudConfig() {
 // replaces ollama as the primary local backend.
 inline OpenAIProviderConfig llamacppConfig() {
     return {"llamacpp",
-            "http://localhost:8080/v1",
+            localBaseUrl("LLAMACPP_BASE_URL", "http://localhost:8080/v1"),
             "",
             "sk-no-key-required",
             "ornith-1.5-9b",

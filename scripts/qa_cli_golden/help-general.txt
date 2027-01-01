@@ -7,6 +7,8 @@ Global flags:
   --agent [name|path]  Alias for --manifest
   --iterations <n>     Max turns before forced response (default: 20)
   --max-cost <usd>     Money cap: stop when spend reaches $ (0 = off)
+  --context-mode <append|rewrite>  append keeps the prompt cache-stable;
+                       rewrite rebuilds it every step (docs/CONTEXT_MODES.md)
   --provider <name>    LLM provider (deepseek, openrouter, xai, x-ai, xai-auth, grok, openai-codex, codex-provider, groq, zen, opencode-go, opencode, subq, anthropic, claude, gemini, google, together, fireworks, sambanova, cerebras, hyperbolic, llm7, nvidia, ollama, ollama-cloud, llamacpp)
   --model <name>       Model name
   --sandbox            Enable sandbox mode (tool restrictions)

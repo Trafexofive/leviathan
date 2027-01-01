@@ -97,6 +97,7 @@ static std::unique_ptr<Agent> makeAgent(const std::string& provider, const std::
     cfg.name = "session-test-agent";
     cfg.provider = provider;
     cfg.model = model;
+    cfg.emptyResponseMaxRetries = 0;  // the noop stream is empty on purpose
     // Point the agent at our tmp sessions dir so we don't pollute ~/.leviathan.
     setenv("HOME", g_tmpDir.string().c_str(), 1);
     // Vet-fix: AC14's heap-corruption path used to construct a real
@@ -117,6 +118,7 @@ static std::unique_ptr<Agent> makeNoopAgent() {
     cfg.name = "session-test-agent";
     cfg.provider = "noop";
     cfg.model = "noop";
+    cfg.emptyResponseMaxRetries = 0;  // the noop stream is empty on purpose
     setenv("HOME", g_tmpDir.string().c_str(), 1);
     return std::make_unique<Agent>(cfg, std::make_shared<NoopProvider>());
 }

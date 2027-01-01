@@ -35,6 +35,7 @@ struct CliConfig {
     bool listManifests = false;            // list --manifests (all kinds + origin)
     std::string listKind;                  // list --kind <kind> filter
     int iterations = 0;
+    std::string contextMode;  // --context-mode append|rewrite ("" = manifest)
     double maxCostUsd = 0.0;  // --max-cost <usd> (0 = unlimited)
     std::string sessionId;
     bool continueSession = false;

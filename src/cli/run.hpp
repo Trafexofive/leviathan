@@ -19,7 +19,9 @@
 #include "src/providers/factory.hpp"
 #include "src/sandbox/policy.hpp"
 #include "src/ui/app/headless_turn.hpp"
+#ifndef LEVIATHAN_NO_TUI
 #include "src/ui/app/leviathan_tui_app.hpp"
+#endif
 
 namespace leviathan::cli {
 
@@ -422,6 +424,14 @@ static int cmdRun(CliConfig& cli) {
         return 1;
     }
 
+#ifdef LEVIATHAN_NO_TUI
+    if (!cli.ephemeral || cli.prompt.empty()) {
+        std::cerr << "Error: this build has no terminal interface (inkcell was missing when it was built).\n"
+                     "Use: leviathan run --ephemeral -p \"your prompt\", or leviathan serve.\n";
+        return 1;
+    }
+#endif
+
     auto provider = providers::createProvider(acfg.provider, acfg.model);
     if (!provider) {
         std::cerr << "Error: unknown provider '" << acfg.provider << "'\n";
@@ -437,6 +447,13 @@ static int cmdRun(CliConfig& cli) {
     Agent agent(acfg, provider);
     if (cli.iterations > 0)
         agent.setIterationCap(cli.iterations);
+    if (!cli.contextMode.empty()) {
+        if (cli.contextMode != "append" && cli.contextMode != "rewrite") {
+            std::cerr << "Error: --context-mode wants append or rewrite, got '" << cli.contextMode << "'\n";
+            return 1;
+        }
+        agent.setContextRewrite(cli.contextMode == "rewrite");
+    }
     if (cli.maxCostUsd > 0.0) {
         acfg.maxCostUsd = cli.maxCostUsd;
         agent.setMaxCostUsd(cli.maxCostUsd);
@@ -592,6 +609,7 @@ static int cmdRun(CliConfig& cli) {
             return rc;
         }
 
+#ifndef LEVIATHAN_NO_TUI
         // Native inkcell App (experimental; inkcell alias already normalized).
         // -p without --ephemeral seeds the interactive REPL.
         if (cli.tuiMode == "experimental") {
@@ -618,10 +636,12 @@ static int cmdRun(CliConfig& cli) {
             return ui::runInkcellRepl(icfg, agent, promptSessionId, cli.noSession);
         }
 
+#endif
         // Unreachable: experimental is the only backend (validated above).
         return 1;
     }
 
+#ifndef LEVIATHAN_NO_TUI
     // ── Interactive inkcell app (product surface) ──
     // Default for --tui experimental|inkcell and for bare `leviathan`
     // (no prompt, no manifest). Dashboard when no -m; agent scene with -m.
@@ -662,6 +682,7 @@ static int cmdRun(CliConfig& cli) {
         return ui::runInkcellRepl(icfg, agent, experimentalSessionId, cli.noSession);
     }
 
+#endif
     // Unreachable: inkcell is the only backend; legacy was removed.
     return 1;
 }

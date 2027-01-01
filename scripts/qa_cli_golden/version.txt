@@ -1,2 +1,2 @@
-/home/mlamkadm/repos/active/substrate/projects/leviathan/leviathan: unrecognized option '--version'
+leviathan: unrecognized option '--version'
 Try 'leviathan --help'

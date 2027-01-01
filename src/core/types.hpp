@@ -187,6 +187,10 @@ struct CompactionConfig {
     int triggerContextTokens = 0;  // 0 = disabled
     double triggerContextPct = 0;  // 0 = disabled; 0.65 = 65% of model window
     int triggerTurns = 0;          // 0 = disabled; user turns since last compact
+    // Also check the token triggers between generations of one turn. Off by
+    // default: a hosted long-window model rarely needs it and each pass costs
+    // the cache. A 32K local model can fill its window inside a single turn.
+    bool triggerMidTurn = false;
     int modelContextTokens = 0;    // 0 = unknown; used with context_pct
 
     int cooldownMinTurns = 2;
@@ -228,6 +232,23 @@ struct TrimConfig {
     int cooldownMinSeconds = 0;
 
     FilterPolicy filter;  // verbatim; no adapter (B1.3)
+};
+
+// How the transcript becomes a prompt (runtime.context in agent.yml).
+//   append  — messages are only ever added, so a provider's prefix cache holds.
+//   rewrite — the transcript is a log and the prompt a view of it, rebuilt each
+//             generation (economy/rewrite.hpp). For local models, where a cache
+//             miss costs prefill time and no money.
+struct ContextRewriteConfig {
+    bool enabled = false;
+    int keepGenerations = 2;     // newest generations sent verbatim
+    int detailedSteps = 8;       // folded generations that keep an excerpt
+    int stepChars = 400;         // excerpt of a folded result
+    int errorChars = 1200;       // excerpt of a folded failure
+    int thoughtChars = 240;      // reasoning kept per folded generation
+    int openFilesBytes = 24576;  // budget of the <open_files> block
+    int openFilesIdle = 12;      // generations without a touch before a file leaves
+    int windowTokens = 0;        // model context; 0 = do not fit to a window
 };
 
 // B1.3: trim runs through the same engine via an EXPLICIT CompactionConfig
@@ -420,6 +441,7 @@ struct AgentConfig {
     // compaction: policy shrink / archive (still 0 LLM until summarize_llm exists).
     TrimConfig trim;
     CompactionConfig compaction;
+    ContextRewriteConfig rewrite;
 
     int effectiveHistoryCap() const {
         if (trim.tailCap > 0) return trim.tailCap;

@@ -1,0 +1,10 @@
+.git
+.leviathan
+.claude
+build
+runs
+tmp
+*.a
+*.so
+/leviathan
+/leviathan-server

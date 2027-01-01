@@ -37,6 +37,8 @@ Global flags:
   --agent [name|path]  Alias for --manifest
   --iterations <n>     Max turns before forced response (default: 20)
   --max-cost <usd>     Money cap: stop when spend reaches $ (0 = off)
+  --context-mode <append|rewrite>  append keeps the prompt cache-stable;
+                       rewrite rebuilds it every step (docs/CONTEXT_MODES.md)
 )";
     // Provider list is generated (CLI overhaul P2) — was a hardcoded
     // string that drifted from list --providers. qa_cli.sh asserts parity.
@@ -141,9 +143,9 @@ void printHelpList() {
 }
 
 void printHelpConfig() {
-    std::cout << R"(Usage: leviathan config [flags]
+    std::cout << R"(Usage: leviathan config [show|init|set <key> <value>]
 
-Flags:
+The same as flags:
   --show             Show current configuration
   --set key=value    Set a configuration value
   --init             Create default config file
@@ -494,6 +496,13 @@ static CliConfig parseArgs(int argc, char* argv[]) {
                 cli.truncateBodies = false;
                 break;
 
+            case 1040:
+                applyFlag(cli, CliFlagId::MaxCost, optarg);
+                break;
+            case 1041:
+                applyFlag(cli, CliFlagId::ContextMode, optarg);
+                break;
+
             // Serve
             case 'o':
                 cli.serverHost = optarg;
@@ -713,6 +722,23 @@ static CliConfig parseArgs(int argc, char* argv[]) {
     // Help subcommand takes optional command name
     if (cli.command == "help" && optind < argc) {
         cli.helpCommand = argv[optind];
+    }
+
+    // config show | init | set <key> <value> (or set key=value)
+    if (cli.command == "config" && optind < argc) {
+        const std::string sub = argv[optind++];
+        if (sub == "show") {
+            cli.configShow = true;
+        } else if (sub == "init") {
+            cli.configInit = true;
+        } else if (sub == "set" && optind < argc) {
+            cli.configSet = argv[optind++];
+            if (cli.configSet.find('=') == std::string::npos && optind < argc)
+                cli.configSet += std::string("=") + argv[optind++];
+        } else {
+            std::cerr << "Usage: leviathan config [show|init|set <key> <value>]\n";
+            exit(1);
+        }
     }
 
     // Sessions subcommand: sessions [list|show <id>|rm <id>|export <id> <file>]

@@ -20,7 +20,9 @@
 #include <iostream>
 #include <string>
 
+#include "scripted_provider.hpp"
 #include "src/core/agent.hpp"
+#include "src/economy/rewrite.hpp"
 #include "src/providers/factory.hpp"
 
 using namespace leviathan;
@@ -123,6 +125,15 @@ void test_unpin_removes() {
     CHECK(r["success"].asBool(), "unpin success");
     CHECK(r["removed"].asString() == "pinned", "removed type=pinned");
     CHECK(agent->contextSnapshot()["pinned"].size() == 0, "0 after unpin");
+    PASS();
+}
+
+void test_unpin_by_label() {
+    TEST("unpin removes inline text by its label");
+    auto agent = makeAgent();
+    agent->contextPinText("slash-pin", "remember this");
+    CHECK(agent->contextUnpin("slash-pin")["success"].asBool(), "label matches");
+    CHECK(agent->contextSnapshot()["pinned"].size() == 0, "gone");
     PASS();
 }
 
@@ -337,6 +348,231 @@ void test_chat_prompt_cache_prefix_stable() {
     PASS();
 }
 
+// ── runtime.context.mode: rewrite ─────────────────────────────────────────
+
+static std::string act(const std::string& name, const std::string& id, const std::string& json,
+                       const std::string& thought = "") {
+    return "Agent: " + (thought.empty() ? "" : "<thought>" + thought + "</thought>\n") +
+           "<action type=\"tool\" name=\"" + name + "\" id=\"" + id + "\" mode=\"sync\">" + json + "</action>\n";
+}
+static std::string res(const std::string& id, bool ok, const std::string& body) {
+    return "System: <result id=\"" + id + "\" ok=\"" + (ok ? "true" : "false") + "\"" + (ok ? "" : " exit=\"1\"") +
+           " bytes=\"" + std::to_string(body.size()) + "\">" + body + "</result>";
+}
+static std::string joined(const ChatMessages& ms) {
+    std::string s;
+    for (const auto& m : ms) s += std::string("[") + ChatMessage::roleName(m.role) + "] " + m.content + "\n";
+    return s;
+}
+static size_t countOf(const std::string& hay, const std::string& needle) {
+    size_t n = 0;
+    for (size_t p = hay.find(needle); p != std::string::npos; p = hay.find(needle, p + 1)) ++n;
+    return n;
+}
+static ChatMessages rewritten(Agent& a, const std::vector<std::string>& h) {
+    a.replaceHistory(h);
+    a.setContextRewrite(true);
+    AgentContext c;
+    c.iteration = static_cast<int>(h.size());
+    return a.previewChatPrompt(c);
+}
+
+// One file read, edited twice: the request must show its text once, as it is on
+// disk now, and history_ must stay whole.
+void test_rewrite_open_file_is_live_and_single() {
+    TEST("rewrite: a file appears once, with the text on disk now");
+    auto agent = makeAgent();
+    auto path = writeTmpFile("live.py", "OLD_LINE = 1\n");
+    const std::string p = path.string();
+    std::vector<std::string> h = {
+        "User: fix it",
+        act("fs_read", "r1", "{\"path\":\"" + p + "\"}"), res("r1", true, "1 | OLD_LINE = 1\n"),
+        act("fs_write", "w1", "{\"path\":\"" + p + "\",\"op\":\"write\",\"content\":\"NEW_LINE = 2\\n\"}"),
+        res("w1", true, "diff"),
+        act("exec", "t1", "{\"command\":\"pytest\"}"), res("t1", false, "boom"),
+        act("exec", "t2", "{\"command\":\"pytest -x\"}"), res("t2", false, "boom2")};
+    std::ofstream(path) << "NEW_LINE = 2\n";
+    const ChatMessages ms = rewritten(*agent, h);
+    const std::string s = joined(ms);
+    CHECK(s.find("OLD_LINE") == std::string::npos, "stale text must be gone");
+    CHECK(countOf(s, "NEW_LINE = 2") == 1, "current text exactly once, got " << countOf(s, "NEW_LINE = 2"));
+    CHECK(s.find("1 | NEW_LINE = 2") != std::string::npos, "line numbers as in fs_read");
+    CHECK(countOf(s, "fix it") == 1, "user text exactly once");
+    CHECK(agent->history() == h, "history untouched");
+    CHECK(ms.back().role == ChatRole::USER, "request ends with a user message");
+    for (size_t i = 1; i < ms.size(); ++i)
+        CHECK(i == 1 || ms[i].role != ms[i - 1].role, "roles alternate");
+    PASS();
+}
+
+void test_rewrite_folds_and_recalls() {
+    TEST("rewrite: old output folds with an address context_peek resolves");
+    auto agent = makeAgent();
+    std::string big = "HEAD_MARK\n";
+    for (int i = 0; i < 400; ++i) big += "line " + std::to_string(i) + " of noise\n";
+    big += "MIDDLE_IS_GONE\n";
+    for (int i = 0; i < 400; ++i) big += "line " + std::to_string(i) + " of noise\n";
+    big += "TAIL_VERDICT";
+    std::vector<std::string> h = {"User: go", act("exec", "a1", "{\"command\":\"make\"}", "I think the linker is at fault."),
+                                  res("a1", true, big)};
+    for (int i = 2; i < 6; ++i) {
+        const std::string id = "a" + std::to_string(i);
+        h.push_back(act("exec", id, "{\"command\":\"echo " + id + "\"}"));
+        h.push_back(res(id, true, "out " + id));
+    }
+    const std::string s = joined(rewritten(*agent, h));
+    CHECK(s.find("MIDDLE_IS_GONE") == std::string::npos, "middle elided");
+    CHECK(s.find("TAIL_VERDICT") != std::string::npos, "tail kept");
+    CHECK(s.find("ctx://step/a1") != std::string::npos, "elision names its address");
+    CHECK(s.find("linker is at fault") != std::string::npos, "gist of the reasoning kept");
+    CHECK(s.find("<action type=\"tool\" name=\"exec\" id=\"a1\"") == std::string::npos, "old call folded");
+    CHECK(s.find("<action type=\"tool\" name=\"exec\" id=\"a5\"") != std::string::npos, "newest call verbatim");
+    auto r = agent->contextPeek("ctx://step/a1", 1, false);
+    CHECK(r["success"].asBool(), "peek resolves the address");
+    AgentContext c;
+    c.iteration = 9;
+    CHECK(joined(agent->previewChatPrompt(c)).find("MIDDLE_IS_GONE") != std::string::npos, "full body is back");
+    PASS();
+}
+
+void test_rewrite_keeps_every_instruction() {
+    TEST("rewrite: user text survives whole at any size, answers stay");
+    auto agent = makeAgent();
+    std::string longAsk = "ASK_BEGIN " + std::string(9000, 'x') + " ASK_END";
+    std::vector<std::string> h = {"User: " + longAsk, act("exec", "a1", "{\"command\":\"ls\"}"), res("a1", true, "f"),
+                                  "Agent: The first answer.", "User: second question"};
+    for (int i = 2; i < 9; ++i) {
+        const std::string id = "a" + std::to_string(i);
+        h.push_back(act("exec", id, "{\"command\":\"echo " + id + "\"}"));
+        h.push_back(res(id, true, std::string(6000, 'y')));
+    }
+    h.push_back("User: [STEER] use tabs");
+    ChatMessages ms = rewritten(*agent, h);
+    ms.erase(ms.begin());  // the protocol text in the system prompt is not under test
+    const std::string s = joined(ms);
+    CHECK(s.find("User: ") == std::string::npos, "storage prefix must not leak");;
+    CHECK(s.find(longAsk) != std::string::npos, "long ask intact");
+    CHECK(s.find("The first answer.") != std::string::npos, "closed answer kept");
+    CHECK(s.find("second question") != std::string::npos, "second ask kept");
+    CHECK(s.find("[STEER] use tabs") != std::string::npos, "steer kept");
+    PASS();
+}
+
+void test_rewrite_supersedes_and_ranges() {
+    TEST("rewrite: repeated calls point at the newest; big files show the read range");
+    std::string big;
+    for (int i = 1; i <= 3000; ++i) big += "row " + std::to_string(i) + "\n";
+    const rewrite::FileReader reader = [&](const std::string& p) -> std::optional<std::string> {
+        if (p == "big.txt") return big;
+        return std::nullopt;
+    };
+    std::vector<std::string> h = {"User: go"};
+    h.push_back(act("exec", "t1", "{\"command\":\"pytest -q\"}"));
+    h.push_back(res("t1", false, "FIRST_FAILURE"));
+    h.push_back(act("fs_read", "r1", "{\"path\":\"big.txt\",\"offset\":100,\"limit\":5}"));
+    h.push_back(res("r1", true, "100 | row 100\n"));
+    h.push_back(act("exec", "t2", "{\"command\":\"pytest -q\"}"));
+    h.push_back(res("t2", true, "all good"));
+    h.push_back(act("exec", "t3", "{\"command\":\"git diff\"}"));
+    h.push_back(res("t3", true, "d"));
+    h.push_back(act("exec", "t4", "{\"command\":\"git status\"}"));
+    h.push_back(res("t4", true, "s"));
+    ContextRewriteConfig cfg;
+    const rewrite::View v = rewrite::buildView(h, cfg, reader);
+    const std::string s = joined(v.messages);
+    CHECK(s.find("superseded by [t2]") != std::string::npos, "older identical run superseded");
+    CHECK(s.find("FIRST_FAILURE") == std::string::npos, "superseded body gone");
+    CHECK(v.openFiles.find("104 | row 104") != std::string::npos, "range shown");
+    CHECK(v.openFiles.find("row 105\n") == std::string::npos, "outside the range hidden");
+    CHECK(v.openFiles.find("lines 105-3000 not shown") != std::string::npos, "and said so");
+    // Deterministic (P8).
+    const rewrite::View w = rewrite::buildView(h, cfg, reader);
+    CHECK(joined(w.messages) == s && w.openFiles == v.openFiles, "same input, same bytes");
+    PASS();
+}
+
+void test_rewrite_fits_window() {
+    TEST("rewrite: a long run is squeezed into the model's window");
+    std::vector<std::string> h = {"User: go"};
+    for (int i = 0; i < 120; ++i) {
+        const std::string id = "s" + std::to_string(i);
+        h.push_back(act("exec", id, "{\"command\":\"run " + id + "\"}"));
+        h.push_back(res(id, i % 3 != 0, std::string(5000, 'a' + (i % 20))));
+    }
+    ContextRewriteConfig cfg;
+    cfg.windowTokens = 16000;
+    const rewrite::View v = rewrite::buildView(h, cfg, nullptr, "", 3000);
+    CHECK(v.stats.tokens + 3000 <= 12000, "fits 3/4 of the window, got " << v.stats.tokens);
+    CHECK(joined(v.messages).find("[s0]") != std::string::npos, "the oldest step still has a line");
+    PASS();
+}
+
+// A body may quote the protocol. The parser must not split or lose the call.
+void test_rewrite_parses_hostile_bodies() {
+    TEST("rewrite: action bodies that quote the protocol stay one call");
+    const std::string h = act("fs_write", "w1",
+        "{\"content\":\"x = '</action>'; y = '<action type=\\\"tool\\\" name=\\\"exec\\\" id=\\\"zz\\\">'\",\"path\":\"a.py\"}");
+    auto acts = rewrite::parseActions(h);
+    CHECK(acts.size() == 1, "one call, got " << acts.size());
+    CHECK(acts[0].id == "w1" && acts[0].params["path"].asString() == "a.py", "fields survive");
+    PASS();
+}
+
+void test_mid_turn_compaction_flag_off_by_default() {
+    TEST("append mode: compaction config has mid_turn off by default");
+    CompactionConfig c;
+    CHECK(!c.triggerMidTurn, "mid_turn must be opt-in: it costs the prefix cache");
+    AgentConfig a;
+    CHECK(!a.rewrite.enabled, "append stays the default");
+    PASS();
+}
+
+// Records the last message of every request, where pins and peeks live.
+class TailLog : public leviathan::testing::ScriptedProvider {
+   public:
+    using ScriptedProvider::ScriptedProvider;
+    void generateStream(const ChatMessages& msgs, StreamCallback cb) override {
+        tails.push_back(msgs.back().content);
+        if (tails.size() == 2 && !rewritePath.empty()) std::ofstream(rewritePath) << "NEWTEXT\n";
+        ScriptedProvider::generateStream(msgs, cb);
+    }
+    std::vector<std::string> tails;
+    fs::path rewritePath;  // edited behind the agent's back during generation 2
+};
+
+void test_peek_and_pin_reach_the_next_prompt() {
+    TEST("a 1-cycle peek is shown exactly once, a pin follows the file");
+    const auto peeked = writeTmpFile("once.txt", "PEEKBODY\n");
+    const auto pinned = writeTmpFile("live.txt", "OLDTEXT\n");
+    auto act = [](const std::string& tool, const std::string& id, const std::string& json) {
+        return "<action type=\"tool\" name=\"" + tool + "\" id=\"" + id + "\">" + json + "</action>";
+    };
+    auto provider = std::make_shared<TailLog>(std::deque<std::string>{
+        act("context_peek", "a1", "{\"path\":\"" + peeked.string() + "\"}") +
+            act("context_pin", "a2", "{\"path\":\"" + pinned.string() + "\"}"),
+        act("context_status", "b1", "{}"),
+        "<response final=\"true\">done</response>"});
+    AgentConfig cfg;
+    cfg.name = "peek-test";
+    cfg.provider = "scripted";
+    cfg.model = "scripted-1";
+    provider->rewritePath = pinned;
+    Agent agent(cfg, provider);
+    for (const char* name : {"context_peek", "context_pin", "context_status"}) {
+        ToolDef def;
+        def.name = name;
+        agent.addTool(tools::Tool(def));
+    }
+    agent.prompt("go", "", false);
+    CHECK(provider->tails.size() == 3, "three generations, got " + std::to_string(provider->tails.size()));
+    auto has = [&](size_t i, const char* t) { return provider->tails[i].find(t) != std::string::npos; };
+    CHECK(has(1, "PEEKBODY"), "the generation after the peek sees it");
+    CHECK(!has(2, "PEEKBODY"), "and the one after that does not");
+    CHECK(has(1, "OLDTEXT"), "pin shows the file");
+    CHECK(has(2, "NEWTEXT") && !has(2, "OLDTEXT"), "pin shows the file as it is after the edit");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -353,6 +589,7 @@ int main() {
     test_pin_same_path_two_forms();
     test_peek_cycles_decrement();
     test_unpin_removes();
+    test_unpin_by_label();
     test_unpin_not_found();
     test_size_guard_rejects();
     test_size_guard_force();
@@ -363,7 +600,15 @@ int main() {
     test_pinned_appears_in_system_prompt();
     test_peek_disappears_after_eviction();
     test_missing_file();
+    test_peek_and_pin_reach_the_next_prompt();
     test_chat_prompt_cache_prefix_stable();
+    test_rewrite_open_file_is_live_and_single();
+    test_rewrite_folds_and_recalls();
+    test_rewrite_keeps_every_instruction();
+    test_rewrite_supersedes_and_ranges();
+    test_rewrite_fits_window();
+    test_rewrite_parses_hostile_bodies();
+    test_mid_turn_compaction_flag_off_by_default();
 
     fs::remove_all(g_tmpDir);
 

@@ -12,8 +12,12 @@
 namespace leviathan {
 
 void Agent::tickContextCycles() {
+    const int now = liveIteration_.load(std::memory_order_relaxed);
     for (auto it = peeking_.begin(); it != peeking_.end();) {
-        if (--it->second.cyclesRemaining <= 0)
+        // Peeked in this very iteration: no prompt has shown it yet.
+        if (now > 0 && it->second.bornIteration == now)
+            ++it;
+        else if (--it->second.cyclesRemaining <= 0)
             it = peeking_.erase(it);
         else
             ++it;

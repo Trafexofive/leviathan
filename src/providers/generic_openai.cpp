@@ -330,7 +330,19 @@ Json::Value GenericOpenAIClient::buildRequestBody(const ChatMessages& msgs, bool
     // Test-time compute / reasoning — default to high for OpenAI-compatible
     // providers that support it. Gemini AI Studio's OpenAI compat endpoint
     // rejects unknown reasoning_effort on some models; omit it there.
-    if (config_.name != "gemini") {
+    const bool local = config_.name == "ollama" || config_.name == "llamacpp";
+    if (local) {
+        // Ollama answers 400 when a model that cannot think is sent an effort,
+        // so say nothing unless the operator chose a level.
+        const bool off = thinkingLevel_ == "none" || thinkingLevel_ == "off";
+        if (config_.name == "llamacpp") {
+            // llama-server has no effort scale; its templates take a switch.
+            if (!thinkingLevel_.empty())
+                body["chat_template_kwargs"]["enable_thinking"] = !off;
+        } else if (!thinkingLevel_.empty()) {
+            body["reasoning_effort"] = off ? "none" : thinkingLevel_ == "minimal" ? "low" : thinkingLevel_;
+        }
+    } else if (config_.name != "gemini") {
         std::string effort =
             config_.reasoningEffort.empty() ? "high" : config_.reasoningEffort;
         if (config_.name == "subq" && effort == "none") effort = "minimal";
@@ -470,7 +482,8 @@ void GenericOpenAIClient::generateStream(const ChatMessages& msgs, StreamCallbac
     if (config_.apiMode != "anthropic-messages" &&
         (config_.name == "deepseek" || config_.name == "openrouter" ||
          config_.name == "subq" || config_.name == "opencode-go" ||
-         config_.name == "gemini")) {
+         config_.name == "gemini" || config_.name == "ollama" ||
+         config_.name == "llamacpp")) {
         body["stream_options"] = Json::Value(Json::objectValue);
         body["stream_options"]["include_usage"] = true;
     }

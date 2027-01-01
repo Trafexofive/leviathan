@@ -38,7 +38,7 @@ Living document tracking Cortex-Prime MK3 agent-lib status, priorities, decision
 
 ### Manifest `compaction` — **SHIPPED (MVP)**
 
-Canonical: `docs/manifests/compaction.md`  
+Canonical: `docs/plans/COMPACTION_PLAN.md`  
 Hybrid of minimal + recommended + profile sugar.  
 `max_turns_per_cycle` default **15** (dumb seatbelt not reclamped every turn).
 

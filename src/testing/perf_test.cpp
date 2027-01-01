@@ -1,8 +1,10 @@
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <thread>
 
 #include "src/protocol/parser.hpp"
 #include "src/session/controller.hpp"
@@ -50,7 +52,7 @@ void parser_response_stream_budget() {
 
 void parser_action_stream_budget() {
     constexpr size_t bodySize = 128 * 1024;
-    size_t actionBytes = 0;
+    std::atomic<size_t> actionBytes{0};
     Parser parser([&](const ParsedAction& action) {
         actionBytes = action.content.size();
         return Json::Value(Json::objectValue);
@@ -60,6 +62,9 @@ void parser_action_stream_budget() {
     auto start = std::chrono::steady_clock::now();
     for (char ch : wire) parser.feed(std::string(1, ch));
     long ms = elapsed(start);
+    // The executor runs on its own thread; the budget is for parsing.
+    for (int i = 0; i < 200 && actionBytes == 0; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (actionBytes != bodySize) {
         std::cout << "  streamed action byte integrity... FAIL\n";
         ++failures;

@@ -526,6 +526,12 @@ void Parser::processBuffer() {
                 // Stream the action body incrementally too: each feed emits an
                 // in-place update (partial_update) so the card fills live; the
                 // parser still executes only on the closing tag.
+                // A long body updates in steps of 1/64 of its size: copying it
+                // whole for every token is quadratic.
+                const size_t bodySize = buffer_.size() - contentStart;
+                if (hasProvisionalAction_ && bodySize >= provisionalBodySent_ &&
+                    bodySize - provisionalBodySent_ < bodySize / 64)
+                    return;
                 std::string partialBody = buffer_.substr(contentStart);
                 if (!finalResponseSeen_ && !hasProvisionalAction_) {
                     auto provisional = buildAction("", openAttrs);

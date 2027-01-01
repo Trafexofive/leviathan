@@ -87,6 +87,11 @@ class ILlmProvider {
     virtual void setPromptCacheKey(const std::string& /*key*/) {
     }
 
+    // Operator's thinking_level ("" = not set, "none"/"off" = no reasoning).
+    // Only local servers act on it; hosted presets keep their own default.
+    virtual void setThinkingLevel(const std::string& /*level*/) {
+    }
+
     // Getters
     virtual std::string getModel() const = 0;
     virtual double getTemperature() const = 0;

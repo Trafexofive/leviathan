@@ -164,6 +164,44 @@ class ManifestLoader {
         return raw;
     }
 
+    static void parseContextRewrite(const ManifestYaml::Node& node, ContextRewriteConfig& out,
+                                    const std::string& sourcePath) {
+        struct Key { const char* name; int* dst; };
+        const Key keys[] = {{"keep_generations", &out.keepGenerations},
+                            {"detailed_steps", &out.detailedSteps},
+                            {"step_chars", &out.stepChars},
+                            {"error_chars", &out.errorChars},
+                            {"thought_chars", &out.thoughtChars},
+                            {"open_files_bytes", &out.openFilesBytes},
+                            {"open_files_idle", &out.openFilesIdle},
+                            {"window_tokens", &out.windowTokens}};
+        for (const auto& child : node.children) {
+            if (child.key.empty()) continue;
+            if (child.key == "mode") {
+                if (child.value == "rewrite") out.enabled = true;
+                else if (child.value == "append") out.enabled = false;
+                else std::cerr << "[manifest] " << sourcePath << ": runtime.context.mode '"
+                               << child.value << "' (want append|rewrite)\n";
+                continue;
+            }
+            const Key* k = std::find_if(std::begin(keys), std::end(keys),
+                                        [&](const Key& e) { return child.key == e.name; });
+            if (k == std::end(keys)) {
+                std::cerr << "[manifest] " << sourcePath << ": unknown runtime.context key '"
+                          << child.key << "'\n";
+                continue;
+            }
+            try {
+                const int v = std::stoi(child.value);
+                if (v < 0) throw std::out_of_range("negative");
+                *k->dst = v;
+            } catch (const std::exception&) {
+                std::cerr << "[manifest] " << sourcePath << ": runtime.context." << child.key
+                          << " needs a number >= 0, got '" << child.value << "'\n";
+            }
+        }
+    }
+
     // Load an agent manifest from path, populate config
     // Parse a compaction:/compacting: node into CompactionConfig.
     // Used for both runtime.compaction (preferred) and top-level alias.
@@ -214,6 +252,9 @@ class ManifestLoader {
                 mctx = ManifestYaml::get(*trig, "model_window");
             if (!mctx.empty())
                 out.modelContextTokens = parseTokenCount(mctx);
+            std::string mid = ManifestYaml::get(*trig, "mid_turn");
+            if (!mid.empty())
+                out.triggerMidTurn = promptFlagEnabled(mid);
         }
 
         auto* cool = ManifestYaml::find(compactNode, "cooldown");
@@ -547,7 +588,7 @@ class ManifestLoader {
             std::string think = ManifestYaml::get(*engine, "thinking");
             if (think == "true" || think == "1" || think == "yes")
                 cfg.requireThought = true;
-            // thinking_level: minimal|low|medium|high — reasoning-budget hint.
+            // thinking_level: none|minimal|low|medium|high — reasoning-budget hint.
             // Accepted under cognitive_engine.thinking_level (sibling of
             // thinking) or cognitive_engine.primary.thinking_level (as the
             // operator often writes it).
@@ -558,7 +599,8 @@ class ManifestLoader {
                 for (char& c : thinkLevel)
                     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 if (thinkLevel == "minimal" || thinkLevel == "low" ||
-                    thinkLevel == "medium" || thinkLevel == "high")
+                    thinkLevel == "medium" || thinkLevel == "high" ||
+                    thinkLevel == "none")
                     cfg.thinkingLevel = thinkLevel;
             }
         }
@@ -921,6 +963,11 @@ class ManifestLoader {
                 cfg.compaction.enabled = false;
             }
         }
+
+        // runtime.context: append (default) or rewrite, see economy/rewrite.hpp.
+        if (auto* rt = ManifestYaml::find(root, "runtime"))
+            if (auto* ctxNode = ManifestYaml::find(*rt, "context"))
+                parseContextRewrite(*ctxNode, cfg.rewrite, manifestPath);
 
         // max_turns_per_cycle on runtime/context (legacy: history_cap_every_turns).
         auto readCycleTurns = [](const ManifestYaml::Node& node) -> std::string {

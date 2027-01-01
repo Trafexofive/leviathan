@@ -16,12 +16,12 @@ golden() { # name args...
   local name="$1"; shift
   local f="$GOLD/$name.txt"
   if [ "${QA_BLESS:-0}" = 1 ]; then
-    "$BIN" "$@" > "$f" 2>&1 || true
+    "$BIN" "$@" 2>&1 | sed "s#$BIN:#leviathan:#" > "$f"
     echo "blessed $name"
     return 0
   fi
   if [ ! -f "$f" ]; then echo "FAIL  $name (no golden; run QA_BLESS=1)"; fails=$((fails+1)); return 0; fi
-  if ! diff -u "$f" <("$BIN" "$@" 2>&1) > /tmp/qa_cli_diff.txt; then
+  if ! diff -u "$f" <("$BIN" "$@" 2>&1 | sed "s#$BIN:#leviathan:#") > /tmp/qa_cli_diff.txt; then
     echo "FAIL  $name (golden drift; re-bless only if intentional)"; fails=$((fails+1))
     head -20 /tmp/qa_cli_diff.txt | sed 's/^/      /'
   else

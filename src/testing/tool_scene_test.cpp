@@ -113,9 +113,9 @@ void test_render() {
         scene.draw(surface);
         std::string rendered = surfaceText(surface);
         const std::string label = std::to_string(size.w) + "x" + std::to_string(size.h);
-        check(rendered.find("[int]") != std::string::npos, "int chip at " + label);
-        check(rendered.find("[bool]") != std::string::npos, "bool chip at " + label);
-        check(rendered.find("[enum]") != std::string::npos, "enum chip at " + label);
+        check(rendered.find(" int  ") != std::string::npos, "int chip at " + label);
+        check(rendered.find(" bool  ") != std::string::npos, "bool chip at " + label);
+        check(rendered.find(" enum  ") != std::string::npos, "enum chip at " + label);
         check(rendered.find("hello") != std::string::npos, "example default value at " + label);
     }
 }

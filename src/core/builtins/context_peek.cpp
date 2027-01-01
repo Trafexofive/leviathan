@@ -2,6 +2,7 @@
 #include "../agent.hpp"
 #include "context_common.hpp"
 #include "src/economy/compaction.hpp"
+#include "src/economy/rewrite.hpp"
 
 #include <fstream>
 #include <filesystem>
@@ -17,7 +18,9 @@ Json::Value Agent::contextPeek(const std::string& path, int cycles, bool force) 
         cycles = 1;
     // C2: ctx:// archive addresses resolve to compaction archive bodies.
     if (path.rfind("ctx://", 0) == 0) {
-        auto body = compaction::readCtxAddress(path, (session::leviathanDataRoot() / "compact").string());
+        // ctx://step/<action id>: a step the rewrite view shortened.
+        auto body = rewrite::readStep(history_, path);
+        if (!body) body = compaction::readCtxAddress(path, (session::leviathanDataRoot() / "compact").string());
         if (!body)
             return agent_builtins::contextErr("archive address not found: " + path);
         if (!force && body->size() > kContextSizeLimit) {
@@ -30,6 +33,7 @@ Json::Value Agent::contextPeek(const std::string& path, int cycles, bool force) 
         e.bytes = body->size();
         e.content = std::move(*body);
         e.cyclesRemaining = cycles;
+        e.bornIteration = liveIteration_.load(std::memory_order_relaxed);
         peeking_[path] = std::move(e);
         Json::Value r;
         r["success"] = true;
@@ -78,6 +82,7 @@ Json::Value Agent::contextPeek(const std::string& path, int cycles, bool force) 
     e.content = std::move(content);
     e.bytes = e.content.size();
     e.cyclesRemaining = cycles;
+    e.bornIteration = liveIteration_.load(std::memory_order_relaxed);
     peeking_[key] = std::move(e);
 
     Json::Value r;

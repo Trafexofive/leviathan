@@ -46,9 +46,8 @@ struct DockerRelicTest {
 
     // ── Test: relic manifest parsing ──
     void testRelicManifestParsing() {
-        // Verify artifact_store relic.yml has required fields
-        std::ifstream f("manifests/relics/artifact_store/relic.yml");
-        check(f.good(), "artifact_store relic.yml exists");
+        std::ifstream f("tests/fixtures/code-analyzer-module/relics/analysis-cache/relic.yml");
+        check(f.good(), "fixture relic.yml exists");
 
         // Read and check for key fields
         std::string yaml((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());

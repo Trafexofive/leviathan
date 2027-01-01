@@ -4,25 +4,76 @@
 # Provides optional local inference and auxiliary services for Cortex-MK3.
 
 services:
-  # Local OpenAI-compatible server using llama.cpp
+  # Local OpenAI-compatible server using llama.cpp. `make local-up` starts it;
+  # agent `local` (provider llamacpp) talks to it on 127.0.0.1:8080.
   llamacpp:
-    image: ghcr.io/ggerganov/llama.cpp:server-cuda
-    container_name: ${PROJECT_NAME:-cortex-mk3}_llamacpp
-    restart: unless-stopped
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    container_name: leviathan-llamacpp
     ports:
-      - "8080:8080"
-    environment:
-      - LLAMA_ARG_HOST=0.0.0.0
-      - LLAMA_ARG_PORT=8080
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+      - "127.0.0.1:${LLAMACPP_PORT:-8080}:8080"
+    volumes:
+      - ${LOCAL_MODELS_DIR:?run this through make local-up}:/models:ro
+    command:
+      - --model
+      - /models/${LOCAL_MODEL:?run this through make local-up}
+      - --host
+      - 0.0.0.0
+      - --ctx-size
+      - "${LOCAL_CTX:-32768}"
+      - --n-gpu-layers
+      - "99"
+      - --flash-attn
+      - "on"
+      # Half the memory of f16 for the same window.
+      - --cache-type-k
+      - q8_0
+      - --cache-type-v
+      - q8_0
+      - --parallel
+      - "1"
+      - --jinja
+      # One agent, one slot: no second copy of old prompts in RAM. The race also
+      # relies on it, to start each run cold (slots action=erase).
+      - --cache-ram
+      - "0"
+      - --slot-save-path
+      - /tmp
+    devices:
+      - nvidia.com/gpu=all
+    networks: [default, race]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
     profiles:
       - local-inference
+      - race
+
+  # evals/local-race: the agent runs commands a small model wrote, so it lives in
+  # a container with no way out but the model server.
+  race:
+    image: leviathan-race
+    build:
+      context: ..
+      dockerfile: evals/local-race/Dockerfile
+      additional_contexts:
+        inkcell: ${INKCELL_ROOT:-../../inkcell}
+    user: "${RACE_USER:-1000:1000}"
+    environment:
+      RACE_SERVER: http://llamacpp:8080
+      RACE_COMMIT: ${RACE_COMMIT:-?}
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ../runs:/src/leviathan/runs
+      - ../evals/local-race:/src/leviathan/evals/local-race:ro
+      - ../manifests:/src/leviathan/manifests:ro
+    networks: [race]
+    depends_on:
+      llamacpp:
+        condition: service_healthy
+    profiles:
+      - race
 
   # Ollama container for local models
   ollama:
@@ -45,3 +96,7 @@ services:
 
 volumes:
   ollama_models:
+
+networks:
+  race:
+    internal: true
