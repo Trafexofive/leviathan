@@ -1,0 +1,54 @@
+kind: Tool
+name: git_blame
+version: "1.0"
+summary: "Who last changed these lines, and in which commit"
+description: >
+  Blame for a line range, grouped into runs of lines from the same commit, with the commit
+  subject. Ignores whitespace and follows moved lines.
+category: git
+tags: [git, history, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  required: [file]
+  properties:
+    file:
+      type: string
+      description: "File to blame."
+    start_line:
+      type: integer
+      description: "First line."
+      default: 1
+    end_line:
+      type: integer
+      description: "Last line. 0 is the end of the file."
+      default: 0
+    rev:
+      type: string
+      description: "Blame as of this revision."
+    repo:
+      type: string
+      description: "Repository."
+      default: "."
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    runs: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "ten lines of a file"
+    params:
+      file: "main.cpp"
+      start_line: 1
+      end_line: 10

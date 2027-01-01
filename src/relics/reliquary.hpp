@@ -90,6 +90,18 @@ class Reliquary {
         relics_.clear();
     }
 
+    // Register the relic whose relic.yml is in this directory. Returns its name,
+    // or "" when the manifest does not load. Importing one twice is fine.
+    std::string loadDockerRelic(const std::string& relicDir) {
+        DockerRelicDef def;
+        if (!DockerRelicDispatcher::loadDefFromDir(relicDir, def))
+            return {};
+        const std::string name = def.name;
+        if (!has(name))
+            registerRelic(std::make_shared<DockerManagedRelic>(std::move(def)));
+        return name;
+    }
+
     // Load all Docker-managed relics from a directory tree. Each
     // subdirectory of relicsRoot must contain a relic.yml. The directory
     // is parsed via DockerRelicDispatcher::loadDefFromDir and the result
@@ -106,11 +118,7 @@ class Reliquary {
         for (auto& entry : fs::directory_iterator(relicsRoot)) {
             if (!entry.is_directory())
                 continue;
-            DockerRelicDef def;
-            if (!DockerRelicDispatcher::loadDefFromDir(entry.path().string(), def))
-                continue;
-            auto relic = std::make_shared<DockerManagedRelic>(std::move(def));
-            if (registerRelic(relic))
+            if (!loadDockerRelic(entry.path().string()).empty())
                 registered++;
         }
         return registered;

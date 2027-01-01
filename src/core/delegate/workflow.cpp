@@ -25,10 +25,27 @@
 
 namespace leviathan {
 
+// What a later step can refer to is what the tool said, not how we ran it.
+static Json::Value withoutRuntimeKeys(Json::Value v) {
+    if (v.isObject())
+        for (const char *k : {"_structured", "_elapsed_ms"})
+            v.removeMember(k);
+    return v;
+}
+
+static workflows::WorkflowResult unknownWorkflow(const std::string &name) {
+    workflows::WorkflowResult r;
+    r.workflowName = name;
+    r.error = "unknown workflow: " + name + " (not in this agent's import.workflows, or its file did not load)";
+    return r;
+}
+
 workflows::WorkflowResult Agent::handleWorkflowDelegate(
     AgentContext &ctx, const std::string &workflowName, const Json::Value &params) {
     auto wf =
         workflows::WorkflowEngine::instance().getCached(workflowName);
+    if (wf.name.empty())
+        return unknownWorkflow(workflowName);
     workflows::WorkflowRuntime rt;
 
     // Tool callback: dispatch a tool by name with params
@@ -38,7 +55,7 @@ workflows::WorkflowResult Agent::handleWorkflowDelegate(
         a.name = name;
         a.type = protocol::ActionType::TOOL;
         a.params = p;
-        return dispatchTool(a);
+        return withoutRuntimeKeys(dispatchTool(a));
     };
 
     // Agent callback: delegate to a sub-agent. Honors the
@@ -172,6 +189,14 @@ workflows::WorkflowResult Agent::handleWorkflowDelegate(
         out["name"] = result.name;
         out["summary"] = result.summary;
         out["json"] = result.json;
+        Json::Value data;
+        Json::CharReaderBuilder reader;
+        std::string errs;
+        std::istringstream ss(result.json);
+        if (Json::parseFromStream(reader, ss, &data, &errs))
+            out["data"] = data;  // ${step.data.field}
+        if (!result.ok)
+            out["error"] = result.summary;
         return out;
     };
 
@@ -270,6 +295,8 @@ workflows::WorkflowResult Agent::handleWorkflowDelegate(
                const Json::Value &p) -> workflows::WorkflowResult {
         auto subWf =
             workflows::WorkflowEngine::instance().getCached(name);
+        if (subWf.name.empty())
+            return unknownWorkflow(name);
         workflows::WorkflowRuntime subRt;
         subRt.executeTool =
             [this](const std::string &tn,
@@ -278,7 +305,7 @@ workflows::WorkflowResult Agent::handleWorkflowDelegate(
             a.name = tn;
             a.type = protocol::ActionType::TOOL;
             a.params = tp;
-            return dispatchTool(a);
+            return withoutRuntimeKeys(dispatchTool(a));
         };
         subRt.executeAgent =
             [this, &ctx](const workflows::WorkflowAgentInvocation &inv)

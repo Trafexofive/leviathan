@@ -1,0 +1,57 @@
+kind: Tool
+name: syscall_trace
+version: "1.0"
+summary: "What a command asks of the kernel"
+description: >
+  Runs a command under strace. summary gives calls, errors and time per syscall; files gives every
+  path it opened and how that went; network gives its sockets; errors gives the calls that failed.
+  Use it when a program cannot find a file or hangs.
+category: code
+tags: [strace, debug, writes]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 620
+  input_type: json
+
+input_schema:
+  type: object
+  required: [command]
+  properties:
+    command:
+      type: array
+      items: { type: string }
+      description: "Program and its arguments, as a list of words."
+    show:
+      type: string
+      enum: [summary, files, network, errors]
+      description: "What to report."
+      default: "summary"
+    cwd:
+      type: string
+      description: "Directory to run in."
+    limit:
+      type: integer
+      description: "Rows returned."
+      default: 60
+    timeout_sec:
+      type: integer
+      description: "Give up after this long."
+      default: 60
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    exit: { type: integer }
+    rows: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "which files does it look for"
+    params:
+      command: [./app]
+      show: "files"

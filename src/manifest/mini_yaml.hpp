@@ -1,9 +1,18 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Mini YAML parser — supports the manifest subset we use (no anchors, aliases)
-// Handles: block-style maps, block lists, inline flow maps { k: v, k2: v2 },
-// block scalars (>  fold,  |  literal), and trailing inline comments.
+// Mini YAML parser: the one parser behind agent, tool, feed, relic and workflow
+// manifests. No anchors, aliases, tags or multiple documents.
+//
+// Reads block maps and lists, flow maps and lists at any depth and over several
+// lines, `|` and `>` scalars (with - + and an indent digit), quoted scalars,
+// plain scalars that continue on deeper lines, and comments.
+//
+// Two deliberate departures from YAML: a block scalar has no final newline, and
+// a list item that starts with `key: scalar` keeps that pair on the item itself
+// (item.key, item.value), with the rest of its map as children. Use field() to
+// read such an item and toJson() (yaml_json.hpp) to convert one.
 // ─────────────────────────────────────────────────────────────────────────────
 #pragma once
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -12,109 +21,73 @@ namespace leviathan {
 
 class ManifestYaml {
    public:
+    enum class Shape { Scalar, Map, List };
+
     struct Node {
         std::string key;
         std::string value;
         std::vector<Node> children;
-        bool isList = false;
-        int line = 0;  // 1-based source line (0 = unknown)
+        bool isList = false;  // this node is an item of a list
+        int line = 0;         // 1-based source line (0 = unknown)
+        bool quoted = false;  // the value was quoted or a block scalar: always text
+        Shape shape = Shape::Scalar;
     };
 
     static Node parse(const std::string& yaml) {
-        std::vector<std::string> lines;
-        std::vector<int> lineNos;
+        Source src;
         std::istringstream ss(yaml);
         std::string line;
-        int lineNo = 0;
         while (std::getline(ss, line)) {
-            ++lineNo;
             if (!line.empty() && line.back() == '\r')
                 line.pop_back();
-            size_t firstNonWs = line.find_first_not_of(" \t");
-            if (firstNonWs == std::string::npos)
-                continue;  // blank
-            if (line[firstNonWs] == '#')
-                continue;  // full-line comment
-            lines.push_back(stripInlineComment(line));
-            lineNos.push_back(lineNo);
+            src.lines.push_back(line);
         }
         Node root;
         root.key = "root";
-        parseLines(root, lines, 0, 0, &lineNos);
+        root.shape = Shape::Map;
+        parseBlock(root, src, 0);
         return root;
     }
 
     static std::string get(const Node& parent, const std::string& key,
                            const std::string& def = "") {
-        for (auto& c : parent.children) {
-            if (c.key == key)
-                return c.value.empty() ? def : c.value;
-        }
-        return def;
+        const Node* n = find(parent, key);
+        return n && !n->value.empty() ? n->value : def;
     }
 
     static const Node* find(const Node& parent, const std::string& key) {
-        for (auto& c : parent.children) {
+        for (auto& c : parent.children)
             if (c.key == key)
                 return &c;
-        }
         return nullptr;
+    }
+
+    // get() that also sees the pair a list item keeps on itself.
+    static std::string field(const Node& item, const std::string& key,
+                             const std::string& def = "") {
+        if (item.isList && item.key == key)
+            return item.value.empty() ? def : item.value;
+        return get(item, key, def);
     }
 
     static std::vector<std::string> getList(const Node& parent, const std::string& key) {
         std::vector<std::string> result;
-        auto* node = find(parent, key);
-        if (!node)
-            return result;
-        for (auto& c : node->children) {
-            if (!c.value.empty())
-                result.push_back(c.value);
-        }
-        if (result.empty()) {
-            bool found = false;
-            for (auto& c : parent.children) {
-                if (&c == node) {
-                    found = true;
-                    continue;
-                }
-                if (found && c.key.empty() && !c.value.empty()) {
+        if (auto* node = find(parent, key))
+            for (auto& c : node->children)
+                if (!c.value.empty())
                     result.push_back(c.value);
-                } else if (found && !c.key.empty()) {
-                    break;
-                }
-            }
-        }
         return result;
     }
 
    private:
-    // Strip ` #comment` from the line, respecting "..." and '...' quotes.
-    static std::string stripInlineComment(const std::string& line) {
-        bool inSingle = false, inDouble = false;
-        for (size_t i = 0; i < line.size(); ++i) {
-            char c = line[i];
-            if (c == '\\' && i + 1 < line.size()) {
-                ++i;
-                continue;
-            }
-            if (!inSingle && c == '"') {
-                inDouble = !inDouble;
-                continue;
-            }
-            if (!inDouble && c == '\'') {
-                inSingle = !inSingle;
-                continue;
-            }
-            if (!inSingle && !inDouble && c == '#') {
-                if (i == 0 || line[i - 1] == ' ' || line[i - 1] == '\t') {
-                    size_t end = i;
-                    while (end > 0 && (line[end - 1] == ' ' || line[end - 1] == '\t'))
-                        --end;
-                    return line.substr(0, end);
-                }
-            }
-        }
-        return line;
+    struct Source {
+        std::vector<std::string> lines;
+        size_t at = 0;
+    };
+
+    static int indentOf(const std::string& s) {
+        size_t n = s.find_first_not_of(' ');
+        return n == std::string::npos ? (int)s.size() : (int)n;
     }
 
     static std::string trimWs(const std::string& s) {
@@ -125,240 +98,328 @@ class ManifestYaml {
         return s.substr(a, b - a + 1);
     }
 
-    // Split on `delim` at top level (skipping inside {}, [], "...", '...').
-    static std::vector<std::string> splitTopLevel(const std::string& s, char delim) {
-        std::vector<std::string> out;
-        std::string cur;
+    // Calls fn(i, depth) for each character outside quotes, with the depth of
+    // brackets before it, until fn returns false. A quote only opens at the
+    // start of a token, so the apostrophe in `don't` is text. Returns whether a
+    // quote is still open at the end and, in `open`, the bracket depth there.
+    template <typename Fn>
+    static bool scan(const std::string& s, Fn fn, int* open = nullptr) {
+        char quote = 0;
         int depth = 0;
-        bool inSingle = false, inDouble = false;
+        bool tokenStart = true;
         for (size_t i = 0; i < s.size(); ++i) {
             char c = s[i];
-            if (c == '\\' && i + 1 < s.size()) {
-                cur += c;
-                cur += s[++i];
+            if (quote) {
+                if (c == '\\' && quote == '"')
+                    ++i;
+                else if (c == quote)
+                    quote = 0;
                 continue;
             }
-            if (!inSingle && c == '"') {
-                inDouble = !inDouble;
-                cur += c;
+            if ((c == '"' || c == '\'') && tokenStart) {
+                quote = c;
+                tokenStart = false;
                 continue;
             }
-            if (!inDouble && c == '\'') {
-                inSingle = !inSingle;
-                cur += c;
-                continue;
+            if (!fn(i, depth))
+                return false;
+            if (c == '{' || c == '[')
+                ++depth;
+            else if (c == '}' || c == ']')
+                --depth;
+            if (c != ' ' && c != '\t')
+                tokenStart = c == '{' || c == '[' || c == ',' || c == ':' ||
+                             (c == '-' && tokenStart);
+        }
+        if (open)
+            *open = depth;
+        return quote != 0;
+    }
+
+    // Drop ` # comment`, and trailing blanks.
+    static std::string stripComment(const std::string& s) {
+        size_t cut = s.size();
+        scan(s, [&](size_t i, int) {
+            if (s[i] != '#' || (i && s[i - 1] != ' ' && s[i - 1] != '\t'))
+                return true;
+            cut = i;
+            return false;
+        });
+        while (cut && (s[cut - 1] == ' ' || s[cut - 1] == '\t'))
+            --cut;
+        return s.substr(0, cut);
+    }
+
+    // Where the colon of `key: value` or `key:` is, or npos.
+    static size_t keyColon(const std::string& s, bool flow = false) {
+        size_t at = std::string::npos;
+        scan(s, [&](size_t i, int depth) {
+            if (s[i] == ':' && depth == 0 &&
+                (i + 1 == s.size() || s[i + 1] == ' ' || s[i + 1] == '\t' || flow)) {
+                at = i;
+                return false;
             }
-            if (!inSingle && !inDouble) {
-                if (c == '{' || c == '[')
-                    depth++;
-                else if (c == '}' || c == ']')
-                    depth--;
-                else if (c == delim && depth == 0) {
-                    out.push_back(cur);
-                    cur.clear();
-                    continue;
+            return true;
+        });
+        return at;
+    }
+
+    static bool isItem(const std::string& s) { return s == "-" || s.rfind("- ", 0) == 0; }
+
+    static bool isFlow(const std::string& s) {
+        return !s.empty() && (s.front() == '{' || s.front() == '[');
+    }
+
+    static std::string unquote(const std::string& s, bool* quoted = nullptr) {
+        if (s.size() < 2 || s.front() != s.back() || (s.front() != '"' && s.front() != '\''))
+            return s;
+        const char q = s.front();
+        std::string out;
+        for (size_t i = 1; i + 1 < s.size(); ++i) {
+            char c = s[i];
+            if (c == q && q == '\'' && s[i + 1] == '\'' && i + 2 < s.size()) {
+                ++i;
+            } else if (c == q) {
+                return s;  // `"a" or "b"`: not one quoted scalar
+            } else if (c == '\\' && q == '"' && i + 2 < s.size()) {
+                switch (char e = s[++i]) {
+                    case 'n': c = '\n'; break;
+                    case 't': c = '\t'; break;
+                    case '"': case '\\': case '/': c = e; break;
+                    default: out += '\\'; c = e;  // `"\d"`: keep a stray escape as written
                 }
             }
-            cur += c;
+            out += c;
         }
-        if (!cur.empty())
-            out.push_back(cur);
+        if (quoted)
+            *quoted = true;
         return out;
     }
 
-    // Parse inline flow map body `provider: x, model: y` → children of `kv`.
-    static void parseInlineMap(Node& kv, const std::string& inner) {
-        for (auto& entry : splitTopLevel(inner, ',')) {
-            std::string e = trimWs(entry);
+    static void setScalar(Node& n, const std::string& raw) {
+        n.value = unquote(trimWs(raw), &n.quoted);
+    }
+
+    static std::vector<std::string> splitFlow(const std::string& s) {
+        std::vector<std::string> out(1);
+        size_t from = 0;
+        scan(s, [&](size_t i, int depth) {
+            if (s[i] == ',' && depth == 0) {
+                out.back() = trimWs(s.substr(from, i - from));
+                out.emplace_back();
+                from = i + 1;
+            }
+            return true;
+        });
+        out.back() = trimWs(s.substr(from));
+        return out;
+    }
+
+    // `{a: b, c: [d]}` or `[a, {b: c}]` becomes the children of n.
+    static void parseFlow(Node& n, const std::string& text) {
+        const bool map = text.front() == '{';
+        if (text.back() != (map ? '}' : ']')) {  // `[a] and more` is text
+            setScalar(n, text);
+            return;
+        }
+        n.shape = map ? Shape::Map : Shape::List;
+        for (auto& e : splitFlow(text.substr(1, text.size() - 2))) {
             if (e.empty())
                 continue;
-            size_t c = e.find(':');
-            if (c == std::string::npos)
-                continue;
-            Node child;
-            child.key = trimWs(e.substr(0, c));
-            child.value = trimQuotes(trimWs(e.substr(c + 1)));
-            kv.children.push_back(child);
+            Node c;
+            c.line = n.line;
+            std::string v = e;
+            if (map) {
+                size_t colon = keyColon(e);
+                if (colon == std::string::npos)
+                    colon = keyColon(e, true);
+                if (colon == std::string::npos)
+                    continue;
+                c.key = unquote(trimWs(e.substr(0, colon)));
+                v = trimWs(e.substr(colon + 1));
+            } else {
+                c.isList = true;
+            }
+            if (isFlow(v))
+                parseFlow(c, v);
+            else
+                setScalar(c, v);
+            n.children.push_back(std::move(c));
         }
     }
 
-    static size_t parseLines(Node& parent, const std::vector<std::string>& lines, size_t idx,
-                             int indent, const std::vector<int>* lineNos = nullptr) {
-        while (idx < lines.size()) {
-            const auto& line = lines[idx];
-            int lineIndent = 0;
-            while (lineIndent < (int)line.size() && line[lineIndent] == ' ')
-                lineIndent++;
-            if (lineIndent < indent)
-                return idx;
+    static bool isBlockHeader(const std::string& v) {
+        return !v.empty() && (v[0] == '|' || v[0] == '>') && v.size() <= 3 &&
+               v.find_first_not_of("+-123456789", 1) == std::string::npos;
+    }
 
-            std::string trimmed = line.substr(lineIndent);
-
-            if (trimmed.rfind("- ", 0) == 0) {
-                Node item;
-                if (lineNos && idx < lineNos->size()) item.line = (*lineNos)[idx];
-                item.isList = true;
-                item.value = trimQuotes(trimmed.substr(2));
-                size_t colon = item.value.find(": ");
-                if (colon != std::string::npos) {
-                    item.key = item.value.substr(0, colon);
-                    item.value = item.value.substr(colon + 2);
-                }
-                idx = parseLines(item, lines, idx + 1, lineIndent + 2, lineNos);
-                parent.children.push_back(item);
-            } else if (trimmed.find(": ") != std::string::npos || trimmed.back() == ':') {
-                Node kv;
-                if (lineNos && idx < lineNos->size()) kv.line = (*lineNos)[idx];
-                size_t colon = trimmed.find(": ");
-                std::string rawValue;
-                if (colon != std::string::npos) {
-                    kv.key = trimmed.substr(0, colon);
-                    rawValue = trimWs(trimmed.substr(colon + 2));
-                } else {
-                    kv.key = trimmed.substr(0, trimmed.size() - 1);
-                }
-
-                // Y02 — block scalars: `>` (fold) or `|` (literal)
-                if (rawValue == ">" || rawValue == "|") {
-                    char marker = rawValue[0];
-                    std::string folded;
-                    size_t j = idx + 1;
-                    while (j < lines.size()) {
-                        int jIndent = 0;
-                        while (jIndent < (int)lines[j].size() && lines[j][jIndent] == ' ')
-                            jIndent++;
-                        if (jIndent <= lineIndent)
-                            break;
-                        std::string content = lines[j].substr(jIndent);
-                        if (marker == '>') {
-                            if (!folded.empty())
-                                folded += ' ';
-                            folded += content;
-                        } else {
-                            if (!folded.empty())
-                                folded += '\n';
-                            folded += content;
-                        }
-                        ++j;
-                    }
-                    kv.value = folded;
-                    parent.children.push_back(kv);
-                    idx = j;
-                    continue;
-                }
-
-                // Y01 — inline flow map `{ a: b, c: d }`
-                if (rawValue.size() >= 2 && rawValue.front() == '{' && rawValue.back() == '}') {
-                    parseInlineMap(kv, rawValue.substr(1, rawValue.size() - 2));
-                    parent.children.push_back(kv);
-                    idx++;
-                    continue;
-                }
-
-                // Y01b — inline flow list `[ a, b, c ]`
-                if (rawValue.size() >= 2 && rawValue.front() == '[' && rawValue.back() == ']') {
-                    std::string inner = rawValue.substr(1, rawValue.size() - 2);
-                    for (auto& entry : splitTopLevel(inner, ',')) {
-                        std::string e = trimQuotes(trimWs(entry));
-                        if (e.empty())
-                            continue;
-                        Node child;
-                        child.value = e;
-                        kv.children.push_back(child);
-                    }
-                    parent.children.push_back(kv);
-                    idx++;
-                    continue;
-                }
-
-                kv.value = trimQuotes(rawValue);
-
-                // Y01c — multiline flow list `key:\n  [\n    a,\n    b\n  ]`
-                // (the network/security agents use this bracket style). Consume
-                // lines until the closing `]`, collecting comma-separated items.
-                if (rawValue.empty() || rawValue == "[") {
-                    size_t j = idx + 1;
-                    bool inMultilineList = false;
-                    std::vector<std::string> collect;
-                    std::string acc;
-                    auto flushAcc = [&]() {
-                        std::string e = trimWs(acc);
-                        if (!e.empty()) {
-                            auto entries = splitTopLevel(e, ',');
-                            for (auto& en : entries) {
-                                std::string val = trimQuotes(trimWs(en));
-                                if (!val.empty()) collect.push_back(val);
-                            }
-                        }
-                        acc.clear();
-                    };
-                    while (j < lines.size()) {
-                        int jIndent = 0;
-                        while (jIndent < (int)lines[j].size() && lines[j][jIndent] == ' ')
-                            jIndent++;
-                        if (jIndent <= lineIndent && j > idx)
-                            break;  // dedent past key
-                        std::string content = lines[j].substr(jIndent);
-                        std::string t = trimWs(content);
-                        if (!inMultilineList && t == "[") { inMultilineList = true; ++j; continue; }
-                        if (inMultilineList) {
-                            if (t == "]" || t.rfind("]", 0) == 0) {
-                                // trailing content after ] (rare) — flush remaining
-                                std::string tail = t;
-                                if (tail[0] == ']') tail = tail.substr(1);
-                                tail = trimWs(tail);
-                                if (!tail.empty()) { if (!acc.empty()) acc += ','; acc += tail; }
-                                flushAcc();
-                                inMultilineList = false;
-                                ++j;
-                                break;
-                            }
-                            if (!acc.empty()) acc += ',';
-                            acc += t;
-                        } else {
-                            break;
-                        }
-                        ++j;
-                    }
-                    if (inMultilineList || !collect.empty()) {
-                        // Even if unclosed, keep what we collected; fall through
-                        // won't re-walk these lines.
-                        for (auto& c : collect) {
-                            Node child;
-                            child.value = c;
-                            kv.children.push_back(child);
-                        }
-                        idx = j;
-                        parent.children.push_back(kv);
-                        continue;
-                    }
-                }
-
-                if (idx + 1 < lines.size()) {
-                    int nextIndent = 0;
-                    while (nextIndent < (int)lines[idx + 1].size() &&
-                           lines[idx + 1][nextIndent] == ' ')
-                        nextIndent++;
-                    if (nextIndent > lineIndent) {
-                        idx = parseLines(kv, lines, idx + 1, nextIndent, lineNos);
-                        parent.children.push_back(kv);
-                        continue;
-                    }
-                }
-                parent.children.push_back(kv);
-                idx++;
+    // The raw lines under `key: |`, comments and blank lines included.
+    static std::string readBlockScalar(Source& src, const std::string& header, int parentIndent) {
+        int indent = -1;
+        for (char c : header)
+            if (c >= '1' && c <= '9')
+                indent = parentIndent + (c - '0');
+        std::vector<std::string> body;
+        for (; src.at < src.lines.size(); ++src.at) {
+            const auto& l = src.lines[src.at];
+            if (trimWs(l).empty()) {
+                body.push_back(indent >= 0 && (int)l.size() > indent ? l.substr(indent) : "");
+                continue;
+            }
+            int in = indentOf(l);
+            if (in <= parentIndent)
+                break;
+            if (indent < 0)
+                indent = in;
+            body.push_back(l.substr(std::min(in, indent)));
+        }
+        while (!body.empty() && trimWs(body.back()).empty())
+            body.pop_back();
+        std::string out;
+        const bool fold = header[0] == '>';
+        bool gap = true;  // the next line does not need a joiner
+        for (size_t i = 0; i < body.size(); ++i) {
+            if (!fold) {
+                out += (i ? "\n" : "") + body[i];
+            } else if (body[i].empty()) {
+                out += '\n';
+                gap = true;
             } else {
-                idx++;
+                const bool deeper = body[i][0] == ' ';
+                if (deeper && !gap)
+                    out += '\n';
+                else if (!gap)
+                    out += out.back() == '\n' ? "" : " ";
+                out += body[i];
+                gap = false;
+                if (deeper && i + 1 < body.size()) {
+                    out += '\n';
+                    gap = true;
+                }
             }
         }
-        return idx;
+        return out;
     }
 
-    static std::string trimQuotes(const std::string& s) {
-        if (s.size() >= 2 &&
-            ((s.front() == '"' && s.back() == '"') || (s.front() == '\'' && s.back() == '\'')))
-            return s.substr(1, s.size() - 2);
-        return s;
+    // Skip blank and comment lines; false at the end or at a line left of indent.
+    static bool nextLine(Source& src, int indent) {
+        for (; src.at < src.lines.size(); ++src.at) {
+            const auto t = trimWs(src.lines[src.at]);
+            if (t.empty() || t[0] == '#' || (t == "---" && indentOf(src.lines[src.at]) == 0))
+                continue;
+            return indentOf(src.lines[src.at]) >= indent;
+        }
+        return false;
+    }
+
+    // Give n the value that starts with `raw` on the current line and may go on
+    // below it. src.at is the line after the current one. `ownIndent` is the
+    // column of the key; only deeper lines (or a list at the key's own column)
+    // belong to it.
+    static void parseValue(Node& n, std::string raw, Source& src, int ownIndent) {
+        if (isBlockHeader(raw)) {
+            n.value = readBlockScalar(src, raw, ownIndent);
+            n.quoted = true;
+            return;
+        }
+        if (raw.empty() && nextLine(src, ownIndent + 1)) {
+            const auto t = stripComment(trimWs(src.lines[src.at]));
+            if (isFlow(t) && keyColon(t) == std::string::npos) {
+                raw = t;
+                ++src.at;
+            }
+        }
+        if (isFlow(raw)) {
+            int depth = 0;
+            scan(raw, [](size_t, int) { return true; }, &depth);
+            while (depth > 0 && src.at < src.lines.size()) {
+                // A missing comma at a line end is forgiven.
+                const auto more = stripComment(trimWs(src.lines[src.at++]));
+                const char last = raw.back();
+                if (!more.empty() && more[0] != '#')
+                    raw += (last == ',' || last == '[' || last == '{' || last == ':' ? " " : ", ") + more;
+                scan(raw, [](size_t, int) { return true; }, &depth);
+            }
+            parseFlow(n, raw);
+            return;
+        }
+        if (raw.empty()) {
+            if (nextLine(src, ownIndent + 1))
+                parseBlock(n, src, indentOf(src.lines[src.at]));
+            else if (!n.isList && nextLine(src, ownIndent) &&
+                     isItem(trimWs(src.lines[src.at])))
+                parseBlock(n, src, ownIndent, true);
+            return;
+        }
+        // A quoted or plain scalar that goes on.
+        const bool inQuote = (raw[0] == '"' || raw[0] == '\'');
+        while (src.at < src.lines.size()) {
+            const bool open = inQuote && scan(raw, [](size_t, int) { return true; });
+            if (inQuote && !open)
+                break;
+            const auto& l = src.lines[src.at];
+            const auto t = open ? trimWs(l) : stripComment(trimWs(l));
+            if (!open && (t.empty() || t[0] == '#' || indentOf(l) <= ownIndent || isItem(t) ||
+                          keyColon(t) != std::string::npos))
+                break;
+            raw += t.empty() ? "\n" : (raw.back() == '\n' ? "" : " ") + t;
+            ++src.at;
+        }
+        setScalar(n, raw);
+    }
+
+    // Lines at `indent` or deeper become children of parent. With itemsOnly,
+    // stop at the first line that is not a list item at that column.
+    static void parseBlock(Node& parent, Source& src, int indent, bool itemsOnly = false) {
+        while (nextLine(src, indent)) {
+            const int lineNo = (int)src.at + 1;
+            const int col = indentOf(src.lines[src.at]);
+            const std::string t = stripComment(src.lines[src.at].substr(col));
+            if (itemsOnly && (col != indent || !isItem(t)))
+                return;
+            if (isItem(t)) {
+                parent.shape = Shape::List;
+                parseItem(parent, src, t, col, lineNo);
+                continue;
+            }
+            ++src.at;
+            const size_t colon = keyColon(t);
+            if (colon == std::string::npos)
+                continue;  // stray text
+            if (parent.shape == Shape::Scalar)
+                parent.shape = Shape::Map;
+            Node kv;
+            kv.line = lineNo;
+            kv.key = unquote(trimWs(t.substr(0, colon)));
+            parseValue(kv, trimWs(t.substr(colon + 1)), src, col);
+            parent.children.push_back(std::move(kv));
+        }
+    }
+
+    static void parseItem(Node& parent, Source& src, const std::string& t, int col, int lineNo) {
+        Node item;
+        item.isList = true;
+        item.line = lineNo;
+        const size_t at = t.find_first_not_of(' ', 1);
+        const std::string rest = at == std::string::npos ? "" : t.substr(at);
+        const size_t colon = isFlow(rest) ? std::string::npos : keyColon(rest);
+        if (!rest.empty() && (colon != std::string::npos || isItem(rest))) {
+            // A map or list that starts on the dash line: read it as if the
+            // dash were a blank, then lift the first scalar pair.
+            src.lines[src.at][col] = ' ';
+            parseBlock(item, src, col + (int)at);
+            if (item.shape == Shape::Map && item.children.front().shape == Shape::Scalar) {
+                Node first = std::move(item.children.front());
+                item.children.erase(item.children.begin());
+                item.key = first.key;
+                item.value = first.value;
+                item.quoted = first.quoted;
+            }
+        } else {
+            ++src.at;
+            parseValue(item, rest, src, col);
+        }
+        parent.children.push_back(std::move(item));
     }
 };
 

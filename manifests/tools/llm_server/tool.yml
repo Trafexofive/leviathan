@@ -1,0 +1,59 @@
+kind: Tool
+name: llm_server
+version: "1.0"
+summary: "Ask a local llama-server how it is doing"
+description: >
+  status gives the model, context per slot, what each slot is busy with and how full it is.
+  tokenize counts the tokens of a text or file with the model own tokenizer. bench measures prompt
+  and generation speed with a fresh prompt. The address comes from LLAMACPP_BASE_URL or url.
+category: models
+tags: [llama.cpp, local-models, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 180
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    op:
+      type: string
+      enum: [status, tokenize, bench]
+      description: "What to do."
+      default: "status"
+    text:
+      type: string
+      description: "Text to count."
+    file:
+      type: string
+      description: "File to count instead of text."
+    prompt_tokens:
+      type: integer
+      description: "bench: about how long the prompt is."
+      default: 1000
+    new_tokens:
+      type: integer
+      description: "bench: tokens to generate."
+      default: 100
+    url:
+      type: string
+      description: "Server address. Empty uses LLAMACPP_BASE_URL, then http://127.0.0.1:8080."
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    health: { type: string }
+    model: { type: string }
+    tokens: { type: integer }
+    error: { type: string }
+
+examples:
+  - description: "how many tokens is this file"
+    params:
+      op: "tokenize"
+      file: "README.md"

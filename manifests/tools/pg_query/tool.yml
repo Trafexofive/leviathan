@@ -1,0 +1,68 @@
+kind: Tool
+name: pg_query
+version: "1.0"
+summary: "Read a PostgreSQL database with psql: schema, rows and plans"
+description: >
+  Runs in a read-only transaction with a statement timeout unless write is true; that stops slips,
+  so for a real boundary connect as a role that can only read. Without sql it lists tables with
+  size, estimated rows and indexes. plan true returns EXPLAIN; analyze true really runs it. The
+  connection comes from PGSERVICE or the usual PG variables, or from service.
+category: data
+tags: [sql, postgres, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 60
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    sql:
+      type: string
+      description: "One statement. Empty lists the tables."
+    service:
+      type: string
+      description: "Name from pg_service.conf. Empty uses the environment."
+    plan:
+      type: boolean
+      description: "Return the plan instead of the rows."
+      default: false
+    analyze:
+      type: boolean
+      description: "With plan: run it and measure."
+      default: false
+    limit:
+      type: integer
+      description: "Most rows returned."
+      default: 100
+    timeout_ms:
+      type: integer
+      description: "Statement timeout."
+      default: 15000
+    write:
+      type: boolean
+      description: "Allow changes, in one transaction."
+      default: false
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    tables: { type: array }
+    columns: { type: array }
+    rows: { type: array }
+    plan: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "the biggest tables"
+    params:
+      limit: 10
+  - description: "why is this slow"
+    params:
+      sql: "select * from orders where user_id = 7"
+      plan: true

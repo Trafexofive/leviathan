@@ -209,6 +209,12 @@ test-footer: $(FOOTER_TEST_BIN)
 # Doc integrity: living docs must not reference deleted files or pin test counts.
 test-docs:
 	./scripts/check_docs.sh
+	python3 scripts/catalog.py --check
+
+# Rewrite the tables of manifests/CATALOG.md from the manifests.
+.PHONY: catalog
+catalog:
+	python3 scripts/catalog.py
 
 # Harness evals: real headless turns against a live provider with assertions.
 # Assertion-based, cheap enough to run often (see evals/cases.json).
@@ -281,8 +287,8 @@ test-perf: $(PERF_TEST_BIN) | inkcell-lib
 YAML_TEST_SRC := src/testing/yaml_test.cpp
 YAML_TEST_BIN := $(BUILD_DIR)/yaml-test
 
-$(YAML_TEST_BIN): $(YAML_TEST_SRC) src/manifest/mini_yaml.hpp
-	$(CXX) $(CXXFLAGS) $(YAML_TEST_SRC) -o $@
+$(YAML_TEST_BIN): $(YAML_TEST_SRC) src/manifest/mini_yaml.hpp src/manifest/yaml_json.hpp
+	$(CXX) $(CXXFLAGS) $(YAML_TEST_SRC) -o $@ -ljsoncpp
 
 test-yaml: $(YAML_TEST_BIN)
 	./$(YAML_TEST_BIN)
@@ -631,7 +637,7 @@ test-protocol-list: $(PROTOCOL_TEST_BIN)
 WORKFLOW_ENGINE_TEST_SRC := src/testing/workflow_engine_test.cpp
 WORKFLOW_ENGINE_TEST_BIN := $(BUILD_DIR)/workflow-engine-test
 
-$(WORKFLOW_ENGINE_TEST_BIN): $(WORKFLOW_ENGINE_TEST_SRC)
+$(WORKFLOW_ENGINE_TEST_BIN): $(WORKFLOW_ENGINE_TEST_SRC) $(wildcard src/workflows/*.hpp src/manifest/*yaml*.hpp)
 	$(CXX) $(CXXFLAGS) $(WORKFLOW_ENGINE_TEST_SRC) -o $@ $(LDFLAGS)
 
 test-workflows: $(WORKFLOW_ENGINE_TEST_BIN)
@@ -651,7 +657,7 @@ test-feeds: $(FEED_MANIFEST_TEST_BIN)
 DOCKER_RELIC_TEST_SRC = src/testing/docker_relic_runner.cpp
 DOCKER_RELIC_TEST_BIN = $(BUILD_DIR)/docker-relic-test
 
-$(DOCKER_RELIC_TEST_BIN): $(DOCKER_RELIC_TEST_SRC) src/testing/docker_relic_test.hpp build/src/utils/process.o
+$(DOCKER_RELIC_TEST_BIN): $(DOCKER_RELIC_TEST_SRC) src/testing/docker_relic_test.hpp $(wildcard src/relics/*.hpp src/manifest/*yaml*.hpp) build/src/utils/process.o
 	$(CXX) $(CXXFLAGS) $(DOCKER_RELIC_TEST_SRC) build/src/utils/process.o -o $@ $(LDFLAGS)
 
 test-relics: $(DOCKER_RELIC_TEST_BIN)
@@ -827,6 +833,21 @@ smoke: $(BIN_CLI)
 	@echo "=== smoke: built ===" && ls -lh $(BIN_CLI)
 
 # Offline UI gate for inkcell product surface (no live LLM).
+# ── Play: run manifest modules through the real binary with a scripted model ──
+# make play                 everything this machine can run
+# make play ONLY="relic: git"   cases whose id contains a word
+# make play-up / play-down  PostgreSQL and Redis for the database tools
+# make play-relics          start the shipped relics in Docker and use them
+.PHONY: play play-up play-down play-relics
+play: $(BIN_CLI)
+	python3 evals/play/play.py $(ONLY)
+play-up:
+	docker compose -f evals/play/compose.yml up -d --wait
+play-down:
+	docker compose -f evals/play/compose.yml down
+play-relics: $(BIN_CLI)
+	PLAY_DOCKER=1 python3 evals/play/play.py -j 1 relic:
+
 .PHONY: ui-smoke test-session-controller
 ui-smoke: test-chat-scene test-ui-model test-session-controller
 	@echo "✓ ui-smoke (chat-scene + ui-model + session-controller) passed"

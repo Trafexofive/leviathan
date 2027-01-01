@@ -1388,7 +1388,10 @@ void Parser::executeAction(std::shared_ptr<ParsedAction> action) {
                            (action->params.isMember("argv") &&
                             action->params["argv"].isArray() &&
                             !action->params["argv"].empty()));
-            if (noContent && ((needsPath && !hasPath) || (needsCmd && !hasCmd))) {
+            // Any other parameter means the body did arrive: `{"pattern": "x"}`
+            // on grep is a whole call, because path has a default.
+            const bool hasOther = action->params.isObject() && !action->params.empty();
+            if (noContent && !hasOther && ((needsPath && !hasPath) || (needsCmd && !hasCmd))) {
                 trackRepeatFailure();
                 Json::Value err;
                 err["success"] = false;

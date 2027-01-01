@@ -1,0 +1,7 @@
+kind: Feed
+name: git_repo
+version: "1.0"
+summary: "Branch, distance to upstream, dirty files and the last commits of the working directory"
+runtime: python3
+entrypoint: ./poll.py
+interval_secs: 15

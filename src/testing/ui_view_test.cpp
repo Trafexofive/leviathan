@@ -676,7 +676,15 @@ void test_command_palette_customization() {
     pal2.show(components::chatCommands());
     pal2.query = "tg";
     pal2.refilter();
-    check(pal2.filtered.empty(), "palette Prefix match rejects fuzzy subsequence 'tg'");
+    // Skills and prompts on disk are commands too, so some may really hold "tg"
+    // (postgres-tuning). Toggle must not match.
+    bool scattered = false;
+    for (const auto& it : pal2.filtered) {
+        std::string hay = it.label + " " + it.hint + " " + it.id + " " + it.group;
+        for (char& c : hay) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        scattered = scattered || hay.find("tg") == std::string::npos;
+    }
+    check(!scattered, "palette Prefix match rejects fuzzy subsequence 'tg'");
     pp.paletteMatchMode = 0;  // Fuzzy
     pal2.refilter();
     check(!pal2.filtered.empty(), "palette Fuzzy match accepts subsequence 'tg'");

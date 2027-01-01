@@ -1,0 +1,80 @@
+kind: Tool
+name: ssh_file
+version: "1.0"
+summary: "Read, write, edit and list files on another machine"
+description: >
+  read returns text with its size and hash. write replaces a file in one step through a temporary
+  file beside it and keeps the mode; pass the hash you read as expect and it refuses when somebody
+  changed the file since. edit swaps one exact piece of text. list shows a directory.
+category: net
+tags: [ssh, remote, writes]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 90
+  input_type: json
+
+input_schema:
+  type: object
+  required: [host, path]
+  properties:
+    host:
+      type: string
+      description: "Name from your ssh config, or user@host."
+    op:
+      type: string
+      enum: [read, write, edit, list]
+      description: "What to do."
+      default: "read"
+    path:
+      type: string
+      description: "File or directory on the host."
+    content:
+      type: string
+      description: "Whole new text, for write."
+    old:
+      type: string
+      description: "Exact text to replace, for edit. It has to occur once."
+    new:
+      type: string
+      description: "What to put there."
+    expect:
+      type: string
+      description: "sha256 the file must still have."
+    port:
+      type: integer
+      description: "Port, when it is not in the config."
+      default: 0
+    config:
+      type: string
+      description: "Another ssh config file."
+    max_bytes:
+      type: integer
+      description: "Bytes returned by read."
+      default: 200000
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    path: { type: string }
+    text: { type: string }
+    sha256: { type: string }
+    entries: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "read a config"
+    params:
+      host: "web01"
+      path: "/etc/nginx/nginx.conf"
+  - description: "change one line"
+    params:
+      host: "web01"
+      op: "edit"
+      path: "app.conf"
+      old: "workers 2"
+      new: "workers 4"

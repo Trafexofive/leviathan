@@ -1,0 +1,33 @@
+kind: Relic
+name: memory
+version: "1.0"
+summary: "Notes that outlive the session, with full-text search"
+description: >
+  A small SQLite service. remember stores a note, recall finds notes by words and tags, recent lists
+  the newest, forget removes one. Each project can keep its own space.
+category: context
+tags: [memory, sqlite]
+
+mode: managed
+port: 8871
+health_path: /health
+compose_file: docker-compose.yml
+project_name: leviathan-memory
+
+endpoints:
+  remember:
+    method: POST
+    path: /remember
+    description: "Store {text, tags?, space?, key?}. The same key replaces the older note."
+  recall:
+    method: POST
+    path: /recall
+    description: "Find by {query, tags?, space?, limit?}, best match first."
+  recent:
+    method: GET
+    path: /recent
+    description: "Newest notes, {space?, limit?}."
+  forget:
+    method: POST
+    path: /forget
+    description: "Remove {id} or {key, space?}."

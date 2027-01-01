@@ -1,0 +1,56 @@
+kind: Tool
+name: man_page
+version: "1.0"
+summary: "The part of a manual you need"
+description: >
+  Finds a manual page and returns one section, one option, or the lines around a word, as plain
+  text. Without either it lists the sections, so a long page can be read piece by piece.
+category: docs
+tags: [docs, man, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  required: [page]
+  properties:
+    page:
+      type: string
+      description: "Name, such as tar or open."
+    section:
+      type: string
+      description: "Manual section, such as 2 or 5."
+    heading:
+      type: string
+      description: "Heading inside the page, such as EXIT STATUS."
+    option:
+      type: string
+      description: "One option, such as --strip-components or -C."
+    grep:
+      type: string
+      description: "Lines around this text."
+    max_chars:
+      type: integer
+      description: "Characters returned."
+      default: 8000
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    page: { type: string }
+    text: { type: string }
+    headings: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "one option"
+    params:
+      page: "tar"
+      option: "--strip-components"

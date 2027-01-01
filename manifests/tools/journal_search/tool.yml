@@ -1,0 +1,62 @@
+kind: Tool
+name: journal_search
+version: "1.0"
+summary: "Search the journal and fold repeated lines"
+description: >
+  Journal entries by unit, priority, time and text. Messages that differ only in numbers, ids and
+  addresses are folded into one row with a count, first and last time, so a noisy log stays short.
+category: host
+tags: [systemd, logs, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    unit:
+      type: string
+      description: "Only this unit."
+    priority:
+      type: string
+      enum: [emerg, alert, crit, err, warning, notice, info, debug]
+      description: "This level and worse."
+      default: "warning"
+    since:
+      type: string
+      description: "Start, such as 1 hour ago or today."
+      default: "1 hour ago"
+    grep:
+      type: string
+      description: "Only messages matching this regular expression."
+    boot:
+      type: boolean
+      description: "Only the current boot."
+      default: true
+    user:
+      type: boolean
+      description: "The user journal."
+      default: false
+    limit:
+      type: integer
+      description: "Rows returned."
+      default: 40
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    entries: { type: integer }
+    messages: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "errors today"
+    params:
+      priority: "err"
+      since: "today"

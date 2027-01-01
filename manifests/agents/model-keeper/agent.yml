@@ -1,0 +1,52 @@
+kind: Agent
+name: model-keeper
+version: "1.0"
+summary: "Keeps a local llama.cpp server fast: what fits, what it does, what to change"
+category: agent
+tags: [agent, launchable, prod, local]
+
+# Runs on your own model. Another one: leviathan -m model-keeper --provider=NAME --model=NAME run
+cognitive_engine:
+  primary:
+    provider: llamacpp
+    model: local
+    parameters:
+      temperature: 0.4
+      max_tokens: 4096
+    thinking_level: none
+
+context:
+  harness: ../../harness/local.md
+  system: ./system.md
+  persona: ../../persona/brief.md
+
+runtime:
+  max_iterations: 25
+  mode: normal
+  completion_policy: promote
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+  throttling:
+    stall_timeout_sec: 600
+  compaction:
+    enabled: true
+    profile: archive_first
+    trigger:
+      context_tokens: 22k
+      mid_turn: true
+
+import:
+  tools:
+    - gguf_info
+    - llm_server
+    - http_request
+    - docker_info
+    - fs_read
+  feeds:
+    - gpu
+    - llama_server
+  skills:
+    - local-llm-serving
+  workflows:
+    - local-model-check

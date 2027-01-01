@@ -1,0 +1,15 @@
+# Throwaway PostgreSQL and Redis for the pg_query and redis_query plays.
+# No volumes: `make play-down` leaves nothing behind.
+name: leviathan-play
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: play, POSTGRES_PASSWORD: play, POSTGRES_DB: play }
+    ports: ["127.0.0.1:55432:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: { test: [CMD, pg_isready, -U, play, -h, 127.0.0.1], interval: 1s, retries: 30 }
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --save, ""]
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck: { test: [CMD, redis-cli, ping], interval: 1s, retries: 30 }

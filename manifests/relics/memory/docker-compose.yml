@@ -1,0 +1,30 @@
+services:
+  memory:
+    image: python:3.13-slim
+    command: [python3, -u, /app/service.py]
+    user: "1000:1000"
+    environment:
+      MEMORY_DB: /data/memory.db
+    volumes:
+      - ./service.py:/app/service.py:ro
+      - ${LEVIATHAN_MEMORY_DIR:-memory}:/data
+    ports:
+      - "127.0.0.1:8871:8871"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      owner:
+        condition: service_completed_successfully
+
+  # A new named volume belongs to root; hand it over once.
+  owner:
+    image: python:3.13-slim
+    command: [chown, "1000:1000", /data]
+    network_mode: none
+    volumes:
+      - ${LEVIATHAN_MEMORY_DIR:-memory}:/data
+
+volumes:
+  memory:

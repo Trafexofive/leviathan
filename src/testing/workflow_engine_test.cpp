@@ -402,6 +402,141 @@ void test_progress_callback_and_smoke_test_yml() {
     PASS();
 }
 
+// Runs a workflow with one tool, `say`, that answers with its own params.
+static WorkflowResult play(const std::string& steps, const Json::Value& input = Json::Value(),
+                           std::vector<Json::Value>* seen = nullptr) {
+    static int n = 0;
+    const std::string name = "play-" + std::to_string(++n);
+    const fs::path path = fixturePath(name + ".yml");
+    writeFile(path, "kind: Workflow\nname: " + name + "\n" + steps);
+    WorkflowEngine engine;
+    WorkflowRuntime rt;
+    rt.executeTool = [&](const std::string&, const Json::Value& params) -> Json::Value {
+        if (seen) seen->push_back(params);
+        Json::Value r = params;
+        if (!r.isMember("success")) r["success"] = true;
+        return r;
+    };
+    return engine.execute(engine.load(path.string()), rt, input);
+}
+
+void test_script_blocks_types_and_defaults_reach_the_tool() {
+    TEST("block scalars, typed params, schema defaults and nested references");
+    std::vector<Json::Value> seen;
+    auto r = play(R"YAML(input_schema:
+  type: object
+  properties:
+    dir: { type: string, default: src }
+    depth: { type: integer, default: 2 }
+steps:
+  - id: first-step
+    type: tool
+    tool: say
+    params:
+      command: |
+        # kept
+        if [ -d '${input.dir}' ]; then
+
+          ls ${HOME} ${nope.x}
+        fi
+      depth: "${input.depth}"
+      nested: { list: [a, { b: "${input.dir}" }] }
+  - id: second
+    type: tool
+    tool: say
+    params: { picked: "${first-step.nested.list.1.b}", whole: "${first-step.nested}" }
+)YAML", Json::Value(), &seen);
+    CHECK(r.success, r.error);
+    CHECK(seen[0]["command"].asString() == "# kept\nif [ -d 'src' ]; then\n\n  ls ${HOME} null\nfi", "script lost its shape");
+    CHECK(seen[0]["depth"] == Json::Value(2), "a lone reference lost its type");
+    CHECK(seen[1]["picked"].asString() == "src", "a.b.0.c reference");
+    CHECK(seen[1]["whole"].isObject(), "an object reference became text");
+    PASS();
+}
+
+void test_conditions() {
+    TEST("conditions compare values and cannot be rewritten by one");
+    Json::Value in;
+    in["n"] = 9; in["s"] = "a == b"; in["off"] = false; in["name"] = "prod";
+    const struct { const char* cond; bool want; } cases[] = {
+        {"${input.n} == 9", true}, {"${input.n} < 10", true}, {"${input.n} > 10", false},
+        {"${input.n} >= 9 && ${input.name} == prod", true}, {"${input.n} < 1 || ${input.name} == 'prod'", true},
+        {"${input.off}", false}, {"!${input.off}", true}, {"${input.off} == false", true},
+        {"input.name == prod", true}, {"${input.missing}", false}, {"${input.missing} == ''", true},
+        {"${input.s} == 'a == b'", true}, {"0 == 0", true}, {"'x' != 'x'", false},
+    };
+    for (const auto& c : cases) {
+        auto r = play(std::string("steps:\n  - id: c\n    type: condition\n    condition: \"") + c.cond +
+                          "\"\n    then:\n      - id: yes\n        type: return\n        value: true\n", in);
+        CHECK(r.success && (r.outputs.count("yes") == 1) == c.want, c.cond);
+    }
+    PASS();
+}
+
+void test_return_ends_the_run_and_keeps_values() {
+    TEST("return ends the run from inside a branch and keeps types and quotes");
+    Json::Value in;
+    in["text"] = "say \"hi\"\n";
+    auto r = play(R"YAML(steps:
+  - id: c
+    type: condition
+    condition: "1 == 1"
+    then:
+      - id: out
+        type: return
+        value: { text: "${input.text}", list: [1, "${input.text}"], ok: true }
+  - id: never
+    type: tool
+    tool: say
+)YAML", in);
+    CHECK(r.success && !r.outputs.count("never"), "a step ran after return");
+    CHECK(r.returned["text"] == in["text"] && r.returned["list"][1] == in["text"], "value was mangled");
+    CHECK(r.returned["ok"] == Json::Value(true), "type was lost");
+    PASS();
+}
+
+void test_failed_step_is_readable() {
+    TEST("what a failed step said stays readable");
+    auto r = play(R"YAML(steps:
+  - id: build
+    type: tool
+    tool: say
+    on_error: skip
+    params: { success: false, error: "no", errors: [x] }
+  - id: done
+    type: return
+    value: "${build.errors}"
+)YAML");
+    CHECK(r.success && r.returned.isArray() && r.returned[0].asString() == "x", "failed step lost its answer");
+    PASS();
+}
+
+void test_map_reduce_loop_bodies() {
+    TEST("map and reduce run the whole body; a loop that never ends says so");
+    auto r = play(R"YAML(steps:
+  - id: each
+    type: map
+    over: [1, 2]
+    as: n
+    steps:
+      - { id: one, type: tool, tool: say, params: { v: "${n}" } }
+      - { id: two, type: tool, tool: say, params: { v: "${one.v}0" } }
+  - id: last
+    type: reduce
+    over: "${each}"
+    as: e
+    steps:
+      - { id: keep, type: tool, tool: say, params: { v: "${acc.v}${e.v}" } }
+)YAML");
+    CHECK(r.success, r.error);
+    CHECK(r.outputs["each"].size() == 2 && r.outputs["each"][1]["v"].asString() == "20", "map ran one step only");
+    CHECK(r.outputs["last"]["v"].asString() == "null1020", "reduce");
+    auto loop = play("steps:\n  - id: l\n    type: loop\n    condition: \"1 == 2\"\n    max_iterations: 3\n"
+                     "    body:\n      - { id: x, type: tool, tool: say }\n");
+    CHECK(!loop.success && loop.error.find("after 3 rounds") != std::string::npos, "silent loop limit: " + loop.error);
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -414,6 +549,11 @@ int main() {
     test_agent_step_propagates_modifiers_to_callback();
     test_parallel_step_resolves_symbols_isolated_per_task();
     test_progress_callback_and_smoke_test_yml();
+    test_script_blocks_types_and_defaults_reach_the_tool();
+    test_conditions();
+    test_return_ends_the_run_and_keeps_values();
+    test_failed_step_is_readable();
+    test_map_reduce_loop_bodies();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";

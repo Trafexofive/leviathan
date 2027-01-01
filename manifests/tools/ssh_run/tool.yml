@@ -1,0 +1,62 @@
+kind: Tool
+name: ssh_run
+version: "1.0"
+summary: "Run a command on another machine"
+description: >
+  Runs a command, or a whole script, over ssh as the user your ssh config names. It uses your keys
+  and agent, never asks for a password, and keeps one connection open for a minute so later calls
+  are quick. A command that fails is a normal answer with its exit code.
+category: net
+tags: [ssh, remote, writes]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 600
+  input_type: json
+
+input_schema:
+  type: object
+  required: [host, command]
+  properties:
+    host:
+      type: string
+      description: "Name from your ssh config, or user@host."
+    command:
+      type: string
+      description: "Command line, or a script of several lines."
+    cwd:
+      type: string
+      description: "Directory to start in."
+    stdin:
+      type: string
+      description: "Input for the command."
+    port:
+      type: integer
+      description: "Port, when it is not in the config."
+      default: 0
+    config:
+      type: string
+      description: "Another ssh config file."
+    timeout_sec:
+      type: integer
+      description: "Give up after this long."
+      default: 120
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    host: { type: string }
+    exit: { type: integer }
+    out: { type: string }
+    err: { type: string }
+    error: { type: string }
+
+examples:
+  - description: "load on the server"
+    params:
+      host: "web01"
+      command: "uptime; df -h /"

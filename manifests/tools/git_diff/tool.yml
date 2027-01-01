@@ -1,0 +1,64 @@
+kind: Tool
+name: git_diff
+version: "1.0"
+summary: "A diff that fits a budget, with a summary of what it left out"
+description: >
+  Diff of the working tree, the index, or two revisions. Files are ordered smallest first and
+  added until the character budget is spent; every file is still counted, and the ones left out
+  are named so they can be asked for one at a time.
+category: git
+tags: [git, review, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    path:
+      type: string
+      description: "Repository, or any path inside it."
+      default: "."
+    base:
+      type: string
+      description: "Compare from this revision. Empty compares the working tree with HEAD."
+    head:
+      type: string
+      description: "Compare to this revision."
+    staged:
+      type: boolean
+      description: "Only what is staged."
+      default: false
+    files:
+      type: array
+      items: { type: string }
+      description: "Limit to these paths."
+    context:
+      type: integer
+      description: "Context lines around each change."
+      default: 3
+    max_chars:
+      type: integer
+      description: "Budget for the diff text."
+      default: 30000
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    summary: { type: object }
+    files: { type: array }
+    diff: { type: string }
+    left_out: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "everything since main"
+    params:
+      base: "main"
+      max_chars: 20000

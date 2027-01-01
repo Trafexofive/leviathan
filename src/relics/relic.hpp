@@ -51,6 +51,9 @@ class Relic {
     /// List of supported endpoints (e.g., "record", "query", "save", "load")
     virtual std::vector<std::string> endpoints() const = 0;
 
+    /// One line on what an endpoint does and takes, for the prompt.
+    virtual std::string endpointHelp(const std::string&) const { return {}; }
+
     /// Optional JSON schemas declared in relic.yml (input_schema/output_schema).
     virtual std::string inputSchema() const { return {}; }
     virtual std::string outputSchema() const { return {}; }

@@ -1,0 +1,35 @@
+kind: Relic
+name: llama_cpp
+version: "1.0"
+summary: "The local model server itself: completions, token counts, slots"
+description: >
+  The llama-server that `make local-up` starts, as a service an agent can call: a second opinion from
+  the model with a clean context, constrained JSON, or exact token counts.
+category: models
+tags: [llama.cpp, local-models]
+
+mode: managed
+port: 8080
+health_path: /health
+compose_file: docker-compose.yml
+project_name: leviathan-llama
+
+endpoints:
+  complete:
+    method: POST
+    path: /completion
+    timeout: 300
+    description: "Raw completion of {prompt, n_predict?, temperature?, json_schema?, grammar?}."
+  chat:
+    method: POST
+    path: /v1/chat/completions
+    timeout: 300
+    description: "Chat with {messages, max_tokens?, response_format?}."
+  tokenize:
+    method: POST
+    path: /tokenize
+    description: "Token ids of {content}."
+  props:
+    method: GET
+    path: /props
+    description: "Model path, context size, chat template."

@@ -12,6 +12,8 @@
 #include "../utils/process.hpp"
 #include <unistd.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -25,6 +27,15 @@ namespace relics {
 
 namespace fs = std::filesystem;
 
+// ── One callable operation of a relic ──
+struct RelicEndpoint {
+    std::string name;
+    std::string method;  // empty: POST with params, GET without
+    std::string path;    // may hold {param} and a fixed query; empty: /name
+    std::string description;
+    long timeoutSec = 30;
+};
+
 // ── Relic definition (loaded from relic.yml) ──
 struct DockerRelicDef {
     std::string name;
@@ -36,7 +47,8 @@ struct DockerRelicDef {
     std::string envFile;      // optional --env-file for compose
     std::string projectName;  // optional docker compose project name
     std::string healthPath = "/health";
-    std::vector<std::string> endpoints;
+    std::vector<RelicEndpoint> endpoints;
+    int startTimeoutSec = 60;  // container start to first healthy answer
     std::string inputSchema;
     std::string outputSchema;
     std::string inputType = "json";
@@ -85,11 +97,26 @@ class DockerRelicDispatcher {
         def.outputSchema = yamlSchemaToString(ManifestYaml::find(root, "output_schema"));
         def.inputType = ManifestYaml::get(root, "input_type", "json");
         def.textParam = ManifestYaml::get(root, "text_param", "");
+        // endpoints: {store: {method, path, timeout, description}}, or a list of
+        // names, or a list of {name, path, ...}.
         if (auto* eps = ManifestYaml::find(root, "endpoints")) {
-            def.endpoints.clear();
-            for (const auto& c : eps->children)
-                if (!c.value.empty()) def.endpoints.push_back(c.value);
+            for (const auto& c : eps->children) {
+                RelicEndpoint e;
+                e.name = !c.isList ? c.key : ManifestYaml::field(c, "name");
+                if (e.name.empty())
+                    e.name = c.value;
+                e.method = ManifestYaml::field(c, "method");
+                std::transform(e.method.begin(), e.method.end(), e.method.begin(), ::toupper);
+                e.path = ManifestYaml::field(c, "path");
+                if (e.path.empty() && !c.isList && !c.value.empty() && c.value[0] == '/')
+                    e.path = c.value;  // store: /store
+                e.description = ManifestYaml::field(c, "description");
+                e.timeoutSec = std::max(1, toInt(ManifestYaml::field(c, "timeout"), 30));
+                if (!e.name.empty())
+                    def.endpoints.push_back(std::move(e));
+            }
         }
+        def.startTimeoutSec = std::max(1, toInt(ManifestYaml::get(root, "start_timeout"), 60));
         std::string portStr = ManifestYaml::get(root, "port", "0");
         if (!portStr.empty()) {
             try {
@@ -156,27 +183,7 @@ class DockerRelicDispatcher {
             return result;
         }
 
-        auto& def = it->second;
-
-        // Remote relics: direct HTTP call
-        if (def.mode == "remote") {
-            std::string url = endpoint;  // endpoint IS the URL for remote relics
-            return httpCall(url, params);
-        }
-
-        // Managed (Docker) relics: ensure container up, then HTTP call
-        if (def.mode == "managed") {
-            if (!ensureContainerUp(def)) {
-                result.error = "Failed to start container for " + relicName;
-                return result;
-            }
-
-            std::string url = "http://localhost:" + std::to_string(def.port) + "/" + endpoint;
-            return httpCall(url, params);
-        }
-
-        result.error = "Unknown relic mode: " + def.mode;
-        return result;
+        return call(it->second, endpoint, params);
     }
 
     // Check health for all managed relics
@@ -185,9 +192,7 @@ class DockerRelicDispatcher {
         for (auto& [name, def] : relics_) {
             if (def.mode != "managed")
                 continue;
-            std::string url = "http://localhost:" + std::to_string(def.port) + def.healthPath;
-            auto r = httpCall(url, Json::Value());
-            status[name] = r.success;
+            status[name] = healthy(def);
         }
         return status;
     }
@@ -205,8 +210,108 @@ class DockerRelicDispatcher {
         return (it != relics_.end()) ? &it->second : nullptr;
     }
 
+    // ── Shared by every caller that holds a definition ──
+
+    static bool healthy(const DockerRelicDef& def) {
+        return http("GET", base(def) + def.healthPath, Json::Value(), 3, true).success;
+    }
+
+    // Start the relic if it is managed and down, then make the request the
+    // endpoint describes.
+    static DockerRelicResult call(const DockerRelicDef& def, const std::string& endpoint,
+                                  Json::Value params) {
+        if (def.mode != "managed" && def.mode != "remote")
+            return failed("Unknown relic mode: " + def.mode);
+        RelicEndpoint ep;
+        ep.name = endpoint;
+        bool declared = false;
+        for (const auto& e : def.endpoints) {
+            if (e.name == endpoint) {
+                ep = e;
+                declared = true;
+            }
+        }
+        const bool remote = def.mode == "remote";
+        if (!declared && !def.endpoints.empty() && !remote) {
+            std::string known;
+            for (const auto& e : def.endpoints)
+                known += (known.empty() ? "" : ", ") + e.name;
+            return failed(def.name + " has no endpoint " + endpoint + "; it has " + known);
+        }
+        if (!params.isObject())
+            params = Json::Value(Json::objectValue);
+
+        std::string path = ep.path.empty() ? ep.name : ep.path;
+        for (size_t open; (open = path.find('{')) != std::string::npos;) {
+            const size_t close = path.find('}', open);
+            if (close == std::string::npos)
+                break;
+            const std::string key = path.substr(open + 1, close - open - 1);
+            if (!params.isMember(key))
+                return failed(def.name + "." + endpoint + " needs " + key);
+            path.replace(open, close - open + 1, urlEncode(text(params[key])));
+            params.removeMember(key);
+        }
+        std::string url = path;
+        if (!remote) {
+            std::string why;
+            if (!ensureUp(def, why))
+                return failed(why);
+            url = base(def) + (path[0] == '/' ? "" : "/") + path;
+        }
+        std::string method = ep.method;
+        if (method.empty())
+            method = params.empty() ? "GET" : "POST";
+        if (method == "GET" || method == "DELETE" || method == "HEAD") {
+            for (const auto& k : params.getMemberNames())
+                url += (url.find('?') == std::string::npos ? "?" : "&") + urlEncode(k) + "=" +
+                       urlEncode(text(params[k]));
+            params = Json::Value();
+        }
+        return http(method, url, params, ep.timeoutSec, !remote);
+    }
+
    private:
     std::map<std::string, DockerRelicDef> relics_;
+
+    static int toInt(const std::string& s, int def) {
+        try {
+            return s.empty() ? def : std::stoi(s);
+        } catch (...) {
+            return def;
+        }
+    }
+
+    static DockerRelicResult failed(const std::string& why) {
+        DockerRelicResult r;
+        r.error = why;
+        return r;
+    }
+
+    static std::string base(const DockerRelicDef& def) {
+        return "http://localhost:" + std::to_string(def.port);
+    }
+
+    static std::string text(const Json::Value& v) {
+        if (v.isString())
+            return v.asString();
+        Json::StreamWriterBuilder w;
+        w["indentation"] = "";
+        w["emitUTF8"] = true;
+        return Json::writeString(w, v);
+    }
+
+    static std::string urlEncode(const std::string& s) {
+        static const char* hex = "0123456789ABCDEF";
+        std::string out;
+        for (unsigned char c : s) {
+            if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~')
+                out += (char)c;
+            else
+                out += {'%', hex[c >> 4], hex[c & 15]};
+        }
+        return out;
+    }
 
     static std::string shellQuote(const std::string& s) {
         std::string out = "'";
@@ -220,91 +325,108 @@ class DockerRelicDispatcher {
         return out;
     }
 
-    // Ensure Docker container is running for a managed relic. Routes
-    // through process::run so the docker compose up call gets timeout,
-    // bounded I/O, and structured error info — same substrate as
-    // feeds/tools/workflow step execution.
-    bool ensureContainerUp(const DockerRelicDef& def) {
-        std::string healthUrl = "http://localhost:" + std::to_string(def.port) + def.healthPath;
-        if (httpCall(healthUrl, Json::Value()).success)
+    // Bring the container up and wait for its health path. Goes through
+    // process::run for the timeout and bounded output.
+    static bool ensureUp(const DockerRelicDef& def, std::string& why) {
+        if (healthy(def))
             return true;
-
-        std::string composeCmd = "docker compose";
-        std::string projectArg =
-            def.projectName.empty() ? "" : " --project-name " + shellQuote(def.projectName);
-        std::string fileArg = def.composeFile.empty() ? "" : " -f " + shellQuote(def.composeFile);
-        std::string envArg = def.envFile.empty() ? "" : " --env-file " + shellQuote(def.envFile);
-        std::string cmd = "cd " + shellQuote(def.composeDir) + " && " + composeCmd + projectArg +
-                          envArg + fileArg + " up -d 2>&1";
-
-        process::Spec spec;
-        spec.shell = true;
-        spec.command = cmd;
-        spec.timeoutMs = 120000;  // container start can be slow
-        spec.maxStdout = 256 * 1024;
-        spec.maxStderr = 64 * 1024;
-        process::Result pr = process::run(spec);
-        if (!pr.success())
+        auto opt = [](const char* flag, const std::string& v) {
+            return v.empty() ? std::string() : std::string(" ") + flag + " " + shellQuote(v);
+        };
+        const std::string compose =
+            "cd " + shellQuote(def.composeDir) + " && docker compose" +
+            opt("--project-name", def.projectName) + opt("--env-file", def.envFile) +
+            opt("-f", def.composeFile);
+        auto sh = [](const std::string& command, int timeoutMs) {
+            process::Spec spec;
+            spec.shell = true;
+            spec.command = command;
+            spec.timeoutMs = timeoutMs;
+            spec.maxStdout = 256 * 1024;
+            spec.maxStderr = 64 * 1024;
+            return process::run(spec);
+        };
+        auto tail = [](std::string out) {
+            while (!out.empty() && std::isspace((unsigned char)out.back()))
+                out.pop_back();
+            return out.size() > 600 ? "..." + out.substr(out.size() - 600) : out;
+        };
+        const process::Result up = sh(compose + " up -d 2>&1", 120000);  // may build or pull
+        if (!up.success()) {
+            const std::string out = tail(up.stdoutText);
+            why = "could not start " + def.name + ": " + (out.empty() ? "docker compose failed" : out);
             return false;
-
-        // Wait for health check (retry up to 10 times, 500ms apart)
-        for (int i = 0; i < 10; i++) {
-            usleep(500000);
-            if (httpCall(healthUrl, Json::Value()).success)
-                return true;
         }
+        for (int i = 0; i < def.startTimeoutSec * 4; i++) {
+            if (healthy(def))
+                return true;
+            usleep(250000);
+            if (i % 8 != 7)
+                continue;
+            // A container that died will not get healthy: say why now.
+            std::istringstream ps(
+                sh(compose + " ps -a --status exited --format '{{.Service}} {{.ExitCode}}' 2>/dev/null", 10000)
+                    .stdoutText);
+            std::string service;
+            for (int code = 0; ps >> service >> code;) {
+                if (code == 0)
+                    continue;  // a one-shot service that did its job
+                why = def.name + " stopped with exit code " + std::to_string(code) + ": " +
+                      tail(sh(compose + " logs --no-color --no-log-prefix --tail 20 " +
+                                  shellQuote(service) + " 2>&1", 10000).stdoutText);
+                return false;
+            }
+        }
+        why = def.name + " started but " + base(def) + def.healthPath + " did not answer within " +
+              std::to_string(def.startTimeoutSec) + " s";
         return false;
     }
 
-    // HTTP call helper
-    static DockerRelicResult httpCall(const std::string& url, const Json::Value& body) {
-        DockerRelicResult result;
-
+    static DockerRelicResult http(const std::string& method, const std::string& url,
+                                  const Json::Value& body, long timeoutSec, bool local) {
         CURL* curl = curl_easy_init();
-        if (!curl) {
-            result.error = "curl_init failed";
-            return result;
-        }
-
-        std::string response;
+        if (!curl)
+            return failed("curl_init failed");
+        DockerRelicResult result;
+        std::string payload;
+        curl_slist* headers = nullptr;
         curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeCallback);
-        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 5L);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &result.data);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSec);
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 3L);
-
-        // If body is non-empty, POST it as JSON
-        std::string bodyStr;
-        if (!body.isNull() && !body.empty()) {
-            Json::StreamWriterBuilder w;
-            w["indentation"] = "";
-            bodyStr = Json::writeString(w, body);
-            curl_easy_setopt(curl, CURLOPT_POSTFIELDS, bodyStr.c_str());
-
-            struct curl_slist* headers = nullptr;
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        if (local)
+            curl_easy_setopt(curl, CURLOPT_NOPROXY, "*");
+        if (method == "HEAD") {
+            curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+        } else if (method != "GET") {
+            payload = body.isNull() ? "{}" : text(body);
             headers = curl_slist_append(headers, "Content-Type: application/json");
             curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+            curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload.c_str());
+            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
         }
-
-        CURLcode res = curl_easy_perform(curl);
+        const CURLcode res = curl_easy_perform(curl);
         if (res == CURLE_OK) {
-            long httpCode = 0;
-            curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
-            result.httpStatus = (int)httpCode;
-            result.success = (httpCode >= 200 && httpCode < 300);
-            result.data = response;
+            long code = 0;
+            curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+            result.httpStatus = (int)code;
+            result.success = code >= 200 && code < 300;
+            if (!result.success)
+                result.error = "HTTP " + std::to_string(code) +
+                               (result.data.empty() ? "" : ": " + result.data.substr(0, 2000));
         } else {
             result.error = std::string("HTTP error: ") + curl_easy_strerror(res);
         }
-
+        curl_slist_free_all(headers);
         curl_easy_cleanup(curl);
         return result;
     }
 
     static size_t writeCallback(void* contents, size_t size, size_t nmemb, void* userp) {
-        size_t total = size * nmemb;
-        ((std::string*)userp)->append((char*)contents, total);
-        return total;
+        static_cast<std::string*>(userp)->append(static_cast<char*>(contents), size * nmemb);
+        return size * nmemb;
     }
 };
 

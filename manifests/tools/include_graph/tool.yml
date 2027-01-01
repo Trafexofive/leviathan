@@ -1,0 +1,47 @@
+kind: Tool
+name: include_graph
+version: "1.0"
+summary: "Who includes this header, and what a change to it rebuilds"
+description: >
+  Builds the #include graph of a C or C++ tree from the sources alone. For one file it returns
+  what it includes and everything that reaches it. Without a file it ranks headers by how many
+  sources depend on them and lists include cycles.
+category: code
+tags: [c, cpp, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    path:
+      type: string
+      description: "Root of the source tree."
+      default: "."
+    file:
+      type: string
+      description: "Header or source, by path or name."
+    limit:
+      type: integer
+      description: "Rows returned."
+      default: 40
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    heaviest: { type: array }
+    rebuilds: { type: array }
+    cycles: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "what does types.hpp rebuild"
+    params:
+      file: "src/core/types.hpp"

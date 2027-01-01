@@ -228,10 +228,22 @@ std::string Agent::buildSystemPrompt(const AgentContext &ctx) const {
             auto* r = relics::Reliquary::instance().find(name);
             const std::string in = r ? r->inputSchema() : std::string();
             const std::string out = r ? r->outputSchema() : std::string();
-            if (in.empty() && out.empty()) {
+            const auto eps = r ? r->endpoints() : std::vector<std::string>();
+            const std::string what = r ? r->description() : std::string();
+            if (in.empty() && out.empty() && eps.empty() && what.empty()) {
                 ss << "        <relic name=\"" << xmlAttr(name) << "\"/>\n";
             } else {
-                ss << "        <relic name=\"" << xmlAttr(name) << "\">\n";
+                ss << "        <relic name=\"" << xmlAttr(name) << "\"";
+                if (!what.empty())
+                    ss << " desc=\"" << xmlAttr(what) << "\"";
+                ss << ">\n";
+                for (const auto& e : eps) {
+                    ss << "            <endpoint name=\"" << xmlAttr(e) << "\"";
+                    const std::string help = r->endpointHelp(e);
+                    if (!help.empty())
+                        ss << " desc=\"" << xmlAttr(help) << "\"";
+                    ss << "/>\n";
+                }
                 if (!in.empty())
                     ss << "            <input_schema>" << xmlTextEsc(in)
                        << "</input_schema>\n";
@@ -505,12 +517,10 @@ std::string Agent::buildDynamicContextPrompt() const {
     }
 
     if (!feeds_.empty()) {
-        auto feedResults = feeds::FeedEngine::instance().pollAll();
+        auto feedResults = feeds::FeedEngine::instance().pollDue(feeds_);
         auto toolSpecs = feeds::FeedEngine::instance().feedToolSpecs();
         bool any = false;
         for (auto &fr : feedResults) {
-            if (!feeds_.count(fr.name))
-                continue;
             if (!any) {
                 if (ss.tellp() > 0)
                     ss << "\n";

@@ -1,0 +1,7 @@
+kind: Feed
+name: toolchain
+version: "1.0"
+summary: "Versions of the compilers, interpreters and tools on this machine"
+runtime: bash
+entrypoint: ./poll.sh
+interval_secs: 3600

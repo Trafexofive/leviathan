@@ -1,0 +1,14 @@
+services:
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    command: [serve]
+    environment:
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_BASE_URL: http://127.0.0.1:8873
+    volumes:
+      - cache:/var/cache/ntfy
+    ports:
+      - "127.0.0.1:8873:80"
+
+volumes:
+  cache:

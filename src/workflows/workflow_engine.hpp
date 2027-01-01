@@ -14,114 +14,15 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "../manifest/yaml_json.hpp"
 #include "workflow.hpp"
 
 namespace leviathan::workflows {
 
 namespace fs = std::filesystem;
-
-// ── Simple YAML-ish parser ──
-class MiniYaml {
-   public:
-    struct Node {
-        std::string key;
-        std::string value;
-        std::vector<Node> children;
-        bool isList = false;
-    };
-
-    static Node parse(const std::string& yaml) {
-        std::vector<std::string> lines;
-        std::istringstream ss(yaml);
-        std::string line;
-        while (std::getline(ss, line)) {
-            if (line.empty() || line[0] == '#')
-                continue;
-            lines.push_back(line);
-        }
-        Node root;
-        root.key = "root";
-        parseLines(root, lines, 0, 0);
-        return root;
-    }
-
-    static std::string get(const Node& parent, const std::string& key,
-                           const std::string& def = "") {
-        for (auto& c : parent.children)
-            if (c.key == key)
-                return c.value.empty() ? "" : c.value;
-        return def;
-    }
-
-    static const Node* find(const Node& parent, const std::string& key) {
-        for (auto& c : parent.children)
-            if (c.key == key)
-                return &c;
-        return nullptr;
-    }
-
-   private:
-    static size_t parseLines(Node& parent, const std::vector<std::string>& lines, size_t idx,
-                             int indent) {
-        while (idx < lines.size()) {
-            const auto& line = lines[idx];
-            int lineIndent = 0;
-            while (lineIndent < (int)line.size() && line[lineIndent] == ' ')
-                lineIndent++;
-            if (lineIndent < indent)
-                return idx;
-
-            std::string trimmed = line.substr(lineIndent);
-            if (trimmed.rfind("- ", 0) == 0) {
-                Node item;
-                item.isList = true;
-                item.value = trimmed.substr(2);
-                size_t colon = item.value.find(": ");
-                if (colon != std::string::npos) {
-                    item.key = item.value.substr(0, colon);
-                    item.value = item.value.substr(colon + 2);
-                }
-                idx = parseLines(item, lines, idx + 1, lineIndent + 2);
-                parent.children.push_back(item);
-            } else if (trimmed.find(": ") != std::string::npos || trimmed.back() == ':') {
-                Node kv;
-                size_t colon = trimmed.find(": ");
-                if (colon != std::string::npos) {
-                    kv.key = trimmed.substr(0, colon);
-                    kv.value = trimQuotes(trimmed.substr(colon + 2));
-                } else {
-                    kv.key = trimmed.substr(0, trimmed.size() - 1);
-                }
-                if (idx + 1 < lines.size()) {
-                    int nextIndent = 0;
-                    while (nextIndent < (int)lines[idx + 1].size() &&
-                           lines[idx + 1][nextIndent] == ' ')
-                        nextIndent++;
-                    if (nextIndent > lineIndent) {
-                        idx = parseLines(kv, lines, idx + 1, nextIndent);
-                        parent.children.push_back(kv);
-                        continue;
-                    }
-                }
-                parent.children.push_back(kv);
-                idx++;
-            } else {
-                idx++;
-            }
-        }
-        return idx;
-    }
-
-   public:
-    static std::string trimQuotes(const std::string& s) {
-        if (s.size() >= 2 &&
-            ((s.front() == '"' && s.back() == '"') || (s.front() == '\'' && s.back() == '\'')))
-            return s.substr(1, s.size() - 2);
-        return s;
-    }
-};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ═══════════════════════════════════════════════════════════════════════════
@@ -243,49 +144,49 @@ class WorkflowEngine {
         }
 
         std::string yaml((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        auto root = MiniYaml::parse(yaml);
-        wf.name = MiniYaml::get(root, "name");
-        wf.version = MiniYaml::get(root, "version");
-        wf.summary = MiniYaml::get(root, "summary");
-        wf.description = MiniYaml::get(root, "description");
+        auto root = ManifestYaml::parse(yaml);
+        wf.name = ManifestYaml::get(root, "name");
+        wf.version = ManifestYaml::get(root, "version");
+        wf.summary = ManifestYaml::get(root, "summary");
+        wf.description = ManifestYaml::get(root, "description");
 
-        auto* stepsNode = MiniYaml::find(root, "steps");
+        auto* stepsNode = ManifestYaml::find(root, "steps");
         if (stepsNode)
             for (auto& step : stepsNode->children)
                 wf.steps.push_back(parseStep(step));
 
         // Slice 1: input/output schemas
-        wf.inputSchema = parseYamlValue(MiniYaml::find(root, "input_schema"));
-        wf.outputSchema = parseYamlValue(MiniYaml::find(root, "output_schema"));
+        wf.inputSchema = parseYamlValue(ManifestYaml::find(root, "input_schema"));
+        wf.outputSchema = parseYamlValue(ManifestYaml::find(root, "output_schema"));
 
         // Slice 13: inheritance
-        wf.extends = MiniYaml::get(root, "extends");
+        wf.extends = ManifestYaml::get(root, "extends");
 
         // Slice 10: auto-checkpoint
-        std::string ac = MiniYaml::get(root, "auto_checkpoint");
+        std::string ac = ManifestYaml::get(root, "auto_checkpoint");
         wf.autoCheckpoint = (ac == "true" || ac == "1" || ac == "yes");
 
         // Slice 9: feed triggers (top-level)
-        auto* triggersNode = MiniYaml::find(root, "triggers");
+        auto* triggersNode = ManifestYaml::find(root, "triggers");
         if (triggersNode)
             for (auto& t : triggersNode->children)
                 if (!t.value.empty())
                     wf.triggers.push_back(t.value);
 
-        auto* importNode = MiniYaml::find(root, "import");
+        auto* importNode = ManifestYaml::find(root, "import");
         if (importNode) {
-            auto* toolsNode = MiniYaml::find(*importNode, "tools");
+            auto* toolsNode = ManifestYaml::find(*importNode, "tools");
             if (toolsNode)
                 for (auto& t : toolsNode->children)
                     if (!t.value.empty())
                         wf.importTools.push_back(t.value);
-            auto* relicsNode = MiniYaml::find(*importNode, "relics");
+            auto* relicsNode = ManifestYaml::find(*importNode, "relics");
             if (relicsNode)
                 for (auto& r : relicsNode->children)
                     if (!r.value.empty())
                         wf.importRelics.push_back(r.value);
         }
-        auto* tagsNode = MiniYaml::find(root, "tags");
+        auto* tagsNode = ManifestYaml::find(root, "tags");
         if (tagsNode)
             for (auto& t : tagsNode->children)
                 if (!t.value.empty())
@@ -321,7 +222,9 @@ class WorkflowEngine {
 
     // ── Execute a loaded workflow ──
     WorkflowResult execute(const WorkflowManifest& wf, const WorkflowRuntime& rt,
-                           const Json::Value& inputParams = Json::Value()) {
+                           const Json::Value& givenParams = Json::Value()) {
+        Json::Value inputParams = givenParams;
+        applyDefaults(inputParams, wf.inputSchema);
         WorkflowResult result;
         result.workflowName = wf.name;
         result.success = true;
@@ -362,9 +265,13 @@ class WorkflowEngine {
             rt.onProgress(p);
         };
 
+        bool returned = false;  // a return step, at any depth, ends the run
+
         std::function<bool(const std::vector<WorkflowStep>&, WorkflowResult&)> execSteps;
         execSteps = [&](const std::vector<WorkflowStep>& steps, WorkflowResult& res) -> bool {
             for (auto& step : steps) {
+                if (returned)
+                    return true;
                 if (rt.shouldCancel && rt.shouldCancel()) {
                     res.success = false;
                     res.error = "cancelled";
@@ -422,7 +329,9 @@ class WorkflowEngine {
 
                 if (step.type == "tool") {
                     auto out = executeToolStep(step, resolvedParams, rt, symbols);
-                    if (out.success) {
+                    // A failed step still answers: later steps and the caller
+                    // can read what it said.
+                    if (symbols.count(step.id)) {
                         res.outputs[step.id] = symbols[step.id];
                         res.stepIds.push_back(step.id);
                         res.stepOutputs.push_back(symbols[step.id]);
@@ -439,7 +348,9 @@ class WorkflowEngine {
                     }
                 } else if (step.type == "agent") {
                     auto out = executeAgentStep(step, resolvedParams, rt, symbols);
-                    if (out.success) {
+                    // A failed step still answers: later steps and the caller
+                    // can read what it said.
+                    if (symbols.count(step.id)) {
                         res.outputs[step.id] = symbols[step.id];
                         res.stepIds.push_back(step.id);
                         res.stepOutputs.push_back(symbols[step.id]);
@@ -491,13 +402,27 @@ class WorkflowEngine {
                                                                      : subResult.error);
                     }
                 } else if (step.type == "loop") {
-                    int iter = 0;
-                    while (iter < 100) {
-                        if (!step.condition.empty() && evalCondition(step.condition, symbols))
+                    // Runs the body until the condition holds, or max_iterations
+                    // times when there is none.
+                    bool met = step.condition.empty();
+                    for (int iter = 0; iter < step.maxIterations && !returned; iter++) {
+                        if (rt.shouldCancel && rt.shouldCancel())
+                            break;  // reported at the next step
+                        if (!step.condition.empty() && evalCondition(step.condition, symbols)) {
+                            met = true;
                             break;
+                        }
                         if (!execSteps(step.body, res))
                             return abortStep(res.error.empty() ? "loop body failed" : res.error);
-                        iter++;
+                    }
+                    if (!met && !returned && !evalCondition(step.condition, symbols)) {
+                        const std::string why = "loop " + step.id + " stopped after " +
+                                                std::to_string(step.maxIterations) +
+                                                " rounds and its condition never held";
+                        if (step.onError == "abort")
+                            return abortStep(why);
+                        stepOk = false;
+                        res.diagnostics.push_back(why);
                     }
                 }
                 else if (step.type == "human") {
@@ -555,49 +480,37 @@ class WorkflowEngine {
                     res.stepIds.push_back(step.id);
                     res.stepOutputs.push_back(event);
                 }
-                else if (step.type == "map") {
-                    std::string listExpr = resolveString(step.over, symbols);
-                    Json::Value list;
-                    if (!listExpr.empty() && listExpr.front() == '[') {
-                        Json::CharReaderBuilder r;
-                        std::string errs;
-                        std::istringstream ss(listExpr);
-                        Json::parseFromStream(r, ss, &list, &errs);
-                    } else if (symbols.count(listExpr) && symbols[listExpr].isArray()) {
-                        list = symbols[listExpr];
+                else if (step.type == "map" || step.type == "reduce") {
+                    // Runs every step of the body for each element. The last
+                    // step's answer is the element's result (map) or the new
+                    // accumulator (reduce).
+                    const bool reduce = step.type == "reduce";
+                    Json::Value list = resolveJsonDeep(step.over, symbols);
+                    if (const Json::Value* named = list.isString() ? lookup(list.asString(), symbols) : nullptr)
+                        list = *named;
+                    if (!list.isArray()) {
+                        const std::string why = step.type + " " + step.id + ": over is not a list";
+                        if (step.onError == "abort")
+                            return abortStep(why);
+                        skipRest(why);
+                        continue;
                     }
-                    Json::Value results(Json::arrayValue);
-                    if (!step.steps.empty()) {
-                        for (Json::ArrayIndex i = 0; i < list.size(); i++) {
-                            symbols[step.asVar] = list[i];
-                            if (!execSteps({step.steps[0]}, res))
-                                return abortStep(res.error.empty() ? "map body failed" : res.error);
-                            auto lastId = step.steps[0].id;
-                            if (!lastId.empty() && res.outputs.count(lastId))
-                                results.append(res.outputs[lastId]);
-                        }
-                    }
-                    symbols[step.id] = results;
-                    res.outputs[step.id] = results;
-                    res.stepIds.push_back(step.id);
-                    res.stepOutputs.push_back(results);
-                }
-                else if (step.type == "reduce") {
-                    std::string listExpr = resolveString(step.over, symbols);
-                    Json::Value list;
-                    if (symbols.count(listExpr) && symbols[listExpr].isArray())
-                        list = symbols[listExpr];
-                    Json::Value acc = step.initial;
-                    if (!step.steps.empty()) {
-                        for (Json::ArrayIndex i = 0; i < list.size(); i++) {
+                    Json::Value acc = reduce ? Json::Value(step.initial) : Json::Value(Json::arrayValue);
+                    for (const auto& element : list) {
+                        if (step.steps.empty())
+                            break;
+                        if (reduce)
                             symbols[step.accVar] = acc;
-                            symbols[step.asVar] = list[i];
-                            if (!execSteps({step.steps[0]}, res))
-                                return abortStep(res.error.empty() ? "reduce body failed" : res.error);
-                            auto lastId = step.steps[0].id;
-                            if (!lastId.empty() && res.outputs.count(lastId))
-                                acc = res.outputs[lastId];
-                        }
+                        symbols[step.asVar] = element;
+                        if (!execSteps(step.steps, res))
+                            return abortStep(res.error.empty() ? step.type + " body failed" : res.error);
+                        auto last = symbols.find(step.steps.back().id);
+                        if (last == symbols.end())
+                            continue;
+                        if (reduce)
+                            acc = last->second;
+                        else
+                            acc.append(last->second);
                     }
                     symbols[step.id] = acc;
                     res.outputs[step.id] = acc;
@@ -644,6 +557,8 @@ class WorkflowEngine {
                     res.stepIds.push_back(step.id);
                     res.stepOutputs.push_back(rv);
                     res.success = true;
+                    res.returned = rv;
+                    returned = true;
                     {
                         double ms = recordMetric(true);
                         emitProgress(step, StepProgress::Phase::Ok, ms);
@@ -661,6 +576,11 @@ class WorkflowEngine {
                             return abortStep(res.error.empty() ? "catch body failed" : res.error);
                     }
                     if (!step.finallyBody.empty()) {
+                        const bool wasReturned = std::exchange(returned, false);
+                        struct Restore {
+                            bool& r; bool was;
+                            ~Restore() { r = r || was; }
+                        } restore{returned, wasReturned};
                         if (!execSteps(step.finallyBody, res))
                             return abortStep(res.error.empty() ? "finally body failed" : res.error);
                     }
@@ -802,86 +722,73 @@ class WorkflowEngine {
         std::string error;
     };
 
-    // ── Variable resolution: ${step_id.field} ──
-    static std::string resolveString(const std::string& s,
-                                     const std::map<std::string, Json::Value>& symbols) {
-        static const std::regex varRe(R"(\$\{(\w+)\.?(\w*)\})");
-        std::smatch m;
-        std::string res = s;
-        std::string::const_iterator start = res.cbegin();
-        std::string buf;
-        while (std::regex_search(start, res.cend(), m, varRe)) {
-            buf += m.prefix();
-            std::string stepId = m[1];
-            std::string field = m[2];
-            auto it = symbols.find(stepId);
-            if (it != symbols.end()) {
-                const Json::Value& val = it->second;
-                auto appendScalar = [&](const Json::Value& v) {
-                    if (v.isString())
-                        buf += v.asString();
-                    else if (v.isBool())
-                        buf += v.asBool() ? "true" : "false";
-                    else if (v.isNumeric())
-                        buf += v.asString();  // jsoncpp numeric → decimal string
-                    else {
-                        Json::StreamWriterBuilder w;
-                        w["indentation"] = "";
-                        buf += Json::writeString(w, v);
-                    }
-                };
-                if (field.empty()) {
-                    appendScalar(val);
-                } else if (val.isMember(field)) {
-                    appendScalar(val[field]);
-                } else {
-                    buf += "null";
-                }
-            } else {
-                buf += "null";
-            }
-            start = m.suffix().first;
-        }
-        buf.append(start, res.cend());
-        return buf;
+    using Symbols = std::map<std::string, Json::Value>;
+
+    // ── References: ${step}, ${step.field}, ${step.list.0.name} ──
+    static const std::regex& refRe() {
+        static const std::regex re(R"(\$\{([A-Za-z_][\w-]*(?:\.[\w-]+)*)\})");
+        return re;
     }
 
-    static Json::Value resolveParams(const Json::Value& params,
-                                     const std::map<std::string, Json::Value>& symbols) {
-        if (params.isNull() || params.empty())
-            return params;
-
-        Json::Value resolved;
-        for (auto& key : params.getMemberNames()) {
-            const Json::Value& val = params[key];
-            if (val.isString()) {
-                std::string expanded = resolveString(val.asString(), symbols);
-                if (!expanded.empty() && (expanded.front() == '{' || expanded.front() == '[')) {
-                    Json::Value parsed;
-                    Json::CharReaderBuilder r;
-                    std::string errs;
-                    std::istringstream ss(expanded);
-                    if (Json::parseFromStream(r, ss, &parsed, &errs))
-                        resolved[key] = parsed;
-                    else
-                        resolved[key] = expanded;
-                } else {
-                    resolved[key] = expanded;
-                }
+    // The value a dotted path names, or nullptr. A step that failed still has one.
+    static const Json::Value* lookup(const std::string& path, const Symbols& symbols) {
+        std::istringstream parts(path);
+        std::string part;
+        std::getline(parts, part, '.');
+        auto it = symbols.find(part);
+        if (it == symbols.end())
+            return nullptr;
+        const Json::Value* v = &it->second;
+        while (std::getline(parts, part, '.')) {
+            if (v->isObject() && v->isMember(part)) {
+                v = &(*v)[part];
+            } else if (v->isArray() && part.size() < 9 &&
+                       part.find_first_not_of("0123456789") == std::string::npos &&
+                       (Json::ArrayIndex)std::stoul(part) < v->size()) {
+                v = &(*v)[(Json::ArrayIndex)std::stoul(part)];
             } else {
-                resolved[key] = val;
+                return nullptr;
             }
         }
-        return resolved;
+        return v;
     }
 
-    // Recursively resolve ${...} placeholders in any JSON value.
-    // Used for emit payloads, checkpoint state, switch on, etc. — anywhere
-    // the YAML loader produced a JSON value that may contain string refs.
-    static Json::Value resolveJsonDeep(const Json::Value& v,
-                                       const std::map<std::string, Json::Value>& symbols) {
+    static std::string toText(const Json::Value& v) {
+        if (v.isString())
+            return v.asString();
+        Json::StreamWriterBuilder w;
+        w["indentation"] = "";
+        w["emitUTF8"] = true;
+        return Json::writeString(w, v);
+    }
+
+    static std::string resolveString(const std::string& s, const Symbols& symbols) {
+        std::string out;
+        auto at = s.cbegin();
+        for (std::smatch m; std::regex_search(at, s.cend(), m, refRe()); at = m.suffix().first) {
+            out += m.prefix();
+            const Json::Value* v = lookup(m[1], symbols);
+            // ${HOME} in a command is the shell's, not ours.
+            const std::string path = m[1];
+            const bool foreign = path.find('.') == std::string::npos && !symbols.count(path);
+            out += v ? toText(*v) : foreign ? m[0].str() : "null";
+        }
+        return out.append(at, s.cend());
+    }
+
+    // Resolve the references in any JSON value. A string that is one reference
+    // takes the value itself, with its type; one that reads as JSON after
+    // resolution is parsed.
+    static Json::Value resolveJsonDeep(const Json::Value& v, const Symbols& symbols) {
         if (v.isString()) {
-            std::string expanded = resolveString(v.asString(), symbols);
+            const std::string s = v.asString();
+            std::smatch m;
+            if (std::regex_match(s, m, refRe())) {
+                const Json::Value* found = lookup(m[1], symbols);
+                if (found && !found->isString())
+                    return *found;
+            }
+            std::string expanded = resolveString(s, symbols);
             if (!expanded.empty() && (expanded.front() == '{' || expanded.front() == '[')) {
                 Json::Value parsed;
                 Json::CharReaderBuilder r;
@@ -890,7 +797,7 @@ class WorkflowEngine {
                 if (Json::parseFromStream(r, ss, &parsed, &errs))
                     return parsed;
             }
-            return Json::Value(expanded);
+            return expanded;
         }
         if (v.isObject()) {
             Json::Value out(Json::objectValue);
@@ -900,11 +807,34 @@ class WorkflowEngine {
         }
         if (v.isArray()) {
             Json::Value out(Json::arrayValue);
-            for (Json::ArrayIndex i = 0; i < v.size(); i++)
-                out.append(resolveJsonDeep(v[i], symbols));
+            for (const auto& e : v)
+                out.append(resolveJsonDeep(e, symbols));
             return out;
         }
         return v;
+    }
+
+    static Json::Value resolveParams(const Json::Value& params, const Symbols& symbols) {
+        return resolveJsonDeep(params, symbols);
+    }
+
+    // Fill in the `default` of every property the caller left out.
+    static void applyDefaults(Json::Value& v, const Json::Value& schema) {
+        if (!schema.isObject() || !schema["properties"].isObject())
+            return;
+        if (v.isNull())
+            v = Json::Value(Json::objectValue);
+        if (!v.isObject())
+            return;
+        for (const auto& k : schema["properties"].getMemberNames()) {
+            const Json::Value& p = schema["properties"][k];
+            if (!p.isObject())
+                continue;
+            if (!v.isMember(k) && p.isMember("default"))
+                v[k] = p["default"];
+            else if (v.isMember(k) && v[k].isObject())
+                applyDefaults(v[k], p);
+        }
     }
 
     // ── Execute a single tool step ──
@@ -913,6 +843,7 @@ class WorkflowEngine {
                                 std::map<std::string, Json::Value>& symbols) {
         int attempts = 1 + step.maxRetries;
         StepOutcome out;
+        symbols.erase(step.id);
         for (int attempt = 0; attempt < attempts; attempt++) {
             if (!rt.executeTool) {
                 out.error = "no tool executor configured";
@@ -920,14 +851,16 @@ class WorkflowEngine {
             }
             Json::Value result = rt.executeTool(step.tool, params);
             bool ok = result.get("success", false).asBool();
+            symbols[step.id] = result;
 
             if (ok) {
-                symbols[step.id] = result;
                 out.success = true;
                 return out;
             }
 
-            out.error = result.get("error", "tool failed").asString();
+            out.error = result.get("error", "").asString();
+            if (out.error.empty())
+                out.error = step.tool + " failed";
         }
         return out;
     }
@@ -971,6 +904,7 @@ class WorkflowEngine {
                                  std::map<std::string, Json::Value>& symbols) {
         int attempts = 1 + step.maxRetries;
         StepOutcome out;
+        symbols.erase(step.id);
         for (int attempt = 0; attempt < attempts; attempt++) {
             if (!rt.executeAgent) {
                 out.error = "no agent executor configured";
@@ -979,14 +913,16 @@ class WorkflowEngine {
             WorkflowAgentInvocation inv = makeAgentInvocation(step.agent, params);
             Json::Value result = rt.executeAgent(inv);
             bool ok = result.get("success", false).asBool();
+            symbols[step.id] = result;
 
             if (ok) {
-                symbols[step.id] = result;
                 out.success = true;
                 return out;
             }
 
-            out.error = result.get("error", "agent failed").asString();
+            out.error = result.get("error", "").asString();
+            if (out.error.empty())
+                out.error = step.agent + " failed";
         }
         return out;
     }
@@ -1005,17 +941,17 @@ class WorkflowEngine {
         for (auto& step : steps) {
             futures.push_back(std::async(std::launch::async, [&rt, step, symbols]() {
                 Json::Value resolved = resolveParams(step.params, symbols);
-                if (step.type == "tool" && rt.executeTool) {
-                    Json::Value r = rt.executeTool(step.tool, resolved);
-                    return std::make_pair(step.id, r);
-                } else if (step.type == "agent" && rt.executeAgent) {
-                    WorkflowAgentInvocation inv = makeAgentInvocation(step.agent, resolved);
-                    Json::Value r = rt.executeAgent(inv);
-                    return std::make_pair(step.id, r);
-                }
+                if (step.type == "tool" && rt.executeTool)
+                    return std::make_pair(step.id, rt.executeTool(step.tool, resolved));
+                if (step.type == "agent" && rt.executeAgent)
+                    return std::make_pair(step.id, rt.executeAgent(makeAgentInvocation(step.agent, resolved)));
+                if (step.type == "relic" && rt.executeRelic)
+                    return std::make_pair(step.id, rt.executeRelic(step.relic, step.action, resolved));
+                if (step.type == "feed" && rt.executeFeed)
+                    return std::make_pair(step.id, rt.executeFeed(step.feed, resolved));
                 Json::Value err;
                 err["success"] = false;
-                err["error"] = "unsupported parallel step type";
+                err["error"] = "parallel cannot run a step of type " + step.type;
                 return std::make_pair(step.id, err);
             }));
         }
@@ -1027,54 +963,107 @@ class WorkflowEngine {
         return results;
     }
 
-    // ── Condition evaluation ──
-    bool evalCondition(const std::string& condition,
-                       const std::map<std::string, Json::Value>& symbols) {
-        if (condition.empty())
-            return true;
-        std::string cond = resolveString(condition, symbols);
-
-        static const std::regex condRe(R"((\w+\.?\w*)\s*(==|!=|>=|<=|>|<)\s*(.+))");
-        std::smatch m;
-        if (std::regex_match(cond, m, condRe)) {
-            std::string var = m[1];
-            std::string op = m[2];
-            std::string val = m[3];
-
-            std::string resolved;
-            size_t dot = var.find('.');
-            if (dot != std::string::npos) {
-                std::string stepId = var.substr(0, dot);
-                std::string field = var.substr(dot + 1);
-                auto it = symbols.find(stepId);
-                if (it != symbols.end() && it->second.isMember(field))
-                    resolved = it->second[field].asString();
-            } else {
-                auto it = symbols.find(var);
-                if (it != symbols.end())
-                    resolved = it->second.asString();
-            }
-
-            if (op == "==")
-                return resolved == val;
-            if (op == "!=")
-                return resolved != val;
-            return !resolved.empty();
+    // ── Conditions ──
+    // `a == b`, != < <= > >=, joined by && and ||, with ! in front of a single
+    // term. A term is ${ref}, a bare step.field, 'text', a number or a bare
+    // word. References are looked up here and never pasted into the expression,
+    // so a value cannot change what the condition means.
+    static bool evalCondition(const std::string& condition, const Symbols& symbols) {
+        for (const auto& any : splitOutside(condition, "||")) {
+            bool all = true;
+            for (const auto& term : splitOutside(any, "&&"))
+                all = all && evalTerm(term, symbols);
+            if (all)
+                return true;
         }
+        return false;
+    }
 
-        std::string trimmed = cond;
-        trimmed.erase(0, trimmed.find_first_not_of(" \t\"'"));
-        trimmed.erase(trimmed.find_last_not_of(" \t\"'") + 1);
-        return !trimmed.empty() && trimmed != "false" && trimmed != "0";
+    static std::string trim(const std::string& s) {
+        size_t a = s.find_first_not_of(" \t\n");
+        return a == std::string::npos ? "" : s.substr(a, s.find_last_not_of(" \t\n") - a + 1);
+    }
+
+    static size_t findOutside(const std::string& s, const std::string& what, size_t from = 0) {
+        char quote = 0;
+        for (size_t i = from; i < s.size(); ++i) {
+            if (quote)
+                quote = s[i] == quote ? 0 : quote;
+            else if (s[i] == '"' || s[i] == '\'')
+                quote = s[i];
+            else if (s.compare(i, what.size(), what) == 0)
+                return i;
+        }
+        return std::string::npos;
+    }
+
+    static std::vector<std::string> splitOutside(const std::string& s, const std::string& by) {
+        std::vector<std::string> out;
+        size_t from = 0;
+        for (size_t at; (at = findOutside(s, by, from)) != std::string::npos; from = at + by.size())
+            out.push_back(s.substr(from, at - from));
+        out.push_back(s.substr(from));
+        return out;
+    }
+
+    static Json::Value operand(const std::string& raw, const Symbols& symbols, bool left) {
+        const std::string t = trim(raw);
+        std::smatch m;
+        if (std::regex_match(t, m, refRe())) {
+            const Json::Value* v = lookup(m[1], symbols);
+            return v ? *v : Json::Value();
+        }
+        if (t.size() >= 2 && t.front() == t.back() && (t.front() == '"' || t.front() == '\''))
+            return resolveString(t.substr(1, t.size() - 2), symbols);
+        if (const Json::Value* v = left ? lookup(t, symbols) : nullptr)
+            return *v;
+        return yamlScalarToJson(resolveString(t, symbols));
+    }
+
+    static bool number(const Json::Value& v, double& out) {
+        if (v.isNumeric() && !v.isBool()) {
+            out = v.asDouble();
+            return true;
+        }
+        const Json::Value read = v.isString() ? yamlScalarToJson(v.asString()) : Json::Value();
+        if (read.isNumeric() && !read.isBool())
+            out = read.asDouble();
+        return read.isNumeric() && !read.isBool();
+    }
+
+    static bool evalTerm(const std::string& raw, const Symbols& symbols) {
+        const std::string t = trim(raw);
+        if (t.empty())
+            return true;
+        for (const char* op : {"==", "!=", "<=", ">=", "<", ">"}) {
+            const size_t at = findOutside(t, op);
+            if (at == std::string::npos)
+                continue;
+            const std::string o = op;
+            const Json::Value a = operand(t.substr(0, at), symbols, true);
+            const Json::Value b = operand(t.substr(at + o.size()), symbols, false);
+            double x = 0, y = 0;
+            const bool numeric = number(a, x) && number(b, y);
+            const std::string as = a.isNull() ? "" : toText(a), bs = b.isNull() ? "" : toText(b);
+            const int cmp = numeric ? (x < y ? -1 : x > y) : as.compare(bs);
+            if (o == "==") return cmp == 0;
+            if (o == "!=") return cmp != 0;
+            if (a.isNull() || b.isNull()) return false;
+            return o == "<=" ? cmp <= 0 : o == ">=" ? cmp >= 0 : o == "<" ? cmp < 0 : cmp > 0;
+        }
+        if (t.front() == '!')
+            return !evalTerm(t.substr(1), symbols);
+        const Json::Value v = operand(t, symbols, true);
+        if (v.isString())
+            return !v.asString().empty() && v.asString() != "false" && v.asString() != "0";
+        return v.isNumeric() || v.isBool() ? v.asDouble() != 0 : !v.empty();
     }
 
     // ── Parse step from mini-YAML node ──
-    WorkflowStep parseStep(const MiniYaml::Node& node) {
+    WorkflowStep parseStep(const ManifestYaml::Node& node) {
         WorkflowStep s;
         auto getAttr = [&](const std::string& key, const std::string& def = "") {
-            if (node.key == key)
-                return node.value;
-            return MiniYaml::get(node, key, def);
+            return ManifestYaml::field(node, key, def);
         };
         s.id = getAttr("id");
         s.type = getAttr("type");
@@ -1095,11 +1084,7 @@ class WorkflowEngine {
             s.timeout = 30;
         }
 
-        auto* paramsNode = MiniYaml::find(node, "params");
-        if (paramsNode)
-            for (auto& p : paramsNode->children)
-                if (!p.key.empty())
-                    s.params[p.key] = p.value;
+        s.params = parseYamlValue(ManifestYaml::find(node, "params"));
 
         // Slices 2-6: per-step options
         s.prompt = getAttr("prompt");
@@ -1110,57 +1095,33 @@ class WorkflowEngine {
         s.action = getAttr("action");
         s.feed = getAttr("feed");
         s.emitEvent = getAttr("event");
-        if (MiniYaml::find(node, "payload"))
-            s.emitPayload = parseYamlValue(MiniYaml::find(node, "payload"));
-        s.over = getAttr("over");
+        if (ManifestYaml::find(node, "payload"))
+            s.emitPayload = parseYamlValue(ManifestYaml::find(node, "payload"));
+        s.over = parseYamlValue(ManifestYaml::find(node, "over"));
+        try {
+            s.maxIterations = std::stoi(getAttr("max_iterations", "100"));
+        } catch (...) {
+        }
         s.asVar = getAttr("as", "item");
         s.accVar = getAttr("acc_var", "acc");
         s.initial = getAttr("initial");
         s.switchOn = getAttr("on");
-        // checkpoint state may be a scalar or a nested map
-        if (auto* stateNode = MiniYaml::find(node, "state")) {
-            if (!stateNode->children.empty() || stateNode->value.empty())
-                s.checkpointState.clear();  // object form via emitPayload-style below
-            else
-                s.checkpointState = stateNode->value;
-            // Stash object state in emitPayload-compatible Json via params? keep Json field:
-            // WorkflowStep.checkpointState is string — use returnValue pattern: store JSON text
-            if (!stateNode->children.empty()) {
-                Json::Value st = parseYamlValue(stateNode);
-                Json::StreamWriterBuilder w;
-                w["indentation"] = "";
-                s.checkpointState = Json::writeString(w, st);
-            }
-        } else {
-            s.checkpointState = getAttr("state");
-        }
+        s.checkpointState = parseYamlValue(ManifestYaml::find(node, "state"));
         s.checkpointMessage = getAttr("message");
-        // return value may be scalar or nested object
-        if (auto* rvNode = MiniYaml::find(node, "value")) {
-            if (!rvNode->children.empty()) {
-                Json::Value rv = parseYamlValue(rvNode);
-                Json::StreamWriterBuilder w;
-                w["indentation"] = "";
-                s.returnValue = Json::writeString(w, rv);
-            } else {
-                s.returnValue = rvNode->value.empty() ? getAttr("value") : rvNode->value;
-            }
-        } else {
-            s.returnValue = getAttr("value");
-        }
+        s.returnValue = parseYamlValue(ManifestYaml::find(node, "value"));
 
         // Slice 1: per-step params schema
-        s.paramsSchema = parseYamlValue(MiniYaml::find(node, "params_schema"));
+        s.paramsSchema = parseYamlValue(ManifestYaml::find(node, "params_schema"));
 
-        auto* thenNode = MiniYaml::find(node, "then");
+        auto* thenNode = ManifestYaml::find(node, "then");
         if (thenNode)
             for (auto& st : thenNode->children)
                 s.thenSteps.push_back(parseStep(st));
-        auto* elseNode = MiniYaml::find(node, "else");
+        auto* elseNode = ManifestYaml::find(node, "else");
         if (elseNode)
             for (auto& st : elseNode->children)
                 s.elseSteps.push_back(parseStep(st));
-        auto* bodyNode = MiniYaml::find(node, "body");
+        auto* bodyNode = ManifestYaml::find(node, "body");
         if (bodyNode) {
             for (auto& st : bodyNode->children) {
                 // try_catch uses tryBody; loop/map-style steps use body.
@@ -1170,18 +1131,18 @@ class WorkflowEngine {
                     s.body.push_back(parseStep(st));
             }
         }
-        auto* catchNode = MiniYaml::find(node, "catch");
+        auto* catchNode = ManifestYaml::find(node, "catch");
         if (catchNode && s.type == "try_catch")
             for (auto& st : catchNode->children)
                 s.catchBody.push_back(parseStep(st));
-        auto* finallyNode = MiniYaml::find(node, "finally");
+        auto* finallyNode = ManifestYaml::find(node, "finally");
         if (finallyNode && s.type == "try_catch")
             for (auto& st : finallyNode->children)
                 s.finallyBody.push_back(parseStep(st));
-        auto* stepsNode = MiniYaml::find(node, "steps");
+        auto* stepsNode = ManifestYaml::find(node, "steps");
         if (!stepsNode) {
             // Singular "step:" is the WHOLE block as one step, not a list.
-            auto* singleStep = MiniYaml::find(node, "step");
+            auto* singleStep = ManifestYaml::find(node, "step");
             if (singleStep)
                 s.steps.push_back(parseStep(*singleStep));
         } else {
@@ -1190,23 +1151,21 @@ class WorkflowEngine {
         }
 
         // Slice 5: try_catch
-        auto* tryNode = MiniYaml::find(node, "try_catch");
+        auto* tryNode = ManifestYaml::find(node, "try_catch");
         if (tryNode) {
-            auto* bodyN = MiniYaml::find(*tryNode, "body");
+            auto* bodyN = ManifestYaml::find(*tryNode, "body");
             if (bodyN) for (auto& st : bodyN->children) s.tryBody.push_back(parseStep(st));
-            auto* catchN = MiniYaml::find(*tryNode, "catch");
+            auto* catchN = ManifestYaml::find(*tryNode, "catch");
             if (catchN) for (auto& st : catchN->children) s.catchBody.push_back(parseStep(st));
-            auto* finallyN = MiniYaml::find(*tryNode, "finally");
+            auto* finallyN = ManifestYaml::find(*tryNode, "finally");
             if (finallyN) for (auto& st : finallyN->children) s.finallyBody.push_back(parseStep(st));
         }
 
         // Slice 3: switch cases — each list item has children: {value, steps}
-        auto* casesNode = MiniYaml::find(node, "cases");
+        auto* casesNode = ManifestYaml::find(node, "cases");
         if (casesNode) {
             for (auto& c : casesNode->children) {
-                // c.key="value", c.value=<the case's value>; steps are c.children["steps"]
-                if (c.key != "value") continue;
-                std::string val = MiniYaml::trimQuotes(c.value);
+                const std::string val = ManifestYaml::field(c, "value");
                 std::vector<WorkflowStep> caseSteps;
                 for (auto& sub : c.children) {
                     if (sub.key == "steps") {
@@ -1217,7 +1176,7 @@ class WorkflowEngine {
                 s.switchCases.push_back({val, caseSteps});
             }
         }
-        auto* defaultNode = MiniYaml::find(node, "default");
+        auto* defaultNode = ManifestYaml::find(node, "default");
         if (defaultNode)
             for (auto& st : defaultNode->children)
                 s.switchDefault.push_back(parseStep(st));
@@ -1225,38 +1184,8 @@ class WorkflowEngine {
         return s;
     }
 
-    // ── Convert a MiniYaml node tree to a Json::Value (slice 1) ──
-    // Used for input_schema, output_schema, params_schema, payload, etc.
-    // Supports: strings, numbers, booleans, null, lists, maps.
-    static Json::Value parseYamlValue(const MiniYaml::Node* node) {
-        if (!node) return Json::Value();
-        return yamlNodeToJson(*node);
-    }
-
-    static Json::Value yamlNodeToJson(const MiniYaml::Node& n) {
-        if (n.isList) {
-            Json::Value arr(Json::arrayValue);
-            for (const auto& c : n.children) arr.append(yamlNodeToJson(c));
-            return arr;
-        }
-        // Scalar: try to parse as bool, number, or fall back to string
-        if (n.children.empty()) {
-            const std::string& v = n.value;
-            if (v == "true") return Json::Value(true);
-            if (v == "false") return Json::Value(false);
-            if (v == "null" || v == "~") return Json::Value();
-            try { size_t pos; long long ll = std::stoll(v, &pos);
-                  if (pos == v.size()) return Json::Value(static_cast<Json::Int64>(ll)); } catch (...) {}
-            try { size_t pos; double d = std::stod(v, &pos);
-                  if (pos == v.size()) return Json::Value(d); } catch (...) {}
-            return Json::Value(v);
-        }
-        // Map
-        Json::Value obj(Json::objectValue);
-        for (const auto& c : n.children) {
-            if (!c.key.empty()) obj[c.key] = yamlNodeToJson(c);
-        }
-        return obj;
+    static Json::Value parseYamlValue(const ManifestYaml::Node* node) {
+        return node ? yamlNodeToJsonValue(*node) : Json::Value();
     }
 
     // ── Cache ──

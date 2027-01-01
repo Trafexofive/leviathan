@@ -1,0 +1,55 @@
+kind: Agent
+name: native-dev
+version: "1.0"
+summary: "C and C++ on this machine: build, sanitize, debug, read the assembly"
+category: agent
+tags: [agent, launchable, prod, local]
+
+# Runs on your own model. Another one: leviathan -m native-dev --provider=NAME --model=NAME run
+cognitive_engine:
+  primary:
+    provider: llamacpp
+    model: local
+    parameters:
+      temperature: 0.4
+      max_tokens: 4096
+    thinking_level: none
+
+context:
+  harness: ../../harness/local.md
+  system: ./system.md
+  persona: ../../persona/brief.md
+
+runtime:
+  max_iterations: 40
+  mode: normal
+  completion_policy: promote
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+  throttling:
+    stall_timeout_sec: 600
+  compaction:
+    enabled: true
+    profile: archive_first
+    trigger:
+      context_tokens: 22k
+      mid_turn: true
+
+import:
+  tools:
+    - fs_read
+    - fs_write
+    - grep
+    - project_build
+    - test_run
+    - c_check
+    - crash_trace
+  feeds:
+    - git_repo
+    - project
+    - toolchain
+  skills:
+    - c-debugging
+  workflows:
+    - debug-crash

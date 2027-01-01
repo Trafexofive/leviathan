@@ -47,6 +47,7 @@ struct FeedManifestTest {
         testFeedRuntimePerCallEnv();
         testFeedToolPerCallEnv();
         testFeedEmptyOutputFailsWithoutAllowEmpty();
+        testAnyOutputIsPolled();
         cleanup();
 
         std::cout << "\n  " << passed << "/" << (passed + failed) << " passed\n";
@@ -536,6 +537,39 @@ struct FeedManifestTest {
         check(permissive.success, "permissive empty-output feed should load");
         check(engine.has("permissive_empty"),
               "permissive empty-output feed should be registered");
+    }
+
+    // ── Test: text and lists are live data, and a failing script says why ──
+    void testAnyOutputIsPolled() {
+        fs::path dir = fs::temp_directory_path() / "leviathan_feed_output_test";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        auto feed = [&](const std::string& name, const std::string& script) {
+            std::ofstream(dir / (name + ".sh")) << "cd '" << dir.string() << "'\n" << script << "\n";
+            std::ofstream(dir / (name + ".yml")) << "kind: Feed\nname: " << name << "\nruntime: bash\nentrypoint: ./" << name << ".sh\n";
+            return feeds::FeedEngine::instance().loadFeedManifest((dir / (name + ".yml")).string());
+        };
+        auto& engine = feeds::FeedEngine::instance();
+        check(feed("text_out", "echo x >> n; echo \"run $(wc -l < n)\"").success, "text feed loads");
+        check(engine.pollOne("text_out").summary == "run 1", "loading polls once");
+        auto again = engine.pollOne("text_out", true);
+        check(again.summary == "run 2" && again.json == "\"run 2\"", "text feed is polled again: " + again.summary);
+        check(feed("list_out", "echo '[1, 2]'").success, "list feed loads");
+        check(engine.pollOne("list_out", true).json == "[1, 2]", "list output is data");
+        feed("slow_a", "sleep 0.4; echo a >> a; wc -l < a");
+        feed("slow_b", "sleep 0.4; echo b >> b; wc -l < b");
+        std::ofstream(dir / "kept.yml") << "kind: Feed\nname: kept\nruntime: bash\nentrypoint: ./kept.sh\ninterval_secs: 60\n";
+        std::ofstream(dir / "kept.sh") << "cd '" << dir.string() << "'; echo k >> k; wc -l < k\n";
+        engine.loadFeedManifest((dir / "kept.yml").string());
+        const auto t0 = std::chrono::steady_clock::now();
+        auto turn = engine.pollDue({"slow_a", "slow_b", "kept"});
+        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        check(turn.size() == 3 && turn[0].name == "kept" && turn[0].summary == "1", "interval_secs keeps the answer");
+        check(turn[1].summary == "2" && turn[2].summary == "2", "feeds without an interval run each turn");
+        check(secs < 0.75, "feed scripts run side by side: " + std::to_string(secs) + " s");
+        auto bad = feed("bad_out", "echo '{}'; echo 'no such device' >&2; exit 3");
+        check(!bad.success && bad.error.find("no such device") != std::string::npos, "stderr of a failed feed: " + bad.error);
+        fs::remove_all(dir);
     }
 
     // ── Test: feed injection into prompt produces XML ──

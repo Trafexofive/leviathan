@@ -1,0 +1,44 @@
+kind: Tool
+name: py_check
+version: "1.0"
+summary: "Syntax, unused imports and undefined names in Python"
+description: >
+  Checks Python files with the standard library alone: syntax errors, imports and local variables
+  nobody uses, names that are never defined, mutable default arguments and bare except. Nothing is
+  imported or run.
+category: code
+tags: [python, lint, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    path:
+      type: string
+      description: "File or directory."
+      default: "."
+    max_findings:
+      type: integer
+      description: "Rows returned."
+      default: 80
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    files: { type: integer }
+    findings: { type: array }
+    kinds: { type: object }
+    error: { type: string }
+
+examples:
+  - description: "check the evals"
+    params:
+      path: "evals"

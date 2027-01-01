@@ -1,0 +1,57 @@
+kind: Agent
+name: host-doctor
+version: "1.0"
+summary: "Finds out what is wrong with this machine, and changes nothing"
+category: agent
+tags: [agent, launchable, prod, local]
+
+# Runs on your own model. Another one: leviathan -m host-doctor --provider=NAME --model=NAME run
+cognitive_engine:
+  primary:
+    provider: llamacpp
+    model: local
+    parameters:
+      temperature: 0.4
+      max_tokens: 4096
+    thinking_level: none
+
+context:
+  harness: ../../harness/local.md
+  system: ./system.md
+  persona: ../../persona/brief.md
+
+runtime:
+  max_iterations: 30
+  mode: normal
+  completion_policy: promote
+  prompt_building:
+    runtime_capabilities:
+      input_schemas: true
+  throttling:
+    stall_timeout_sec: 600
+  compaction:
+    enabled: true
+    profile: archive_first
+    trigger:
+      context_tokens: 22k
+      mid_turn: true
+
+import:
+  tools:
+    - systemd_units
+    - journal_search
+    - docker_info
+    - ports
+    - proc_info
+    - disk_usage
+    - pacman_query
+    - fs_read
+  feeds:
+    - failed_units
+    - journal_errors
+    - disk
+    - docker_ps
+  skills:
+    - systemd-services
+  workflows:
+    - host-health

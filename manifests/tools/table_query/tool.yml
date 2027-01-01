@@ -1,0 +1,49 @@
+kind: Tool
+name: table_query
+version: "1.0"
+summary: "SQL over CSV, TSV and JSON lines"
+description: >
+  Loads files into an in-memory SQLite database, one table per file named after it, with number
+  columns detected, then runs one query. Without sql it returns the columns, types and a few rows.
+  Files are never changed.
+category: data
+tags: [csv, json, sql, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  required: [files]
+  properties:
+    files:
+      type: array
+      items: { type: string }
+      description: "CSV, TSV, JSON lines or JSON array files."
+    sql:
+      type: string
+      description: "One SELECT. Empty describes the files."
+    limit:
+      type: integer
+      description: "Most rows returned."
+      default: 100
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    tables: { type: array }
+    columns: { type: array }
+    rows: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "top five by price"
+    params:
+      files: [items.csv]
+      sql: "select name, price from items order by price desc limit 5"

@@ -1,0 +1,66 @@
+kind: Tool
+name: git_log
+version: "1.0"
+summary: "Search history by path, author, message or changed code"
+description: >
+  Commits with author, date, subject and the files each one touched. changed_code finds the
+  commits that added or removed a string (git log -S), which answers when a line appeared or
+  vanished.
+category: git
+tags: [git, history, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    path:
+      type: string
+      description: "Repository, or any path inside it."
+      default: "."
+    file:
+      type: string
+      description: "Only commits touching this file or directory."
+    range:
+      type: string
+      description: "Revision range such as v1.0..HEAD."
+    author:
+      type: string
+      description: "Author name or mail contains this."
+    message:
+      type: string
+      description: "Message matches this regular expression."
+    changed_code:
+      type: string
+      description: "Commits that added or removed this exact string."
+    since:
+      type: string
+      description: "A date git understands, such as 2 weeks ago."
+    limit:
+      type: integer
+      description: "Most commits returned."
+      default: 20
+    files:
+      type: boolean
+      description: "List the files of each commit."
+      default: true
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    commits: { type: array }
+    more: { type: boolean }
+    error: { type: string }
+
+examples:
+  - description: "when did a symbol appear"
+    params:
+      changed_code: "buildResultTag"
+      limit: 5

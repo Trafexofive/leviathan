@@ -1,0 +1,7 @@
+kind: Feed
+name: listening
+version: "1.0"
+summary: "TCP ports that are open, and which ones other machines can reach"
+runtime: bash
+entrypoint: ./poll.sh
+interval_secs: 60

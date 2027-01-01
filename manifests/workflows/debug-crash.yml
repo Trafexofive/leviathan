@@ -1,0 +1,50 @@
+kind: Workflow
+name: debug-crash
+version: "1.0"
+summary: "Compile one C or C++ file with sanitizers, run it, and get the backtrace"
+
+input_schema:
+  type: object
+  required: [file]
+  properties:
+    file: { type: string }
+    stdin: { type: string, default: "" }
+
+import:
+  tools: [c_check, crash_trace, exec]
+
+steps:
+  - id: sanitize
+    type: tool
+    tool: c_check
+    params:
+      file: "${input.file}"
+      stdin: "${input.stdin}"
+      run: true
+  - id: plain
+    type: tool
+    tool: exec
+    params:
+      command: |
+        # A build without sanitizers, so gdb sees the real crash.
+        out=$(mktemp -d)/prog
+        case '${input.file}' in
+          *.c) cc=gcc ;;
+          *) cc=g++ ;;
+        esac
+        $cc -g -O0 -o "$out" '${input.file}' && printf %s "$out"
+  - id: trace
+    type: tool
+    tool: crash_trace
+    params:
+      command: '["${plain.stdout}"]'
+      stdin: "${input.stdin}"
+  - id: done
+    type: return
+    value:
+      warnings: "${sanitize.diagnostics}"
+      sanitizer: "${sanitize.run.sanitizer}"
+      crashed: "${trace.crashed}"
+      signal: "${trace.signal}"
+      backtrace: "${trace.backtrace}"
+      locals: "${trace.locals}"

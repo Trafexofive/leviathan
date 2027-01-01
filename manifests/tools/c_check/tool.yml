@@ -1,0 +1,71 @@
+kind: Tool
+name: c_check
+version: "1.0"
+summary: "Compile C or C++ and run it under the sanitizers"
+description: >
+  Takes code or a file, compiles it with -Wall -Wextra, and returns the diagnostics. With run true
+  it is built with AddressSanitizer and UndefinedBehaviorSanitizer and executed, so a wrong
+  answer, a leak or an overflow shows up at once. Works in a temporary directory.
+category: code
+tags: [c, cpp, sanitizer, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 60
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    code:
+      type: string
+      description: "Source text. Use this or file."
+    file:
+      type: string
+      description: "Source file. Use this or code."
+    lang:
+      type: string
+      enum: [c, c++]
+      description: "Language of code."
+      default: "c"
+    std:
+      type: string
+      description: "Standard, such as c11 or c++17."
+    compiler:
+      type: string
+      enum: [gcc, clang]
+      description: "Compiler."
+      default: "gcc"
+    flags:
+      type: array
+      items: { type: string }
+      description: "More flags, such as -O2 or -lm."
+    run:
+      type: boolean
+      description: "Also run it under the sanitizers."
+      default: false
+    stdin:
+      type: string
+      description: "Input for the run."
+    args:
+      type: array
+      items: { type: string }
+      description: "Arguments for the run."
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    compiled: { type: boolean }
+    diagnostics: { type: array }
+    run: { type: object }
+    error: { type: string }
+
+examples:
+  - description: "does this leak"
+    params:
+      code: "int main(void){return 0;}"
+      run: true

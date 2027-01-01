@@ -1,0 +1,38 @@
+kind: Workflow
+name: release-notes
+version: "1.0"
+summary: "Commits since the last tag, grouped by type, as Markdown"
+
+input_schema:
+  type: object
+  properties:
+    path: { type: string, default: "." }
+
+import:
+  tools: [exec]
+
+steps:
+  - id: last
+    type: tool
+    tool: exec
+    params:
+      command: |
+        cd '${input.path}' || exit 1
+        # printf drops the newline that would end up inside the next command.
+        printf %s "$(git describe --tags --abbrev=0 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)"
+  - id: notes
+    type: tool
+    tool: exec
+    params:
+      command: |
+        cd '${input.path}' || exit 1
+        git log --no-merges --format='%s (%h)' '${last.stdout}'..HEAD | awk '
+          function put(k, l) { if (!(k in t)) order[++n] = k; t[k] = t[k] "- " l "\n" }
+          match($0, /^[a-z]+(\([^)]*\))?!?: /) { k = $0; sub(/[(:!].*/, "", k); l = substr($0, RLENGTH + 1); put(k, l); next }
+          { put("other", $0) }
+          END { for (i = 1; i <= n; i++) printf "## %s\n\n%s\n", order[i], t[order[i]] }'
+  - id: done
+    type: return
+    value:
+      since: "${last.stdout}"
+      markdown: "${notes.stdout}"

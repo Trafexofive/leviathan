@@ -1,0 +1,56 @@
+kind: Tool
+name: bench
+version: "1.0"
+summary: "Time commands properly and say whether the difference is real"
+description: >
+  Runs each command several times after a warm-up, alternating between them, and reports median,
+  spread, minimum and peak memory (anything under 15 MiB reads as about 15). With two or more
+  commands it says how much faster the best one is and whether that is clearer than the noise.
+category: code
+tags: [performance, writes]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 600
+  input_type: json
+
+input_schema:
+  type: object
+  required: [commands]
+  properties:
+    commands:
+      type: array
+      items: { type: string }
+      description: "Shell commands to time, one or more."
+    runs:
+      type: integer
+      description: "Timed runs of each."
+      default: 10
+    warmup:
+      type: integer
+      description: "Untimed runs first."
+      default: 1
+    cwd:
+      type: string
+      description: "Directory to run in."
+    timeout_sec:
+      type: integer
+      description: "Stop a single run after this long."
+      default: 60
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    timings: { type: array }
+    fastest: { type: string }
+    clear_of_noise: { type: boolean }
+    error: { type: string }
+
+examples:
+  - description: "two ways to count lines"
+    params:
+      commands: [wc -l Makefile, grep -c ^ Makefile]

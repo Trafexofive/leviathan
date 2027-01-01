@@ -1,0 +1,56 @@
+kind: Tool
+name: systemd_units
+version: "1.0"
+summary: "Units, timers and why one failed, read-only"
+description: >
+  failed lists failed units with their last log lines. status explains one unit: state, result,
+  exit code, restarts, memory, the unit file and recent log. timers lists what runs next. Works on
+  the system or the user manager and changes nothing.
+category: host
+tags: [systemd, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    show:
+      type: string
+      enum: [failed, status, timers, running]
+      description: "What to report."
+      default: "failed"
+    unit:
+      type: string
+      description: "Unit for status."
+    user:
+      type: boolean
+      description: "The user manager instead of the system one."
+      default: false
+    lines:
+      type: integer
+      description: "Log lines per unit."
+      default: 15
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    units: { type: array }
+    unit: { type: object }
+    log: { type: string }
+    error: { type: string }
+
+examples:
+  - description: "what failed for this user"
+    params:
+      user: true
+  - description: "one unit"
+    params:
+      show: "status"
+      unit: "sshd.service"

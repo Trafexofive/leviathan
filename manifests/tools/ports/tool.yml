@@ -1,0 +1,43 @@
+kind: Tool
+name: ports
+version: "1.0"
+summary: "What is listening, and which process or container holds it"
+description: >
+  Listening TCP and UDP sockets with address, port, process and pid, marked when they are open to
+  other machines. port narrows it to one and adds who is connected. Processes of other users show
+  without a name.
+category: host
+tags: [network, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    port:
+      type: integer
+      description: "Only this port."
+      default: 0
+    public_only:
+      type: boolean
+      description: "Only what other machines can reach."
+      default: false
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    listening: { type: array }
+    connected: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "what is on 8080"
+    params:
+      port: 8080

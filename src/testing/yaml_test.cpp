@@ -7,6 +7,7 @@
 #include <string>
 
 #include "src/manifest/mini_yaml.hpp"
+#include "src/manifest/yaml_json.hpp"
 
 using leviathan::ManifestYaml;
 
@@ -202,6 +203,34 @@ void test_list_items_still_work() {
     PASS();
 }
 
+// Whole documents, compared as JSON with what YAML says they are.
+void test_documents_as_json() {
+    const struct { const char *name, *yaml, *json; } docs[] = {
+        {"types need the whole scalar", "a: 1.5\nb: 2026-01-01\nc: 10s\nd: \"7\"\ne: -3\nf: null\ng: 1.0",
+         R"({"a":1.5,"b":"2026-01-01","c":"10s","d":"7","e":-3,"f":null,"g":1.0})"},
+        {"flow nests", "p: {type: string, enum: [a, b], x: {y: 1}}\nq: [[1, 2], {k: 'v, w'}]",
+         R"({"p":{"enum":["a","b"],"type":"string","x":{"y":1}},"q":[[1,2],{"k":"v, w"}]})"},
+        {"flow over lines", "a: [\n  one,\n  two  # second\n]\nb:\n  [\n    three\n  ]\nc: {\n  d: 1,\n  e: 2 }",
+         R"({"a":["one","two"],"b":["three"],"c":{"d":1,"e":2}})"},
+        {"literal keeps its shape", "s: |\n  # not a comment\n  if x; then\n\n    y: 1\n  fi\nt: |-\n  z",
+         "{\"s\":\"# not a comment\\nif x; then\\n\\n  y: 1\\nfi\",\"t\":\"z\"}"},
+        {"folded", "s: >-\n  one\n  two\n\n  three", "{\"s\":\"one two\\nthree\"}"},
+        {"list items", "l:\n  - {a: b, c: d}\n  - \"x: y\"\n  - name: n\n    v: 2\n  - plain # note\n  - - 1\n    - 2",
+         R"({"l":[{"a":"b","c":"d"},"x: y",{"name":"n","v":2},"plain",[1,2]]})"},
+        {"item whose first key has a map", "l:\n  - params:\n      a: 1\n    id: z", R"({"l":[{"id":"z","params":{"a":1}}]})"},
+        {"list at the key's own column", "a:\n- x\n- y\nb: 1", R"({"a":["x","y"],"b":1})"},
+        {"quotes", "a: 'it''s'\nb: \"x\\ty # z\"\nc: don't stop # really\nd: say \"a: b\"",
+         R"({"a":"it's","b":"x\ty # z","c":"don't stop","d":"say \"a: b\""})"},
+        {"scalars that go on", "a: one\n  two\nb: \"three\n  four\"\nc: 1", R"({"a":"one two","b":"three four","c":1})"},
+    };
+    for (const auto& d : docs) {
+        TEST(d.name);
+        const auto root = ManifestYaml::parse(d.yaml);
+        EXPECT_EQ(leviathan::yamlSchemaToString(&root), std::string(d.json), "parsed differently");
+        PASS();
+    }
+}
+
 int main() {
     std::cout << "\n╔══════════════════════════════════════════╗\n";
     std::cout << "║   LEVIATHAN mini_yaml Unit Tests               ║\n";
@@ -214,6 +243,7 @@ int main() {
     test_Y02b_block_scalar_literal();
     test_Y03_get_default_respected();
     test_Y05_inline_comment_stripped();
+    test_documents_as_json();
 
     std::cout << "\n──────────────────────────────────────────\n";
     std::cout << "  " << passed << " passed, " << failed << " failed\n";

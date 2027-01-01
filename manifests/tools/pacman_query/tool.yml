@@ -1,0 +1,53 @@
+kind: Tool
+name: pacman_query
+version: "1.0"
+summary: "Ask the local pacman database, read-only"
+description: >
+  owner says which package a file belongs to. info shows one package with why it is installed.
+  files lists what it put on disk. orphans, explicit, foreign and largest answer the usual
+  cleaning questions. changed lists package files edited since install. Nothing is installed or
+  removed.
+category: host
+tags: [arch, pacman, readonly]
+state: stable
+
+implementation:
+  runtime: python3
+  entrypoint: ./src/main.py
+  timeout: 30
+  input_type: json
+
+input_schema:
+  type: object
+  properties:
+    show:
+      type: string
+      enum: [owner, info, files, orphans, explicit, foreign, largest, changed, search]
+      description: "What to report."
+      default: "info"
+    name:
+      type: string
+      description: "Package, file path or search text."
+    limit:
+      type: integer
+      description: "Rows returned."
+      default: 60
+
+output_schema:
+  type: object
+  required: [success]
+  properties:
+    success: { type: boolean }
+    package: { type: string }
+    packages: { type: array }
+    files: { type: array }
+    error: { type: string }
+
+examples:
+  - description: "who owns a binary"
+    params:
+      show: "owner"
+      name: "gdb"
+  - description: "what can go"
+    params:
+      show: "orphans"
