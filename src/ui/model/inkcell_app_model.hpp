@@ -33,6 +33,7 @@ namespace inkcell { class Engine; }
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/model/dashboard_model.hpp"
 #include "src/ui/model/timeline_codec.hpp"  // TimelineKind/Row + codec (F2)
+#include "src/ui/model/tool_cards.hpp"
 #include "src/ui/model/pending_route.hpp"   // PendingRoute (F6)
 #include "inkcell/focus.hpp"
 #include "src/ui/model/timeline_store.hpp"  // TimelineStore (F3)
