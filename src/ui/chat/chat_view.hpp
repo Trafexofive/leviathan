@@ -1235,24 +1235,14 @@ inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
                                      : page.bottom() - curH);
     if (sheetW < 12 || curH < 2) return;
 
-    auto lerpCol = [](inkcell::Color a, inkcell::Color b, float t) {
-        auto mix = [&](int x, int y) {
-            return static_cast<int>(std::lround(x + (y - x) * t));
-        };
-        return inkcell::Color::rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b));
-    };
-    const float dimStrength =
-        openFrac * (0.55f + 0.18f * static_cast<float>(uprefs.overlayBgDim));
-    auto dimBg = theme::panel_2().with_bg(
-        lerpCol(theme::panel_bg().bg, theme::base_bg().bg, std::min(1.f, dimStrength)));
-    surface.fill(page, " ", dimBg);
+    theme::recede(surface, page, openFrac * std::min(.9f, .45f + .15f * static_cast<float>(uprefs.overlayBgDim)));
 
     inkcell::Rect sheet{px, py, sheetW, curH};
     surface.fill(sheet, " ", theme::panel_2());
-    surface.fill({px, py, 1, curH}, " ", theme::cyan().with_bg(theme::panel_2().bg));
+    for (int yy = py; yy < py + curH; ++yy) surface.text({px, yy}, "▌", theme::cyan_soft().with_bg(theme::panel_2().bg));
 
     surface.fill({px + 1, py, sheetW - 1, 1}, " ", theme::panel_3());
-    surface.text({px + 3, py}, std::string(title) + "  \u00b7  Keys",
+    surface.text({px + 3, py}, std::string(title) + " keys",
                  theme::bright().with_bg(theme::panel_3().bg));
     {
         std::string tag = "? / Esc";

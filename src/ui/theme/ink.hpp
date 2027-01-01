@@ -80,4 +80,18 @@ inline void lift(inkcell::Surface& s, inkcell::Rect r, float t = 1.f, float amou
         }
 }
 
+// Push the page back behind an overlay: everything stays readable enough to
+// place, nothing competes. t 0..1.
+inline void recede(inkcell::Surface& s, inkcell::Rect r, float t = .72f) {
+    const inkcell::Color base = base_bg().bg;
+    for (int y = r.y; y < r.bottom(); ++y)
+        for (int x = r.x; x < r.right(); ++x) {
+            auto st = s.cell({x, y}).style;
+            st.bg = mix(st.bg, base, t * .8f);
+            st.fg = mix(st.fg, base, t);
+            st.bold = false;
+            s.restyle({x, y}, st);
+        }
+}
+
 }  // namespace leviathan::ui::theme

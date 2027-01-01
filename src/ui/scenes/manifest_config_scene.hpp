@@ -218,12 +218,14 @@ class ManifestConfigScene final : public BaseScene {
         }
         (void)footY;
 
-        if (model_->cmdPalette.open || model_->cmdPalette.closing)
+        if (model_->cmdPalette.open || model_->cmdPalette.closing) {
             glass.finish();
             components::drawCmdPalette(surface, surface.bounds(), model_->cmdPalette);
-        if (model_->helpVisible)
+        }
+        if (model_->helpVisible) {
             glass.finish();
             chat::drawHelpOverlay(surface, p);
+        }
     }
 
    private:

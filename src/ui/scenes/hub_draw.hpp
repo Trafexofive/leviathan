@@ -1119,50 +1119,16 @@ inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame)
     std::map<std::string, int> kindCounts;
     for (const auto& e : dash.evals) kindCounts[e.kind]++;
 
-    // Header: title + artifact counts + root path.
-    surface.text({frame.x, frame.y}, "EVALS", theme::bright());
+    int y = frame.y;
     {
-        std::string stat = "  " + std::to_string(dash.visibleEvalCount());
-        if (!dash.evalFilter.empty()) stat += "/" + std::to_string(dash.evals.size());
-        stat += dash.evalFilter.empty() ? " artifacts" : (" " + dash.evalFilter + "s");
-        surface.text({frame.x + 6, frame.y},
-                     inkcell::text::truncate(stat, std::max(0, frame.w - 6)),
-                     theme::italic_dim());
-    }
-    int y = frame.y + 1;
-    // Kind filter chips: `all 8  case 4  script 3  doc 1` (f cycles).
-    {
-        int cx = frame.x;
-        auto chip = [&](const std::string& key, const std::string& label, int count) {
-            if (cx >= frame.right() - 4) return;
-            bool active = dash.evalFilter == key;
-            std::string txt = label + " " + std::to_string(count);
-            inkcell::Style st = active ? kindStyle(key.empty() ? "all" : key, true)
-                                       : theme::dim();
-            if (active) st.bold = true;
-            surface.text({cx, y}, txt, st);
-            cx += static_cast<int>(inkcell::text::display_width(txt)) + 2;
-            if (active) surface.text({cx - 2, y}, "·", theme::dim());
-        };
-        chip("", "all", static_cast<int>(dash.evals.size()));
-        for (const char* k : {"case", "scenario", "result", "script", "doc"}) {
-            auto it = kindCounts.find(k);
-            if (it != kindCounts.end() && it->second > 0) chip(k, k, it->second);
-        }
-        if (!dash.evalRoot.empty() && frame.w > 90) {
-            std::string rp = chat::shortHomePath(dash.evalRoot);
-            int rw = static_cast<int>(inkcell::text::display_width(rp));
-            if (cx + 4 < frame.right() - rw)
-                surface.text({frame.right() - rw, y}, rp, theme::dim());
-        }
-        ++y;
-    }
-    // Hairline rule.
-    if (frame.w > 1) {
-        std::string rule;
-        rule.reserve(static_cast<size_t>(frame.w) * 3);
-        for (int i = 0; i < frame.w - 1; ++i) rule += "─";
-        surface.text({frame.x, y++}, rule, theme::dim());
+        std::vector<components::Chip> chips{{"", "all", static_cast<int>(dash.evals.size()), dash.evalFilter.empty()}};
+        for (const char* k : {"case", "scenario", "result", "script", "doc"})
+            if (auto it = kindCounts.find(k); it != kindCounts.end() && it->second > 0)
+                chips.push_back({"", k, it->second, dash.evalFilter == k});
+        components::drawFilterRow(surface, {frame.x, y, frame.w, 1}, chips);
+        if (!dash.evalRoot.empty() && frame.w > 100)
+            theme::inkRight(surface, frame.right(), y, chat::shortHomePath(dash.evalRoot), theme::dim(), frame.x + 60);
+        y += frame.h >= 14 ? 2 : 1;
     }
 
     if (dash.evals.empty()) {
@@ -1173,7 +1139,7 @@ inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame)
         return;
     }
 
-    const int footerRow = frame.bottom() - 1;
+    const int footerRow = frame.bottom();
     const bool twoCol = frame.w >= 104;
     const int detailW = twoCol ? std::min(64, std::max(36, frame.w / 2 + 2)) : 0;
     const int listW = twoCol ? frame.w - detailW - 3 : frame.w;
@@ -1184,12 +1150,6 @@ inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame)
     const int titleW = twoCol ? std::min(30, std::max(12, listAvail / 2)) : std::max(10, listAvail);
     const int summaryX = titleX + titleW + 2;
 
-    if (twoCol) {
-        surface.text({frame.x + 2, y}, "KIND", theme::dim());
-        surface.text({frame.x + 2 + kindW, y}, "EVAL", theme::dim());
-        surface.text({frame.x + 2 + kindW + titleW + 2, y}, "SUMMARY", theme::dim());
-        ++y;
-    }
     const int visible = std::max(1, listBottom - y);
     // Filtered visible list + selected position.
     std::vector<int> vis;
@@ -1229,18 +1189,15 @@ inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame)
     if (static_cast<int>(vis.size()) > visible && twoCol && frame.w > 40) {
         std::string hint = std::to_string(selPos + 1) + "/" + std::to_string(vis.size());
         int hw = static_cast<int>(inkcell::text::display_width(hint));
-        surface.text({frame.x + listW - hw - 1, footerRow}, hint, theme::dim());
+        surface.text({frame.x + listW - hw - 1, footerRow - 1}, hint, theme::dim());
     }
 
     if (twoCol) {
         const auto* e = dash.selectedEval();
         const int dx = frame.x + listW + 3;
-        const int dy0 = frame.y + 3;
+        const int dy0 = frame.y + (frame.h >= 14 ? 2 : 1);
         const int dw = detailW - 1;
-        const int dh = frame.bottom() - dy0 - 1;
-        // Vertical hairline divider.
-        for (int yy = frame.y + 2; yy < frame.bottom(); ++yy)
-            surface.put({dx - 2, yy}, "│", theme::dim());
+        const int dh = frame.bottom() - dy0;
         if (e && dw >= 24 && dh >= 6) {
             surface.fill({dx, dy0, dw, dh}, " ", theme::panel_bg());
             int dy = dy0;
@@ -1264,13 +1221,7 @@ inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame)
                     surface.text({dx, dy++}, lines[static_cast<size_t>(i)], theme::text());
                 }
             }
-            if (dy < dy0 + dh - 1) {
-                {
-                    std::string rule;
-                    for (int i = 0; i < std::max(0, dw - 1); ++i) rule += "─";
-                    surface.text({dx, dy++}, rule, theme::dim());
-                }
-            }
+            if (dy < dy0 + dh - 1) ++dy;
             // Preview pane with scroll + key/value tinting.
             std::vector<std::string> plines;
             if (!dash.evalPreview.empty()) {
@@ -1283,7 +1234,7 @@ inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame)
             }
             int previewH = std::max(0, dy0 + dh - dy);
             if (previewH > 0) {
-                std::string label = "PREVIEW";
+                std::string label = "Preview";
                 surface.text({dx, dy}, label, theme::dim());
                 if (!plines.empty()) {
                     int total = static_cast<int>(plines.size());
@@ -1345,11 +1296,6 @@ inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame)
             }
         }
     }
-    surface.text({frame.x, footerRow},
-                 inkcell::text::truncate(
-                     "j/k select  ·  f filter  ·  PgUp/PgDn preview  ·  Enter reload  ·  y yank  ·  r refresh  ·  ? keys",
-                     frame.w),
-                 theme::italic_dim());
 }
 
 inline void MainScene::drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const {

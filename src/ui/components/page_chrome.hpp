@@ -3,7 +3,7 @@
 // (Tool / Relic / Feed / Workflow / ManifestConfig).
 //
 // One 2-row bar so every manifest page reads the same:
-//   LEVIATHAN  ·  KIND  ·  name                    ring i/n · ctrl-j/k · status
+//   name  kind                                     2 of 4  ^J ^K   status
 //   sub (ownership / path / notice / category)
 //
 // Callers pass the kind/name/sub/status they own; placement of the body starts
@@ -17,6 +17,7 @@
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
+#include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 
 namespace leviathan::ui::components {
@@ -63,58 +64,21 @@ inline std::pair<int, int> manifestRingPos(const ShellModel& m) {
 
 inline void drawPageChrome(inkcell::Surface& surface, inkcell::Rect page, const ShellModel& model,
                            const PageChrome& c) {
-    using namespace inkcell;
     if (page.w <= 0 || page.h < 2) return;
-    auto barBg = theme::panel_2();
-    surface.fill({page.x, page.y, page.w, 2}, " ", barBg);
-    auto onBar = [barBg](Style st) { return st.with_bg(barBg.bg); };
-
-    // Right hand: ring position + context chip (`ctrl-j/k`) and status.
-    std::string ring;
+    // Same bar as the hub: what this is on the left, state on the right.
+    int lim = page.right();
     const auto pos = manifestRingPos(model);
-    if (pos.second > 1 && pos.first > 0)
-        ring = std::to_string(pos.first) + "/" + std::to_string(pos.second) + " ctrl-j/k";
-    const int ringW = ring.empty() ? 0 : static_cast<int>(inkcell::text::display_width(ring));
-    const int statW = c.status.empty() ? 0 : static_cast<int>(inkcell::text::display_width(c.status));
-    int rightW = statW + (ringW ? ringW + (statW ? 3 : 0) : 0);
-    if (rightW > 0) rightW += 2;
-
-    int x = page.x;
-    surface.text({x, page.y}, "LEVIATHAN", onBar(theme::cyan()));
-    x += static_cast<int>(inkcell::text::display_width("LEVIATHAN"));
-    if (x + 5 < page.right()) {
-        surface.text({x, page.y}, "  ·  ", onBar(theme::dim()));
-        x += 5;
-    }
-    if (!c.kind.empty()) {
-        surface.text({x, page.y}, c.kind,
-                     onBar(theme::kindAccent(chromeLower(c.kind), true)));
-        x += static_cast<int>(inkcell::text::display_width(c.kind));
-    }
-    if (!c.name.empty() && x + 5 < page.right()) {
-        surface.text({x, page.y}, "  ·  ", onBar(theme::dim()));
-        x += 5;
-        const int avail = std::max(4, page.right() - rightW - x);
-        surface.text({x, page.y}, inkcell::text::truncate(c.name, avail),
-                     onBar(theme::bright()));
-    }
-    if (rightW > 0) {
-        int rx = std::max(page.x + 10, page.right() - rightW + 2);
-        if (statW > 0) {
-            rx = std::max(page.x + 10, page.right() - 2 - statW);
-            surface.text({rx, page.y},
-                         inkcell::text::truncate(c.status, page.w - (rx - page.x)),
-                         onBar(c.statusSt));
-            if (ringW > 0)
-                rx = std::max(page.x + 10, rx - 3 - ringW);
-        }
-        if (ringW > 0)
-            surface.text({rx, page.y}, inkcell::text::truncate(ring, ringW + 1),
-                         onBar(theme::dim()));
-    }
-    if (!c.sub.empty())
-        surface.text({page.x, page.y + 1}, inkcell::text::truncate(c.sub, page.w),
-                     onBar(theme::dim()));
+    if (!c.status.empty())
+        lim = theme::inkRight(surface, lim, page.y, c.status, c.statusSt, page.x + 20) - 3;
+    if (pos.second > 1 && pos.first > 0 && page.w >= 70)
+        lim = theme::inkRight(surface, lim, page.y,
+                              std::to_string(pos.first) + " of " + std::to_string(pos.second) + "  ^J ^K",
+                              theme::dim(), page.x + 20) - 3;
+    int x = theme::inkFit(surface, page.x, page.y, lim - page.x,
+                          c.name.empty() ? chromeLower(c.kind) : c.name, theme::bright()) + 2;
+    if (!c.name.empty())
+        theme::inkFit(surface, x, page.y, lim - x, chromeLower(c.kind), theme::kindAccent(chromeLower(c.kind), false));
+    theme::inkFit(surface, page.x, page.y + 1, page.w, c.sub, theme::dim());
 }
 
 // Shared kind-page browser: lists the active agent's owned instances of one
