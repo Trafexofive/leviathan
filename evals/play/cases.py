@@ -577,6 +577,13 @@ def with_commands(ws):
     two_c(ws)
     (ws / "compile_commands.json").write_text(json.dumps([{"directory": str(ws), "command": f"cc -c {f}", "file": f} for f in ("a.c", "b.c")]))
 
+def with_make(ws):
+    two_c(ws)
+    (ws / "Makefile").write_text("help:\n\t@echo hi\nall: a.o b.o\n%.o: %.c\n\t$(CC) -DDEBUG \\\n\t  -c $< -o $@\n")
+
+@case("tool:lsp-make", {"tools": ["lsp"]}, act("tool", "lsp", {"op": "references", "file": "a.c", "symbol": "add"}), setup=with_make, needs=["clangd"])
+def _(p): assert p["a1"].json["count"] == 3 and not (p.ws / "compile_commands.json").exists() and not (p.ws / ".cache").exists(), p["a1"]
+
 @case("tool:lsp-blind", {"tools": ["lsp"]}, act("tool", "lsp", {"op": "rename", "file": "a.c", "symbol": "add", "new_name": "plus", "apply": True}), setup=two_c, needs=["clangd"])
 def _(p): assert not p["a1"].ok and "m.h" in p["a1"].body and "compile_commands" in p["a1"].body and "add" in (p.ws / "a.c").read_text(), p["a1"]
 
