@@ -522,6 +522,9 @@ inline void MainScene::submitHomePrompt() {
     } else {
         model_->requestRoute(PendingRoute::Agent);
     }
+    // Whoever typed here keeps typing there.
+    model_->timelineFocus = false;
+    model_->composer.focused = true;
     if (text[text.find_first_not_of(" \n\t")] != '/' && text[text.find_first_not_of(" \n\t")] != '!')
         model_->submitComposer();
 }
