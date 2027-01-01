@@ -115,6 +115,10 @@ struct ShellModel : TimelineStore {
     // Hub chrome prefs (Settings · CHROME).
     // zenMode: pill auto-hides after navPillHideMs of idle nav; reappears on g/s/a/?/dock.
     bool zenMode = false;
+    // Idle screen: the hub shows a clock after this many minutes without a key.
+    int idleMinutes = 5;  // 0 = never
+    int64_t lastKeyMs = 0;
+    bool idleShown = false;
     bool headerVisible = true;  // app-bar master toggle (settings CHROME.header)
     int startSectionPref = -1;
     std::string defaultAgentName = "default";
@@ -772,7 +776,7 @@ struct ShellModel : TimelineStore {
         s.selectedBlocks = selectedBlocks;
         s.selectedBlock = selectedBlock;
         if (rootAgent) {
-            s.history = rootAgent->history();
+            s.history = *rootAgent->historySnapshot();
             s.historyValid = true;
         }
         return s;
@@ -799,14 +803,14 @@ struct ShellModel : TimelineStore {
         if (targets.empty()) return false;
         recordBlockOpSnapshot();
         std::vector<TimelineRow> rowCopy(rows.begin(), rows.end());
-        std::vector<int> hmap = rootAgent ? mapRowsToHistory(rowCopy, rootAgent->history())
+        std::vector<int> hmap = rootAgent ? mapRowsToHistory(rowCopy, *rootAgent->historySnapshot())
                                           : std::vector<int>();
         std::set<int> histDrop;
         for (int ri : targets)
             if (ri >= 0 && ri < static_cast<int>(hmap.size()) && hmap[ri] >= 0)
                 histDrop.insert(hmap[ri]);
         if (rootAgent && !histDrop.empty()) {
-            std::vector<std::string> hist = rootAgent->history();
+            std::vector<std::string> hist = *rootAgent->historySnapshot();
             for (auto it = histDrop.rbegin(); it != histDrop.rend(); ++it)
                 if (*it >= 0 && *it < static_cast<int>(hist.size()))
                     hist.erase(hist.begin() + *it);
@@ -876,9 +880,9 @@ struct ShellModel : TimelineStore {
         if (!any) return false;
         recordBlockOpSnapshot();
         std::vector<TimelineRow> rowCopy(rows.begin(), rows.end());
-        std::vector<int> hmap = rootAgent ? mapRowsToHistory(rowCopy, rootAgent->history())
+        std::vector<int> hmap = rootAgent ? mapRowsToHistory(rowCopy, *rootAgent->historySnapshot())
                                           : std::vector<int>();
-        std::vector<std::string> hist = rootAgent ? rootAgent->history()
+        std::vector<std::string> hist = rootAgent ? *rootAgent->historySnapshot()
                                                   : std::vector<std::string>();
         std::set<int> moved;
         for (int ri : targets) {

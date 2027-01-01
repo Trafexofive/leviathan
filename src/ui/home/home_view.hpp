@@ -580,4 +580,29 @@ inline HomeLayout drawHomePage(Surface& s, Rect frame, HomeStyle style, const Ho
     return L;
 }
 
+// ── Idle ────────────────────────────────────────────────────────────────
+
+// Drawn over the whole terminal. The status row says the one thing worth
+// walking back for: a running turn, or what was open last.
+inline void drawIdle(Surface& s, const HomeSnap& S) {
+    const Rect b = s.bounds();
+    const IdleLayout L = solveIdle(b.w, b.h, gfx::pixelTextWidth("00:00"));
+    const std::string t = clockText(S.wall);
+    if (L.clock.h) {
+        const int w = gfx::pixelTextWidth(t, L.scale);
+        gfx::drawPixelText(s, L.clock.x + (L.clock.w - w) / 2, L.clock.y, t, L.scale, S.seconds, S.live);
+    }
+    auto centre = [&](Rect r, const std::string& str, inkcell::Style st) {
+        const std::string line = txt::truncate(str, std::max(1, r.w - 4));
+        th::ink(s, {r.x + (r.w - txt::display_width(line)) / 2, r.y}, line, st);
+    };
+    if (L.date.h) centre(L.date, (L.clock.h ? "" : t + "   ") + dateText(S.wall), th::muted());
+    if (!L.status.h) return;
+    if (S.stalled) centre(L.status, "▲ No tokens for " + fmtSpan(S.quietMs), th::amber());
+    else if (S.live) centre(L.status, std::string(spin(S.now)) + " " + S.agent + " is working   " + fmtSpan(S.turnMs), th::green());
+    else if (S.wf.live) centre(L.status, std::string(spin(S.now)) + " " + S.wf.name + " is running", th::green());
+    else if (const SessionInfo* se = S.selected())
+        centre(L.status, sessionTitle(*se) + "   " + shortAge(parseIso(se->updated), S.wall), th::dim());
+}
+
 }  // namespace leviathan::ui::homeui

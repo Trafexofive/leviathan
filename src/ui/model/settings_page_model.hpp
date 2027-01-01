@@ -287,6 +287,19 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             save(v);
         });
 
+    p.add_enum("LOOK", "look.idle", "Idle Screen", {"Never", "2m", "5m", "15m", "30m"},
+               m.idleMinutes <= 0    ? std::string("Never")
+               : m.idleMinutes <= 2  ? std::string("2m")
+               : m.idleMinutes <= 5  ? std::string("5m")
+               : m.idleMinutes <= 15 ? std::string("15m")
+                                     : std::string("30m"))
+        .desc("The hub turns into a clock after this long without a key. Any key brings it back")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            m.idleMinutes = s == "Never" ? 0 : std::atoi(s.c_str());
+            save(v);
+        });
+
     // Hub chrome lives with the rest of the product surface (was CHROME).
     p.add_bool("LOOK", "look.zen", "Zen Mode", m.zenMode)
         .bind(&m.zenMode)

@@ -74,6 +74,10 @@ int main() {
             check(f.content.h >= std::min(5, h), at + " hub keeps content rows");
         }
 
+        const auto idle = homeui::solveIdle(w, h, needs.clockW);
+        tiles(at + " idle", {0, 0, w, h}, {{"clock", idle.clock}, {"date", idle.date}, {"status", idle.status}});
+        check(idle.date.h == 1, at + " idle shows the date");
+
         const auto f = layout::solveHub(w, h, true, true, true);
         if (w >= 32 && f.dock.h)
             for (int cur = 0; cur < static_cast<int>(dock.size()); ++cur) {

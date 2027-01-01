@@ -13,6 +13,11 @@ namespace leviathan::ui::scenes {
 inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     using inkcell::KeyCode;
     auto& dash = model_->dashboard;
+    model_->lastKeyMs = model::DashboardState::nowMs();
+    if (model_->idleShown) {  // the key that wakes the screen does nothing else
+        model_->idleShown = false;
+        return true;
+    }
 
     // Settings is a widget-owned surface. Dispatch here, before the global
     // shortcuts below, so no hub key can shadow text entry or row editing

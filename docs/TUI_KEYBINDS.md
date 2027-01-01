@@ -40,6 +40,7 @@ leviathan run --ephemeral -p "…"           # headless one-shot
 | `/` | Search/filter on Home/Sessions/Manifests |
 | `Esc` | Clear active filter/search/input (back out) |
 | `Ctrl-P` | Command palette |
+| any key | Leaves the idle screen (a clock after 5 minutes on the hub; Settings · LOOK · Idle Screen) |
 | `Ctrl-A` | Artifacts fullscreen manager (Esc/Ctrl-A/q closes) |
 | `n` | New session (Home/Sessions) |
 | `q` | Quit |

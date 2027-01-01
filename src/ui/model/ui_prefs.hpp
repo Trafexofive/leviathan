@@ -59,6 +59,7 @@ struct UiPrefState {
     bool autoFollowLive = true;
     // Hub chrome: zen hides the floating nav pill until nav keys are used.
     bool zenMode = false;
+    int idleMinutes = 5;  // 0 = never
     bool showHeader = true;
     int startSection = -1;
     // Master switch — off removes the pill entirely (stage fills the bottom).
@@ -368,6 +369,7 @@ inline void loadUiPrefs() {
     shad.routeAnimMs = std::max(0, std::min(1000, jsonGetInt(body, "route_anim_ms", 160)));
     shad.autoFollowLive = jsonGetBool(body, "auto_follow_live", true);
     shad.zenMode = jsonGetBool(body, "zen_mode", false);
+    shad.idleMinutes = std::max(0, std::min(120, jsonGetInt(body, "idle_minutes", 5)));
     shad.showHeader = jsonGetBool(body, "show_header", true);
     shad.startSection = jsonGetInt(body, "start_section", -1);
     shad.navPillEnabled = jsonGetBool(body, "nav_pill_enabled", true);
@@ -511,6 +513,7 @@ inline void applyUiPrefsToModel(Model& model) {
     model.routeAnimMs = s.routeAnimMs;
     model.autoFollowLive = s.autoFollowLive;
     model.zenMode = s.zenMode;
+    model.idleMinutes = s.idleMinutes;
     model.headerVisible = s.showHeader;
     model.startSectionPref = s.startSection;
     model.navPillEnabled = s.navPillEnabled;
@@ -561,6 +564,7 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.routeAnimMs = model.routeAnimMs;
     s.autoFollowLive = model.autoFollowLive;
     s.zenMode = model.zenMode;
+    s.idleMinutes = model.idleMinutes;
     s.showHeader = model.headerVisible;
     s.startSection = model.startSectionPref;
     s.navPillEnabled = model.navPillEnabled;
@@ -636,6 +640,7 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["route_anim_ms"] = s.routeAnimMs;
     root["auto_follow_live"] = s.autoFollowLive;
     root["zen_mode"] = s.zenMode;
+    root["idle_minutes"] = s.idleMinutes;
     root["show_header"] = s.showHeader;
     root["start_section"] = s.startSection;
     root["nav_pill_enabled"] = s.navPillEnabled;

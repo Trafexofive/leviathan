@@ -349,8 +349,7 @@ inline void MainScene::metricTile(inkcell::Surface& surface, inkcell::Rect r, co
     surface.text({r.x + 2, r.y + 2}, inkcell::text::truncate(value, r.w - 4), valueSt);
 }
 
-inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) const {
-    detail::ScopedProbe probe("home.page");
+inline homeui::HomeSnap MainScene::homeSnap() const {
     auto& dash = model_->dashboard;
     homeui::HomeSnap S;
     S.d = &dash;
@@ -401,6 +400,13 @@ inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) 
         for (auto it = model_->rootRows.rbegin(); it != model_->rootRows.rend(); ++it)
             if (it->kind == TimelineKind::User) { S.asked = it->body; break; }
     }
+    return S;
+}
+
+inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) const {
+    detail::ScopedProbe probe("home.page");
+    auto& dash = model_->dashboard;
+    const homeui::HomeSnap S = homeSnap();
     homeui::drawHomePage(surface, frame, static_cast<homeui::HomeStyle>(dash.homeStyle), S, dash.hubEntryT());
     // The preview lands from a worker; ask for the frame that shows it.
     if (homeui::previewCache().busy()) dash.selAnimStartMs = S.now - 60;

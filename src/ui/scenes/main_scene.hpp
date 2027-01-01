@@ -100,6 +100,12 @@ class MainScene final : public BaseScene {
         const auto full = surface.bounds();
         dash.tickNotice();  // flash TTL; context notices (bumpNotice) stay
 
+        if (model_->idleShown) {
+            theme::stage(surface);
+            homeui::drawIdle(surface, homeSnap());
+            return;
+        }
+
         // ── Chrome visibility ─────────────────────────────────────────────
         // Zen hides bar, hints and dock; navigation brings them back briefly.
         const bool dockOn = model_->navPillEnabled;
@@ -199,6 +205,7 @@ class MainScene final : public BaseScene {
                      const std::string& subtitle) const;
     void metricTile(inkcell::Surface& surface, inkcell::Rect r, const std::string& label,
                     const std::string& value, inkcell::Style valueStyle) const;
+    homeui::HomeSnap homeSnap() const;
     void drawHome(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawSessions(inkcell::Surface& surface, inkcell::Rect frame) const;
     void paintManifestDetail(inkcell::Surface& s, inkcell::Rect inner, float alpha,
@@ -252,6 +259,8 @@ class MainScene final : public BaseScene {
             dash.manifestFilter = "feed";
             dash.refreshManifests();
             model_->launchError.clear();
+        } else if (id == "act.idle") {
+            model_->idleShown = true;
         } else if (id == "act.home_style") {
             dash.select(model::DashboardSection::Home);
             dash.homeStyle = (dash.homeStyle + 1) % homeui::kHomeStyleN;
