@@ -33,9 +33,17 @@ BUILD_DIR := build
 # inkcell sibling dependency (new TUI path). Override INKCELL_ROOT if installed elsewhere.
 INKCELL_ROOT ?= ../inkcell
 INKCELL_LIB  := $(INKCELL_ROOT)/build/libinkcell.a
+# No inkcell checkout: build everything but the terminal interface (run -p
+# --ephemeral, list, sessions, serve). `make clean` when this changes.
+ifeq ($(wildcard $(INKCELL_ROOT)/Makefile),)
+NO_TUI := 1
+INKCELL_LIB :=
+CXXFLAGS += -DLEVIATHAN_NO_TUI
+$(info inkcell not found at $(INKCELL_ROOT): building without the terminal interface)
+endif
 
 # Include paths
-INC_DIRS  := . $(SRC_DIR) $(shell find $(SRC_DIR) -type d) /usr/include/jsoncpp $(INKCELL_ROOT)/include $(INKCELL_ROOT)/modules/core $(INKCELL_ROOT)/modules/render $(INKCELL_ROOT)/modules/input $(INKCELL_ROOT)/modules/runtime $(INKCELL_ROOT)/modules/ui $(INKCELL_ROOT)/modules/canvas $(INKCELL_ROOT)/modules/widgets
+INC_DIRS  := . vendor $(SRC_DIR) $(shell find $(SRC_DIR) -type d) /usr/include/jsoncpp $(INKCELL_ROOT)/include $(INKCELL_ROOT)/modules/core $(INKCELL_ROOT)/modules/render $(INKCELL_ROOT)/modules/input $(INKCELL_ROOT)/modules/runtime $(INKCELL_ROOT)/modules/ui $(INKCELL_ROOT)/modules/canvas $(INKCELL_ROOT)/modules/widgets
 CXXFLAGS  += $(foreach dir,$(INC_DIRS),-I$(dir))
 
 # Source files (exclude test files)
@@ -61,7 +69,7 @@ help:
 	@echo -e " $(CYAN)LEVIATHAN LEVIATHAN — Production Agent Runtime & inkcell Glass$(NC)"
 	@echo -e "$(BLUE)=========================================================================$(NC)"
 	@echo -e "$(YELLOW)Build targets:$(NC)"
-	@echo -e "  make -j           Build leviathan CLI, server, and libraries"
+	@echo -e "  make -j all       Build leviathan CLI, server, and libraries"
 	@echo -e "  make install      Install leviathan to ~/.local/bin"
 	@echo -e "  make clean        Clean build directory and target binaries"
 	@echo -e ""
@@ -106,7 +114,7 @@ lib: $(LIB_SHARED) $(LIB_STATIC)
 
 # ── CLI binary ──
 inkcell-lib:
-	$(MAKE) -C $(INKCELL_ROOT) lib
+	$(if $(NO_TUI),@true,$(MAKE) -C $(INKCELL_ROOT) lib)
 
 $(BUILD_DIR)/main.o: main.cpp
 	@mkdir -p $(dir $@)

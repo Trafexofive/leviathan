@@ -13,8 +13,12 @@
 #include <string>
 #include <vector>
 
+#ifdef LEVIATHAN_NO_TUI
+#include <iostream>
+#else
 #include "inkcell/ansi.hpp"
 #include "inkcell/key.hpp"
+#endif
 
 namespace leviathan::cli {
 
@@ -35,6 +39,20 @@ int run_list_picker(int count, const std::function<std::string(int row, bool sel
     if (count <= 0)
         return -1;
 
+#ifdef LEVIATHAN_NO_TUI
+    // Built without inkcell: print the rows and ask for a number.
+    if (!cfg.title.empty()) std::cout << cfg.title << "\n";
+    for (int i = 0; i < count; ++i) std::cout << i + 1 << ") " << render(i, false) << "\n";
+    std::cout << "Number (empty cancels): " << std::flush;
+    std::string line;
+    if (!std::getline(std::cin, line)) return -1;
+    try {
+        const int n = std::stoi(line);
+        return n >= 1 && n <= count ? n - 1 : -1;
+    } catch (const std::exception&) {
+        return -1;
+    }
+#else
     struct termios oldt, raw;
     tcgetattr(STDIN_FILENO, &oldt);
     raw = oldt;
@@ -151,6 +169,7 @@ int run_list_picker(int count, const std::function<std::string(int row, bool sel
 
     restore();
     return sel;
+#endif
 }
 
 }  // namespace leviathan::cli

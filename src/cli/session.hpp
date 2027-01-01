@@ -13,7 +13,9 @@
 #include "src/manifest/agent_catalog.hpp"
 #include "src/session/controller.hpp"
 #include "src/session/manager.hpp"
+#ifndef LEVIATHAN_NO_TUI
 #include "src/ui/model/ui_prefs.hpp"
+#endif
 
 #include <filesystem>
 
@@ -23,8 +25,12 @@ namespace leviathan::cli {
 
 static std::vector<session::SessionManager::SessionInfo>
 sortedSessions(bool fallbackAll = false, bool* usedFallback = nullptr) {
+#ifdef LEVIATHAN_NO_TUI
+    const bool global = false;  // the preference is set in the terminal interface
+#else
     ui::loadUiPrefs();
     bool global = ui::uiPrefShadow().globalSessions;
+#endif
     // Global view is store-only (no CWD-legacy) so the list is identical
     // from any CWD; per-project keeps the CWD-local fallback + slug filter.
     session::SessionManager sm;
