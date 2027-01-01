@@ -1,0 +1,85 @@
+kind: Relic
+name: github
+version: "1.0"
+summary: "GitHub issues, pull requests, checks and releases, with only the fields that matter"
+description: >
+  The REST API behind named endpoints. Reading public repositories needs no account; GITHUB_TOKEN in
+  the environment opens private ones and allows writing. Answers are cut down to a few fields each.
+category: git
+tags: [github, issues, pull-requests, ci]
+
+mode: remote
+base_url: https://api.github.com
+headers:
+  Accept: application/vnd.github+json
+  Authorization: "Bearer ${GITHUB_TOKEN}"
+
+endpoints:
+  repo:
+    path: /repos/{owner}/{repo}
+    method: GET
+    description: "{owner, repo}"
+    pick: [full_name, description, default_branch, language, stargazers_count, open_issues_count, pushed_at, license.spdx_id]
+  issues:
+    path: /repos/{owner}/{repo}/issues
+    method: GET
+    description: "{owner, repo, state?, labels?, per_page?, page?}; pull requests are in the list too"
+    pick: [number, title, state, user.login, comments, updated_at, pull_request.url]
+  issue:
+    path: /repos/{owner}/{repo}/issues/{number}
+    method: GET
+    description: "{owner, repo, number}"
+    pick: [number, title, state, user.login, body, comments, created_at, closed_at]
+  comments:
+    path: /repos/{owner}/{repo}/issues/{number}/comments
+    method: GET
+    description: "{owner, repo, number, per_page?}"
+    pick: [user.login, created_at, body]
+  pulls:
+    path: /repos/{owner}/{repo}/pulls
+    method: GET
+    description: "{owner, repo, state?, base?, head?, per_page?}"
+    pick: [number, title, state, draft, user.login, head.ref, base.ref, updated_at]
+  pull:
+    path: /repos/{owner}/{repo}/pulls/{number}
+    method: GET
+    description: "{owner, repo, number}"
+    pick: [number, title, state, draft, merged, mergeable_state, body, head.ref, head.sha, base.ref, additions, deletions, changed_files]
+  pull_files:
+    path: /repos/{owner}/{repo}/pulls/{number}/files
+    method: GET
+    description: "{owner, repo, number, per_page?}"
+    pick: [filename, status, additions, deletions, patch]
+  runs:
+    path: /repos/{owner}/{repo}/actions/runs
+    method: GET
+    description: "{owner, repo, branch?, status?, per_page?}"
+    from: workflow_runs
+    pick: [id, name, head_branch, event, status, conclusion, created_at]
+  run_jobs:
+    path: /repos/{owner}/{repo}/actions/runs/{run_id}/jobs
+    method: GET
+    description: "{owner, repo, run_id}"
+    from: jobs
+    pick: [id, name, status, conclusion, steps]
+  releases:
+    path: /repos/{owner}/{repo}/releases
+    method: GET
+    description: "{owner, repo, per_page?}"
+    pick: [tag_name, name, prerelease, published_at, body]
+  search_issues:
+    path: /search/issues
+    method: GET
+    description: "{q, sort?, per_page?}, such as q: 'repo:a/b is:open crash'"
+    from: items
+    pick: [number, title, state, repository_url, updated_at]
+  create_issue:
+    path: /repos/{owner}/{repo}/issues
+    method: POST
+    description: "{owner, repo, title, body?, labels?}; needs GITHUB_TOKEN and is public on a public repository"
+    pick: [number, html_url]
+  comment:
+    path: /repos/{owner}/{repo}/issues/{number}/comments
+    method: POST
+    description: "{owner, repo, number, body}; needs GITHUB_TOKEN and is public on a public repository"
+    pick: [id, html_url]
