@@ -268,8 +268,13 @@ def junk(ws):
 @tool("disk_usage", {"path": "."}, setup=junk)
 def _(p): assert p["a1"].json["directories"][0]["path"] == "node_modules" and p["a1"].json["rebuildable"]["biggest"], p["a1"]
 
-@tool("man_page", {"page": "ls", "option": "--all"}, needs=["/usr/share/man/man1/ls.1.gz"])
-def _(p): assert "do not ignore" in p["a1"].json["text"], p["a1"]
+def own_manual(ws):
+    (ws / "man/man1").mkdir(parents=True)
+    (ws / "man/man1/frob.1").write_text(".TH FROB 1\n.SH NAME\nfrob \\- turn it\n.SH OPTIONS\n.TP\n\\fB\\-\\-fast\\fR\nTurn it quickly.\n.TP\n\\fB\\-\\-slow\\fR\nTake care.\n")
+    return {"env": {"MANPATH": str(ws / "man")}}
+
+@tool("man_page", {"page": "frob", "option": "--fast"}, setup=own_manual, needs=["man"])
+def _(p): assert "Turn it quickly" in p["a1"].json["text"] and "Take care" not in p["a1"].json["text"], p["a1"]
 
 
 # ── tools: network ──
