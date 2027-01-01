@@ -433,8 +433,11 @@ def project(name):
 def _(p): assert p["a1"].ok and "kept in a container" in p["a2"].body, p.results
 
 @case("relic:searxng", {"relics": ["searxng"], "tools": ["web_search"]}, act("relic", "searxng", {"endpoint": "search", "q": "arch linux wiki"}),
-      act("tool", "web_search", {"query": "arch linux wiki", "max_results": 3}, id="a2"), needs=["$PLAY_DOCKER", "docker!", "free:8877"], **project("leviathan-searxng"))
-def _(p): assert p["a1"].ok and p["a2"].json["hits"], p.results
+      act("tool", "web_search", {"query": "arch linux wiki", "limit": 3}, id="a2"), needs=["$PLAY_DOCKER", "docker!", "free:8877"], **project("leviathan-searxng"))
+def _(p):
+    # Without a way to the internet the engines fail, and the tool has to say so.
+    assert p["a1"].ok and "results" in p["a1"].json, p["a1"]
+    assert p["a2"].json["hits"] if p["a2"].ok else "engines that failed" in p["a2"].body, p["a2"]
 
 @case("relic:ntfy", {"relics": ["ntfy"]}, act("relic", "ntfy", {"endpoint": "publish", "topic": "play", "message": "build is done"}),
       act("relic", "ntfy", {"endpoint": "messages", "topic": "play"}, id="a2"), needs=["$PLAY_DOCKER", "docker!", "free:8873"], **project("leviathan-ntfy"))

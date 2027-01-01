@@ -4,6 +4,8 @@ services:
     environment:
       # Signs cookies and image links of a server only this machine can reach.
       SEARXNG_SECRET: ${SEARXNG_SECRET:-leviathan-localhost-only}
+      # The image listens on [::], which needs IPv6 in the kernel.
+      GRANIAN_HOST: 0.0.0.0
     volumes:
       - ./settings.yml:/etc/searxng/settings.yml:ro
     ports:
