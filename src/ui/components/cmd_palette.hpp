@@ -362,7 +362,7 @@ struct CmdPalette {
 inline std::vector<CmdItem> hubCommands() {
     return {
         {"nav.chat", "Open chat", "live transcript", "NAV", "c"},
-        {"nav.home", "Home", "prompt, recent sessions, this week", "NAV", "o"},
+        {"nav.home", "Home", "ask, recent sessions", "NAV", "o"},
         {"nav.sessions", "Sessions", "resume, fork, rename, delete", "NAV", "s"},
         {"nav.manifests", "Manifests", "every module, launch agents", "NAV", "a"},
         {"nav.tools", "Tools", "tool modules", "NAV", "t"},
