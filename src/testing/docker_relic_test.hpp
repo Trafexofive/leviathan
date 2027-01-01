@@ -11,6 +11,11 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <thread>
+
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include "src/relics/relic.hpp"
 #include "src/relics/reliquary.hpp"
@@ -40,6 +45,7 @@ struct DockerRelicTest {
         testRelicDispatchFlow();
         testReliquaryRegistry();
         testDockerRelicYamlParserRobust();
+        testEndpointsBecomeRequests();
         std::cout << "\n  " << passed << "/" << (passed + failed) << " passed\n";
         return failed == 0;
     }
@@ -277,6 +283,96 @@ struct DockerRelicTest {
               "health_path parsed correctly (overrides default)");
 
         fs::remove_all(dir);
+    }
+
+    // Answers every request with the request itself; a path with "missing" gets 404.
+    struct EchoServer {
+        int fd, port;
+        std::thread t;
+        EchoServer() {
+            fd = socket(AF_INET, SOCK_STREAM, 0);
+            sockaddr_in a{};
+            a.sin_family = AF_INET;
+            a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            socklen_t n = sizeof a;
+            bind(fd, (sockaddr*)&a, n);
+            getsockname(fd, (sockaddr*)&a, &n);
+            port = ntohs(a.sin_port);
+            listen(fd, 8);
+            t = std::thread([this] {
+                for (int c; (c = accept(fd, nullptr, nullptr)) >= 0; close(c)) {
+                    std::string req;
+                    char buf[4096];
+                    size_t head, want = 0;
+                    while ((head = req.find("\r\n\r\n")) == std::string::npos || req.size() < head + 4 + want) {
+                        ssize_t got = read(c, buf, sizeof buf);
+                        if (got <= 0) break;
+                        req.append(buf, got);
+                        size_t cl = req.find("Content-Length: ");
+                        if (cl != std::string::npos) want = std::stoul(req.substr(cl + 16));
+                    }
+                    Json::Value seen;
+                    seen["line"] = req.substr(0, req.find(" HTTP/"));
+                    seen["body"] = head == std::string::npos ? "" : req.substr(head + 4);
+                    Json::StreamWriterBuilder w;
+                    w["indentation"] = "";
+                    const std::string body = Json::writeString(w, seen);
+                    const std::string res = std::string("HTTP/1.1 ") +
+                        (seen["line"].asString().find("missing") != std::string::npos ? "404 Not Found" : "200 OK") +
+                        "\r\nConnection: close\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+                    if (write(c, res.data(), res.size()) < 0) break;
+                }
+            });
+        }
+        ~EchoServer() {
+            shutdown(fd, SHUT_RDWR);
+            close(fd);
+            t.join();
+        }
+    };
+
+    // ── Test: the documented endpoints map decides method, path and query ──
+    void testEndpointsBecomeRequests() {
+        using namespace leviathan::relics;
+        EchoServer server;
+        fs::path dir = fs::temp_directory_path() / "relic_endpoints_test" / "box";
+        fs::create_directories(dir);
+        std::ofstream(dir / "relic.yml") << "kind: Relic\nname: box\nmode: managed\nsummary: test\nport: "
+                                         << server.port << R"YAML(
+endpoints:
+  store: { method: POST, path: /v1/store, description: "Keep {text}." }
+  find: { method: GET, path: "/search?format=json" }
+  one: { method: GET, path: "/item/{id}" }
+  bare: {}
+  gone: { path: /missing }
+)YAML";
+        auto& reg = Reliquary::instance();
+        reg.clear();
+        check(reg.loadDockerRelic(dir.string()) == "box", "one relic directory registers by name");
+        check(reg.find("box")->endpointHelp("store") == "Keep {text}.", "endpoint help is kept");
+        auto line = [&](const char* ep, const Json::Value& p) {
+            auto r = reg.dispatch("box", ep, p);
+            return r.success ? r.data["line"].asString() : "failed: " + r.error;
+        };
+        Json::Value p;
+        p["text"] = std::string(300, 'x') + "é";  // long enough to miss the small-string buffer
+        auto stored = reg.dispatch("box", "store", p);
+        check(stored.data["line"] == "POST /v1/store" &&
+                  stored.data["body"].asString().find(p["text"].asString()) != std::string::npos,
+              "POST sends the params as its body");
+        Json::Value q;
+        q["q"] = "a b&c";
+        check(line("find", q) == "GET /search?format=json&q=a%20b%26c", "GET puts params in the query");
+        Json::Value id;
+        id["id"] = "7/8";
+        check(line("one", id) == "GET /item/7%2F8", "path parameter: " + line("one", id));
+        check(line("one", Json::Value()) == "failed: box.one needs id", "missing path parameter");
+        check(line("bare", Json::Value()) == "GET /bare", "an endpoint without a path is its name");
+        check(line("gone", Json::Value()).find("failed: HTTP 404: {") == 0, "HTTP error carries status and body");
+        check(line("nope", Json::Value()).find("has no endpoint nope; it has") != std::string::npos,
+              "unknown endpoint lists the known ones");
+        reg.clear();
+        fs::remove_all(dir.parent_path());
     }
 };
 

@@ -651,7 +651,7 @@ test-feeds: $(FEED_MANIFEST_TEST_BIN)
 DOCKER_RELIC_TEST_SRC = src/testing/docker_relic_runner.cpp
 DOCKER_RELIC_TEST_BIN = $(BUILD_DIR)/docker-relic-test
 
-$(DOCKER_RELIC_TEST_BIN): $(DOCKER_RELIC_TEST_SRC) src/testing/docker_relic_test.hpp build/src/utils/process.o
+$(DOCKER_RELIC_TEST_BIN): $(DOCKER_RELIC_TEST_SRC) src/testing/docker_relic_test.hpp $(wildcard src/relics/*.hpp src/manifest/*yaml*.hpp) build/src/utils/process.o
 	$(CXX) $(CXXFLAGS) $(DOCKER_RELIC_TEST_SRC) build/src/utils/process.o -o $@ $(LDFLAGS)
 
 test-relics: $(DOCKER_RELIC_TEST_BIN)
