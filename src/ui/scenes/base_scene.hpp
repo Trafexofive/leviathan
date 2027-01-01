@@ -27,13 +27,7 @@ class BaseScene : public inkcell::Scene {
 
     void update(inkcell::Tick, inkcell::Action action) override {
         model_->drain(bridge_);
-        if (bridge_.askPending() && model_->askDialog.done()) {
-            if (model_->askDialog.cancelled) bridge_.cancelAsk();
-            else bridge_.completeAsk(model_->askDialog.results);
-            model_->askActive = false;
-            model_->closeModalFocus("ask");
-            model_->status = model_->running ? "agent running" : model_->status;
-        }
+        if (bridge_.askPending() && model_->askDialog.done()) closeAsk();
         if (action.is("shell.toggle_raw")) {
             model_->showRaw = !model_->showRaw;
             model_->markProjFull();
@@ -54,6 +48,42 @@ class BaseScene : public inkcell::Scene {
     InkcellAppConfig cfg_;
     AgentBridge& bridge_;
     std::shared_ptr<ShellModel> model_;
+
+    // ── ask card: any scene can show one, a question doesn't wait for a page ──
+    bool askKey(const inkcell::KeyEvent& event) {
+        if (!model_->askActive) return false;
+        const auto was = chat::handleAskCardKey(model_->askDialog, event);
+        if (was == chat::AskKey::Cancelled || was == chat::AskKey::Completed) closeAsk();
+        else if (was == chat::AskKey::Handled) bridge_.touchAsk();
+        return true;
+    }
+
+    void closeAsk() {
+        const auto& ask = model_->askDialog;
+        if (ask.cancelled) bridge_.cancelAsk(ask.ask, ask.results);
+        else bridge_.completeAsk(ask.results, ask.ask);
+        model_->askActive = false;
+        model_->closeModalFocus("ask");
+        if (model_->status == "waiting human input")
+            model_->status = model_->running ? "agent running" : "ready";
+    }
+
+    // Draws the card when the page is done, whichever way draw() returns.
+    struct AskOverlay {
+        const BaseScene& scene;
+        inkcell::Surface& surface;
+        ~AskOverlay() { scene.drawAskOverlay(surface); }
+    };
+    AskOverlay askOverlay(inkcell::Surface& surface) const { return {*this, surface}; }
+
+    // Over a page that has no composer to take the place of.
+    void drawAskOverlay(inkcell::Surface& surface) const {
+        if (!model_->askActive) return;
+        const auto b = surface.bounds();
+        const int h = chat::askCardHeight(model_->askDialog, b.w, std::max(1, b.h * 3 / 4));
+        chat::drawAskCard(surface, {b.x, b.bottom() - h, b.w, h}, model_->askDialog,
+                          bridge_.askLeftMs());
+    }
 
     virtual std::string name() const = 0;
     virtual void handle(const inkcell::Action&) {}

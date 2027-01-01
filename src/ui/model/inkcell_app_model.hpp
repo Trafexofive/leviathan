@@ -282,8 +282,6 @@ struct ShellModel : TimelineStore {
     std::string pendingPaletteAction;  // set on palette Enter; scenes execute
     bool askActive = false;
     chat::DialogState askDialog;
-    inkcell::widgets::TextAreaState askInput;
-    std::set<int> askMultiSelected;
 
     // Readline-style slash completion (LCP then cycle).
     std::vector<std::string> tabMatches;

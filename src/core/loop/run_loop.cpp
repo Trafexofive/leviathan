@@ -71,7 +71,7 @@ std::string finalActionOutput(const Json::Value& r) {
     }
     // Structured tool result without a text key: serialize non-metadata fields.
     static const std::set<std::string> meta = {"success", "exit", "exit_code", "signal",
-                                               "ms", "_elapsed_ms", "timed_out",
+                                               "ms", "_elapsed_ms", "_card", "timed_out",
                                                "stdout_truncated", "stderr_truncated",
                                                "truncated"};
     Json::Value slim(Json::objectValue);

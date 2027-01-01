@@ -43,6 +43,7 @@ class FeedScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (askKey(event)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {
             if (openManifestDebugForPath(model_.get(), model_->activeFeedManifestPath, "feed")) return true;
@@ -143,6 +144,7 @@ class FeedScene final : public BaseScene {
     }
 
     void draw(inkcell::Surface& surface) const override {
+        const auto ask = askOverlay(surface);
         if (layout::render_min_size_notice(surface)) return;
         auto p = layout::page(surface);
         p.y += model_->routeEntryLift();

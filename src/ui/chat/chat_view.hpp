@@ -15,7 +15,7 @@
 #include "inkcell/text.hpp"
 #include "inkcell/widgets/data/status_bar.hpp"
 #include "inkcell/command.hpp"
-#include "src/ui/chat/ask_dialog_model.hpp"
+#include "src/ui/chat/ask_card.hpp"
 #include "src/ui/chat/chat_blocks.hpp"
 #include "src/ui/chat/chat_footer.hpp"
 #include "src/ui/chat/markdown_spans.hpp"
@@ -69,6 +69,9 @@ struct ChatSurfaceModel {
     int inputCursor = 0;
     int inputScrollRow = 0;   // first visible logical/wrapped row in multi-line prompt
     int inputMaxRows = 8;     // hard cap for grow-with-content prompt box
+    const DialogState* ask = nullptr;  // an open ask card takes the composer's place
+    int askRows = 0;
+    int64_t askLeftMs = -1;
     std::string hint;
     std::string agentName;  // real agent display name for the assistant label (replaces LEVIATHAN)
     std::string scopeName;  // drilled-in subagent name (empty at root) for header/status scope indicator
@@ -317,6 +320,7 @@ inline int promptCursorDisplayRow(const std::string& input, int cursor, int maxW
 // Height of the grow-with-content prompt box: top rule + content rows +
 // bottom rule (pi-editor style box: horizontal rules, no side borders).
 inline int promptBoxHeight(const ChatSurfaceModel& m, int frameW) {
+    if (m.ask) return m.askRows;  // the ask card sits where the composer was
     const int maxW = std::max(1, frameW - 4);
     int n = 1;
     if (!m.input.empty()) {
@@ -567,29 +571,37 @@ inline std::vector<std::string> hardWrapUtf8(const std::string& value, int width
 
 inline std::vector<std::string> wrapWordsLossless(const std::string& value, int width) {
     if (value.size() > 2048) return hardWrapUtf8(value, width);
+    // Spacing is content here (code, tables, `ls -l`): a run of blanks stays as
+    // it is, and only the blanks a line breaks on are dropped.
+    std::string text;
+    for (char c : value) {
+        if (c == '\t') text += "    ";
+        else if (c != '\r' && c != '\n') text += c;
+        else text += ' ';
+    }
+    text.erase(text.find_last_not_of(' ') + 1);
+    if (text.empty()) return {};
+    if (inkcell::text::display_width(text) <= width) return {text};
     std::vector<std::string> out;
-    std::istringstream words(value);
-    std::string word;
     std::string line;
-    while (words >> word) {
-        if (inkcell::text::display_width(word) > width) {
-            if (!line.empty()) {
-                out.push_back(line);
-                line.clear();
-            }
-            auto chunks = hardWrapUtf8(word, width);
-            out.insert(out.end(), chunks.begin(), chunks.end());
+    size_t i = 0;
+    while (i < text.size()) {
+        const size_t w0 = text.find_first_not_of(' ', i);
+        const size_t w1 = std::min(text.size(), text.find(' ', w0));
+        const std::string gap = text.substr(i, w0 - i), word = text.substr(w0, w1 - w0);
+        i = w1;
+        if (inkcell::text::display_width(line + gap + word) <= width) {
+            line += gap + word;
             continue;
         }
-        int next = inkcell::text::display_width(line) + inkcell::text::display_width(word) +
-                   (line.empty() ? 0 : 1);
-        if (next > width) {
-            out.push_back(line);
+        if (!line.empty()) out.push_back(line);
+        line.clear();
+        if (inkcell::text::display_width(word) <= width) {
             line = word;
-        } else {
-            if (!line.empty()) line += ' ';
-            line += word;
+            continue;
         }
+        auto chunks = hardWrapUtf8(word, width);
+        out.insert(out.end(), chunks.begin(), chunks.end());
     }
     if (!line.empty()) out.push_back(line);
     return out;
@@ -1341,94 +1353,6 @@ inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page) {
     drawHelpOverlay(surface, page, chatKeysHelpRegistry());
 }
 
-inline void drawAskDialog(inkcell::Surface& surface, inkcell::Rect page, const DialogState& state,
-                          const std::string& input, const std::set<int>& multiSelected) {
-    const DialogCard* card = state.current();
-    if (!card) return;
-    int width = std::max(40, std::min(page.w - 4, 92));
-    int height = std::max(12, std::min(page.h - 4, 24));
-    inkcell::Rect frame{page.x + (page.w - width) / 2, page.y + (page.h - height) / 2, width, height};
-    surface.fill(frame, " ", theme::panel_2());
-    surface.box(frame, inkcell::BorderStyle::Square, theme::cyan());
-    int x = frame.x + 2;
-    int y = frame.y + 1;
-    int inner = frame.w - 4;
-    surface.text({x, y++}, inkcell::text::truncate(state.chainTitle, inner), theme::cyan());
-    surface.text({x, y++}, inkcell::text::truncate("card " + std::to_string(state.index + 1) + "/" +
-                                                       std::to_string(state.cards.size()) + " · " + card->type,
-                                                   inner), theme::dim());
-    ++y;
-    surface.text({x, y++}, inkcell::text::truncate(card->title.empty() ? card->id : card->title, inner), theme::bright());
-    for (const auto& line : inkcell::text::wrap_words(card->message, inner)) {
-        if (y >= frame.bottom() - 6) break;
-        surface.text({x, y++}, line, theme::text());
-    }
-    if (!card->help.empty() && y < frame.bottom() - 6)
-        surface.text({x, y++}, inkcell::text::truncate(card->help, inner), theme::dim());
-
-    if (card->type == "choice" || card->type == "multi_choice" || card->type == "ranker") {
-        ++y;
-        for (int i = 0; i < static_cast<int>(card->options.size()) && y < frame.bottom() - 4; ++i) {
-            const auto& option = card->options[static_cast<size_t>(i)];
-            bool selected = i == state.selectedOption;
-            bool checked = multiSelected.count(i) > 0;
-            std::string marker = selected ? "> " : "  ";
-            if (card->type == "multi_choice") marker += checked ? "[x] " : "[ ] ";
-            else if (card->type == "ranker") marker += std::to_string(i + 1) + ". ";
-            std::string label = option.label;
-            if (!option.description.empty()) label += "  — " + option.description;
-            surface.text({x, y++}, inkcell::text::truncate(marker + label, inner),
-                         option.disabled ? theme::dim() : selected ? theme::selected_style() : theme::text());
-        }
-        if (y < frame.bottom() - 2) {
-            if (card->type == "multi_choice")
-                surface.text({x, y++}, "Space toggle · Enter submit", theme::dim());
-            else if (card->type == "choice")
-                surface.text({x, y++}, "↑↓ / j k select · Enter confirm", theme::dim());
-            else
-                surface.text({x, y++}, "Enter accepts current order (or type 1,3,2…)", theme::dim());
-        }
-    } else if (card->type == "confirm") {
-        ++y;
-        surface.text({x, y++}, "[Y] yes    [N] no", theme::bright());
-        surface.text({x, y++}, "single key — no Enter needed", theme::dim());
-    } else if (card->type == "type_confirm") {
-        ++y;
-        surface.text({x, y++},
-                     inkcell::text::truncate("type exactly: " + card->confirmWord, inner),
-                     theme::amber());
-        std::string shown = input;
-        surface.text({x, y++}, inkcell::text::truncate("> " + shown + "█", inner), theme::bright());
-    } else if (card->type == "note" || card->type == "info" || card->type == "section_header") {
-        ++y;
-        surface.text({x, y++}, "(auto) non-interactive card", theme::dim());
-    } else {
-        ++y;
-        if (!card->defaultValue.empty() && input.empty() && y < frame.bottom() - 3)
-            surface.text({x, y++},
-                         inkcell::text::truncate("default: " + card->defaultValue + "  (Enter accepts)",
-                                                 inner),
-                         theme::dim());
-        if (card->type == "number" && (card->hasNumberMin || card->hasNumberMax) &&
-            y < frame.bottom() - 3) {
-            std::string bounds = "range";
-            if (card->hasNumberMin) bounds += " ≥" + std::to_string(card->numberMin);
-            if (card->hasNumberMax) bounds += " ≤" + std::to_string(card->numberMax);
-            surface.text({x, y++}, bounds, theme::dim());
-        }
-        std::string shown = card->type == "secret" ? std::string(input.size(), '*') : input;
-        surface.text({x, y++}, inkcell::text::truncate("> " + shown + "█", inner), theme::bright());
-    }
-
-    if (!state.error.empty())
-        surface.text({x, frame.bottom() - 3}, inkcell::text::truncate("error: " + state.error, inner), theme::red());
-    std::string hint = (card->type == "choice") ? "↑↓/j/k select · Enter choose · Esc cancel"
-                       : (card->type == "multi_choice") ? "↑↓ select · Space toggle · Enter done · Esc cancel"
-                       : (card->type == "confirm") ? "y/n answer · Esc cancel"
-                       : "Enter submit · Esc cancel";
-    surface.text({x, frame.bottom() - 2}, inkcell::text::truncate(hint, inner), theme::dim());
-}
-
 // Stacked slash/arg completion dropdown (one row per item) with kind tag and
 // description. Scrolls a window around the selection; caps at 8 visible rows.
 inline int completionMenuHeight(const ChatSurfaceModel& m, int width) {
@@ -2099,7 +2023,7 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
     auto compGuard = surface.scoped_compositing(m.fieldEnabled, gfx::fieldOverlayAlpha8());
     if (frame.w <= 0 || frame.h <= 0) return;
     // Layout (bottom-up): footer(5) · prompt · menu · transcript.
-    const int promptH = std::max(3, promptBoxHeight(m, frame.w));
+    const int promptH = std::max(m.ask ? 1 : 3, promptBoxHeight(m, frame.w));
     int menuH = completionMenuHeight(m, frame.w);
     const int footerH = chatFooterReserve(footer, frame.h, promptH, menuH);
     const int footerY = frame.bottom() - footerH;
@@ -2128,7 +2052,10 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
         drawCompletionMenu(surface, {frame.x, menuY, frame.w, menuH}, m);
     if (!footer)
         drawStatusLine(surface, {frame.x, statusY, frame.w, 1}, m);
-    drawPromptBox(surface, {frame.x, promptY, frame.w, promptH}, m, footer);
+    if (m.ask)
+        drawAskCard(surface, {frame.x, promptY, frame.w, promptH}, *m.ask, m.askLeftMs);
+    else
+        drawPromptBox(surface, {frame.x, promptY, frame.w, promptH}, m, footer);
     if (footer && footerH > 0)
         drawChatFooter(surface, {frame.x, footerY, frame.w, footerH}, *footer);
 }

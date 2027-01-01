@@ -137,7 +137,7 @@ void test_ask_choice_roundtrip() {
     scene.on_key(key(inkcell::KeyCode::ArrowDown));
     scene.on_key(key(inkcell::KeyCode::Enter));
     scene.update({}, {});
-    // Must not hang — finishAskCard has to completeAsk the bridge.
+    // Must not hang — the scene has to completeAsk the bridge.
     Json::Value result = future.get();
     check(result["success"].asBool() && result["results"]["worker"].asString() == "tester",
           "scene returns selected ask choice to worker");

@@ -21,53 +21,70 @@ namespace leviathan {
 
 Json::Value Agent::dispatchAskTool(const Json::Value& params) {
     const Json::Value norm = tools::normalizeAskParams(params);
-    auto finalize = [](Json::Value result) -> Json::Value {
+    std::vector<tools::AskCard> cards;
+    std::string bad;
+    // A question that can't be asked goes back to the model with the reason,
+    // before the operator sees half of it.
+    if (!tools::parseAskCards(norm, cards, bad))
+        return tools::askFailure("ask_tool: " + bad);
+
+    auto finalize = [&](Json::Value result) -> Json::Value {
         if (!result.isObject())
-            return tools::askResult(false, false, false, Json::Value(Json::objectValue),
-                                    "ask_tool handler returned non-object result");
-        bool cancelled = result.get("cancelled", false).asBool();
-        bool timedOut = result.get("timed_out", false).asBool();
-        bool success = result.get("success", !cancelled && !timedOut).asBool();
-        Json::Value results = result.isMember("results") && result["results"].isObject()
-                                  ? result["results"]
-                                  : Json::Value(Json::objectValue);
+            return tools::askFailure("ask_tool handler returned non-object result");
+        const bool cancelled = result.get("cancelled", false).asBool();
+        const bool timedOut = result.get("timed_out", false).asBool();
+        const bool success = result.get("success", !cancelled && !timedOut).asBool();
         std::string err = result.get("error", "").asString();
-        return tools::askResult(success, cancelled, timedOut, std::move(results), err);
+        if (cancelled && err.empty())
+            err = "The operator cancelled this question. Don't ask it again: go on without the "
+                  "answer, or stop and say what you need.";
+        if (timedOut)
+            err = "Nobody answered in " + std::to_string(norm["timeout_sec"].asInt()) +
+                  " s. Take the safest assumption, say which one you took, and don't ask again.";
+        Json::Value out = tools::askResult(success, cancelled, timedOut, result["results"], err);
+        // Partial answers count too, so the model is told what it did get.
+        if (success || !out["results"].empty()) {
+            out["output"] = tools::askOutput(cards, out["results"]);
+            out["_card"] = tools::askTranscript(cards, out["results"]);
+        }
+        // The error is advice to the model. The operator knows what happened.
+        if (!success) {
+            const std::string what = cancelled ? "You cancelled this."
+                                     : timedOut ? "No answer in " +
+                                                      std::to_string(norm["timeout_sec"].asInt()) + " s."
+                                                : err;
+            const std::string got = out["_card"].isString() ? out["_card"].asString() : "";
+            out["_card"] = what + (got.empty() ? "" : "\n" + got);
+        }
+        return out;
     };
 
     if (askToolHandler_) {
         try {
             return finalize(askToolHandler_(norm));
         } catch (const std::exception& e) {
-            return tools::askResult(false, false, false, Json::Value(Json::objectValue),
-                                    std::string("ask_tool handler failed: ") + e.what());
+            return tools::askFailure(std::string("ask_tool handler failed: ") + e.what());
         }
     }
 
-    // No interactive handler (headless / missing bridge). The registry
-    // stdin fallback is only valid on a TTY; fail loud with the canonical
-    // shape when stdin is not interactive.
+    // No card to show (headless, or no bridge). The stdin fallback needs a
+    // terminal with somebody at it.
     if (!::isatty(STDIN_FILENO)) {
-        return tools::askResult(
-            false, false, false, Json::Value(Json::objectValue),
-            "ask_tool requires interactive TUI (no ask handler and stdin is not a TTY)");
+        return tools::askFailure(
+            "Nobody is here to answer: this run has no interactive terminal. Take the safest "
+            "assumption and say which one you took, or stop and say what you need.");
     }
 
     auto fn = tools::ToolRegistry::instance().get("ask_tool");
-    if (fn) {
-        std::string raw = fn(norm);
-        Json::Value parsed;
-        Json::CharReaderBuilder reader;
-        std::string errs;
-        std::istringstream ss(raw);
-        if (Json::parseFromStream(reader, ss, &parsed, &errs))
-            return finalize(parsed);
-        return tools::askResult(false, false, false, Json::Value(Json::objectValue),
-                                "ask_tool stdin fallback returned invalid JSON");
-    }
-
-    return tools::askResult(false, false, false, Json::Value(Json::objectValue),
-                            "ask_tool requires an interactive ask handler");
+    if (!fn)
+        return tools::askFailure("ask_tool requires an interactive ask handler");
+    Json::Value parsed;
+    Json::CharReaderBuilder reader;
+    std::string errs;
+    std::istringstream ss(fn(norm));
+    if (!Json::parseFromStream(reader, ss, &parsed, &errs))
+        return tools::askFailure("ask_tool stdin fallback returned invalid JSON");
+    return finalize(parsed);
 }
 
 static bool parsedActionIsAskTool(const protocol::ParsedAction& action) {
