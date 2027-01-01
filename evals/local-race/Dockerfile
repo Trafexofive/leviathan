@@ -11,7 +11,9 @@ COPY --from=inkcell examples/folders.mk /src/inkcell/examples/folders.mk
 COPY Makefile main.cpp server_main.cpp ./
 COPY vendor vendor
 COPY src src
-RUN make -j"$(nproc)" leviathan && rm -rf build ../inkcell/build
+# A compile job takes up to 1 GB, so one per core can run a desktop out of memory.
+ARG JOBS=4
+RUN make -j"$JOBS" leviathan && rm -rf build ../inkcell/build
 COPY manifests manifests
 COPY evals/local-race evals/local-race
 ENTRYPOINT ["python3", "evals/local-race/race.py"]
