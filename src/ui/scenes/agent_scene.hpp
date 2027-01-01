@@ -1797,7 +1797,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 // last generation number from harness iteration tags in history
                 // instead of showing a meaningless turn 0/cap.
                 int best = 0;
-                for (const auto& h : live->history()) {
+                const auto lines = live->historySnapshot();
+                for (const auto& h : *lines) {
                     size_t at = h.find("iteration=\"");
                     if (at != std::string::npos) {
                         std::string num = h.substr(at + 11, 6);
@@ -1809,7 +1810,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 foot.iterCurrent = best;
             }
             foot.historyMax = c.effectiveHistoryCap();
-            foot.historyUsed = static_cast<int>(live->history().size());
+            foot.historyUsed = static_cast<int>(live->historyCount());
             // Same estimator compact uses. Live stream bytes are NOT prompt tokens.
             foot.ctxUsedTokens = live->estimatedPromptTokens();
             if (foot.ctxMaxTokens <= 0) foot.ctxMaxTokens = metrics::kFallbackCtxWindow;
@@ -2463,7 +2464,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 model_->appendNotice("continue", {"already running"});
             } else if (!model_->rootAgent) {
                 model_->appendNotice("continue", {"no live agent"});
-            } else if (model_->rootAgent->history().empty()) {
+            } else if (model_->rootAgent->historyCount() == 0) {
                 model_->appendNotice("continue", {"nothing to continue — empty history"});
             } else {
                 // Silent kick: empty prompt, no YOU row (agent skips User: push).
@@ -2494,7 +2495,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 }
             }
             if (first.empty() && model_->rootAgent) {
-                for (const auto& h : model_->rootAgent->history()) {
+                const auto lines = model_->rootAgent->historySnapshot();
+                for (const auto& h : *lines) {
                     if (h.rfind("User: ", 0) == 0) {
                         first = h.substr(6);
                         break;
@@ -2719,7 +2721,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 double cap = a->maxCostUsd();
                 L.push_back("spend     " + formatUsd(a->sessionCostUsd()) +
                             (cap > 0.0 ? " / " + formatUsd(cap) : " · no cap"));
-                L.push_back("history   " + std::to_string(a->history().size()) + " lines · " +
+                L.push_back("history   " + std::to_string(a->historyCount()) + " lines · " +
                             std::to_string(model_->rootRows.size()) + " timeline rows");
             } else {
                 L.push_back("agent     no live agent");
@@ -2817,7 +2819,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 d["session_tokens"] = static_cast<Json::Int64>(slashAg->sessionTotalTokens());
                 d["cost_usd"] = slashAg->sessionCostUsd();
                 Json::Value hist(Json::arrayValue);
-                for (const auto& h : slashAg->history()) hist.append(h);
+                const auto lines = slashAg->historySnapshot();
+                for (const auto& h : *lines) hist.append(h);
                 d["history"] = hist;
                 Json::Value prompts(Json::arrayValue);
                 for (const auto& pp : slashAg->iterationPrompts()) prompts.append(pp);
@@ -2862,7 +2865,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                         noticeLines("context", {"analyze failed: tools/context_analyze/probe_analyze.py not found"});
                     } else {
                         std::string task;
-                        for (const auto& h : slashAg->history()) {
+                        const auto lines = slashAg->historySnapshot();
+                        for (const auto& h : *lines) {
                             if (h.rfind("User: ", 0) == 0) { task = h.substr(6); break; }
                         }
                         if (task.size() > 1200) task = task.substr(0, 1200);
@@ -2929,7 +2933,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                                                : model_->activeSessionId));
                 L.push_back("window    " + formatTokensShort(win) + " tok  ·  prompt ~" +
                             formatTokensShort(slashAg->estimatedPromptTokens()) + " tok");
-                L.push_back("history   " + std::to_string(slashAg->history().size()) +
+                L.push_back("history   " + std::to_string(slashAg->historyCount()) +
                             " lines  ·  cap " + std::to_string(c.effectiveHistoryCap()));
                 L.push_back(std::string("trim      ") +
                             (c.trim.filterEnabled ? "filter" : (c.trim.enabled ? "tail" : "off")) +

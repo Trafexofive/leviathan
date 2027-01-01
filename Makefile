@@ -256,6 +256,15 @@ test-pill: $(PILL_TEST_BIN)
 	./$(PILL_TEST_BIN)
 
 # Hub, dock and Home solvers across the terminal size matrix
+HISTORY_LOG_TEST_BIN := $(BUILD_DIR)/history-log-test
+$(HISTORY_LOG_TEST_BIN): src/testing/history_log_test.cpp src/core/history_log.hpp src/economy/compaction.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(SANITIZE) $< -o $@ $(LDFLAGS)
+# The one thread boundary the chat crosses every frame: SANITIZE=-fsanitize=thread checks it.
+test-history-log: $(HISTORY_LOG_TEST_BIN)
+	@./$(HISTORY_LOG_TEST_BIN)
+.PHONY: test-history-log
+
 LAYOUT_TEST_BIN := $(BUILD_DIR)/layout-test
 $(LAYOUT_TEST_BIN): src/testing/layout_test.cpp src/ui/layout/hub_layout.hpp src/ui/home/home_layout.hpp \
 		src/ui/components/dock.hpp src/ui/gfx/pixel_type.hpp src/ui/theme/ink.hpp
@@ -867,7 +876,7 @@ play-relics: $(BIN_CLI)
 	PLAY_DOCKER=1 python3 evals/play/play.py -j 1 relic:
 
 .PHONY: ui-smoke test-session-controller
-ui-smoke: test-layout test-reply-ink test-chat-scene test-ui-model test-session-controller
+ui-smoke: test-layout test-history-log test-reply-ink test-chat-scene test-ui-model test-session-controller
 	@echo "✓ ui-smoke (layout + chat-scene + ui-model + session-controller) passed"
 
 dev: clean all

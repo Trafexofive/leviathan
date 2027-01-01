@@ -120,7 +120,8 @@ inline void appendChildWell(std::vector<std::string>& lines, Agent* child,
         }
         // Fallback counts from history when protocol stream is thin/empty.
         if (acts == 0 && ress == 0) {
-            for (const auto& h : child->history()) {
+            const auto lines = child->historySnapshot();
+            for (const auto& h : *lines) {
                 if (h.find("<action") != std::string::npos) ++acts;
                 if (h.find("<result") != std::string::npos) ++ress;
             }
@@ -180,7 +181,7 @@ inline void appendChildWell(std::vector<std::string>& lines, Agent* child,
     {
         char meta[96];
         std::snprintf(meta, sizeof(meta), "    │  %d tools · %d results · hist %zu",
-                      acts, ress, child ? child->history().size() : 0);
+                      acts, ress, child ? child->historyCount() : 0);
         lines.push_back(meta);
         ++used;
     }

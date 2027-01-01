@@ -209,7 +209,8 @@ inline std::vector<TimelineRow> rowsFromAgent(Agent* agent) {
         // not protocol events — prepend missing initiator turns from history
         // so the nested chat still shows who spoke, then the structured body.
         std::vector<TimelineRow> inits;
-        for (const auto& h : agent->history()) {
+        const auto lines = agent->historySnapshot();
+        for (const auto& h : *lines) {
             TimelineRow row;
             row.ok = true;
             if (h.rfind("User: ", 0) == 0) {
@@ -245,7 +246,8 @@ inline std::vector<TimelineRow> rowsFromAgent(Agent* agent) {
     }
 
     // History-only fallback (no structured events).
-    for (const auto& h : agent->history()) {
+    const auto lines = agent->historySnapshot();
+    for (const auto& h : *lines) {
         TimelineRow row;
         row.ok = true;
         if (h.rfind("User: ", 0) == 0) {
@@ -318,7 +320,7 @@ inline bool ShellModel::enterSubAgent(const std::string& name) {
         Agent* sub = parent->getSubAgent(name);
         // Restored sessions: fresh subagent instances have empty history
         // until loadSession runs — drill showed "No history recorded".
-        if (sub && sub->history().empty() && !activeSessionId.empty()) {
+        if (sub && sub->historyCount() == 0 && !activeSessionId.empty()) {
             sub->loadSession(activeSessionId + "__subagent__" + name);
         }
         auto rows = rowsFromAgent(sub);

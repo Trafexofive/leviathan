@@ -267,7 +267,8 @@ inline ReduceEffects reduceUiEvent(TimelineStore& store, TurnState& turn, const 
                     }
                 if (!hasUser) {
                     std::string prompt;
-                    const auto& hist = rootAgent->history();
+                    const auto held = rootAgent->historySnapshot();
+                    const auto& hist = *held;
                     for (auto it = hist.rbegin(); it != hist.rend(); ++it) {
                         if (it->rfind("User: ", 0) == 0) {
                             prompt = it->substr(6);

@@ -385,7 +385,7 @@ Json::Value Agent::contextStatus() const {
     r["thinking_level"] = config_.thinkingLevel.empty() ? "off" : config_.thinkingLevel;
     r["iteration"] = liveIteration_.load() > 0 ? liveIteration_.load() : lastIteration();
     r["iteration_cap"] = config_.iterationCap;
-    r["last_economy"] = lastEconomyCode_;
+    r["last_economy"] = lastEconomyCode();
     if (!lastCompactNote_.empty()) r["last_compact_note"] = lastCompactNote_;
     std::string next = nextPlanPath(plan_);
     if (!next.empty()) r["plan_next"] = next;
@@ -399,7 +399,7 @@ Json::Value Agent::contextCompact(const Json::Value& params) {
     r["success"] = true;
     r["fired"] = fired;
     r["note"] = lastCompactNote_;
-    r["economy"] = lastEconomyCode_;
+    r["economy"] = lastEconomyCode();
     r["history_lines"] = static_cast<Json::UInt64>(history_.size());
     r["prompt_tokens_est"] = estimatedPromptTokens();
     r["instructions_ignored"] = params.isMember("instructions");
