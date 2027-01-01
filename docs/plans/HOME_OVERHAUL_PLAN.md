@@ -1,4 +1,18 @@
-# Home Overhaul — plan (implemented v1 in src/ui/home_layout.hpp + hub_draw Home)
+# Home Overhaul — plan
+
+> **v2 (Jan 2027) replaces the panels below.** v1 followed this plan literally and
+> ended up with eight boxed panels repeating the same facts. v2 keeps the goals
+> (fills any size, real data, no dead bands) and drops the boxes:
+>
+> - `src/ui/home/home_layout.hpp`: the pure solver. Three styles: Bridge,
+>   Tape, Quiet (`H` cycles, Settings · LOOK · Home Layout).
+> - `src/ui/home/home_view.hpp`: drawing, over one veiled field (`theme::stage`).
+> - `src/ui/home/session_preview.hpp`: last exchange of the selected session,
+>   read off the UI thread.
+> - `i` types straight into a prompt, so a turn can start without leaving Home.
+> - `make test-layout` checks every style over 506 terminal sizes.
+
+The v1 plan, kept for its reasoning:
 
 Target: operator rated old Home 4/10 — static card, dead bottom space, fixed
 layout. Goal ≥8/10: dynamic composition, useful data, any aspect ratio, fluid

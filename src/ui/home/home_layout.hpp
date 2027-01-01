@@ -1,0 +1,183 @@
+#pragma once
+// Home layout solver. Pure geometry: no model, no Surface, no clock.
+//
+// Input is the content rect, the chosen style and what there is to show.
+// Width decides the columns, height decides what earns a row. Blocks are
+// dropped whole when they do not fit, never squeezed below the size at which
+// they can be read. Covered by layout_test across the size matrix.
+
+#include <algorithm>
+
+#include "inkcell/geometry.hpp"
+
+namespace leviathan::ui::homeui {
+
+// Bridge: everything at once. Tape: sessions on a time axis. Quiet: a clock,
+// a prompt, five rows.
+enum class HomeStyle { Bridge = 0, Tape = 1, Quiet = 2 };
+inline constexpr int kHomeStyleN = 3;
+inline const char* homeStyleName(HomeStyle s) {
+    return s == HomeStyle::Tape ? "Tape" : s == HomeStyle::Quiet ? "Quiet" : "Bridge";
+}
+
+struct HomeNeeds {
+    bool live = false;   // a turn or workflow is running: the NOW strip earns rows
+    int sessions = 0;    // rows the list could use
+    int markW = 0;       // wordmark width at scale 1
+    int clockW = 0;      // clock width at scale 1
+};
+
+struct HomeLayout {
+    inkcell::Rect mark{}, clock{}, now{}, prompt{}, actions{};
+    inkcell::Rect recents{}, axis{}, preview{}, week{}, side{}, foot{};
+    int markScale = 1, clockScale = 1;
+    bool previewBeside = false;  // preview has its own column
+};
+
+namespace detail {
+inline int pixRows(int scale) { return (7 * scale + 1) / 2; }
+inline int clampi(int v, int lo, int hi) { return std::max(lo, std::min(hi, v)); }
+}  // namespace detail
+
+// The big wordmark earns its rows; the app bar drops its own copy when it shows.
+inline bool bridgeShowsMark(int w, int h, int markW) { return h >= 30 && w >= markW + 4; }
+
+inline HomeLayout solveBridge(inkcell::Rect c, const HomeNeeds& n) {
+    HomeLayout L;
+    const int w = c.w, h = c.h;
+    int y = c.y, bot = c.bottom();
+
+    if (bridgeShowsMark(w, h, n.markW)) {
+        L.markScale = (w >= n.markW * 2 + n.clockW * 2 + 12 && h >= 42) ? 2 : 1;
+        const int rows = detail::pixRows(L.markScale);
+        L.mark = {c.x, y, n.markW * L.markScale, rows};
+        if (w >= (n.markW + n.clockW) * L.markScale + 6) {
+            L.clockScale = L.markScale;
+            L.clock = {c.right() - n.clockW * L.clockScale, y, n.clockW * L.clockScale, rows};
+        }
+        y += rows + (h >= 36 ? 2 : 1);
+    }
+    if (n.live) {
+        const int nh = h >= 18 ? 2 : 1;
+        L.now = {c.x, y, w, std::min(nh, bot - y)};
+        y += nh + (h >= 14 ? 1 : 0);
+    }
+    if (bot - y >= 4) {
+        const int ph = h >= 20 ? 3 : 1;
+        L.prompt = {c.x, y, w, ph};
+        y += ph + (ph == 3 ? 1 : 0);
+        L.actions = {c.x, y, w, 1};
+        y += 1 + (h >= 14 ? 1 : 0) + (h >= 40 ? 1 : 0);
+    }
+
+    const bool three = w >= 176 && bot - y >= 16;
+    if (!three && h >= 13 && bot - y >= 6) {
+        L.foot = {c.x, bot - 1, w, 1};
+        bot -= h >= 22 ? 2 : 1;
+    }
+    const int bh = std::max(0, bot - y);
+    if (bh <= 0) return L;
+
+    if (three) {
+        const int gap = 5, sw = detail::clampi(w * 20 / 100, 34, 44);
+        const int lw = (w - sw - gap * 2) * 52 / 100, pw = w - sw - gap * 2 - lw;
+        L.recents = {c.x, y, lw, bh};
+        L.preview = {c.x + lw + gap, y, pw, bh};
+        L.week = {c.right() - sw, y, sw, 7};
+        L.side = {c.right() - sw, y + 9, sw, bh - 9};
+        L.previewBeside = true;
+        return L;
+    }
+    if (w >= 96 && bh >= 6) {
+        const int gap = 4, lw = detail::clampi(w * 55 / 100, 50, 96), rw = w - lw - gap;
+        L.recents = {c.x, y, lw, bh};
+        const int wk = bh >= 15 ? 7 : 0;
+        L.preview = {c.x + lw + gap, y, rw, bh - (wk ? wk + 1 : 0)};
+        if (wk) L.week = {c.x + lw + gap, bot - wk, rw, wk};
+        L.previewBeside = true;
+        return L;
+    }
+    // One column: the list first, then preview, then the week, as height allows.
+    int listH = bh, pv = 0, wk = 0;
+    if (bh >= 16) pv = detail::clampi(bh * 38 / 100, 6, 16);
+    if (bh >= 30 && w >= 40) wk = 7;
+    listH = bh - (pv ? pv + 1 : 0) - (wk ? wk + 1 : 0);
+    // A short list hands its spare rows to the preview instead of staying blank.
+    if (pv && n.sessions + 1 < listH) {
+        pv += listH - (n.sessions + 1);
+        listH = n.sessions + 1;
+    }
+    L.recents = {c.x, y, w, listH};
+    if (pv) L.preview = {c.x, y + listH + 1, w, pv};
+    if (wk) L.week = {c.x, bot - wk, w, wk};
+    return L;
+}
+
+inline HomeLayout solveTape(inkcell::Rect c, const HomeNeeds& n) {
+    HomeLayout L;
+    int y = c.y, bot = c.bottom();
+    const int w = c.w, h = c.h;
+    if (n.live) {
+        const int nh = h >= 18 ? 2 : 1;
+        L.now = {c.x, y, w, nh};
+        y += nh + (h >= 14 ? 1 : 0);
+    }
+    if (bot - y >= 4) {
+        const int ph = h >= 24 ? 3 : 1;
+        L.prompt = {c.x, y, w, ph};
+        y += ph + (ph == 3 ? 1 : 0);
+        L.actions = {c.x, y, w, 1};
+        y += 1 + (h >= 14 ? 1 : 0) + (h >= 40 ? 1 : 0);
+    }
+    if (h >= 13 && bot - y >= 6) {
+        L.foot = {c.x, bot - 1, w, 1};
+        bot -= h >= 22 ? 2 : 1;
+    }
+    if (bot - y >= 3) {
+        L.axis = {c.x, y, w, 1};
+        y += 1;
+    }
+    const int bh = std::max(0, bot - y);
+    int pv = bh >= 15 ? detail::clampi(bh - n.sessions - 1, 6, std::max(6, bh / 2)) : 0;
+    L.recents = {c.x, y, w, bh - (pv ? pv + 1 : 0)};
+    if (pv) L.preview = {c.x, bot - pv, w, pv};
+    return L;
+}
+
+inline HomeLayout solveQuiet(inkcell::Rect c, const HomeNeeds& n) {
+    HomeLayout L;
+    const int w = std::min(c.w, 76), x = c.x + (c.w - w) / 2, h = c.h;
+    L.clockScale = h >= 34 && c.w >= n.clockW * 3 + 4 ? 3 : h >= 24 ? 2 : 1;
+    const int clockH = h >= 17 && c.w >= n.clockW * L.clockScale ? detail::pixRows(L.clockScale) : 0;
+    const int nowH = n.live ? 2 : 0;
+    const int ph = h >= 20 ? 3 : 1;
+    const int fixed = (clockH ? clockH + 3 : 0) + (nowH ? nowH + 1 : 0) + ph + 2 + (ph == 3 ? 1 : 0);
+    const int rows = detail::clampi(h - fixed, 0, std::min(7, n.sessions + 1));
+    int y = c.y + std::max(0, (h - fixed - rows) * 2 / 5);
+    if (clockH) {
+        const int cw = n.clockW * L.clockScale;
+        L.clock = {c.x + (c.w - cw) / 2, y, cw, clockH};
+        y += clockH + 3;  // the date line sits in this gap
+    }
+    if (nowH) {
+        L.now = {x, y, w, nowH};
+        y += nowH + 1;
+    }
+    L.prompt = {x, y, w, std::min(ph, std::max(0, c.bottom() - y))};
+    y += ph + (ph == 3 ? 1 : 0);
+    if (y < c.bottom()) L.actions = {x, y, w, 1};
+    y += 2;
+    if (rows > 0) L.recents = {x, y, w, rows};
+    return L;
+}
+
+inline HomeLayout solveHome(inkcell::Rect c, HomeStyle style, const HomeNeeds& n) {
+    switch (style) {
+        case HomeStyle::Tape: return solveTape(c, n);
+        case HomeStyle::Quiet: return solveQuiet(c, n);
+        case HomeStyle::Bridge: break;
+    }
+    return solveBridge(c, n);
+}
+
+}  // namespace leviathan::ui::homeui

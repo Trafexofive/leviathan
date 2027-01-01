@@ -63,6 +63,7 @@ struct UiPrefState {
     int startSection = -1;
     // Master switch — off removes the pill entirely (stage fills the bottom).
     bool navPillEnabled = true;
+    int homeStyle = 0;  // 0 Bridge · 1 Tape · 2 Quiet
     // How long the pill stays visible after nav activity in zen mode (ms).
     // 0 = never auto-hide (always up while enabled).
     int navPillHideMs = 3000;
@@ -370,6 +371,7 @@ inline void loadUiPrefs() {
     shad.showHeader = jsonGetBool(body, "show_header", true);
     shad.startSection = jsonGetInt(body, "start_section", -1);
     shad.navPillEnabled = jsonGetBool(body, "nav_pill_enabled", true);
+    shad.homeStyle = std::max(0, std::min(2, jsonGetInt(body, "home_style", 0)));
     shad.navPillHideMs = jsonGetInt(body, "nav_pill_hide_ms", 3000);
     // Clamp known carousel values.
     if (shad.navPillHideMs < 0) shad.navPillHideMs = 0;
@@ -512,6 +514,7 @@ inline void applyUiPrefsToModel(Model& model) {
     model.headerVisible = s.showHeader;
     model.startSectionPref = s.startSection;
     model.navPillEnabled = s.navPillEnabled;
+    model.dashboard.homeStyle = s.homeStyle;
     model.navPillHideMs = s.navPillHideMs;
     model.sessionCwd = s.sessionCwd;
     model.rememberLastCwd = s.rememberLastCwd;
@@ -561,6 +564,7 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.showHeader = model.headerVisible;
     s.startSection = model.startSectionPref;
     s.navPillEnabled = model.navPillEnabled;
+    s.homeStyle = model.dashboard.homeStyle;
     s.navPillHideMs = model.navPillHideMs;
     s.sessionCwd = model.sessionCwd;
     s.rememberLastCwd = model.rememberLastCwd;
@@ -635,6 +639,7 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["show_header"] = s.showHeader;
     root["start_section"] = s.startSection;
     root["nav_pill_enabled"] = s.navPillEnabled;
+    root["home_style"] = s.homeStyle;
     root["nav_pill_hide_ms"] = s.navPillHideMs;
     root["session_cwd"] = s.sessionCwd;
     root["remember_last_cwd"] = s.rememberLastCwd;

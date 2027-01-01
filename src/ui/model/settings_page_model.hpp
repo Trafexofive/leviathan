@@ -276,6 +276,17 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             save(v);
         });
 
+    p.add_enum("LOOK", "look.home", "Home Layout", {"Bridge", "Tape", "Quiet"},
+               m.dashboard.homeStyle == 1   ? std::string("Tape")
+               : m.dashboard.homeStyle == 2 ? std::string("Quiet")
+                                            : std::string("Bridge"))
+        .desc("Bridge: everything at once. Tape: sessions on a time axis. Quiet: a clock and a prompt (H cycles on Home)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            m.dashboard.homeStyle = s == "Tape" ? 1 : s == "Quiet" ? 2 : 0;
+            save(v);
+        });
+
     // Hub chrome lives with the rest of the product surface (was CHROME).
     p.add_bool("LOOK", "look.zen", "Zen Mode", m.zenMode)
         .bind(&m.zenMode)

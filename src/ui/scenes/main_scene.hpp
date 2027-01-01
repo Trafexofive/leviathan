@@ -29,13 +29,18 @@
 #include "src/ui/components/chips.hpp"
 #include "src/ui/components/chrome.hpp"
 #include "src/ui/components/cmd_palette.hpp"
-#include "src/ui/components/pill_nav.hpp"
 #include "src/ui/components/workflow_canvas.hpp"
 #include "src/ui/components/workflow_rail.hpp"
 #include "src/ui/components/workflow_run.hpp"
 #include "src/ui/gfx/blit.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/gfx/shaders_dedsec.hpp"
+#include "src/ui/components/dock.hpp"
+#include "src/ui/components/key_hints.hpp"
+#include "src/ui/home/home_view.hpp"
+#include "src/ui/layout/hub_layout.hpp"
+#include "src/ui/theme/glass.hpp"
+#include "src/ui/theme/ink.hpp"
 #include "src/ui/layout/density.hpp"
 #include "src/ui/layout/sbtui_layout.hpp"
 #include "src/ui/model/dashboard_controller.hpp"
@@ -85,136 +90,65 @@ class MainScene final : public BaseScene {
         highlightActiveAgent();
     }
 
-    // The engine tick drives the pill thumb: Tabs never reads a clock itself.
-    void on_tick(inkcell::Tick t) override {
-        BaseScene::on_tick(t);
-        pill_.on_tick(t.now_ms);
-        syncPill();
-        if (pill_.animating() && t.clock) t.clock->mark();  // keep frames coming while it slides
-    }
-
     bool on_key(const inkcell::KeyEvent& event) override;
     void draw(inkcell::Surface& surface) const override {
         auto& dash = model_->dashboard;
-        // Home has a full Tiny/Portrait solver; allow narrow/tall terminals
-        // there (operator asked any aspect/size). Other hub pages keep a
-        // practical minimum until their layouts are similarly adaptive.
-        if (dash.section == model::DashboardSection::Home) {
-            if (layout::render_min_size_notice(surface, 44, 12)) return;
-        } else if (layout::render_min_size_notice(surface, 80, 18)) {
-            return;
-        }
+        // Home solves down to 24x8; the list pages still need room for a row.
+        const bool home = dash.section == model::DashboardSection::Home;
+        if (layout::render_min_size_notice(surface, home ? 24 : 44, home ? 8 : 12)) return;
         surface.clear(theme::base_bg());
-
         const auto full = surface.bounds();
-        // Horizontal breathing; bottom keeps 1px page padding. Nav pill floats
-        // above the stage (does not own a permanent chrome strip).
-        inkcell::Rect page{full.x + 2, full.y + 1, std::max(1, full.w - 4),
-                           std::max(1, full.h - 2)};  // 1-cell bottom pad
-
-        const auto tier = layout::densityOf(page.w);
-        dash.tickNotice();  // flash TTL — context notices (bumpNotice) stay
-        const float tsec = gfx::nowSeconds();
-        const int tvar = gfx::themeVariantIndex();
+        dash.tickNotice();  // flash TTL; context notices (bumpNotice) stay
 
         // ── Chrome visibility ─────────────────────────────────────────────
-        // Zen: hide app bar + auto-hide pill. Nav activity briefly resurfaces both.
-        const bool pillMaster = model_->navPillEnabled;
+        // Zen hides bar, hints and dock; navigation brings them back briefly.
+        const bool dockOn = model_->navPillEnabled;
         const int hideMs = model_->navPillHideMs;
         const bool zen = model_->zenMode;
         // Seed the clock once, but never while the operator has explicitly hidden
         // the chrome (zen on): reseeding would instantly mark it hot again.
         if (dash.lastNavActivityMs <= 0 && !dash.chromeHiddenNow)
             dash.lastNavActivityMs = model::DashboardState::nowMs();
-        const int64_t idle =
-            model::DashboardState::nowMs() - dash.lastNavActivityMs;
+        const int64_t idle = model::DashboardState::nowMs() - dash.lastNavActivityMs;
         const bool navHot = !dash.chromeHiddenNow &&
-                            (dash.focus == model::DashboardFocus::Dock ||
-                             dash.navAnimating() ||
+                            (dash.focus == model::DashboardFocus::Dock || dash.navAnimating() ||
                              (hideMs > 0 ? idle < hideMs : true));
+        const bool wantDock = dockOn && (!zen || hideMs <= 0 || navHot);
+        if (std::fabs(dash.pillRevealTo - (wantDock ? 1.f : 0.f)) > 0.01f)
+            dash.requestPillReveal(wantDock ? 1.f : 0.f);
+        const bool dockShown = dockOn && dash.pillRevealT() > 0.5f;
+        // An error, a search or an import prompt must show even in deep zen.
+        const bool wantBar = (model_->headerVisible && (!zen || navHot)) || dash.searchMode ||
+                             dash.manifestImportMode || !model_->launchError.empty() ||
+                             (zen && dash.noticeExpireAtMs > 0);
 
-        // App bar: always on when not zen; in zen only while nav is "hot"
-        // (sticky context notices must NOT pin the header open — the pill and
-        // header retract together; transient notices use the flash line).
-        bool wantBar = model_->headerVisible && (!zen || navHot || dash.searchMode);
-        // Pill: master off → never; zen → only when hot (or never-hide=0 → always).
-        bool wantPill = pillMaster;
-        if (pillMaster && zen) {
-            wantPill = (hideMs <= 0) ? true : navHot;
-        }
+        // One sheet over the whole field: no frame, no boxes inside boxes.
+        theme::stage(surface);
+
+        const layout::HubFrame f =
+            layout::solveHub(full.w, full.h, wantBar, model_->headerVisible && !zen, dockShown);
+        if (f.bar.h) drawAppBar(surface, f);
+
+        // Page slide: content travels with the dock marker. Clipped, so a page
+        // in motion never paints over the chrome.
         {
-            float target = wantPill ? 1.f : 0.f;
-            if (std::fabs(dash.pillRevealTo - target) > 0.01f) dash.requestPillReveal(target);
+            auto clip = surface.scoped_clip(f.content);
+            inkcell::Rect c = f.content;
+            const int yOff = dash.pageSlideRows(std::max(3, std::min(8, c.h / 4)));
+            const int lift = static_cast<int>(std::lround((1.f - dash.hubEntryT()) * 4.f));
+            c.y += std::max(0, yOff) + lift;
+            // Height stays: a page must not re-solve its layout while it slides.
+            if (dash.section == model::DashboardSection::Home && !model_->gitGraphOpen) {
+                drawContent(surface, c);  // inks straight onto the veil
+            } else {
+                theme::Glass glass(surface, f.content);
+                drawContent(surface, c);
+            }
         }
-        const float pillReveal = pillMaster ? dash.pillRevealT() : 0.f;
-
-        // Cold-start entry: whole hub content slides up + fades in via y offset.
-        const float entry = dash.hubEntryT();
-        const int entryLift = static_cast<int>(std::lround((1.f - entry) * 6.f));
-
-        gfx::drawFieldBg(surface, full, tvar, tsec);
-
-        // App bar height: 2 rows when shown, 0 in deep zen.
-        if (wantBar) {
-            // Slide bar in from above during entry / zen resurface.
-            inkcell::Rect barPage = page;
-            if (entryLift > 0) barPage.y += entryLift;
-            drawAppBar(surface, barPage, tier);
-        } else if (!dash.notice.empty() || !model_->launchError.empty()) {
-            // Deep zen still needs operator feedback — one dim flash line at top.
-            std::string line = !model_->launchError.empty()
-                                   ? ("error  " + model_->launchError)
-                                   : dash.notice;
-            auto st = !model_->launchError.empty() ? theme::red() : theme::dim();
-            surface.text({page.x, page.y},
-                         inkcell::text::truncate(line, page.w), st);
-        }
-
-        // Stage fills remaining page; pill floats over bottom.
-        const int pillBodyH = 3;
-        int stageTop = page.y + (wantBar ? 3 : (dash.notice.empty() && model_->launchError.empty() ? 0 : 1));
-        if (entryLift > 0) stageTop += entryLift;
-        int stageBot = page.bottom();
-        const int reservedForPill =
-            static_cast<int>(std::lround(pillReveal * (pillBodyH + 1)));
-        int contentBot = stageBot - reservedForPill;
-        int stageH = std::max(6, contentBot - stageTop);
-        inkcell::Rect stage{page.x, stageTop, page.w, stageH};
-        gfx::drawBorderlessPanel(surface, stage, theme::panel_bg());
-
-        inkcell::Rect content{stage.x + 3, stage.y + 1, std::max(1, stage.w - 6),
-                              std::max(1, stage.h - 2)};
-        const int maxSlide = std::max(4, std::min(12, content.h / 3));
-        int yOff = dash.pageSlideRows(maxSlide);
-        if (yOff != 0) {
-            inkcell::Rect slid = content;
-            slid.y += yOff;
-            slid.h = std::max(1, content.h - yOff);
-            drawContent(surface, slid);
-        } else {
-            drawContent(surface, content);
-        }
-
-        // Floating nav pill — draw last so it sits above the stage.
-        if (pillMaster && pillReveal > 0.02f) {
-            const bool dockFocused = dash.focus == model::DashboardFocus::Dock;
-            const int restBottomY = page.bottom() - 1;
-            const int hiddenBottomY = page.bottom() + pillBodyH;
-            int pillBottomY = static_cast<int>(
-                std::lround(hiddenBottomY + (restBottomY - hiddenBottomY) * pillReveal));
-            // Entry: pill rides up with the hub.
-            if (entryLift > 0) pillBottomY += entryLift;
-
-            // (nav-key legend removed — the pill dock already labels every
-            // segment with its key; a duplicate hint row was redundant).
-
-            syncPill();
-            pill_.pill_colors(components::pillColors(dockFocused));
-            inkcell::widgets::WidgetState pillState;
-            pillState.focused = dockFocused;
-            pill_.draw(surface, {page.x, pillBottomY - (pillBodyH - 1), page.w, pillBodyH},
-                       pillState, pillTheme());
-        }
+        if (f.hints.h) components::drawKeyHints(surface, f.hints, pageHints());
+        if (f.dock.h)
+            components::drawDock(surface, f.dock, dockItems(), dash.navigationIndex, dash.navPrevIndex,
+                                 dash.navAnimT(), dash.focus == model::DashboardFocus::Dock);
 
         // Diff ghosting heals on SECTION switches only. (Selection moves
         // requested full frames too until 2026-12-11 — that flashed the
@@ -249,40 +183,17 @@ class MainScene final : public BaseScene {
     }
 
    private:
-    // The hub dock. Dock order is visual (Home centered); keys still jump by
-    // section via the existing dispatch, so Tabs' own key handling stays off.
-    // Selection mirrors the model (navigationIndex); the thumb slide runs over
-    // the same duration as the page slide so the two finish together.
-    static inkcell::widgets::Tabs makePill() {
-        inkcell::widgets::Tabs t;
-        t.skin(inkcell::widgets::TabsSkin::Pill)
-            .number_keys(false)
-            .animation_ms(model::DashboardState::navAnimDurationMs);
-        for (const auto& [key, label] : {std::pair<const char*, const char*>{"a", "Manifests"},
-                                         {"t", "Tools"},
-                                         {"l", "Relics"},
-                                         {"f", "Feeds"},
-                                         {"g", "Home"},
-                                         {"s", "Sessions"},
-                                         {"w", "Workflows"},
-                                         {"e", "Evals"},
-                                         {"?", "Settings"}})
-            t.tab(label, key);
-        return t;
+    // Dock order is visual (Home centred) and matches kPillOrder.
+    static const std::vector<components::DockItem>& dockItems() {
+        static const std::vector<components::DockItem> k = {
+            {"a", "Manifests"}, {"t", "Tools"},    {"l", "Relics"},    {"f", "Feeds"}, {"o", "Home"},
+            {"s", "Sessions"},  {"w", "Workflows"}, {"e", "Evals"},     {",", "Settings"}};
+        return k;
     }
-
-    // Only consulted for hover tint and unset colours; the dock sets its own colours.
-    static const inkcell::Theme& pillTheme() {
-        static const inkcell::Theme t = inkcell::Theme::deep_space();
-        return t;
-    }
-
-    void syncPill() const { pill_.select(model_->dashboard.navigationIndex); }
-
-    mutable inkcell::widgets::Tabs pill_ = makePill();
 
     // Draw panels — definitions in hub_draw.hpp
-    void drawAppBar(inkcell::Surface& surface, inkcell::Rect page, layout::DensityTier tier) const;
+    void drawAppBar(inkcell::Surface& surface, const layout::HubFrame& frame) const;
+    std::vector<components::KeyHint> pageHints() const;
     void drawContent(inkcell::Surface& surface, inkcell::Rect frame) const;
     void sectionHead(inkcell::Surface& surface, inkcell::Rect frame, const std::string& title,
                      const std::string& subtitle) const;
@@ -336,6 +247,15 @@ class MainScene final : public BaseScene {
             dash.manifestFilter = "relic";
             dash.refreshManifests();
             model_->launchError.clear();
+        } else if (id == "nav.feeds") {
+            dash.select(model::DashboardSection::Feeds);
+            dash.manifestFilter = "feed";
+            dash.refreshManifests();
+            model_->launchError.clear();
+        } else if (id == "act.home_style") {
+            dash.select(model::DashboardSection::Home);
+            dash.homeStyle = (dash.homeStyle + 1) % homeui::kHomeStyleN;
+            persistUiPrefs(*model_);
         } else if (id == "nav.workflows") {
             dash.select(model::DashboardSection::Workflows);
             dash.manifestFilter = "workflow";
@@ -513,6 +433,7 @@ class MainScene final : public BaseScene {
     void resumeLastWorkflow();
     void resumeSelectedSession();
     void createSession();
+    void submitHomePrompt();
     void killLiveSession();
     void forkSelectedSession();
     void retitleSelectedSession();
