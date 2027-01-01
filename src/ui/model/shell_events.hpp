@@ -69,23 +69,16 @@ inline void ShellModel::apply(const UiEvent& e) {
         askDialog = chat::parseDialogState(fx.askDialog.json);
         chat::completeNonInteractiveCards(askDialog);
         askActive = !askDialog.done();
-        askInput.value.clear();
-        askInput.cursor = 0;
-        askInput.focused = true;
-        askMultiSelected.clear();
         status = askActive ? "waiting human input" : status;
         if (askActive) openModalFocus("ask");
         else closeModalFocus("ask");
     }
     if (fx.hasAskDialogResult) {
         askActive = false;
-        askInput.value.clear();
-        askMultiSelected.clear();
         if (e.json.isObject() && e.json.get("timed_out", false).asBool()) {
             askDialog.timed_out = true;
             askDialog.cancelled = true;
             askDialog.error = e.json.get("error", "ask timed out").asString();
-            appendNotice("ask timed-out", {askDialog.error});
         }
         closeModalFocus("ask");
     }
@@ -125,12 +118,12 @@ inline void ShellModel::settleAsk(AgentBridge& bridge) {
     if (!bridge.askPending()) return;
     if (askDialog.cancelled) {
         askActive = false;
-        bridge.cancelAsk();
+        bridge.cancelAsk(askDialog.ask, askDialog.results);
         return;
     }
     if (askDialog.done()) {
         askActive = false;
-        bridge.completeAsk(askDialog.results);
+        bridge.completeAsk(askDialog.results, askDialog.ask);
         if (!running && status == "waiting human input") status = "ready";
     }
 }

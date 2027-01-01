@@ -119,60 +119,56 @@ class AgentBridge {
         return snapshot_;
     }
 
+    // Put a question to the operator and wait. Called from worker threads; two
+    // at once line up, so neither card overwrites the other.
     Json::Value requestAsk(const Json::Value& params) {
-        {
-            std::lock_guard<std::mutex> lock(askMu_);
-            askPending_ = true;
-            askComplete_ = false;
-            askCancelled_ = false;
-            askTimedOut_ = false;
-            askResult_ = Json::objectValue;
-        }
+        int timeoutSec = 0;
+        for (const char* key : {"timeout_sec", "timeout"})
+            if (timeoutSec <= 0 && params.isMember(key) && params[key].isNumeric())
+                timeoutSec = params[key].asInt();
+        if (timeoutSec <= 0) timeoutSec = 120;  // never wait forever
+
+        auto answer = [](bool ok, bool cancelled, bool timedOut, const Json::Value& results) {
+            Json::Value out;
+            out["success"] = ok;
+            out["cancelled"] = cancelled;
+            out["timed_out"] = timedOut;
+            out["results"] = results.isObject() ? results : Json::Value(Json::objectValue);
+            return out;
+        };
+        std::unique_lock<std::mutex> lock(askMu_);
+        const uint64_t round = askRound_;
+        askCv_.wait(lock, [&] { return !askPending_ || round != askRound_; });
+        if (round != askRound_)  // the run was stopped while this one queued
+            return answer(false, true, false, {});
+        const uint64_t id = ++askId_;
+        askPending_ = true;
+        askComplete_ = askCancelled_ = false;
+        askResult_ = Json::objectValue;
+        askTimeoutSec_ = timeoutSec;
+        askDeadline_ = Clock::now() + std::chrono::seconds(timeoutSec);
+        lock.unlock();
+
         UiEvent event;
         event.kind = UiEventKind::AskDialog;
         event.json = params;
+        event.json["_ask"] = static_cast<Json::UInt64>(id);
         publish(std::move(event));
 
-        // Optional timeout_sec on params (tool.yml default 120). 0 / missing → 120.
-        // Never wait forever — a hung ask dialog used to stall the agent loop.
-        int timeoutSec = 120;
-        if (params.isMember("timeout_sec") && params["timeout_sec"].isNumeric())
-            timeoutSec = params["timeout_sec"].asInt();
-        else if (params.isMember("timeout") && params["timeout"].isNumeric())
-            timeoutSec = params["timeout"].asInt();
-        if (timeoutSec <= 0)
-            timeoutSec = 120;
-
-        Json::Value out;
-        bool timedOutNow = false;
-        {
-            std::unique_lock<std::mutex> lock(askMu_);
-            bool answered = true;
-            if (timeoutSec > 0) {
-                answered = askCv_.wait_for(lock, std::chrono::seconds(timeoutSec), [&] {
-                    return askComplete_ || askCancelled_;
-                });
-                if (!answered) {
-                    askTimedOut_ = true;
-                    askCancelled_ = true;  // unblock; treat like cancel for the loop
-                    timedOutNow = true;
-                }
-            } else {
-                askCv_.wait(lock, [&] { return askComplete_ || askCancelled_; });
-            }
-
-            out["success"] = askComplete_ && !askCancelled_ && !askTimedOut_;
-            out["cancelled"] = askCancelled_ && !askTimedOut_;
-            out["timed_out"] = askTimedOut_;
-            out["results"] = askTimedOut_ ? Json::Value(Json::objectValue) : askResult_;
-            if (askTimedOut_)
-                out["error"] = "ask_tool timed out waiting for operator (" +
-                               std::to_string(timeoutSec) + "s)";
-            askPending_ = false;
-        }
-        if (timedOutNow) {
-            // Tell the UI to drop the stale ask overlay when the worker's
-            // timeout fires without an operator answer.
+        lock.lock();
+        // The deadline moves while the operator is at it, so look again at it
+        // after every wake.
+        while (!askComplete_ && !askCancelled_ && Clock::now() < askDeadline_)
+            askCv_.wait_until(lock, askDeadline_);
+        const bool timedOut = !askComplete_ && !askCancelled_;
+        Json::Value out = answer(askComplete_ && !askCancelled_, askCancelled_, timedOut, askResult_);
+        if (timedOut)
+            out["error"] = "ask_tool timed out waiting for operator (" + std::to_string(timeoutSec) + "s)";
+        askPending_ = false;
+        lock.unlock();
+        askCv_.notify_all();
+        if (timedOut) {
+            // Tell the UI to drop the stale card.
             UiEvent ev;
             ev.kind = UiEventKind::AskDialogResult;
             ev.json = out;
@@ -182,25 +178,46 @@ class AgentBridge {
         return out;
     }
 
-    void completeAsk(const Json::Value& results) {
-        {
-            std::lock_guard<std::mutex> lock(askMu_);
-            if (!askPending_ || askComplete_ || askCancelled_)
-                return;  // idempotent
+    // `ask` is the id the card was opened with. An answer that arrives after
+    // its question timed out must not land on the one behind it.
+    void completeAsk(const Json::Value& results, uint64_t ask = 0) {
+        settleAsk(ask, [&] {
             askResult_ = results;
             askComplete_ = true;
+        });
+    }
+
+    // Results given before the cancel are kept for the record.
+    void cancelAsk(uint64_t ask = 0, const Json::Value& results = Json::objectValue) {
+        settleAsk(ask, [&] {
+            askResult_ = results;
+            askCancelled_ = true;
+        });
+    }
+
+    // The run is over: cancel the open question and every one behind it.
+    void cancelAllAsks() {
+        {
+            std::lock_guard<std::mutex> lock(askMu_);
+            ++askRound_;
+            if (askPending_ && !askComplete_) askCancelled_ = true;
         }
         askCv_.notify_all();
     }
 
-    void cancelAsk() {
-        {
-            std::lock_guard<std::mutex> lock(askMu_);
-            if (!askPending_ || askComplete_ || askCancelled_)
-                return;  // idempotent
-            askCancelled_ = true;
-        }
-        askCv_.notify_all();
+    // The operator is answering, so the clock starts over, with at least five
+    // minutes: nobody should lose a half-typed answer to a 120 s default.
+    void touchAsk() {
+        std::lock_guard<std::mutex> lock(askMu_);
+        askDeadline_ = std::max(askDeadline_,
+                                Clock::now() + std::chrono::seconds(std::max(askTimeoutSec_, 300)));
+    }
+
+    int64_t askLeftMs() const {
+        std::lock_guard<std::mutex> lock(askMu_);
+        if (!askPending_) return -1;
+        return std::max<int64_t>(0, std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        askDeadline_ - Clock::now()).count());
     }
 
     bool askPending() const {
@@ -220,12 +237,27 @@ class AgentBridge {
     mutable std::mutex mu_;
     std::deque<UiEvent> queue_;
     UiSnapshot snapshot_;
+    template <typename Fn>
+    void settleAsk(uint64_t ask, Fn&& fn) {
+        {
+            std::lock_guard<std::mutex> lock(askMu_);
+            if (!askPending_ || askComplete_ || askCancelled_ || (ask && ask != askId_))
+                return;  // idempotent
+            fn();
+        }
+        askCv_.notify_all();
+    }
+
+    using Clock = std::chrono::steady_clock;
     mutable std::mutex askMu_;
     std::condition_variable askCv_;
     bool askPending_ = false;
     bool askComplete_ = false;
     bool askCancelled_ = false;
-    bool askTimedOut_ = false;
+    uint64_t askId_ = 0;
+    uint64_t askRound_ = 0;
+    int askTimeoutSec_ = 120;
+    Clock::time_point askDeadline_{};
     Json::Value askResult_ = Json::objectValue;
 
     void wake() const {

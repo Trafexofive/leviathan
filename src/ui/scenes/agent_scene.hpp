@@ -152,7 +152,19 @@ class AgentScene final : public BaseScene {
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
 
-        if (model_->askActive) return handleAskKey(event);
+        if (model_->askActive) {
+            // Ctrl-X stops the run from here too; the chat behind scrolls.
+            if (event.code == KeyCode::Character && event.ctrl() && event.ch == 'x') {
+                stopAgentLoop("ctrl-x");
+                return true;
+            }
+            if ((event.code == KeyCode::ArrowUp || event.code == KeyCode::ArrowDown) && event.alt()) {
+                model_->transcriptView.stick_bottom = false;
+                model_->transcriptView.scroll_by(event.code == KeyCode::ArrowUp ? -3 : 3);
+                return true;
+            }
+            return askKey(event);
+        }
 
         // Command palette (ctrl-p / space×2 when not typing)
         if (model_->cmdPalette.open && !model_->cmdPalette.closing) {
@@ -1649,6 +1661,13 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         vm.input = model_->composer.value;
         vm.inputCursor = model_->composer.cursor;
         vm.inputMaxRows = 8;
+        if (model_->askActive) {
+            // Leave the footer and a few rows of chat in view when there's room.
+            vm.ask = &model_->askDialog;
+            vm.askRows = chat::askCardHeight(model_->askDialog, p.w,
+                                             std::max(std::min(p.h, 12), p.h - 8));
+            vm.askLeftMs = bridge_.askLeftMs();
+        }
         // Keep composer scroll so the cursor line stays visible in the box.
         {
             const int promptH = chat::promptBoxHeight(vm, p.w);
@@ -2071,10 +2090,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         if (model_->transcriptWrapCache.totalDisplayLines > 0)
             model_->transcriptView.content_h = model_->transcriptWrapCache.totalDisplayLines;
 
-        if (model_->askActive)
-            chat::drawAskDialog(surface, p, model_->askDialog, model_->askInput.value,
-                                model_->askMultiSelected);
-        else if (model_->helpVisible) {
+        if (!model_->askActive && model_->helpVisible) {
             const int64_t elapsed =
                 model_->helpOpenedAtMs > 0
                     ? (model::DashboardState::nowMs() - model_->helpOpenedAtMs)
@@ -2244,126 +2260,6 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->composer.cursor = static_cast<int>(model_->composer.value.size());
             model_->composer.focused = true;
             runSlashCommand();
-        }
-    }
-
-    bool handleAskKey(const inkcell::KeyEvent& event) {
-        using inkcell::KeyCode;
-        auto* card = model_->askDialog.index < model_->askDialog.cards.size()
-                         ? &model_->askDialog.cards[model_->askDialog.index]
-                         : nullptr;
-        if (!card) return true;
-
-        if (event.code == KeyCode::Escape || event.code == KeyCode::CtrlC) {
-            model_->askDialog.cancelled = true;
-            model_->askActive = false;
-            model_->closeModalFocus("ask");
-            bridge_.cancelAsk();
-            return true;
-        }
-        if (event.code == KeyCode::ArrowUp ||
-            (event.code == KeyCode::Character && (event.ch == 'k' || event.ch == 'K'))) {
-            model_->askDialog.selectedOption = std::max(0, model_->askDialog.selectedOption - 1);
-            return true;
-        }
-        if (event.code == KeyCode::ArrowDown ||
-            (event.code == KeyCode::Character && (event.ch == 'j' || event.ch == 'J'))) {
-            model_->askDialog.selectedOption = std::min(
-                std::max(0, static_cast<int>(card->options.size()) - 1),
-                model_->askDialog.selectedOption + 1);
-            return true;
-        }
-        if (card->type == "confirm" && event.code == KeyCode::Character &&
-            (event.ch == 'y' || event.ch == 'Y' || event.ch == 'n' || event.ch == 'N')) {
-            chat::advanceDialog(model_->askDialog, event.ch == 'y' || event.ch == 'Y');
-            finishAskCard();
-            return true;
-        }
-        if (card->type == "multi_choice" && event.code == KeyCode::Character && event.ch == ' ') {
-            int selected = model_->askDialog.selectedOption;
-            if (selected >= 0 && selected < static_cast<int>(card->options.size()) &&
-                !card->options[static_cast<size_t>(selected)].disabled) {
-                if (model_->askMultiSelected.count(selected)) model_->askMultiSelected.erase(selected);
-                else model_->askMultiSelected.insert(selected);
-            }
-            return true;
-        }
-        if (event.code == KeyCode::Enter) {
-            bool accepted = false;
-            if (card->type == "choice") {
-                int selected = model_->askDialog.selectedOption;
-                if (selected >= 0 && selected < static_cast<int>(card->options.size()) &&
-                    !card->options[static_cast<size_t>(selected)].disabled) {
-                    chat::advanceDialog(model_->askDialog,
-                                        card->options[static_cast<size_t>(selected)].value);
-                    accepted = true;
-                }
-            } else if (card->type == "multi_choice") {
-                std::string indices;
-                for (int selected : model_->askMultiSelected) {
-                    if (!indices.empty()) indices += ',';
-                    indices += std::to_string(selected + 1);
-                }
-                accepted = chat::handleDialogLine(model_->askDialog, indices);
-            } else if (card->type == "ranker" && model_->askInput.value.empty()) {
-                std::string indices;
-                for (int i = 0; i < static_cast<int>(card->options.size()); ++i) {
-                    if (!indices.empty()) indices += ',';
-                    indices += std::to_string(i + 1);
-                }
-                accepted = chat::handleDialogLine(model_->askDialog, indices);
-            } else {
-                accepted = chat::handleDialogLine(model_->askDialog, model_->askInput.value);
-            }
-            if (accepted) finishAskCard();
-            return true;
-        }
-        if (model_->askInput.handle_key(event)) return true;
-        return true;
-    }
-
-    void finishAskCard() {
-        model_->askInput.value.clear();
-        model_->askInput.cursor = 0;
-        model_->askMultiSelected.clear();
-        model_->askDialog.selectedOption = 0;
-        chat::completeNonInteractiveCards(model_->askDialog);
-        // Unblock the worker thread waiting on bridge.requestAsk(). Without
-        // completeAsk/cancelAsk here, ask_tool hangs forever after the operator
-        // answers in the TUI (P0).
-        if (model_->askDialog.done()) {
-            model_->askActive = false;
-            model_->closeModalFocus("ask");
-            if (model_->askDialog.cancelled) {
-                bridge_.cancelAsk();
-                model_->appendNotice("ask", {"cancelled"});
-            } else {
-                bridge_.completeAsk(model_->askDialog.results);
-                std::vector<std::string> lines;
-                const auto& members = model_->askDialog.results.getMemberNames();
-                for (const auto& key : members) {
-                    const auto& v = model_->askDialog.results[key];
-                    std::string val;
-                    if (v.isString()) {
-                        val = v.asString();
-                    } else if (v.isBool()) {
-                        val = v.asBool() ? "true" : "false";
-                    } else if (v.isInt() || v.isUInt() || v.isInt64() || v.isUInt64()) {
-                        val = std::to_string(v.asInt64());
-                    } else if (v.isDouble()) {
-                        val = std::to_string(v.asDouble());
-                    } else {
-                        Json::StreamWriterBuilder wb;
-                        wb["indentation"] = "";
-                        val = Json::writeString(wb, v);
-                    }
-                    lines.push_back(key + " = " + val);
-                }
-                if (lines.empty()) lines.push_back("(no fields)");
-                model_->appendNotice("ask answered", lines);
-            }
-            if (!model_->running && model_->status == "waiting human input")
-                model_->status = "ready";
         }
     }
 
@@ -3721,7 +3617,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->askDialog.cancelled = true;
             model_->askActive = false;
             model_->closeModalFocus("ask");
-            bridge_.cancelAsk();
+            bridge_.cancelAllAsks();
             chat::Notification n;
             n.id = "cancel";
             n.source = "cancel";

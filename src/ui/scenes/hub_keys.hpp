@@ -12,6 +12,7 @@ namespace leviathan::ui::scenes {
 
 inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     using inkcell::KeyCode;
+    if (askKey(event)) return true;
     auto& dash = model_->dashboard;
     model_->lastKeyMs = model::DashboardState::nowMs();
     if (model_->idleShown) {  // the key that wakes the screen does nothing else

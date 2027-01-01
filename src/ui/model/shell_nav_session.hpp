@@ -152,6 +152,24 @@ inline std::vector<TimelineRow> rowsFromAgent(Agent* agent) {
                 bool okFix = trimmed.find("ok=\"true\"") != std::string::npos;
                 TimelineRow rr;
                 rr.kind = TimelineKind::Result;
+                for (auto it = kept.rbegin(); it != kept.rend(); ++it) {
+                    if (it->kind != TimelineKind::Action || it->actionId != rid) continue;
+                    rr.actionName = it->actionName;
+                    // History holds what the model read, typed secrets included.
+                    Json::Value args;
+                    std::vector<tools::AskCard> cards;
+                    std::string ignored;
+                    if (it->actionName == "ask_tool" && okFix && tryParseJsonBody(it->body, args) &&
+                        tools::parseAskCards(tools::normalizeAskParams(args), cards, ignored)) {
+                        const std::string shown = tools::askTranscriptFromOutput(cards, body);
+                        const bool secret = std::any_of(cards.begin(), cards.end(), [](const auto& c) {
+                            return c.type == "secret";
+                        });
+                        if (!shown.empty()) body = shown;
+                        else if (secret) body = "answered (hidden: it holds a secret)";
+                    }
+                    break;
+                }
                 rr.title = "#" + rid;
                 rr.actionId = rid;
                 rr.body = body;

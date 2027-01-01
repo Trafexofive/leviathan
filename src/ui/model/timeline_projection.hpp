@@ -483,7 +483,17 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             BodyRenderMode am = actionBodyMode;
             if (streamingMode == 1 && am != BodyRenderMode::Raw)
                 am = BodyRenderMode::PrettyYaml;
-            renderedBody = formatActionBodyForChat(row.body, am, streamingMode == 1);
+            std::string card;
+            if (am != BodyRenderMode::Raw && row.actionType == "tool") {
+                // Builtins get a card of their own, from the first byte on.
+                Json::Value args;
+                if (tryParseJsonBody(row.body, args) ||
+                    (row.partial && tryParseJsonBody(closePartialJson(row.body), args)) ||
+                    xmlParamsToJsonLoose(row.body, args, true))
+                    card = toolCardBody(row.actionName, args, row.partial);
+            }
+            renderedBody = !card.empty() ? sanitizeForDisplay(card)
+                                         : formatActionBodyForChat(row.body, am, streamingMode == 1);
         } else if (row.kind == TimelineKind::Result) {
             if (row.partial && streamingMode == 1)
                 renderedBody = formatActionBodyForChat(row.body, resultBodyMode, true);
@@ -497,6 +507,9 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             while (!renderedBody.empty() &&
                    (renderedBody.back() == '\n' || renderedBody.back() == ' '))
                 renderedBody.pop_back();
+        if (truncateBodies && row.kind == TimelineKind::Result &&
+            (row.partial || row.actionName == "exec" || row.actionName == "exec_output"))
+            renderedBody = clipMiddle(renderedBody, bodyCap, row.ok && !row.partial ? 4 : 0);
         int shown = 0;
         int total = 0;
         bool more = false;
