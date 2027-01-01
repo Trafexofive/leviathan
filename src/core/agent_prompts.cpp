@@ -456,18 +456,37 @@ void Agent::compactMidTurnIfNeeded(const AgentContext &ctx) {
 
 std::string Agent::buildDynamicContextPrompt() const {
     std::ostringstream ss;
+    // Pins and peeks show the file as it is now; the text from when it was added
+    // is the fallback for a file that is gone or grew past the limit, and for
+    // entries that are not files (ctx:// archives, inline text).
+    auto fileTag = [&ss](const std::string &key, const std::string &path,
+                         const std::string &stored, const std::string &extra) {
+        std::string live;
+        bool ok = false;
+        std::error_code ec;
+        const bool isPath = !key.empty() && key[0] == '/';
+        if (isPath && std::filesystem::is_regular_file(key, ec)) {
+            const auto size = std::filesystem::file_size(key, ec);
+            if (!ec && size <= std::max(kContextSizeLimit, stored.size())) {
+                std::ifstream f(key, std::ios::binary);
+                live.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+                ok = f.good() || f.eof();
+            }
+        }
+        const std::string &text = ok ? live : stored;
+        ss << "  <file path=\"" << xmlAttr(path) << "\" bytes=\"" << text.size() << "\"" << extra;
+        if (!ok && isPath) ss << " stale=\"true\"";
+        ss << ">\n" << text;
+        if (!text.empty() && text.back() != '\n') ss << '\n';
+        ss << "  </file>\n";
+    };
 
     if (!pinned_.empty()) {
         ss << "<pinned_context>\n"
               "  <description>Files the agent pinned via context_pin. "
               "Persist until context_unpin.</description>\n";
         for (auto &[key, e] : pinned_) {
-            ss << "  <file path=\"" << xmlAttr(e.displayPath) << "\" bytes=\""
-               << e.bytes << "\">\n";
-            ss << e.content;
-            if (!e.content.empty() && e.content.back() != '\n')
-                ss << '\n';
-            ss << "  </file>\n";
+            fileTag(key, e.displayPath, e.content, "");
         }
         ss << "</pinned_context>\n";
     }
@@ -479,13 +498,8 @@ std::string Agent::buildDynamicContextPrompt() const {
               "  <description>Files peeked via context_peek. Auto-evicted "
               "after their cycle count expires.</description>\n";
         for (auto &[key, e] : peeking_) {
-            ss << "  <file path=\"" << xmlAttr(e.displayPath) << "\" bytes=\""
-               << e.bytes << "\" cycles_remaining=\"" << e.cyclesRemaining
-               << "\">\n";
-            ss << e.content;
-            if (!e.content.empty() && e.content.back() != '\n')
-                ss << '\n';
-            ss << "  </file>\n";
+            fileTag(key, e.displayPath, e.content,
+                    " cycles_remaining=\"" + std::to_string(e.cyclesRemaining) + "\"");
         }
         ss << "</ephemeral_context>\n";
     }

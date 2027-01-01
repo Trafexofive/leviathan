@@ -33,6 +33,7 @@ Json::Value Agent::contextPeek(const std::string& path, int cycles, bool force) 
         e.bytes = body->size();
         e.content = std::move(*body);
         e.cyclesRemaining = cycles;
+        e.bornIteration = liveIteration_.load(std::memory_order_relaxed);
         peeking_[path] = std::move(e);
         Json::Value r;
         r["success"] = true;
@@ -81,6 +82,7 @@ Json::Value Agent::contextPeek(const std::string& path, int cycles, bool force) 
     e.content = std::move(content);
     e.bytes = e.content.size();
     e.cyclesRemaining = cycles;
+    e.bornIteration = liveIteration_.load(std::memory_order_relaxed);
     peeking_[key] = std::move(e);
 
     Json::Value r;

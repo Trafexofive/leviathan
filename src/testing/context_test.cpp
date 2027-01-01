@@ -20,6 +20,7 @@
 #include <iostream>
 #include <string>
 
+#include "scripted_provider.hpp"
 #include "src/core/agent.hpp"
 #include "src/economy/rewrite.hpp"
 #include "src/providers/factory.hpp"
@@ -517,6 +518,52 @@ void test_mid_turn_compaction_flag_off_by_default() {
     PASS();
 }
 
+// Records the last message of every request, where pins and peeks live.
+class TailLog : public leviathan::testing::ScriptedProvider {
+   public:
+    using ScriptedProvider::ScriptedProvider;
+    void generateStream(const ChatMessages& msgs, StreamCallback cb) override {
+        tails.push_back(msgs.back().content);
+        if (tails.size() == 2 && !rewritePath.empty()) std::ofstream(rewritePath) << "NEWTEXT\n";
+        ScriptedProvider::generateStream(msgs, cb);
+    }
+    std::vector<std::string> tails;
+    fs::path rewritePath;  // edited behind the agent's back during generation 2
+};
+
+void test_peek_and_pin_reach_the_next_prompt() {
+    TEST("a 1-cycle peek is shown exactly once, a pin follows the file");
+    const auto peeked = writeTmpFile("once.txt", "PEEKBODY\n");
+    const auto pinned = writeTmpFile("live.txt", "OLDTEXT\n");
+    auto act = [](const std::string& tool, const std::string& id, const std::string& json) {
+        return "<action type=\"tool\" name=\"" + tool + "\" id=\"" + id + "\">" + json + "</action>";
+    };
+    auto provider = std::make_shared<TailLog>(std::deque<std::string>{
+        act("context_peek", "a1", "{\"path\":\"" + peeked.string() + "\"}") +
+            act("context_pin", "a2", "{\"path\":\"" + pinned.string() + "\"}"),
+        act("context_status", "b1", "{}"),
+        "<response final=\"true\">done</response>"});
+    AgentConfig cfg;
+    cfg.name = "peek-test";
+    cfg.provider = "scripted";
+    cfg.model = "scripted-1";
+    provider->rewritePath = pinned;
+    Agent agent(cfg, provider);
+    for (const char* name : {"context_peek", "context_pin", "context_status"}) {
+        ToolDef def;
+        def.name = name;
+        agent.addTool(tools::Tool(def));
+    }
+    agent.prompt("go", "", false);
+    CHECK(provider->tails.size() == 3, "three generations, got " + std::to_string(provider->tails.size()));
+    auto has = [&](size_t i, const char* t) { return provider->tails[i].find(t) != std::string::npos; };
+    CHECK(has(1, "PEEKBODY"), "the generation after the peek sees it");
+    CHECK(!has(2, "PEEKBODY"), "and the one after that does not");
+    CHECK(has(1, "OLDTEXT"), "pin shows the file");
+    CHECK(has(2, "NEWTEXT") && !has(2, "OLDTEXT"), "pin shows the file as it is after the edit");
+    PASS();
+}
+
 int main() {
     std::cout.setf(std::ios::unitbuf);
     std::cout << "\n╔══════════════════════════════════════════╗\n";
@@ -543,6 +590,7 @@ int main() {
     test_pinned_appears_in_system_prompt();
     test_peek_disappears_after_eviction();
     test_missing_file();
+    test_peek_and_pin_reach_the_next_prompt();
     test_chat_prompt_cache_prefix_stable();
     test_rewrite_open_file_is_live_and_single();
     test_rewrite_folds_and_recalls();

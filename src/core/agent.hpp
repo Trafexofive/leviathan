@@ -607,6 +607,7 @@ class Agent {
         std::string content;
         size_t bytes = 0;
         int cyclesRemaining = 0;
+        int bornIteration = 0;  // iteration that asked for it; 0 = between turns
     };
     std::map<std::string, PinnedEntry> pinned_;
     AgentPlanState plan_;
