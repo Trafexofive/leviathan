@@ -24,6 +24,8 @@ NAMED = re.compile(r"^[\w.$]+(Exception|Error)(:|$)")  # the exception under the
 
 
 def level(line: str) -> str:
+    if re.match(r"\s*(PASS|ok|✓)\b|\s*✓", line):
+        return "other"  # a passing test that is about errors
     return next((name for name, rule in LEVELS if re.search(rule, line)), "other")
 
 
