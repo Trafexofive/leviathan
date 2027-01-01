@@ -12,7 +12,7 @@ from modkit import Fail, tool  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parents[3]
-FILES = {"tool.yml": "tool", "feed.yml": "feed", "relic.yml": "relic", "agent.yml": "agent", "SKILL.md": "skill"}
+FILES = {"command.yml": "command", "tool.yml": "tool", "feed.yml": "feed", "relic.yml": "relic", "agent.yml": "agent", "SKILL.md": "skill"}
 START = {
     "tool": ("tool.yml", """kind: Tool
 name: {name}
@@ -134,7 +134,8 @@ def imports(text: str) -> dict[str, list[str]]:
             key = m[1]
             out[key] = [v.strip().strip("\"'") for v in (m[3] or "").split(",") if v.strip()]
         elif key and (m := re.match(r"^\s+- (.+)$", line)):
-            out[key].append(m[1].strip().strip("\"'"))
+            use = re.match(r"\{?\s*use:\s*([^,}\s]+)", m[1])  # a feed with its setup
+            out[key].append((use[1] if use else m[1]).strip().strip("\"'"))
     return out
 
 
@@ -156,8 +157,6 @@ def check(f: Path, known: list[dict]) -> list[str]:
     for n, line in enumerate(text.splitlines(), 1):
         if re.search(r":\s+[|>][-+0-9]+\s*$", line):
             bad.append(f"line {n}: block scalar with an indicator ({line.strip()[-2:]})")
-        if re.match(r"^\s*- \{.*\}\s*$", line):
-            bad.append(f"line {n}: map in braces as a list item")
         if re.search(r"[&*]\w+\s*$", line.split("#")[0]) and re.search(r":\s+[&*]\w+\s*$", line.split("#")[0]):
             bad.append(f"line {n}: anchors and aliases are not supported")
     if m := re.search(r"^\s*entrypoint:\s*(\S+)", text, re.M):
