@@ -489,6 +489,20 @@ void test_hollow_object_then_full_body() {
     PASS();
 }
 
+void test_body_without_path_is_not_hollow() {
+    TEST("a grep body with a pattern and no path runs");
+    int ran = 0;
+    Parser parser([&](const ParsedAction& a) -> Json::Value {
+        ran += a.params["pattern"].asString() == "TODO";
+        Json::Value r;
+        r["success"] = true;
+        return r;
+    });
+    parser.feed("<action type=\"tool\" name=\"grep\" id=\"g\">{\"pattern\": \"TODO\"}</action>", true);
+    CHECK(ran == 1, "grep was rejected as empty");
+    PASS();
+}
+
 void test_invalid_json_body_fail_closed() {
     TEST("invalid JSON body fail-closed");
     int execCount = 0;
@@ -1293,6 +1307,7 @@ int main() {
     test_duplicate_id_no_retained_rejects();
     test_invalid_json_body_fail_closed();
     test_hollow_object_then_full_body();
+    test_body_without_path_is_not_hollow();
     test_depends_on_async_rejected();
     test_provisional_action_on_open_tag();
     test_no_actions_after_streamed_final();
