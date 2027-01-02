@@ -56,21 +56,26 @@ inline std::vector<chat::FactGroup> agentFacts(Agent& ag, const ShellModel& m, J
     }
     {
         auto& g = group("Context");
-        const long long win = num("context_window") > 0 ? num("context_window") : knownWindow > 0 ? knownWindow : metrics::kFallbackCtxWindow, used = num("prompt_tokens_est"), arm = num("compact_arm_tokens");
-        if (win > 0) {
+        const long long win = num("context_window") > 0 ? num("context_window") : knownWindow > 0 ? knownWindow : metrics::kFallbackCtxWindow, used = num("prompt_tokens_est"), arm = c.compaction.triggerContextTokens;
+        // The first turn of a session: nothing has been counted yet.
+        const bool counted = cs.isMember("prompt_tokens_est");
+        if (win > 0 && counted) {
             g.gauge = static_cast<float>(used) / static_cast<float>(win);
             if (arm > 0) g.marks.push_back(static_cast<float>(arm) / static_cast<float>(win));
         }
-        g.facts = {{"In it", "about " + shortCount(used) + (win > 0 ? " of " + shortCount(win) : "") + " tokens"},
-                   {"History", std::to_string(num("history_lines")) + " lines, " + std::to_string(num("history_cap")) + " sent at most"},
-                   {"Trimming", cs.get("trim_enabled", false).asBool() ? "on" : "off"},
-                   {"Compaction", !cs.get("compaction_enabled", false).asBool() ? std::string("off")
-                                  : spaced(cs.get("compaction_profile", "").asString()) + (arm > 0 ? ", from " + shortCount(arm) + " tokens" : "")}};
+        if (counted) {
+            g.facts.push_back({"In it", "about " + shortCount(used) + (win > 0 ? " of " + shortCount(win) : "") + " tokens"});
+            g.facts.push_back({"History", std::to_string(num("history_lines")) + " lines, " + std::to_string(num("history_cap")) + " sent at most"});
+        } else {
+            g.facts.push_back({"Window", shortCount(win) + " tokens"});
+        }
+        g.facts.push_back({"Trimming", c.trim.enabled ? "on" : "off"});
+        g.facts.push_back({"Compaction", !c.compaction.enabled ? "off" : spaced(c.compaction.profile) + (arm > 0 ? ", from " + shortCount(arm) + " tokens" : "")});
         if (num("pins")) g.facts.push_back({"Pinned", std::to_string(num("pins"))});
         if (num("peeks")) g.facts.push_back({"Peeked at", std::to_string(num("peeks"))});
         const std::string note = cs.get("last_compact_note", "").asString();
         if (!note.empty()) g.facts.push_back({"Last time", note});
-        if (running) g.facts.push_back({"", "As it was before this turn"});
+        if (running && counted) g.facts.push_back({"", "As it was before this turn"});
     }
     {
         auto& g = group("Engine");
