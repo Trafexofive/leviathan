@@ -4007,12 +4007,12 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             const auto card = selectedCard();
             const auto offers = cards::actionsFor(card);
             const std::string first = cards::defaultFor(card, model_->cardChoices);
-            auto line = [](const std::string& w) { return w.substr(0, w.find('\n')); };
+            auto line = [](const std::string& w) { return inkcell::text::truncate(w.substr(0, w.find('\n')), 48); };
             if (first == "menu") h.key("Enter", "Ask what to do");
             for (const auto& a : offers)
                 if (a.id == first) h.key("Enter", a.title, line(a.what));
             for (const auto& a : offers)  // a hard space: "o t" is one thing to type, not two keys
-                if (a.id != first) h.key(std::string("o\u00a0") + a.key, a.title, line(a.what));
+                if (a.id != first) h.key(std::string("o\u00a0") + a.key, a.title, a.id == "edit" ? "" : line(a.what));
             h.group("This block");
             h.key("z", row->collapsed ? "Unfold" : "Fold").key("Z", "Fold all of this kind")
                 .key("y", "Copy the text").key("Y", "Copy a reference").key("p", "Put in the prompt")
