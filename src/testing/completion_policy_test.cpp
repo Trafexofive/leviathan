@@ -64,6 +64,37 @@ void test_bare_text_recovers_then_final() {
     CHECK(!sawNonFinal, "untagged text is NOT minted as <response>");
 }
 
+// Two agents, one shared cap: the second is stopped by what both spent.
+struct PaidProvider : ScriptedProvider {
+    using ScriptedProvider::ScriptedProvider;
+    StreamStats lastStreamStats() const override {
+        StreamStats s = ScriptedProvider::lastStreamStats();
+        s.promptTokens = 20000000;  // $2.80 at deepseek-v4-flash's input price
+        return s;
+    }
+};
+void test_shared_cap() {
+    AgentConfig cfg = baseCfg("normal");
+    cfg.provider = "deepseek";
+    cfg.model = "deepseek-v4-flash";
+    const auto ask = [&](double own) {
+        AgentConfig c = cfg;
+        c.maxCostUsd = own;
+        Agent a(c, std::make_shared<PaidProvider>(std::deque<std::string>{"<response final=\"true\">paid</response>"}));
+        return a.prompt("go", "", true);
+    };
+    appSpend().usd = 0;
+    appSpend().capUsd = 5;
+    CHECK(ask(0).find("paid") == 0, "under the shared cap an agent answers");
+    CHECK(ask(0).find("all sessions together spent $5.600 >= cap $5.000") != std::string::npos,
+          "the next one reaches it with what both spent");
+    CHECK(ask(0).find("shared money cap") != std::string::npos && appSpend().usd < 5.7, "the one after that pays nothing");
+    appSpend().capUsd = 0;
+    CHECK(ask(0).find("paid") == 0, "no shared cap, no stop");
+    CHECK(ask(1).find("spent $2.800 >= cap $1.000") != std::string::npos, "the cap of one session still holds");
+    appSpend().usd = 0;
+}
+
 void test_autonomous_bare_continues_nonfinal() {
     // One BARE_TEXT, one recovery gen. Second thought-only under promote
     // (autonomous-derived) with short bare texts (no salvage >80 chars)
@@ -904,6 +935,7 @@ void test_history_replays_thought_markup_faithfully() {
 
 int main() {
     std::cout << "completion_policy_test\n";
+    test_shared_cap();
     test_bare_text_recovers_then_final();
     test_autonomous_bare_continues_nonfinal();
     test_strict_never_promotes_at_cap();

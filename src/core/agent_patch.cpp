@@ -1,5 +1,6 @@
 // Multi-file atomic-ish apply_patch (Codex/OpenCode patch format).
 #include "agent.hpp"
+#include "file_trail.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -415,6 +416,8 @@ Json::Value Agent::applyPatch(const Json::Value& params) {
         f["changed"] = p.before != p.after;
         f["bytes"] = static_cast<Json::UInt64>(p.after.size());
         files.append(f);
+        if (p.before != p.after || p.action == "delete") noteFileWritten(p.path);
+        if (!p.moveTo.empty() && p.moveTo != p.path) noteFileWritten(p.moveTo);
     }
     r["files"] = files;
     return r;

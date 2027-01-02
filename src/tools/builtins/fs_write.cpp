@@ -1,6 +1,7 @@
 // src/tools/builtins/fs_write.cpp — fs_write native builtin
 #include "fs_write.hpp"
 #include "common.hpp"
+#include "src/core/file_trail.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -136,6 +137,7 @@ static std::string replaceFileAtomically(const fs::path& target, const std::stri
         fs::remove(tmp, ignored);
         return jsonErr("failed to atomically replace " + target.string() + " — " + ec.message());
     }
+    noteFileWritten(target.string());
     Json::Value wr = writeResult(target, before, after, op);
     if (stream)
         stream(wr["diff"].asString(), false);
