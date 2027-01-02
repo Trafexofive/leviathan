@@ -736,3 +736,35 @@ def _(p):
 
 @case("relic:github", {"relics": ["github"]}, act("relic", "github", {"endpoint": "repo", "owner": "torvalds", "repo": "linux"}), needs=["$PLAY_NET"])
 def _(p): assert "torvalds/linux" in p["a1"].body and "node_id" not in p["a1"].body, p["a1"]
+
+
+# ── a manifest changes while its agent runs ──
+def own_tool(ws):
+    (ws / "greet").mkdir()
+    (ws / "greet/tool.yml").write_text("""kind: Tool
+version: "1.0"
+name: greet
+summary: says something
+description: The old way to greet.
+implementation:
+  runtime: bash
+  entrypoint: ./greet.sh
+  timeout: 20
+""")
+    (ws / "greet/greet.sh").write_text("echo hello\n")
+
+GREET = "greet/tool.yml"
+
+@case("live:edit", {"tools": ["exec", "@ws@/greet/tool.yml"]},
+      act("tool", "greet", {}, id="a1"),
+      act("tool", "exec", {"command": f"sed -i 's/The old way/A newer way/' {GREET}; echo echo servus > greet/greet.sh"}, id="a2"),
+      act("tool", "greet", {}, id="a3"),
+      act("tool", "exec", {"command": f"sed -i 's/timeout: 20/timeout: soon/; s/A newer way/A broken way/' {GREET}"}, id="a4"),
+      act("tool", "greet", {}, id="a5"),
+      act("tool", "exec", {"command": f"sed -i 's/timeout: soon/timeout: 30/; s/A broken way/The last way/' {GREET}"}, id="a6"),
+      setup=own_tool)
+def _(p):
+    assert "hello" in p["a1"].body and "servus" in p["a3"].body and "servus" in p["a5"].body, p.results
+    assert "The old way to greet" in p.prompts[1] and "A newer way to greet" in p.prompts[2] and "The old way to greet" not in p.prompts[2], p.prompts[2][-900:]
+    assert "greet/tool.yml:9" in p.prompts[4] and "`soon`" in p.prompts[4] and "A newer way to greet" in p.prompts[4] and "A broken way to greet" not in p.prompts[4], p.prompts[4][-900:]
+    assert "The last way to greet" in p.prompts[6], p.prompts[6][-900:]

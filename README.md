@@ -44,7 +44,8 @@ not its architecture or identity.
   multi-file `apply_patch`, named `context_yank` (``${yank_name}`` repaste),
   `plan_todo`, `context_status`/`context_compact`, self-manifest CRUD
   (`manifest_self`), local manifest VCS/disaster recovery (`manifest_vcs`), and
-  validate-first hot reload (`manifest_reload`); feeds, delegated manifests,
+  live manifests (a saved change reaches the running agent between two steps, a
+  broken one names its line and waits; `manifest_reload` does it at once); feeds, delegated manifests,
   `session_bundle`/`context_analyze` + `harness-analyst` 4M audit agent, async
   partial tool-result streaming, sandbox policy + process-mode bubblewrap OS
   confinement for exec (ro root, rw workspace/allowed binds, private /tmp,
