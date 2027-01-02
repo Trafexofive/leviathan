@@ -171,6 +171,28 @@ inline HomeLayout solveQuiet(inkcell::Rect c, const HomeNeeds& n) {
     return L;
 }
 
+// The screen nobody is at: one clock as large as fits, a date, one status row.
+struct IdleLayout {
+    inkcell::Rect clock{}, date{}, status{};
+    int scale = 1;
+};
+inline IdleLayout solveIdle(int w, int h, int clockW) {
+    IdleLayout L;
+    for (L.scale = 6; L.scale > 1; --L.scale)
+        if (clockW * L.scale <= w * 7 / 10 && detail::pixRows(L.scale) + 4 <= h * 7 / 10) break;
+    const int cw = clockW * L.scale, ch = detail::pixRows(L.scale);
+    if (cw > w || ch + 2 > h) {
+        L.date = {0, h / 2, w, 1};
+        if (h / 2 + 1 < h) L.status = {0, h / 2 + 1, w, 1};
+        return L;
+    }
+    const int y = std::max(0, (h - ch - 4) / 2);
+    L.clock = {(w - cw) / 2, y, cw, ch};
+    L.date = {0, y + ch + 1, w, 1};
+    if (y + ch + 3 < h) L.status = {0, y + ch + 3, w, 1};
+    return L;
+}
+
 inline HomeLayout solveHome(inkcell::Rect c, HomeStyle style, const HomeNeeds& n) {
     switch (style) {
         case HomeStyle::Tape: return solveTape(c, n);

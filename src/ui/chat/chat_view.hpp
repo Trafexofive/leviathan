@@ -15,6 +15,7 @@
 #include "inkcell/text.hpp"
 #include "inkcell/widgets/data/status_bar.hpp"
 #include "inkcell/command.hpp"
+#include "src/ui/components/help_sheet.hpp"
 #include "src/ui/chat/ask_card.hpp"
 #include "src/ui/chat/chat_blocks.hpp"
 #include "src/ui/chat/chat_footer.hpp"
@@ -389,7 +390,7 @@ inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const Ch
         if (foot->running && !foot->failed && foot->turnElapsedMs > 0)
             x = theme::ink(surface, {x, box.y}, footerFmtElapsed(foot->turnElapsedMs), theme::dim()) + 2;
         theme::inkRight(surface, box.right() - padX, box.y,
-                        foot->queuedSteer > 0 ? "steer queued" : foot->running ? "^X stop" : "",
+                        foot->queuedSteer > 0 ? "steer queued" : "",
                         foot->queuedSteer > 0 ? theme::amber() : theme::dim(), x);
     } else if (foot && foot->queuedSteer > 0) {
         theme::ink(surface, {box.x + padX, box.y}, "Steer queued", theme::amber());
@@ -406,7 +407,7 @@ inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const Ch
         if (m.input.empty() && r == 0) {
             const std::string who = foot && !foot->agentName.empty() ? foot->agentName : "the agent";
             theme::inkFit(surface, lx + 2, contentTop, maxW - 2,
-                          m.running ? "Steer the running turn" : "Ask " + who + " something   / commands   @ files   ! shell",
+                          m.running ? "Steer the running turn" : "Ask " + who + " something",
                           theme::dim());
         }
         if (focusBar && li == cursorRow && showCursor) {
@@ -1202,134 +1203,16 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
     }
 }
 
+// The sheet itself is components/help_sheet.hpp; this applies Settings, OVERLAYS.
 inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
-                            const inkcell::CommandRegistry& reg,
-                            const char* title = "HELP",
+                            const components::HelpSheet& sheet, int64_t openElapsedMs = 100000) {
+    const auto& p = ::leviathan::ui::uiPrefShadow();
+    components::drawHelpSheet(surface, page, sheet, p.helpStyle, p.overlayBgDim, p.overlayAnimMs, openElapsedMs);
+}
+inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
+                            const inkcell::CommandRegistry& reg, const char* title = "Keys",
                             int64_t openElapsedMs = 100000) {
-    // Calendar help sheet: bottom-anchored, rises with a 160ms ease, left
-    // accent bar, header strip, cyan key column, one-line globals footer.
-    // No category rules, no full-page dump (operator directive).
-    // Presentation prefs (Settings · OVERLAYS): style 0 classic bottom sheet,
-    // 1 floating card, 2 fullscreen; animation ms; backdrop dim level.
-    const auto& uprefs = ::leviathan::ui::uiPrefShadow();
-    const int animMs = uprefs.overlayAnimMs;
-    float rawT = (animMs <= 0 || openElapsedMs >= 100000)
-                     ? 1.f
-                     : std::min(1.f, std::max(0.f, static_cast<float>(openElapsedMs) /
-                                                          static_cast<float>(animMs)));
-    float ease = 1.f - std::pow(1.f - rawT, 3.f);
-    float openFrac = (animMs <= 0) ? 1.f : std::max(0.24f, ease);
-
-    struct HelpRow { std::string key; std::string title; std::string desc; };
-    std::vector<HelpRow> viewRows;
-    std::string globals;
-    for (const auto& cat : registryCategoryOrder(reg)) {
-        for (const auto& cmd : reg.by_category(cat)) {
-            if (!cmd.visible || !cmd.enabled) continue;
-            if (cat == "THIS VIEW") {
-                viewRows.push_back({cmd.default_key, cmd.title, cmd.description});
-            } else if (cat == "GLOBAL") {
-                if (!globals.empty()) globals += "  \u00b7  ";
-                globals += cmd.default_key + " " + cmd.title;
-            }
-        }
-    }
-    if (viewRows.empty()) {
-        for (const auto& cat : registryCategoryOrder(reg))
-            for (const auto& cmd : reg.by_category(cat))
-                if (cmd.visible && cmd.enabled) viewRows.push_back({cmd.default_key, cmd.title, cmd.description});
-    }
-
-    const int style = std::max(0, std::min(2, uprefs.helpStyle));
-    const int sheetW = style == 2 ? page.w
-                                 : (style == 1 ? std::min(page.w - 8, 76)
-                                               : std::min(page.w - 4, 68));
-    const int wantH = static_cast<int>(viewRows.size()) + 4;
-    const int fullH = style == 2 ? page.h : std::min(page.h - 2, wantH);
-    const int curH = style == 2
-                         ? fullH
-                         : std::max(2, static_cast<int>(std::lround(fullH * openFrac)));
-    const int px = style == 2 ? page.x : page.x + (page.w - sheetW) / 2;
-    const int py = style == 2
-                       ? page.y
-                       : (style == 1 ? page.y + std::max(0, (page.h - fullH) / 2)
-                                     : page.bottom() - curH);
-    if (sheetW < 12 || curH < 2) return;
-
-    theme::recede(surface, page, openFrac * std::min(.9f, .45f + .15f * static_cast<float>(uprefs.overlayBgDim)));
-
-    inkcell::Rect sheet{px, py, sheetW, curH};
-    surface.fill(sheet, " ", theme::panel_2());
-    for (int yy = py; yy < py + curH; ++yy) surface.text({px, yy}, "▌", theme::cyan_soft().with_bg(theme::panel_2().bg));
-
-    surface.fill({px + 1, py, sheetW - 1, 1}, " ", theme::panel_3());
-    surface.text({px + 3, py}, std::string(title) + " keys",
-                 theme::bright().with_bg(theme::panel_3().bg));
-    {
-        std::string tag = "? / Esc";
-        int tx = px + sheetW - inkcell::text::display_width(tag) - 2;
-        if (tx > px + 6)
-            surface.text({tx, py}, tag, theme::dim().with_bg(theme::panel_3().bg));
-    }
-
-    int sy = py + 2;
-    for (const auto& cmd : viewRows) {
-        if (sy >= sheet.bottom() - 3) break;
-        std::string k = cmd.key.empty() ? "\u00b7" : cmd.key;
-        surface.text({px + 3, sy}, inkcell::text::truncate(k, 14),
-                     theme::cyan().with_bg(theme::panel_2().bg));
-        std::string desc = cmd.title;
-        if (!cmd.desc.empty()) desc += "  \u00b7  " + cmd.desc;
-        surface.text({px + 18, sy},
-                     inkcell::text::truncate(desc, std::max(0, sheetW - 20)),
-                     theme::text().with_bg(theme::panel_2().bg));
-        ++sy;
-    }
-
-    if (sheet.bottom() - 2 > py + 1 && !globals.empty()) {
-        surface.hline({px + 3, sheet.bottom() - 2}, std::max(0, sheetW - 5), "\u2500",
-                      theme::dim().with_bg(theme::panel_2().bg));
-        surface.text({px + 3, sheet.bottom() - 1},
-                     inkcell::text::truncate(globals, sheetW - 5),
-                     theme::dim().with_bg(theme::panel_2().bg));
-    }
-}
-// Default chat help: keybinds only. Slash command catalogue belongs to /help,
-// never the ? overlay (no command dump in the help sheet).
-inline inkcell::CommandRegistry chatKeysHelpRegistry() {
-    inkcell::CommandRegistry reg;
-    auto add = [&](const char* id, const char* key, const char* title, const char* desc,
-                   const char* cat = "THIS VIEW") {
-        inkcell::Command cmd;
-        cmd.id = id;
-        cmd.category = cat;
-        cmd.default_key = key;
-        cmd.title = title;
-        cmd.description = desc;
-        cmd.visible = true;
-        cmd.enabled = true;
-        reg.add(cmd);
-    };
-    add("chat.enter", "Enter", "Send", "submit prompt or run slash command");
-    add("chat.tab", "Tab", "Complete", "slash / arg completion to LCP (no cycle)");
-    add("chat.history", "↑/↓", "History / rows", "prompt history or completion row");
-    add("chat.pages", "Ctrl-J/K", "Menu / Page", "traverse completion rows or cycle pages");
-    add("chat.bodyview", "Ctrl-O", "Body View", "cycle stream / compact / alt inspector / agent debug page");
-    add("chat.palette", "Ctrl-P", "Palette", "command palette");
-    add("chat.stop", "Ctrl-C/X", "Stop", "stop the running turn");
-    add("chat.thoughts", "Ctrl-T", "Thoughts", "toggle thought rows");
-    add("chat.footer", "Ctrl-F", "Footer", "cycle footer pane");
-    add("chat.select", "j/k · Enter", "Blocks", "select block · read / drill");
-    add("chat.visual", "v / V", "Visual", "pick blocks / grab range");
-    add("chat.yank", "y · p · a", "Yank / Pipe / Ask", "copy · stage in composer · ask context");
-    add("chat.collapse", "z", "Collapse", "toggle selected block body");
-    add("chat.bang", "!cmd", "Shell", "run shell from composer · !! inserts output");
-    add("chat.help", "?", "Help", "toggle this sheet", "GLOBAL");
-    add("chat.esc", "Esc", "Focus", "composer ↔ timeline / close overlay", "GLOBAL");
-    return reg;
-}
-inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page) {
-    drawHelpOverlay(surface, page, chatKeysHelpRegistry());
+    drawHelpOverlay(surface, page, components::helpFromRegistry(reg, title), openElapsedMs);
 }
 
 // Stacked slash/arg completion dropdown (one row per item) with kind tag and
@@ -1472,7 +1355,7 @@ inline void drawAgentDebugView(inkcell::Surface& surface, inkcell::Rect body,
     if (body.bottom() - 1 >= first && maxScroll > 0)
         surface.text({x, body.bottom() - 1},
                      inkcell::text::truncate(
-                         "j/k · PgUp/PgDn scroll  [" + std::to_string(scroll) + "/" +
+                         "[" + std::to_string(scroll) + "/" +
                              std::to_string(maxScroll) + "]",
                          inner),
                      theme::dim());
@@ -1715,7 +1598,6 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
                 } else if (rw.kind == TimelineKind::Result) {
                     snipSource = rw.actionMeta.empty() ? rw.body : rw.actionMeta + " · " + rw.body;
                 }
-                if (rw.collapsed) snipSource = "collapsed · z to expand";
                 std::string snip = altSnippet(snipSource, std::max(4, left.w - 4));
                 surface.text({left.x + 2, ry + 1},
                              inkcell::text::truncate(snip, std::max(1, left.w - 3)),
@@ -1748,8 +1630,6 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
         };
         if (!sel) {
             line("no block selected", theme::italic_dim());
-            line("j/k select a block · Enter open reader", theme::dim());
-            line("Ctrl-O cycles views", theme::dim());
         } else {
             const auto selKind = kindFromTimeline(sel->kind, sel->ok, sel->actionType, sel->actionName);
             std::string head = std::string(kindGlyph(sel->kind, sel->ok)) + "  " +
@@ -1869,9 +1749,9 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
                 surface.text({ix, iy + r}, ln.text, ln.st);
             }
             if (hintY >= iy) {
-                std::string hint = "Enter read · y yank · p pipe · a ask · z collapse · F fork · f filter";
+                std::string hint;
                 if (maxScroll > 0)
-                    hint += " · PgUp/PgDn scroll [" + std::to_string(scroll) + "/" +
+                    hint = "[" + std::to_string(scroll) + "/" +
                             std::to_string(maxScroll) + "]";
                 surface.text({ix, hintY}, inkcell::text::truncate(hint, iw),
                              theme::dim().with_bg(panelBg.bg));

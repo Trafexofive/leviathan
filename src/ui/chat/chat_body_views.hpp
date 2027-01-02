@@ -195,8 +195,7 @@ inline void drawTranscriptCompact(inkcell::Surface& surface, inkcell::Rect body,
                          "compact  " + std::to_string(n) +
                              (m.pendingOps > 0
                                   ? "  open " + std::to_string(m.pendingOps)
-                                  : "") +
-                             "  ^O",
+                                  : ""),
                          body.w),
                      st);
     }

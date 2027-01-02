@@ -95,9 +95,32 @@ struct TimelineStore {
         row.startMs = now;
         row.lastMs = now;
         if (mapped >= 0 && mapped < static_cast<int>(rootRows.size())) {
+            if (isRecoveryNote(row) && !isRecoveryNote(rootRows[static_cast<size_t>(mapped)])) return;  // folded below
             if (rootRows[static_cast<size_t>(mapped)].startMs)
                 row.startMs = rootRows[static_cast<size_t>(mapped)].startMs;
             rootRows[static_cast<size_t>(mapped)] = std::move(row);
+            markProjDirty(static_cast<size_t>(mapped));
+        } else if (isRetryNote(row) && !rootRows.empty() && isRetryNote(rootRows.back())) {
+            // One line for a run of retries: nine attempts used to be eighteen
+            // blocks. The counted line wins over the prose about it.
+            mapped = static_cast<int>(rootRows.size()) - 1;
+            TimelineRow& last = rootRows.back();
+            if (row.body.find(" attempt ") != std::string::npos) {
+                row.startMs = last.startMs;
+                last = std::move(row);
+                markProjDirty(static_cast<size_t>(mapped));
+            }
+        } else if (isRecoveryNote(row) && !rootRows.empty() && isRecovery(rootRows.back())) {
+            // The harness narrates every step of getting a dead provider back.
+            // One line says where that stands; the steps are in the block.
+            mapped = static_cast<int>(rootRows.size()) - 1;
+            TimelineRow& last = rootRows.back();
+            std::string steps = last.title == kRecovery ? last.body.substr(last.body.find('\n') + 1) : last.body;
+            steps += "\n" + row.body;
+            last.title = kRecovery;
+            last.body = recoverySummary(steps) + "\n" + steps;
+            last.collapsed = true;
+            last.lastMs = now;
             markProjDirty(static_cast<size_t>(mapped));
         } else {
             mapped = static_cast<int>(rootRows.size());
@@ -105,6 +128,48 @@ struct TimelineStore {
             markProjDirty(static_cast<size_t>(mapped));
         }
         timelineState = PageState::Populated;
+    }
+
+    static constexpr const char* kRecovery = "recovering";
+    static bool isRecoveryNote(const TimelineRow& r) {
+        if (r.kind != TimelineKind::Status) return false;
+        for (const char* tag : {"[RETRY]", "[AUTO-RETRY]", "[AUTO_CONTINUE]", "[ALT]", "[FALLBACK]", "[PRIMARY]", "[FAILOVER", "[NONFINAL]"})
+            if (r.body.rfind(tag, 0) == 0) return true;
+        return false;
+    }
+    static bool isRecovery(const TimelineRow& r) {
+        return isRecoveryNote(r) || (r.kind == TimelineKind::Status && r.title == kRecovery);
+    }
+    // "No usable answer, 5 tries. HTTP 401, Invalid API key"
+    static std::string recoverySummary(const std::string& steps) {
+        int tries = 0;
+        std::string cause, engine;
+        for (size_t at = 0; at < steps.size();) {
+            const size_t end = std::min(steps.find('\n', at), steps.size());
+            const std::string line = steps.substr(at, end - at);
+            at = end + 1;
+            if (line.rfind("[AUTO-RETRY]", 0) == 0 || line.rfind("[RETRY]", 0) == 0) ++tries;
+            const size_t http = line.find("HTTP ");
+            const size_t curl = line.find("CURL error: ");
+            if (http != std::string::npos) cause = line.substr(http);
+            else if (curl != std::string::npos) cause = line.substr(curl + 12);
+            for (const char* said : {"switched engine to ", "rotated to "}) {
+                const size_t to = line.find(said);
+                if (to == std::string::npos) continue;
+                const size_t from = to + std::string(said).size();
+                engine = line.substr(from, line.find(' ', from) - from);
+            }
+        }
+        const size_t dash = cause.find(" — ");
+        if (dash != std::string::npos) cause.replace(dash, std::string(" — ").size(), ", ");
+        std::string out = engine.empty() ? "No usable answer" : "Now on " + engine;
+        if (tries > 1) out += (engine.empty() ? ", " : " after ") + std::to_string(tries) + " tries";
+        if (!cause.empty()) out += ". " + cause;
+        return out;
+    }
+
+    static bool isRetryNote(const TimelineRow& r) {
+        return r.kind == TimelineKind::Status && r.body.rfind("[RETRY]", 0) == 0;
     }
 
     void setStreamProgress(int bytes) {

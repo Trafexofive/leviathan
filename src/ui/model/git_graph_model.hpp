@@ -119,10 +119,6 @@ inline GitGraphInfo buildGitGraph() {
     if (remotes.empty()) add("  remotes: none");
     else for (const auto& l : remotes) add("  " + l);
 
-    section("ACTIONS");
-    add("  r      refresh snapshot");
-    add("  y      copy graph report");
-    add("  Esc/q/Ctrl-G close");
     return info;
 }
 }  // namespace model

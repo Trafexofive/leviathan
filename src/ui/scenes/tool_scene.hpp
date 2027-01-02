@@ -106,6 +106,7 @@ class ToolScene final : public BaseScene {
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
         if (askKey(event)) return true;
+        if (helpFirst(event)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {
             if (openManifestDebugForPath(model_.get(), model_->activeToolManifestPath, "tool")) return true;
@@ -358,7 +359,7 @@ class ToolScene final : public BaseScene {
                 glass.finish();
                 chat::drawHelpOverlay(surface, page,
                     model::manifestSceneHelpRegistry("tool", false),
-                    "HELP  ·  TOOLS", model::helpOpenElapsed(model_->helpOpenedAtMs));
+                    "Tools", model::helpOpenElapsed(model_->helpOpenedAtMs));
             }
             return;
         }
@@ -422,7 +423,7 @@ class ToolScene final : public BaseScene {
                 std::string line1 = sumLines.empty() ? "" : sumLines[0];
                 size_t hidden = descLines.size() > 1 ? descLines.size() - 1 : 0;
                 if (hidden > 0) {
-                    std::string hint = "  ⋯ +" + std::to_string(hidden) + " more (d)";
+                    std::string hint = "  ⋯ +" + std::to_string(hidden) + " more";
                     int hintW = inkcell::text::display_width(hint);
                     int avail = std::max(8, page.w - hintW - 1);
                     std::string cut = inkcell::text::truncate(line1, avail);
@@ -469,7 +470,7 @@ class ToolScene final : public BaseScene {
             glass.finish();
             chat::drawHelpOverlay(surface, page,
                 model::manifestSceneHelpRegistry("tool", true),
-                "HELP  ·  TOOL", model::helpOpenElapsed(model_->helpOpenedAtMs));
+                "Tool", model::helpOpenElapsed(model_->helpOpenedAtMs));
         }
     }
 
@@ -893,13 +894,6 @@ class ToolScene final : public BaseScene {
         return theme::dim();
     }
 
-    std::string footerHint() const {
-        if (model_->composer.focused) return "↵ commit value · Esc cancel";
-        if (outFocused_)
-            return "j/k scroll · PgDn/Up · Home/End · ↵ run · tab form · c copy · [ ] hist · o load";
-        return "? help";
-    }
-
     void drawInputPane(inkcell::Surface& s, inkcell::Rect p) const {
         if (p.h < 3) return;
         auto fields = formFields();
@@ -1115,7 +1109,7 @@ class ToolScene final : public BaseScene {
             // designed empty state
             s.text({p.x + 2, p.y + 1}, "nothing run yet", theme::italic_dim());
             s.text({p.x + 2, p.y + 2},
-                   inkcell::text::truncate("press ↵ to dispatch the tool with the current form parameters",
+                   inkcell::text::truncate("A run uses the values in the form.",
                                            p.w - 3),
                    theme::dim());
             return;
@@ -1160,39 +1154,6 @@ class ToolScene final : public BaseScene {
             out += blk[(size_t)std::clamp(v, 0, 8)];
         }
         return out;
-    }
-
-    void drawFooterHint(inkcell::Surface& s, int x, int y, int w) const {
-        std::string hint;
-        inkcell::Style st = theme::footer_dim();
-        if (model_->composer.focused) {
-            hint = "↵ commit value · Esc cancel";
-        } else if (outFocused_) {
-            hint = "j/k scroll · ↑/↓ page · Home/End · ↵ run · tab form · c copy · [ ] hist · o load · m hub";
-        } else {
-            hint = "? help";
-        }
-        s.text({x, y}, inkcell::text::truncate(hint, w), st);
-    }
-
-    void drawHelp(inkcell::Surface& s, int x, int bottom, int /*w*/) const {
-        std::vector<std::string> rows = {
-            "TOOL KEYS", "",
-            "tab          form ⇄ output focus", "j / k        field / scroll lines",
-            "e / enter    edit (bool·enum toggle · text prompt)", "space        toggle focused bool / cycle enum",
-            "↵ / r        run with current params", "[ / ]        browse run history",
-            "g            back to latest run", "o            load run params into form",
-            "c            copy viewed output → clipboard", "?            this help",
-            "m / esc      back to hub",
-        };
-        int bh = (int)rows.size() + 2;
-        int y0 = bottom - bh;
-        for (size_t i = 0; i < rows.size() && y0 + (int)i <= bottom; ++i) {
-            int y = y0 + (int)i;
-            inkcell::Style st = rows[i].empty() ? theme::dim() : theme::bright();
-            if (rows[i] == "TOOL KEYS") st = theme::violet_soft();
-            s.text({x, y}, rows[i], st);
-        }
     }
 
     void runPaletteAction(const std::string& id) {
