@@ -818,6 +818,7 @@ class AgentScene final : public BaseScene {
                                                : "bodies · full");
                 } else {
                     model_->chatBodyMode = (model_->chatBodyMode + 1) % 4;
+                    motion::switchView();
                     model_->factsScroll = model_->inspectScroll = 0;
                     model_->dashboard.flashNotice(std::string(chat::viewName(model_->chatBodyMode)) + " view");
                 }
@@ -1443,6 +1444,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         vm.factsScrollWriteback = &model_->factsScroll;
         vm.factsMaxScrollWriteback = &model_->factsMaxScroll;
         vm.outline = &model_->outline;
+        vm.scrollGlide = &model_->scrollGlide;
+        vm.fresh = &fresh_;
         vm.inspectScroll = model_->inspectScroll;
         vm.inspectScrollWriteback = &model_->inspectScroll;
         vm.inspectMaxScrollWriteback = &model_->inspectMaxScroll;
@@ -3889,6 +3892,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
     }
 
    private:
+    mutable chat::FreshInk fresh_;
     mutable std::vector<chat::FactGroup> facts_;
     mutable Json::Value factsKept_;
     mutable const void* factsOf_ = nullptr;

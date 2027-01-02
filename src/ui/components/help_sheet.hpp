@@ -17,6 +17,7 @@
 #include "inkcell/command.hpp"
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
+#include "src/ui/theme/fx.hpp"
 #include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 
@@ -282,7 +283,7 @@ inline void drawHelpSheet(inkcell::Surface& s, inkcell::Rect page, const HelpShe
     for (int y = r.y; y < std::min(s.height(), r.bottom()); ++y) put(r.x, y, 1, "▎", theme::cyan_soft());
 
     const int top = r.y + 1;
-    const int tx = put(L.body.x, top, L.body.w, sheet.title.empty() ? "Keys" : sheet.title, theme::bright());
+    const int tx = put(L.body.x, top, L.body.w, fx::decode(sheet.title.empty() ? "Keys" : sheet.title, sinceMs, motion::ms(240)), theme::bright());
     if (!sheet.about.empty()) put(tx + 2, top, L.body.right() - tx - 2, sheet.about, theme::dim());
 
     for (size_t c = 0; c < L.col.size(); ++c) {

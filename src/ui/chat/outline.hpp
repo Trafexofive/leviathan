@@ -20,6 +20,7 @@
 #include "src/ui/chat/reply_ink.hpp"
 #include "src/ui/model/timeline_codec.hpp"
 #include "src/ui/model/tool_cards.hpp"
+#include "src/ui/theme/fx.hpp"
 #include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/motion.hpp"
 
@@ -306,7 +307,7 @@ inline void drawSteps(inkcell::Surface& s, inkcell::Rect r, const std::vector<St
     view.scroll = std::max(at + margin - r.h + 1, std::min(view.scroll, at - margin));
     view.scroll = std::max(0, std::min(view.scroll, n - r.h));
     const float want = static_cast<float>(at - view.scroll);
-    if (view.rows != n) view.bar.jump(want);  // it grew: do not fly across the page
+    if (view.rows != n || !fx::on(fx::GlidingBar)) view.bar.jump(want);  // it grew: do not fly across the page
     else view.bar.to(want, motion::ms(110));
     view.rows = n;
     if (sel >= 0)

@@ -17,6 +17,7 @@
 #include "src/ui/components/help_sheet.hpp"
 #include "src/ui/settings/layout.hpp"
 #include "src/ui/settings/page.hpp"
+#include "src/ui/theme/fx.hpp"
 #include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/motion.hpp"
 
@@ -233,6 +234,61 @@ inline int drawPreview(Pen& pen, inkcell::Rect r, const Page& p, const Item& it)
         chat::drawChatFooter(s, {r.x, r.y + 1, r.w, h}, f);
         return h + 1;
     }
+    if (k.rfind("fx.", 0) == 0) {  // the effect itself, over and over
+        if (motion::level() == 0 || !it.value.as_bool()) return 0;
+        const int64_t now = motion::now();
+        const int cycle = 2400, at = static_cast<int>(now % cycle);
+        motion::keepAlive(120);
+        if (k == "fx.ripples") {
+            static int64_t last = 0;
+            const inkcell::Color tone[] = {theme::green().fg, theme::cyan().fg, theme::amber().fg, theme::red().fg};
+            const char* when[] = {"You send something", "The turn ends", "The agent asks", "The turn fails"};
+            const int i = static_cast<int>(now / cycle % 4);
+            if (now / cycle != last) {
+                last = now / cycle;
+                fx::ripple((static_cast<float>(r.x) + 1.f) / static_cast<float>(s.width()), (static_cast<float>(r.y) + .5f) / static_cast<float>(s.height()), tone[i]);
+            }
+            auto st = theme::text();
+            st.fg = tone[i];
+            pen.put(r.x, r.y, r.w, "● ", st);
+            pen.put(r.x + 2, r.y, r.w - 2, when[i], theme::muted());
+            return 1;
+        }
+        if (k == "fx.decoding") {
+            pen.put(r.x, r.y, r.w, fx::decode("Sessions", at, motion::ms(260)), theme::bright());
+            return 1;
+        }
+        if (k == "fx.fresh_text") {
+            const std::string all = "The wait is in the health probe, not in Docker. It sleeps a full second between tries.";
+            const std::string now_ = all.substr(0, std::min(all.size(), static_cast<size_t>(at) * all.size() / 1700));
+            int y = r.y;
+            for (const auto& l : chat::wrapWordsLossless(now_, r.w)) pen.put(r.x, y++, r.w, l, theme::text());
+            fx::freshTail(s, {r.x, r.y, r.w, std::max(1, y - r.y)}, theme::cyan().fg, at < 1700 ? 1.f : 1.f - motion::clamp01(static_cast<float>(at - 1700) / 420.f));
+            return std::max(1, y - r.y);
+        }
+        // A bar, or a page, that goes down a list and comes back.
+        static const char* row[] = {"relic cold start", "port the squeezer", "sqlite vs lmdb", "review the refactor", "nginx 502"};
+        static const int stop[] = {0, 1, 2, 4, 3, 1};
+        const int step = static_cast<int>(now / 700 % 6);
+        if (k == "fx.gliding_bar") {
+            static fx::Bar bar;
+            for (int i = 0; i < 5; ++i) {
+                if (i == stop[step]) bar.draw(s, {r.x, r.y + i, std::min(r.w, 30), 1}, {r.x, r.y, r.w, 5}, .15f);
+                pen.put(r.x + 2, r.y + i, r.w - 2, row[i], i == stop[step] ? theme::bright() : theme::muted());
+            }
+            return 5;
+        }
+        if (k == "fx.fading_pages") {
+            const float t = motion::easeOut(motion::clamp01(static_cast<float>(at) / static_cast<float>(motion::ms(200))));
+            for (int i = 0; i < 5; ++i) pen.put(r.x + 2, r.y + i, r.w - 2, row[(i + now / cycle) % 5], theme::muted());
+            fx::comeUp(s, {r.x, r.y, r.w, 5}, t);
+            return 5;
+        }
+        static motion::Glide page;
+        const int top = fx::scrolled(page, stop[step] * 4, 10);
+        for (int i = 0; i < 5; ++i) pen.put(r.x, r.y + i, r.w, std::to_string(top + i + 1) + "  " + row[(top + i) % 5], theme::muted());
+        return 5;
+    }
     const bool route = k == "look.route_anim", overlay = k == "overlay.anim";
     if (k == "motion.level" || route || overlay || k == "palette.animate") {
         // A chip that makes the trip again and again, at the speed you picked.
@@ -334,7 +390,7 @@ inline void draw(inkcell::Surface& s, inkcell::Rect frame, const Page& p, ViewSt
         const int cx = still.put(L.find.x + 1, L.find.y, L.find.w - 3, q.empty() && !typing ? "Search" : q, q.empty() && !typing ? theme::dim() : theme::bright());
         if (typing) still.tint({cx, L.find.y, 1, 1}, theme::bright().fg, .75f);
         const int top = std::max(0, std::min(cur - L.nav.h / 2, static_cast<int>(secs.size()) - L.nav.h));
-        v.nav.to(static_cast<float>(cur - top), motion::ms(160));
+        fx::on(fx::GlidingBar) ? v.nav.to(static_cast<float>(cur - top), motion::ms(160)) : v.nav.jump(static_cast<float>(cur - top));
         if (!found) {
             const float at = v.nav.at();
             for (int i = 0; i < L.nav.h; ++i) {
@@ -390,7 +446,7 @@ inline void draw(inkcell::Surface& s, inkcell::Rect frame, const Page& p, ViewSt
     v.scroll = std::max(at + margin - r.h + 1, std::min(v.scroll, at - margin));
     v.scroll = std::max(0, std::min(v.scroll, total - r.h));
     const float want = static_cast<float>(at - v.scroll);
-    if (fresh) v.bar.jump(want);
+    if (fresh || !fx::on(fx::GlidingBar)) v.bar.jump(want);
     else v.bar.to(want, motion::ms(110));
 
     const int labelW = std::min(26, std::max(10, r.w * 2 / 5));

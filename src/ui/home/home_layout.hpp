@@ -61,7 +61,7 @@ inline int placePanels(HomeLayout& L, inkcell::Rect body, int keep, int n) {
     const int top = body.bottom() - rows * (ph + 1) + 1;
     for (int i = 0; i < std::min(n, rows * cols); ++i) {
         const int inRow = i / cols == rows - 1 || n - i / cols * cols < cols ? std::min(cols, n - i / cols * cols) : cols;
-        const int w = (body.w - gap * (inRow - 1)) / inRow;
+        const int w = std::min(80, (body.w - gap * (inRow - 1)) / inRow);  // one alone need not span the window
         L.panel[i] = {body.x + i % cols * (w + gap), top + i / cols * (ph + 1), w, ph};
     }
     return rows * (ph + 1);
@@ -123,8 +123,9 @@ inline HomeLayout solveBridge(inkcell::Rect c, const HomeNeeds& n) {
         const int lw = (w - sw - gap * 2) * 52 / 100, pw = w - sw - gap * 2 - lw;
         L.recents = {c.x, y, lw, bh};
         L.preview = {c.x + lw + gap, y, pw, bh};
-        L.week = {c.right() - sw, y, sw, 7};
-        L.side = {c.right() - sw, y + 9, sw, bh - 9};
+        if (n.sessions) L.week = {c.right() - sw, y, sw, 7};
+        const int under = n.sessions ? 9 : 0;  // no turns yet, no week to draw
+        L.side = {c.right() - sw, y + under, sw, bh - under};
         L.previewBeside = true;
         return L;
     }

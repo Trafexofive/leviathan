@@ -81,13 +81,14 @@ inline void readStatus(const std::string& out, Repo& r) {
         else if (!l.empty() && l[0] != '#') ++r.changed;
     }
 }
-// `git log --format=%h%x09%ct%x09%s`
-inline void readLog(const std::string& out, Repo& r) {
+// `git log --no-merges --format=%h%x09%ct%x09%s`; the first `fresh` of them are
+// not pushed yet.
+inline void readLog(const std::string& out, Repo& r, int fresh) {
     std::istringstream in(out);
     for (std::string l; std::getline(in, l);) {
         const size_t a = l.find('\t'), b = a == std::string::npos ? a : l.find('\t', a + 1);
         if (b == std::string::npos) continue;
-        r.log.push_back({l.substr(0, a), l.substr(b + 1), static_cast<std::time_t>(std::atoll(l.c_str() + a + 1)), static_cast<int>(r.log.size()) >= r.ahead});
+        r.log.push_back({l.substr(0, a), l.substr(b + 1), static_cast<std::time_t>(std::atoll(l.c_str() + a + 1)), static_cast<int>(r.log.size()) >= fresh});
     }
 }
 inline std::string git(const std::string& cwd, const std::vector<std::string>& args) {
@@ -143,7 +144,9 @@ inline Repo readRepo(const std::string& cwd) {
     if (top.empty()) return r;
     r.name = std::filesystem::path(top).filename().string();
     readStatus(git(cwd, {"status", "--porcelain=v2", "--branch"}), r);
-    readLog(git(cwd, {"log", "-20", "--format=%h%x09%ct%x09%s"}), r);
+    // Merges only repeat what the commits beside them say.
+    const int fresh = r.ahead ? std::atoi(git(cwd, {"rev-list", "--count", "--no-merges", "@{upstream}..HEAD"}).c_str()) : 0;
+    readLog(git(cwd, {"log", "-20", "--no-merges", "--format=%h%x09%ct%x09%s"}), r, fresh);
     return r;
 }
 
