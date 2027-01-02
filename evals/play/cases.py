@@ -497,7 +497,7 @@ def _(p): assert not p["a1"].ok, f"a workflow that does not exist reports succes
 def _(p): assert p["a1"].ok and "succeeded" in p["a1"].body, p["a1"]
 
 @wf("code-review", {"target": "a.c"}, setup=two_files)
-def _(p): assert p["a1"].ok and p["a1"].json()["todos"] == 1 and "on lines 2" in p["a1"].json()["report"], p["a1"]
+def _(p): assert p["a1"].ok and p["a1"].json["todos"] == 1 and "on lines 2" in p["a1"].json["report"], p["a1"]
 
 @wf("content-create", {"topic": "pipes", "out_dir": "@ws@/out"})
 def _(p): assert p["a1"].ok and (p.ws / "out/draft.md").exists(), p["a1"]
