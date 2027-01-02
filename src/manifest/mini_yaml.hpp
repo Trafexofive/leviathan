@@ -33,8 +33,16 @@ class ManifestYaml {
         Shape shape = Shape::Scalar;
     };
 
-    static Node parse(const std::string& yaml) {
+    // A line that the reader has to guess at or skip.
+    struct Problem {
+        int line = 0;
+        std::string text;
+    };
+
+    // Reads whatever it can. With `problems`, also says what it could not read.
+    static Node parse(const std::string& yaml, std::vector<Problem>* problems = nullptr) {
         Source src;
+        src.problems = problems;
         std::istringstream ss(yaml);
         std::string line;
         while (std::getline(ss, line)) {
@@ -83,6 +91,11 @@ class ManifestYaml {
     struct Source {
         std::vector<std::string> lines;
         size_t at = 0;
+        std::vector<Problem>* problems = nullptr;
+        void problem(int line, std::string text) {
+            if (problems && (problems->empty() || problems->back().line != line))
+                problems->push_back({line, std::move(text)});
+        }
     };
 
     static int indentOf(const std::string& s) {
@@ -216,9 +229,10 @@ class ManifestYaml {
     }
 
     // `{a: b, c: [d]}` or `[a, {b: c}]` becomes the children of n.
-    static void parseFlow(Node& n, const std::string& text) {
+    static void parseFlow(Node& n, const std::string& text, Source* src = nullptr) {
         const bool map = text.front() == '{';
         if (text.back() != (map ? '}' : ']')) {  // `[a] and more` is text
+            if (src) src->problem(n.line, std::string("text after the closing ") + (map ? "}" : "]"));
             setScalar(n, text);
             return;
         }
@@ -233,15 +247,17 @@ class ManifestYaml {
                 size_t colon = keyColon(e);
                 if (colon == std::string::npos)
                     colon = keyColon(e, true);
-                if (colon == std::string::npos)
+                if (colon == std::string::npos) {
+                    if (src) src->problem(n.line, "`" + e + "` in {…} is not a `key: value` pair");
                     continue;
+                }
                 c.key = unquote(trimWs(e.substr(0, colon)));
                 v = trimWs(e.substr(colon + 1));
             } else {
                 c.isList = true;
             }
             if (isFlow(v))
-                parseFlow(c, v);
+                parseFlow(c, v, src);
             else
                 setScalar(c, v);
             n.children.push_back(std::move(c));
@@ -332,6 +348,7 @@ class ManifestYaml {
         if (isFlow(raw)) {
             int depth = 0;
             scan(raw, [](size_t, int) { return true; }, &depth);
+            const int from = (int)src.at;
             while (depth > 0 && src.at < src.lines.size()) {
                 // A missing comma at a line end is forgiven.
                 const auto more = stripComment(trimWs(src.lines[src.at++]));
@@ -340,7 +357,9 @@ class ManifestYaml {
                     raw += (last == ',' || last == '[' || last == '{' || last == ':' ? " " : ", ") + more;
                 scan(raw, [](size_t, int) { return true; }, &depth);
             }
-            parseFlow(n, raw);
+            if (depth > 0)
+                src.problem(from, std::string("this ") + raw[0] + " is never closed");
+            parseFlow(n, raw, &src);
             return;
         }
         if (raw.empty()) {
@@ -353,6 +372,7 @@ class ManifestYaml {
         }
         // A quoted or plain scalar that goes on.
         const bool inQuote = (raw[0] == '"' || raw[0] == '\'');
+        const int from = (int)src.at;
         while (src.at < src.lines.size()) {
             const bool open = inQuote && scan(raw, [](size_t, int) { return true; });
             if (inQuote && !open)
@@ -365,6 +385,8 @@ class ManifestYaml {
             raw += t.empty() ? "\n" : (raw.back() == '\n' ? "" : " ") + t;
             ++src.at;
         }
+        if (inQuote && scan(raw, [](size_t, int) { return true; }))
+            src.problem(from, "this quote is never closed");
         setScalar(n, raw);
     }
 
@@ -377,6 +399,10 @@ class ManifestYaml {
             const std::string t = stripComment(src.lines[src.at].substr(col));
             if (itemsOnly && (col != indent || !isItem(t)))
                 return;
+            if (!t.empty() && t[0] == '\t')
+                src.problem(lineNo, "a tab in the indentation: use spaces");
+            else if (col > indent)
+                src.problem(lineNo, "indented deeper than the lines it belongs with");
             if (isItem(t)) {
                 parent.shape = Shape::List;
                 parseItem(parent, src, t, col, lineNo);
@@ -384,13 +410,22 @@ class ManifestYaml {
             }
             ++src.at;
             const size_t colon = keyColon(t);
-            if (colon == std::string::npos)
-                continue;  // stray text
+            if (colon == std::string::npos) {  // stray text
+                src.problem(lineNo, keyColon(t, true) != std::string::npos
+                                        ? "needs a space after the colon"
+                                        : "neither `key: value` nor a list item");
+                continue;
+            }
             if (parent.shape == Shape::Scalar)
                 parent.shape = Shape::Map;
             Node kv;
             kv.line = lineNo;
             kv.key = unquote(trimWs(t.substr(0, colon)));
+            if (const Node* twin = find(parent, kv.key))
+                src.problem(lineNo, "`" + kv.key + "` is already set on line " +
+                                        std::to_string(twin->line) + ", and that one counts");
+            else if (parent.shape == Shape::List && !parent.children.empty())
+                src.problem(lineNo, "`" + kv.key + ":` among list items");
             parseValue(kv, trimWs(t.substr(colon + 1)), src, col);
             parent.children.push_back(std::move(kv));
         }
