@@ -1,7 +1,15 @@
 # LEVIATHAN TUI Keybinds
 
-Canonical reference for the LEVIATHAN inkcell TUI. The `?` key always opens the
-contextual help sheet for the focused surface (animated; `?`/Esc closes).
+Canonical reference for the LEVIATHAN inkcell TUI. Pages carry no key legends:
+`?` opens a sheet with every key that works right now, for the highlighted row
+or block first, then its page, then everywhere. `F1` opens it while typing.
+`j/k`, arrows and `PgUp/PgDn` scroll it, `Esc`, `?` and `q` close it, and any
+other key closes it and does its job. Style, motion and dimming are in
+Settings · OVERLAYS.
+
+A key added to a handler goes into its sheet in the same change:
+`scenes/hub_help.hpp` (hub), `AgentScene::helpSheet()` (chat),
+`model/section_help.hpp` (module pages).
 
 ## Launch
 
@@ -29,9 +37,9 @@ leviathan run --ephemeral -p "…"           # headless one-shot
 | `e` | Evals |
 | `o` | Home |
 | `,` | Settings |
-| `Tab` / `Shift-Tab` | Next / previous section (nav pill order) |
 | `Ctrl-J` / `Ctrl-K` | Previous / next page (hub ring), also completion traversal in chat |
-| `?` | Contextual help sheet for current section |
+| `?`, `F1` | Every key for what is highlighted |
+| `Ctrl-G` | Git |
 | `z` | Zen mode (hide chrome/pill; nav activity resurfaces) |
 | `Z` | Workflow selection: expand canvas (legacy); elsewhere zen toggle |
 | `T` | Toggle theme Graphite ↔ Neon (persisted) |
@@ -40,6 +48,7 @@ leviathan run --ephemeral -p "…"           # headless one-shot
 | `/` | Search/filter on Home/Sessions/Manifests |
 | `Esc` | Clear active filter/search/input (back out) |
 | `Ctrl-P` | Command palette |
+| any key | Leaves the idle screen (off by default; Settings · LOOK · Idle Screen, or the command palette) |
 | `Ctrl-A` | Artifacts fullscreen manager (Esc/Ctrl-A/q closes) |
 | `n` | New session (Home/Sessions) |
 | `q` | Quit |
@@ -134,13 +143,13 @@ that runs. Open ones come first in the list, with their number and one word:
 | `!!cmd` | Run shell async and insert output into composer |
 | `@path` + Tab | Complete filesystem path |
 | `/` | Open stacked slash completion (kind + description); `Ctrl-J/K` traverse; Tab LCP; arg suggestions + per-command prompt history |
-| `?` on empty composer | Open animated help sheet (with text present inserts literal `?`) |
+| `?` on empty composer, `F1` | Open the key sheet (with text present `?` is a letter) |
 | `Esc` | Move focus to timeline/block selection |
 | `Ctrl-C` | Stop live turn (second when idle exits) |
 | `Ctrl-X` | Kill switch: stop running turn |
 | `Ctrl-O` | Cycle body view (stream/compact/alt observatory/agent debug) |
 | `Ctrl-T` | Toggle thought rows |
-| `Ctrl-F` | Cycle footer pane |
+| `Ctrl-F` | Footer details: tokens, cache, limits, history, mode, session, folder. With the panel footer (Settings, CHAT, Footer) it cycles the pages |
 | `PageUp/PageDown` | Scroll transcript half page |
 | `Home/End` | Line start/end in composer |
 

@@ -123,9 +123,7 @@ inline void drawArtifactBrowser(inkcell::Surface& s, inkcell::Rect frame,
     const int ix = frame.x + 2;
     const int iw = std::max(8, frame.w - 4);
     int y = frame.y + 1;
-    std::string head = "ARTIFACTS \u00b7 ctrl-a close";
-    if (b.preview) head += " \u00b7 Esc back";
-    else head += " \u00b7 Enter preview \u00b7 y yank path";
+    const std::string head = b.preview ? "Artifact" : "Artifacts";
     s.text({ix, y++}, inkcell::text::truncate(head, iw), theme::dim());
     if (y < frame.bottom()) ++y;
     if (!b.preview) {

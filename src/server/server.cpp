@@ -831,7 +831,7 @@ void LeviathanServer::setupRoutes() {
                 s["model"] = inst->agent->config().model;
                 s["tokens"] = static_cast<Json::Int64>(inst->agent->sessionTotalTokens());
                 s["cost_usd"] = inst->agent->sessionCostUsd();
-                s["history"] = static_cast<Json::UInt64>(inst->agent->history().size());
+                s["history"] = static_cast<Json::UInt64>(inst->agent->historyCount());
                 writeJson(s);
                 continue;
             }
@@ -1206,7 +1206,7 @@ void LeviathanServer::setupRoutes() {
         if (it->second->agent) {
             o["tokens"] = static_cast<Json::Int64>(it->second->agent->sessionTotalTokens());
             o["cost_usd"] = it->second->agent->sessionCostUsd();
-            o["history"] = static_cast<Json::UInt64>(it->second->agent->history().size());
+            o["history"] = static_cast<Json::UInt64>(it->second->agent->historyCount());
         }
         res.set_content(Json::writeString(Json::StreamWriterBuilder(), o), "application/json");
     });
@@ -1236,7 +1236,7 @@ void LeviathanServer::setupRoutes() {
         o["model"] = inst->agent->config().model;
         o["tokens"] = static_cast<Json::Int64>(inst->agent->sessionTotalTokens());
         o["cost_usd"] = inst->agent->sessionCostUsd();
-        o["history"] = static_cast<Json::UInt64>(inst->agent->history().size());
+        o["history"] = static_cast<Json::UInt64>(inst->agent->historyCount());
         res.set_content(Json::writeString(Json::StreamWriterBuilder(), o), "application/json");
     });
     svr_.Delete("/api/v1/sessions/([^/]+)", [this, checkAuth](const httplib::Request& req,

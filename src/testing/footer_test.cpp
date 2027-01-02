@@ -6,6 +6,7 @@
 
 #include "inkcell/surface.hpp"
 #include "src/ui/chat/chat_footer.hpp"
+#include "src/ui/chat/foot_line.hpp"
 
 using namespace leviathan::ui;
 using namespace leviathan::ui::chat;
@@ -55,9 +56,107 @@ void render(ChatFooterModel f, inkcell::Surface& s) {
     s.clear(theme::base_bg());
     chat::drawChatFooter(s, {0, 0, s.width(), 5}, f);
 }
+
+// The one-line footer, as plain words: "left | right".
+std::string lineText(const ChatFooterModel& f, int w = 200) {
+    FootLine l = footerLine(f);
+    fitFootLine(l, w);
+    std::string out;
+    for (const auto& p : l.left) out += p.s + " ";
+    out += "|";
+    for (const auto& p : l.right) out += " " + p.s;
+    return out;
+}
+
+void test_line() {
+    auto has = [](const ChatFooterModel& f, const std::string& want, const std::string& name) {
+        const std::string t = lineText(f);
+        check(t.find(want) != std::string::npos, name + "  [" + t + "]");
+    };
+    auto lacks = [](const ChatFooterModel& f, const std::string& no, const std::string& name) {
+        check(lineText(f).find(no) == std::string::npos, name);
+    };
+    auto idle = base();
+    idle.running = false;
+    idle.turnElapsedMs = 12000;
+    has(idle, "discovery deepseek-v4-flash", "idle says who answers");
+    has(idle, "4%", "idle says how full the context is");
+    has(idle, "last turn", "idle says how the last turn went");
+    lacks(idle, "Ctrl-X", "idle names no stop key");
+
+    auto work = base();
+    work.phaseKey = "act";
+    work.phaseDetail = "exec make test";
+    work.pendingOps = 3;
+    has(work, "Exec make test and 2 more", "working says what runs");
+    has(work, "step 2 |", "working says which step");
+    lacks(work, "of 400", "the step limit stays out until it is near");
+    work.iterCurrent = 390;
+    has(work, "step 390 of 400", "near the limit it comes forward");
+
+    auto bad = base();
+    check(parseRetryNote("[RETRY] primary x/y · attempt 4/9 · HTTP 401: Invalid API key", bad.retryAttempt, bad.retryMax, bad.retryReason),
+          "a retry note is read");
+    has(bad, "Key refused trying again on opencode-go attempt 4 of 9", "trouble says what is wrong and what comes next");
+    has(bad, "Ctrl-X stops", "trouble names the key that stops it");
+    int a = 0, m = 0;
+    std::string why;
+    check(!parseRetryNote("[RETRY] soon", a, m, why) && !parseRetryNote("all good attempt 1/2", a, m, why), "other notes are not retries");
+
+    auto quiet = base();
+    quiet.silentSec = 50;
+    has(quiet, "Nothing from opencode-go for 50s", "a silent provider is named");
+
+    auto failed = base();
+    failed.running = false;
+    failed.failed = true;
+    failed.failText = "Key refused";
+    has(failed, "✖ Key refused", "a failed turn says why");
+    failed.failText.clear();
+    has(failed, "The turn failed", "a failure with no reason still says so");
+
+    auto stop = base();
+    stop.phaseKey = "cancel";
+    has(stop, "Stopping", "stopping shows at once");
+
+    auto full = base();
+    full.running = false;
+    full.trimArmTokens = 100000;
+    lacks(full, "trims at", "a far limit stays in the details");
+    full.ctxUsedTokens = 90000;
+    has(full, "trims at 78%", "a near limit comes forward");
+    full.maxCostUsd = 1;
+    full.costUsd = .9;
+    has(full, "of $1", "so does a budget nearly spent");
+
+    for (const auto& kv : {std::pair<const char*, const char*>{"HTTP 429 slow down", "rate limited"}, {"HTTP 503 x", "server error 503"},
+                           {"CURL error: Failed to connect to x", "can't connect"}, {"something new", "something new"}})
+        check(plainProviderError(kv.first) == kv.second, std::string("plain words: ") + kv.second);
+
+    // Whatever the state and width, nothing runs past the edge and what matters stays.
+    for (const auto& f : {idle, work, bad, quiet, failed, stop, full})
+        for (int w = 12; w <= 200; ++w) {
+            inkcell::Surface s({w + 6, 8});
+            s.clear(theme::base_bg());
+            ChatFooterModel d = f;
+            d.details = w % 2;
+            const int h = footLineHeight(d, 7, w);
+            drawFootLine(s, {3, 0, w, h}, d);
+            bool clean = true;
+            for (int y = 0; y < 8; ++y)
+                for (const int x : {0, 1, 2, w + 3, w + 4, w + 5}) clean = clean && s.at({x, y}).glyph == " ";
+            if (!clean) check(false, "drew outside its box at width " + std::to_string(w) + ": " + lineText(f));
+            FootLine l = footerLine(f);
+            fitFootLine(l, w - 4);
+            if (l.left.empty()) check(false, "nothing left to read at width " + std::to_string(w));
+        }
+    check(lineText(bad, 50).find("Ctrl-X stops") != std::string::npos, "the stop key survives a narrow window");
+    check(footLineHeight(idle, 7, 76) == 1, "one row until the details are asked for");
+}
 }  // namespace
 
 int main() {
+    test_line();
     std::cout << "footer_test\n";
     inkcell::Surface s({120, 5});
 

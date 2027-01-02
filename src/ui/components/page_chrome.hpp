@@ -72,7 +72,7 @@ inline void drawPageChrome(inkcell::Surface& surface, inkcell::Rect page, const 
         lim = theme::inkRight(surface, lim, page.y, c.status, c.statusSt, page.x + 20) - 3;
     if (pos.second > 1 && pos.first > 0 && page.w >= 70)
         lim = theme::inkRight(surface, lim, page.y,
-                              std::to_string(pos.first) + " of " + std::to_string(pos.second) + "  ^J ^K",
+                              std::to_string(pos.first) + " of " + std::to_string(pos.second),
                               theme::dim(), page.x + 20) - 3;
     int x = theme::inkFit(surface, page.x, page.y, lim - page.x,
                           c.name.empty() ? chromeLower(c.kind) : c.name, theme::bright()) + 2;

@@ -47,7 +47,7 @@ inline DockLayout solveDock(inkcell::Rect r, const std::vector<DockItem>& items,
 }
 
 inline void drawDock(inkcell::Surface& s, inkcell::Rect r, const std::vector<DockItem>& items,
-                     int current, int previous, float t, bool focused) {
+                     const std::string& taken, int current, int previous, float t, bool focused) {
     if (r.w < 12 || r.h < 1 || items.empty()) return;
     const DockLayout L = solveDock(r, items, current);
     const float u = 1.f - t, e = 1.f - u * u * u;
@@ -61,7 +61,9 @@ inline void drawDock(inkcell::Surface& s, inkcell::Rect r, const std::vector<Doc
         const auto& seg = L.segs[i];
         if (seg.x + seg.w > r.right()) break;
         const bool on = static_cast<int>(i) == current;
-        const int x = theme::ink(s, {seg.x + 1, r.y}, items[i].key, on ? theme::cyan() : theme::cyan_soft());
+        const bool live = taken.find(items[i].key[0]) == std::string::npos;  // else the page has the letter
+        const int x = theme::ink(s, {seg.x + 1, r.y}, live ? items[i].key : "·",
+                                 on ? theme::cyan() : live ? theme::cyan_soft() : theme::dim());
         if (seg.label) theme::ink(s, {x + 1, r.y}, items[i].label, on ? theme::bright() : theme::dim());
     }
 }

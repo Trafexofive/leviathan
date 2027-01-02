@@ -100,11 +100,11 @@ class Tui:
     def page(self, key: str, title: str) -> None:
         """Open a hub page, from the chat or from another page."""
         for _ in range(5):
-            if "t Tools" in self.text():
+            if "w Workflows" in self.text():
                 break
             self.keys("BSpace")
             time.sleep(.3)
-            if "t Tools" in self.text():
+            if "w Workflows" in self.text():
                 break
             self.keys("Escape")
             time.sleep(.4)
@@ -125,7 +125,7 @@ class Tui:
     def pick(self, start: str) -> None:
         self.select(start)
         self.keys("Enter")
-        self.wait(lambda t: "t Tools" not in t, 4)
+        self.wait(lambda t: "w Workflows" not in t, 4)
 
     def files(self) -> dict[str, str]:
         """First prompt of each saved session: everything said in it."""
@@ -396,7 +396,7 @@ def launch_another_agent(t: Tui) -> None:
     t.send("second")
     time.sleep(.3)
     t.keys("Enter")
-    t.wait(lambda s: "second" in s and "t Tools" not in s, 8)
+    t.wait(lambda s: "second" in s and "w Workflows" not in s, 8)
     time.sleep(.5)
     t.send("second agent here")
     t.wait("quick answer")
@@ -415,7 +415,7 @@ def launch_during_a_turn(t: Tui) -> None:
     t.send("second")
     time.sleep(.3)
     t.keys("Enter")
-    t.wait(lambda s: "second" in s and "t Tools" not in s, 5)
+    t.wait(lambda s: "second" in s and "w Workflows" not in s, 5)
     t.send("meanwhile")
     t.wait("quick answer", 5)
     t.keys("M-1")

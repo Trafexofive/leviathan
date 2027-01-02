@@ -159,7 +159,14 @@ inline void rebuildBlockReaderLines(BlockReaderState& r, int width) {
                 r.lineSpans.push_back({});
                 continue;
             }
-            for (const auto& gl : glyphs) {
+            for (size_t gi = 0; gi < glyphs.size(); ++gi) {
+                const auto& gl = glyphs[gi];
+                // A word that would cross the edge moves down whole.
+                if (gi > 0 && gl.g != " " && glyphs[gi - 1].g == " " && !cur.empty()) {
+                    int word = 0;
+                    for (size_t k = gi; k < glyphs.size() && glyphs[k].g != " "; ++k) word += glyphs[k].w;
+                    if (used + word > width && word <= width) flushGlyphs();
+                }
                 if (gl.w > 0 && used + gl.w > width && !cur.empty()) flushGlyphs();
                 if (!curSpans.empty() && curSpans.back().flags == gl.flags)
                     curSpans.back().text += gl.g;
@@ -195,7 +202,19 @@ inline void rebuildBlockReaderLines(BlockReaderState& r, int width) {
         }
         std::string cur;
         int used = 0;
+        auto flush = [&] {
+            r.lines.push_back(cur);
+            r.lineKind.push_back(kind);
+            if (kind == 3) kind = 0;  // only the first line of an item has the marker
+            cur.clear();
+            used = 0;
+        };
         for (size_t i = 0; i < raw.size();) {
+            // A word that would cross the edge moves down whole; code stays put.
+            if (kind != 2 && i > 0 && raw[i] != ' ' && raw[i - 1] == ' ' && !cur.empty()) {
+                const int word = inkcell::text::display_width(raw.substr(i, std::min(raw.find(' ', i), raw.size()) - i));
+                if (used + word > width && word <= width) flush();
+            }
             size_t len = 1;
             unsigned char c = static_cast<unsigned char>(raw[i]);
             if ((c & 0x80) == 0) len = 1;
@@ -212,12 +231,7 @@ inline void rebuildBlockReaderLines(BlockReaderState& r, int width) {
                 i += len;
                 continue;
             }
-            if (used + gw > width && !cur.empty()) {
-                r.lines.push_back(cur);
-                r.lineKind.push_back(kind);
-                cur.clear();
-                used = 0;
-            }
+            if (used + gw > width && !cur.empty()) flush();
             cur += g;
             used += gw;
             i += len;
@@ -546,21 +560,12 @@ inline void drawBlockReader(inkcell::Surface& surface, inkcell::Rect page,
     surface.text({frame.x, frame.y},
                  inkcell::text::truncate(head, frame.w - 1), titleSt);
 
-    int footY = frame.bottom() - 1;
-    surface.fill({frame.x, footY, frame.w, 1}, " ", theme::panel_3());
-    surface.text(
-        {frame.x + 1, footY},
-        inkcell::text::truncate(
-            "hjkl  w/b/e word  ·  v/V visual  ·  y yank  ·  i numbers  ·  ` wrap  ·  Esc back  ·  BS close",
-            frame.w - 2),
-        theme::italic_dim());
-
     inkcell::Rect body{frame.x + 1, frame.y + 1, std::max(1, frame.w - 2),
-                       std::max(1, frame.h - 2)};
-    rebuildBlockReaderLines(r, body.w);
+                       std::max(1, frame.h - 1)};
+    const int gutterW = r.showLineNumbers ? 5 : 1;
+    rebuildBlockReaderLines(r, body.w - gutterW);
     readerEnsureCursorVisible(r, body.h);
 
-    const int gutterW = r.showLineNumbers ? 5 : 1;
     int visible = std::min(body.h, static_cast<int>(r.lines.size()) - r.scroll);
     for (int y = 0; y < visible; ++y) {
         int lineIdx = r.scroll + y;
@@ -579,7 +584,7 @@ inline void drawBlockReader(inkcell::Surface& surface, inkcell::Rect page,
             st = theme::dim();
             st.bg = theme::panel_bg().bg;
         } else if (kind == 3) {
-            st = theme::cyan();
+            st = theme::text();  // list item: only its marker is coloured, below
             st.bg = theme::panel_2().bg;
         } else if (kind == 4) {
             st = theme::italic_dim();
@@ -629,6 +634,14 @@ inline void drawBlockReader(inkcell::Surface& surface, inkcell::Rect page,
         } else {
             surface.text({body.x + gutterW, body.y + y},
                          inkcell::text::fit_left(r.lines[idx], std::max(1, body.w - gutterW)), st);
+            if (kind == 3) {
+                const std::string& ln = r.lines[idx];
+                const size_t at = ln.find_first_not_of(' ');
+                const size_t end = at == std::string::npos ? at : ln.find(' ', at);
+                if (end != std::string::npos && end - at <= 4)
+                    surface.text({body.x + gutterW + static_cast<int>(at), body.y + y}, ln.substr(at, end - at),
+                                 theme::cyan().with_bg(st.bg));
+            }
         }
 
         // Char-visual: underline-ish caret mark via inverse block at cursor col

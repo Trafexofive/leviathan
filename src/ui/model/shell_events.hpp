@@ -1,6 +1,8 @@
 #pragma once
 // UiEvent apply/drain product side-effects (F7). Out-of-line ShellModel methods.
 
+#include <set>
+#include <utility>
 #include <chrono>
 #include <string>
 
@@ -164,7 +166,21 @@ inline void ShellModel::drain(AgentBridge& bridge) {
     if (!batch.empty()) {
         ++wakeCount;
         batchingEvents = true;
-        for (const auto& e : batch) apply(e);
+        // A streamed answer arrives as its whole text so far, once per token.
+        // Only the newest copy in a batch matters; applying each one made a
+        // burst cost the square of its length.
+        std::vector<char> stale(batch.size(), 0);
+        std::set<std::pair<int, size_t>> newer;
+        for (size_t i = batch.size(); i-- > 0;) {
+            const auto& e = batch[i];
+            if (e.kind == UiEventKind::Protocol && (e.protocol.kind == ProtocolEventKind::RESPONSE ||
+                                                    e.protocol.kind == ProtocolEventKind::THOUGHT))
+                stale[i] = !newer.insert({static_cast<int>(e.protocol.kind), e.protocolIndex}).second;
+            else if (e.kind != UiEventKind::Token)
+                newer.clear();
+        }
+        for (size_t i = 0; i < batch.size(); ++i)
+            if (!stale[i]) apply(batch[i]);
         batchingEvents = false;
         if (viewRebuildPending) rebuildViews();
         // Vet-fix: cap transcript after the batch settles so the cap

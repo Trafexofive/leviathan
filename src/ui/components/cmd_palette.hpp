@@ -380,6 +380,7 @@ inline std::vector<CmdItem> hubCommands() {
         {"nav.wf_facet", "Only workflows", "filter the manifests list", "ACTION", "4"},
         {"act.refresh", "Refresh", "sessions and manifests from disk", "ACTION", "R"},
         {"act.home_style", "Home layout", "Bridge, Tape, Quiet", "ACTION", "H"},
+        {"act.idle", "Idle screen", "a clock until the next key", "ACTION", ""},
         {"act.theme", "Theme", "graphite or neon", "ACTION", "T"},
         {"act.shader", "Next field", "cycle the background", "ACTION", "S"},
         {"act.shader_off", "Field off", "plain background", "ACTION", "B"},

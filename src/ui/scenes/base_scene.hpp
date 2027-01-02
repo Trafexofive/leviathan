@@ -7,6 +7,7 @@
 
 #include "inkcell/scene.hpp"
 #include "src/ui/components/cmd_palette.hpp"
+#include "src/ui/components/help_sheet.hpp"
 #include "src/ui/home/home_view.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
 #include "src/ui/theme/glass.hpp"
@@ -86,10 +87,24 @@ class BaseScene : public inkcell::Scene {
         return true;
     }
 
+    // The sheet names them, so Alt-2 doesn't have to be counted out.
+    void helpOpenSessions(components::HelpSheet& h) const {
+        const auto open = model_->openRows();
+        if (!model_->live || open.size() < 2) return;
+        h.group("Open sessions");
+        for (size_t i = 0; i < open.size() && i < 9; ++i) {
+            const auto& r = open[i];
+            h.key("Alt-" + std::to_string(i + 1), r.title.empty() ? "New session" : r.title,
+                  r.front ? "this one" : homeui::liveMark(r, 0).word);
+        }
+        h.key("Alt-n / p", "Next, previous").key("Alt-0", "The one that waits for you");
+    }
+
     void openLive(const std::string& id) {
         model_->cmdPalette.open = model_->cmdPalette.closing = false;
         model_->closeModalFocus("palette");
         model_->helpVisible = false;
+        model_->closeModalFocus("help");
         if (model_->live && model_->live->show(id)) model_->requestRoute(PendingRoute::Agent);
     }
 
@@ -132,6 +147,22 @@ class BaseScene : public inkcell::Scene {
             openLive(id.substr(std::string("live.show:").size()));
         }
         return true;
+    }
+
+    // ── "?": while the sheet is up it reads every key first ──
+    bool helpFirst(const inkcell::KeyEvent& event) {
+        if (!model_->helpVisible) return false;
+        const auto act = components::helpKey(event);
+        if (act == components::HelpKey::Scrolled) return true;
+        model_->helpVisible = false;
+        model_->closeModalFocus("help");
+        return act == components::HelpKey::Close;
+    }
+    void showHelp() {
+        model_->helpVisible = true;
+        model_->helpOpenedAtMs = model::DashboardState::nowMs();
+        components::helpState() = {};
+        model_->openModalFocus("help");
     }
 
     // ── ask card: any scene can show one, a question doesn't wait for a page ──

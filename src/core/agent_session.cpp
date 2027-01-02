@@ -647,7 +647,7 @@ void Agent::loadStateCheckpoint(const std::string& sessionId) {
         if (Json::parseFromStream(reader, f, &root, &errs)) {
             // The checkpoint is written when a turn ends. After a crash the
             // session file knows more, and the older memory must not win.
-            auto newer = history_;
+            std::vector<std::string> newer = history_.lines();
             loadStateCheckpointJson(root);
             if (newer.size() > history_.size()) history_ = std::move(newer);
         }

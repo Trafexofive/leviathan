@@ -192,7 +192,10 @@ struct DashboardState {
 
     // Call once per frame from hub draw/update.
     void tickNotice() {
-        if (noticeExpireAtMs <= 0) return;
+        if (noticeExpireAtMs <= 0) {  // set without a time: long enough to read, then the page's own facts
+            if (!notice.empty()) noticeExpireAtMs = nowMs() + 8000;
+            return;
+        }
         if (nowMs() >= noticeExpireAtMs) {
             notice.clear();
             noticeExpireAtMs = 0;
