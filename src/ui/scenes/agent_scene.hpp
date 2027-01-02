@@ -3843,6 +3843,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         if (model_->tabMatchIndex < 0) model_->tabMatchIndex = 0;
     }
 
+   public:
     // What "?" says in the chat: the view on top, or the highlighted block, or
     // the prompt; then what works in the chat whatever has focus. Keys are
     // handled in on_key above and have to be named here in the same change.
@@ -3880,10 +3881,10 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             h.about = "to " + nonempty(model_->agentName, "the agent");
             h.key("Enter", "Send").key("Shift+Enter", "New line").key("Tab", "Complete", "commands, paths after @")
                 .key("Up / Down", "Earlier prompts", "or the completion list").key("/", "Commands").key("!", "Run in the shell", "!! puts the output in the prompt")
-                .key("Ctrl-U", "Clear").key("Ctrl-W / K", "Delete", "a word, to the end").key("Esc", "Go to the blocks");
+                .key("Ctrl-U", "Clear").key("Ctrl-W", "Delete a word").key("Esc", "Go to the blocks");
         } else if (model_->chatBodyMode == 3) {
             h.title = "Agent state";
-            h.key("j / k", "Scroll").key("PgUp / PgDn", "Scroll a page").key("g / G", "Top, end").key("i", "Write");
+            h.key("j / k", "Scroll").key("PgUp / PgDn", "Scroll a page").key("g / G", "Top, end");
         } else if (row) {
             const bool drill = row->drillable && !row->actionName.empty();
             h.title = row->actionName.empty() ? blockWord(row->kind) : row->actionName;
@@ -3912,7 +3913,11 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             .key("Ctrl-F", "Footer details").key("Ctrl-G", "Context map");
         if (!model_->composer.focused)
             h.key("Ctrl-A", "Artifacts").key("Ctrl-Z", "Take back the last exchange").key("m", "Home").key("T", "Theme");
-        h.key("Ctrl-J / K", "Previous, next page").key("Ctrl-P", "Commands");
+        // cycleManifestPage(): with one page these fall through to the text or the scroll.
+        if (model_->manifestPages.size() > 1) h.key("Ctrl-J / K", "Previous, next page");
+        else if (model_->composer.focused) h.key("Ctrl-J", "Scroll down a line").key("Ctrl-K", "Delete to the end");
+        else h.key("Ctrl-J / K", "Scroll a line");
+        h.key("Ctrl-P", "Commands");
         if (!model_->running) h.key("Ctrl-C", "Quit");
         return h;
     }
@@ -3933,6 +3938,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         return "block";
     }
 
+   private:
     void handle(const inkcell::Action& action) override {
         if (action.is("shell.focus_composer")) model_->focusComposer();
         else if (action.is("shell.focus_timeline")) model_->focusTimeline();

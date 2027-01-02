@@ -56,7 +56,7 @@ inline components::HelpSheet MainScene::helpSheet() const {
     }
 
     // ── The highlighted thing ──
-    std::string taken;  // page letters this page uses for itself
+    const std::string taken = takenKeys(d.section);
     auto module = [&](const catalog::ManifestEntry& m) {
         h.title = m.name;
         h.about = m.kind;
@@ -91,7 +91,6 @@ inline components::HelpSheet MainScene::helpSheet() const {
             break;
         }
         case S::Sessions: {
-            taken = "tf";
             const auto* s = d.selectedSession();
             h.title = s ? (s->title.empty() ? s->id : s->title) : "Sessions";
             h.about = s ? "session" : "";
@@ -118,10 +117,9 @@ inline components::HelpSheet MainScene::helpSheet() const {
             h.key("j / k", "Move").key("h / l", "Change the value", "or step into a section")
                 .key("[ / ]", "Change it faster").key("Enter", "Switch, pick or type").key("r", "Back to default")
                 .key("u", "Back to saved").key("/", "Search").key("Tab", "Sections, rows").key("H", "Back to sections")
-                .key("Ctrl-S", "Save").key("R", "Load again", "from settings.yml").key("v", "Show a secret");
+                .key("R", "Load again", "from settings.yml").key("v", "Show a secret");
             break;
         case S::Evals:
-            taken = "f";
             h.title = "Evals";
             if (const auto* e = d.selectedEval()) { h.title = e->relPath; h.about = e->kind; }
             h.key("Enter", "Load it again").key("y", "Copy its path").key("PgUp / PgDn", "Scroll the preview")
@@ -130,7 +128,6 @@ inline components::HelpSheet MainScene::helpSheet() const {
             break;
         default: {
             const bool all = d.section == S::Manifests;
-            if (all) taken = "f";
             const auto* m = d.selectedManifest();
             h.title = model::sectionDisplayName(d.section);
             if (m) module(*m);
@@ -153,8 +150,9 @@ inline components::HelpSheet MainScene::helpSheet() const {
     for (const auto& it : dockItems())
         if (taken.find(it.key[0]) == std::string::npos) h.key(it.key, it.label);
     h.key("c", "Chat").key("Ctrl-J / K", "Previous, next page");
-    h.group("Anywhere").key("Ctrl-P", "Commands", "or Space twice").key("Ctrl-G", "Git").key("R", "Read everything again");
-    if (d.section != S::Settings) h.key("T", "Theme").key("b", "Background on, off");
+    h.group("Anywhere").key("Ctrl-P", "Commands", "or Space twice").key("Ctrl-G", "Git");
+    if (d.section != S::Settings) h.key("R", "Read everything again");
+    h.key("T", "Theme").key("b", "Background on, off");
     h.key("z", model_->zenMode ? "Show the bars" : "Hide the bars").key("q", "Quit");
     return h;
 }

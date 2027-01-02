@@ -56,6 +56,42 @@ inline HelpSheet helpFromRegistry(const inkcell::CommandRegistry& reg, std::stri
     return s;
 }
 
+// The single keys behind a row's key text: "Ctrl-J / K" is Ctrl-J and Ctrl-K,
+// "g g / G" is g then g, or G.
+inline std::vector<std::string> helpKeys(const std::string& text) {
+    std::vector<std::string> out;
+    std::string mod;
+    for (size_t at = 0; at <= text.size();) {
+        const size_t cut = text.size() > 1 ? std::min(text.find(" / ", at), text.size()) : text.size();
+        const std::string part = text.substr(at, cut - at);
+        at = cut + 3;
+        for (size_t i = 0; i < part.size();) {
+            const size_t sp = std::min(part.find(' ', i), part.size());
+            std::string k = part.substr(i, sp - i);
+            i = sp + 1;
+            const size_t dash = k.rfind('-');
+            if (dash != std::string::npos && dash > 0 && dash + 1 < k.size() && k.size() > 3 && k[1] != '-') mod = k.substr(0, dash + 1);
+            else if (!mod.empty() && k.size() == 1) k = mod + k;
+            if (!k.empty() && std::find(out.begin(), out.end(), k) == out.end()) out.push_back(k);
+        }
+    }
+    return out;
+}
+
+// Rows that promise the same key for two different things.
+inline std::vector<std::string> helpClashes(const HelpSheet& s) {
+    std::vector<std::pair<std::string, std::string>> seen;
+    std::vector<std::string> bad;
+    for (const auto& g : s.groups)
+        for (const auto& r : g.rows)
+            for (const auto& k : helpKeys(r.key)) {
+                for (const auto& [key, title] : seen)
+                    if (key == k) bad.push_back(k + ": " + title + " and " + r.title);
+                seen.emplace_back(k, r.title);
+            }
+    return bad;
+}
+
 struct HelpState { int scroll = 0, maxScroll = 0, view = 0; };
 inline HelpState& helpState() { static HelpState s; return s; }
 

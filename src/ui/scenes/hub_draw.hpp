@@ -75,10 +75,8 @@ inline std::string MainScene::pageFacts() const {
             for (const auto& s : d.sessions) armed += s.id == d.armedSessionId && s.turnCount == 0;
             std::string out = homeui::plural(static_cast<long long>(d.sessions.size()) - armed, "session");
             if (armed) out += gap + "1 waiting for its first turn";
-            if (model_->running) out += gap + "1 live";
-            if (!d.showSubSessions) out += gap + "sub-agents hidden";
-            if (d.showArchivedSessions) out += gap + "archive";
-            return out;
+            if (!model_->activeSessionId.empty()) out += gap + (model_->running ? "1 live" : "1 open");
+            return out + gap + (d.showArchivedSessions ? "archived" : d.showSubSessions ? "sub-agents nested" : "sub-agents hidden");
         }
         case S::Relics: {
             int up = 0;
@@ -141,7 +139,7 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFr
     } else if (dash.searchMode || !dash.searchQuery.empty()) {
         sub = "/" + dash.searchQuery + (dash.searchMode ? "█" : "");
         st = theme::text();
-    } else if (!dash.notice.empty() && (dash.noticeExpireAtMs > 0 || home)) {
+    } else if (!dash.notice.empty()) {
         sub = dash.notice;
     } else if (home) {
         static const std::string cwd = [] {

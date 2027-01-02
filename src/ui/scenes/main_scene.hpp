@@ -153,7 +153,7 @@ class MainScene final : public BaseScene {
             }
         }
         if (f.dock.h == 3) {
-            pill_.select(dash.navigationIndex);
+            syncPill(dash);
             const bool dockFocused = dash.focus == model::DashboardFocus::Dock;
             pill_.pill_colors(components::pillColors(dockFocused));
             inkcell::widgets::WidgetState st;
@@ -161,7 +161,7 @@ class MainScene final : public BaseScene {
             static const inkcell::Theme skin = inkcell::Theme::deep_space();
             pill_.draw(surface, f.dock, st, skin);
         } else if (f.dock.h)
-            components::drawDock(surface, f.dock, dockItems(), dash.navigationIndex, dash.navPrevIndex,
+            components::drawDock(surface, f.dock, dockItems(), takenKeys(dash.section), dash.navigationIndex, dash.navPrevIndex,
                                  dash.navAnimT(), dash.focus == model::DashboardFocus::Dock);
 
         // Diff ghosting heals on SECTION switches only. (Selection moves
@@ -211,6 +211,37 @@ class MainScene final : public BaseScene {
         return k;
     }
 
+    // Dock letters this page uses for itself (hub_keys.hpp): there they do the
+    // page's job, so neither the dock nor the "?" sheet may offer them as a jump.
+    static std::string takenKeys(model::DashboardSection s) {
+        using S = model::DashboardSection;
+        switch (s) {
+            case S::Sessions: return "tfe";   // tree, fork, export
+            case S::Manifests: return "fe";   // next kind, export
+            case S::Tools:
+            case S::Relics:
+            case S::Feeds: return "e";
+            case S::Evals: return "f";
+            case S::Settings: return "l";     // next value
+            default: return "";
+        }
+    }
+    void syncPill(const model::DashboardState& dash) const {
+        const std::string taken = takenKeys(dash.section);
+        pill_.select(dash.navigationIndex);
+        if (taken == pillTaken_) return;
+        pillTaken_ = taken;
+        pill_.clear();
+        for (const auto& it : dockItems())
+            pill_.tab(it.label, taken.find(it.key[0]) == std::string::npos ? it.key : "·");
+        pill_.select(dash.navigationIndex);  // clear() keeps the slide that just began
+    }
+    mutable std::string pillTaken_;
+
+   public:
+    components::HelpSheet helpSheet() const;
+
+   private:
     // Draw panels — definitions in hub_draw.hpp
     void drawAppBar(inkcell::Surface& surface, const layout::HubFrame& frame) const;
     std::string pageFacts() const;
@@ -364,25 +395,9 @@ class MainScene final : public BaseScene {
             dash.notice = "search: " + dash.searchQuery;
             return;
         }
-        // Section context for the app-bar subline. No keybind advertisements
-        // here (search state lives in the page body); state only.
-        const bool kindPage =
-            dash.section == model::DashboardSection::Tools ||
-            dash.section == model::DashboardSection::Relics ||
-            dash.section == model::DashboardSection::Feeds ||
-            dash.section == model::DashboardSection::Workflows;
-        if (dash.section == model::DashboardSection::Manifests || kindPage) {
-            dash.notice = std::to_string(dash.manifests.size()) + " shown";
-            if (!dash.manifestFilter.empty()) dash.notice += " · " + dash.manifestFilter;
-            if (!dash.tagFilter.empty()) dash.notice += " · #" + dash.tagFilter;
-        } else if (dash.section == model::DashboardSection::Sessions) {
-            dash.notice = std::to_string(dash.sessions.size()) + " sessions";
-            dash.notice += dash.showSubSessions ? " · sub-agents nested" : " · sub-agents hidden";
-        } else if (dash.section == model::DashboardSection::Settings) {
-            dash.notice = "ui.json + settings.yml";
-        } else {
-            dash.notice.clear();  // Home — app bar pulse is enough
-        }
+        // What the page holds is pageFacts(), counted when drawn. The notice is
+        // only ever a message, and moving on clears it.
+        dash.notice.clear();
     }
 
     static std::string suffix(const std::string& value) {
@@ -446,7 +461,6 @@ class MainScene final : public BaseScene {
     // Session/workflow ops — definitions in hub_session_ops.hpp
     bool workflowSelectionActive() const;
     void openHelp();
-    components::HelpSheet helpSheet() const;
     void activate();
     void queueWorkflowRun(const catalog::ManifestEntry& m);
     void queueToolRun(const catalog::ManifestEntry& m);
