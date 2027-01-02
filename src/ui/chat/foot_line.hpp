@@ -189,7 +189,7 @@ inline FootLine footerLine(const ChatFooterModel& f) {
         const std::string& m = f.model.empty() ? f.provider : f.model;
         if (!m.empty()) left(m, FootTone::Muted, 85);
         if (f.bodyMode > 0)
-            left(f.bodyMode == 1 ? "compact view" : f.bodyMode == 2 ? "alt view" : "agent debug", FootTone::Dim, 50);
+            left(std::string(viewName(f.bodyMode)) + " view", FootTone::Dim, 50);
     }
     if (f.note.empty() && f.phaseKey != "ask") {
         if (!f.runtimeMode.empty() && f.runtimeMode != "normal") left(f.runtimeMode, FootTone::Dim, 35);

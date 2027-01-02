@@ -270,10 +270,17 @@ inline std::string shownValue(const Item& it, const Value& v) {
     return s.empty() ? "not set" : s;
 }
 
-inline void drawAbout(Pen& pen, const Layout& L, const Page& p, const Item& it, bool keys, bool defaults) {
+struct Options {
+    bool about = true, keys = false, defaults = true;
+    // Draws a picture of a row at the top of the rectangle; returns the rows it used, 0 for none.
+    std::function<int(inkcell::Surface&, inkcell::Rect, const Item&)> picture;
+};
+
+inline void drawAbout(Pen& pen, const Layout& L, const Page& p, const Item& it, const Options& o) {
+    const bool keys = o.keys, defaults = o.defaults;
     const inkcell::Rect r = L.about;
     if (r.h < 1) return;
-    auto wrap = [](const std::string& s, int w) { return chat::wrapWordsLossless(s, std::max(8, w)); };
+    auto wrap = [](const std::string& s, int w) { return chat::wrapWordsLossless(s, std::max(8, std::min(w, 72))); };
     std::string facts;
     if (!it.is_enabled()) facts = it.key.rfind("look.field", 0) == 0 || it.key == "look.shader" || it.key == "look.see_through" ? "Needs the background on" : "Not in use right now";
     else if (Page::changed(it) && defaults) facts = "Was " + shownValue(it, it.default_value) + " on a fresh install";
@@ -299,14 +306,18 @@ inline void drawAbout(Pen& pen, const Layout& L, const Page& p, const Item& it, 
     }
     if (!facts.empty() && ++y < r.bottom()) pen.put(r.x, y++, r.w, facts, Page::changed(it) ? theme::amber_soft() : theme::dim());
     if (keys && y < r.bottom()) pen.put(r.x, y++, r.w, it.key, theme::dim());
-    if (++y < r.bottom()) drawPreview(pen, {r.x, y, r.w, r.bottom() - y}, p, it);
+    if (++y >= r.bottom()) return;
+    inkcell::Rect left{r.x, y, r.w, r.bottom() - y};
+    if (it.key == "look.theme") {  // the colours by name, then in use
+        const int used = drawPreview(pen, left, p, it) + 1;
+        left = {left.x, left.y + used, left.w, left.h - used};
+        if (o.picture) o.picture(pen.s, left, it);
+        return;
+    }
+    if (!o.picture || !o.picture(pen.s, left, it)) drawPreview(pen, left, p, it);
 }
 
 // ── The page ──────────────────────────────────────────────────────────────
-
-struct Options {
-    bool about = true, keys = false, defaults = true;
-};
 
 inline void draw(inkcell::Surface& s, inkcell::Rect frame, const Page& p, ViewState& v, const Options& o) {
     const Layout L = solve(frame, o.about);
@@ -410,7 +421,7 @@ inline void draw(inkcell::Surface& s, inkcell::Rect frame, const Page& p, ViewSt
         const int len = std::max(1, r.h * r.h / total), pos = v.scroll * (r.h - len) / std::max(1, total - r.h);
         for (int i = 0; i < len; ++i) still.put(r.right(), r.y + pos + i, 1, "▐", theme::dim());
     }
-    if (sel) drawAbout(still, L, p, *sel, o.keys, o.defaults);
+    if (sel) drawAbout(still, L, p, *sel, o);
 
     // The list a long choice opens: on top of the rows, each value live as you pass it.
     if (p.mode() == Mode::Pick && sel) {

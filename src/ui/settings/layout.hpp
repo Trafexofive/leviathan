@@ -35,10 +35,12 @@ inline Layout solve(inkcell::Rect r, bool wantAbout) {
         h -= gap;
     }
     if (wantAbout && w >= 96) {
-        const int aw = std::min(56, w * 2 / 5);
+        // The rows need no more than 80 columns: past that the text comes to them
+        // and the rest of the window is the picture's.
+        const int rw = std::min(80, w - 4 - std::min(56, w * 2 / 5));
         L.side = true;
-        L.about = {x + w - aw, y, aw, h};
-        w -= aw + 4;
+        L.about = {x + rw + 4, y, std::min(100, w - rw - 4), h};
+        w = rw;
     } else if (wantAbout && h >= 12) {
         const int ah = h >= 20 ? 3 : 2;
         L.about = {x, y + h - ah, w, ah};

@@ -147,7 +147,7 @@ that runs. Open ones come first in the list, with their number and one word:
 | `Esc` | Move focus to timeline/block selection |
 | `Ctrl-C` | Stop live turn (second when idle exits) |
 | `Ctrl-X` | Kill switch: stop running turn |
-| `Ctrl-O` | Cycle body view (stream/compact/alt observatory/agent debug) |
+| `Ctrl-O` | Next view: Stream, Outline, Inspector, Agent |
 | `Ctrl-T` | Toggle thought rows |
 | `Ctrl-F` | Footer details: tokens, cache, limits, history, mode, session, folder. With the panel footer (Settings, CHAT, Footer) it cycles the pages |
 | `PageUp/PageDown` | Scroll transcript half page |
@@ -250,23 +250,20 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
 - Backdrop: Plasma field · Dark · Minimal (keep frame + veil)
 - Default Category: All / NAV / ACTION / CHAT / PROMPT / SLASH / SYSTEM (empty-query scope)
 
-## Alt chat view (Ctrl-O cycles Stream → Compact → Alt → Agent Debug)
+## The chat's other views
 
-`Ctrl-O` twice lands on the Session Observatory (responsive):
-- **BLOCKS**: scrollable 2-line block timeline (kind color rails, ids, mode,
-  streaming/live badges, snippets, selection position); `j/k` selects blocks.
-- **INSPECTOR**: selected block identity/meta + **INPUT** (formatted tool args;
-  always resolves the matching action when a Result is selected) + **OUTPUT**
-  (result / pending / live streaming state), plus prompt/thought/response detail.
-- **SESSION TELEMETRY**: context gauge, state, iterations, cost, stream bytes,
-  action/result/pending counts, tool activity bars.
-- `f` cycles block-kind filter (all / you / thought / action / result / reply /
-  status); `j/k` move within the filtered blocks; header shows `filter kind (n/m)`.
-- Inspector scrolls with `PageUp/PageDown` (composer unfocused); position
-  indicator `[scroll/max]` appears on the hint row when long.
-- Global block operators still work: `Enter` reader, `y`/`Y` yank body/refs,
-  `p` pipe, `a` ask, `z` collapse, `F` fork, `v/V` visual pick/range.
-- Narrow panes stack the inspector with compact telemetry.
+`Ctrl-O` goes Stream, Outline, Inspector, Agent. Settings, Chat, View picks the one a chat opens in.
+
+- **Outline**: one line per step. A call and its result are one step, with how long it took as a number and a
+  bar. A failed step says why. `j`/`k` one step, `[`/`]` four, `PgUp`/`PgDn` ten.
+- **Inspector**: the same list, and the selected step in full beside it (under it below 84 columns): what was
+  asked and what came back, or the answer as the Stream draws it. `Up`/`Down` and `PgUp`/`PgDn` scroll the text.
+- `f` in both: everything, prompts, thoughts, tools, failures, answers, notes.
+- While you type, both follow the newest step. `Enter`, `y`, `p`, `a`, `z`, `v` and the rest work as in the Stream.
+- **Agent**: state, spending, context gauge with the point where compaction starts, engines in the order they are
+  tried, last steps, tools, files. `j`/`k`, `PgUp`/`PgDn`, `g`/`G` scroll.
+- **Context map** (`Ctrl-G`): every block as tiles, as many as its share of the chat's tokens. `h j k l` move,
+  `Enter` reads, `+`/`-` zoom, `r` reads again.
 
 ### Manifest debug overlay (Manifests/Tools/Relics/Feeds/Workflows)
 - `I` — open read-only debug page for selected manifest (identity, validation
