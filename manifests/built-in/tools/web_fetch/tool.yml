@@ -1,6 +1,6 @@
 kind: Tool
 name: web_fetch
-version: "2.0"
+version: "2.1"
 summary: "Fetch HTTP(S) resources with bounded output"
 description: |
   Bounded HTTP(S) fetch for small deterministic resources.
@@ -25,7 +25,7 @@ input_schema:
       default: GET
     data:
       type: string
-      description: "Request body"
+      description: "Request body; sends POST unless method says otherwise"
     headers:
       type: object
       additionalProperties: {type: string}
@@ -44,6 +44,10 @@ input_schema:
     follow_redirects:
       type: boolean
       default: true
+    raw:
+      type: boolean
+      description: "Return HTML as it came. By default a page comes back as readable text with its links"
+      default: false
     user_agent:
       type: string
       default: leviathan/1.0

@@ -7,7 +7,7 @@ description: |
 
   WHEN: explicit polling delay or rate-limit backoff between attempts.
   WHY: controlled sleep with max_ms ceiling.
-  HOW: pass duration/ms/seconds; keep short.
+  HOW: seconds: 2, ms: 250 or duration: "2s". A bare number is seconds.
   ANTI: never as a substitute for fixing a failed command; no long sleeps to "think."
   TURN ECONOMY: rare; prefer event-driven retries with evidence.
 category: runtime
@@ -16,7 +16,7 @@ input_schema:
   type: object
   properties:
     duration:
-      description: "Duration as milliseconds number, seconds number, or string like '250ms'/'2s'"
+      description: "'250ms', '2s' or '1.5m'; a bare number is seconds"
     ms:
       type: integer
       description: "Duration in milliseconds"
@@ -28,7 +28,7 @@ input_schema:
       description: "Duration in seconds"
     max_ms:
       type: integer
-      description: "Maximum allowed duration for this call"
+      description: "Longest wait this call may take, clamped to 1..300000; asking for more is an error"
       default: 30000
     reason:
       type: string

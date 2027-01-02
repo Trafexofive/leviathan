@@ -14,13 +14,16 @@ category: data
 tags: [json, parse, query, validate]
 input_schema:
   type: object
-  required: [op, data]
   properties:
     op:
       type: string
       enum: [parse, query, validate, pretty, minify, keys, length, type]
+      description: "Left out: query when there is a path, otherwise pretty"
     data:
       description: "JSON string or structured JSON value"
+    file:
+      type: string
+      description: "Read the JSON from this file instead of data"
     path:
       type: string
       description: "Dot path or JSON Pointer path"

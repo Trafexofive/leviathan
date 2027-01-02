@@ -123,7 +123,7 @@ inline void paintReplyLine(inkcell::Surface& s, int x, int y, int w, const std::
     const size_t ind = line.find_first_not_of(' ');
     if (ind == std::string::npos) { st = {}; return; }
     std::string t = line.substr(ind);
-    const int slab = x + std::min(margin, static_cast<int>(ind)), slabW = w - (slab - x);
+    const int slab = x + std::min(margin, static_cast<int>(ind)), slabW = w - (slab - x) - (margin ? 1 : 0);
     x += static_cast<int>(ind);
     w -= static_cast<int>(ind);
     if (w < 1) return;

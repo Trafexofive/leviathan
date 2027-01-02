@@ -180,6 +180,42 @@ void test_chat_transcript_wraps_long_lines() {
           "chat code fences preserve code whitespace");
 }
 
+// An answer shows every letter at every width, with a scrollbar and without.
+void test_answer_keeps_its_letters() {
+    std::string words, code = "x = ";
+    for (int i = 100; i < 400; ++i) words += "w" + std::to_string(i) + " ";
+    for (int i = 100; i < 120; ++i) code += "c" + std::to_string(i) + "+";
+    const std::vector<std::string> source = {"  default  engine", "    " + words, "    ```cpp", "    " + code + "end", "    ```"};
+    bool whole = true, noDots = true, codeEnds = true;
+    for (int w = 44; w <= 180; ++w)
+        for (const int h : {12, 120}) {
+            chat::ChatSurfaceModel m;
+            m.agentName = "default";
+            m.transcript = source;
+            m.followBottom = h == 120;
+            inkcell::Surface s({w, h});
+            chat::drawTranscript(s, {0, 0, w, h}, m);
+            for (int y = 0; y < h; ++y) {
+                std::string row;
+                for (int x = 0; x < w; ++x)
+                    if (!s.cell({x, y}).continuation) row += s.cell({x, y}).glyph;
+                noDots = noDots && row.find("…") == std::string::npos;
+                for (size_t p = row.find(" w"); p != std::string::npos; p = row.find(" w", p + 1))
+                    whole = whole && p + 5 <= row.size() && std::isdigit(static_cast<unsigned char>(row[p + 4]));
+            }
+            if (h == 120) {
+                std::string all;
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x)
+                        if (const auto& g = s.cell({x, y}).glyph; g.size() == 1 && g != " ") all += g;
+                codeEnds = codeEnds && all.find("x=" + code.substr(4) + "end") != std::string::npos;
+            }
+        }
+    check(noDots, "no line of an answer is cut short");
+    check(whole, "every word of an answer is whole");
+    check(codeEnds, "a long line of code is whole");
+}
+
 void test_chat_wrap_hanging_indent() {
     std::vector<std::string> src = {
         "      3 | alpha beta gamma delta epsilon zeta eta theta iota kappa lambda",
@@ -513,7 +549,7 @@ void test_ask_dialog_overlay() {
     chat::drawAskCard(s, {2, 2, 96, 26}, state, 90000);
     check(containsRow(s, "Select worker"), "ask card renders the title");
     check(containsRow(s, "› 1  reader"), "ask card marks the selected choice");
-    check(containsRow(s, "Enter send"), "ask card says what Enter does");
+    check(!containsRow(s, "Enter send"), "ask card keeps its keys behind ?, not in a legend");
     check(containsRow(s, "1:30"), "ask card shows the time left");
 }
 }  // namespace
@@ -902,6 +938,7 @@ int main() {
     test_chat_transcript_wraps_long_lines();
     test_chat_wrap_cache();
     test_chat_wrap_hanging_indent();
+    test_answer_keeps_its_letters();
     test_chat_wrap_cache_incremental_tail();
     test_chat_selection_stays_visible_after_wrap();
     test_chat_prompt_cursor_position();

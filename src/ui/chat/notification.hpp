@@ -73,6 +73,15 @@ class NotificationStack {
     }
 
     bool empty() const { return items_.empty(); }
+
+    // The newest word on a key he just pressed: yanked, piped, couldn't open.
+    const Notification* answer() const {
+        const Notification* best = nullptr;
+        for (const auto& n : items_)
+            for (const char* id : {"card", "yank", "blockop", "pipe", "paste", "pop", "select"})
+                if (n.id == id && (!best || n.createdMs >= best->createdMs)) best = &n;
+        return best;
+    }
     std::size_t size() const { return items_.size(); }
     const std::deque<Notification>& items() const { return items_; }
 

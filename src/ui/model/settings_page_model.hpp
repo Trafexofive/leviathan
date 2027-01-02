@@ -605,6 +605,32 @@ inline void declareSettings(P& p, ShellModel& m) {
             persistUiPrefs();
         });
 
+    // ═════════════════════════════════════════════════════════ CARDS ══
+    p.add_enum("CARDS", "cards.click", "Mouse Click", {"Same As Enter", "Select", "Off"},
+               m.cardClick == 1 ? "Select" : m.cardClick == 2 ? "Off" : "Same As Enter")
+        .desc("A click on a card. A right click always lists what the card can do")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            m.cardClick = s == "Select" ? 1 : s == "Off" ? 2 : 0;
+            save(v);
+        });
+    for (const auto& t : cards::types()) {
+        std::vector<std::string> labels;
+        for (const auto& c : t.choices) labels.push_back(cards::choiceLabel(c));
+        const auto have = m.cardChoices.find(t.id);
+        const std::string type = t.id;
+        p.add_enum("CARDS", "cards." + type, t.label, labels,
+                   cards::choiceLabel(have == m.cardChoices.end() ? t.choices.front() : have->second))
+            .desc(std::string("Enter on ") + t.desc + ". A dot on a card lists everything it can do")
+            .on_change([&m, save, type](const inkcell::YamlValue& v) {
+                const auto* t = cards::typeOf(type);
+                for (const auto& c : t->choices)
+                    if (cards::choiceLabel(c) == v.as_string()) m.cardChoices[type] = c;
+                if (m.cardChoices[type] == t->choices.front()) m.cardChoices.erase(type);
+                save(v);
+            });
+    }
+
     // ═══════════════════════════════════════════════════════ PALETTE ══
     // Command palette (Ctrl-P / space space) customization. All shadow-only
     // prefs persisted to ui.json and read live by drawCmdPalette/refilter.

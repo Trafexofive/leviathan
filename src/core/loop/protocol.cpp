@@ -249,12 +249,13 @@ void Agent::handleProtocolEvent(AgentContext &ctx, ProtocolStreamState &st,
         // (stream-as-fast-as-parse).
         bool merged = false;
         protocol_.mutate([&](std::vector<ProtocolEvent>& evs) {
-            for (auto it = evs.rbegin(); it != evs.rend(); ++it) {
-                if (it->kind == ProtocolEventKind::ACTION &&
-                    it->action.id == protocolAction.id) {
-                    it->action = protocolAction;
+            // This turn's events only: models start over at id 1 every turn,
+            // and the last turn's card is not this one's to overwrite.
+            for (size_t i = evs.size(); i > st.runEpochStart && !merged; --i) {
+                auto& e = evs[i - 1];
+                if (e.kind == ProtocolEventKind::ACTION && e.action.id == protocolAction.id) {
+                    e.action = protocolAction;
                     merged = true;
-                    break;
                 }
             }
             if (!merged)

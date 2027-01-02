@@ -11,6 +11,7 @@
 #include "inkcell/key.hpp"
 #include "inkcell/widgets/textinput/textarea.hpp"
 #include "src/tools/ask_protocol.hpp"
+#include "src/ui/components/help_sheet.hpp"
 
 namespace leviathan::ui::chat {
 
@@ -44,11 +45,17 @@ struct DialogState {
     uint64_t ask = 0;            // the bridge's id for this question
     bool touched = false;        // the operator has pressed something
     bool confirmCancel = false;  // Esc pressed once with an answer at stake
+    bool help = false;           // "?" shows the keys
     int contextScroll = 0;       // the message above the question
     // Written by the last draw, read by the next key.
     mutable int contextMax = 0;
     mutable int contextPage = 1;
     mutable int inputWidth = 40;
+    struct Hit {
+        int y, x0, x1;
+        int option;  // option index, or for a confirm 1 yes and 0 no
+    };
+    mutable std::vector<Hit> hits;
 
     bool done() const { return completed || cancelled; }
     const DialogCard* current() const { return index < cards.size() ? &cards[index] : nullptr; }
@@ -295,6 +302,16 @@ inline AskKey handleAskCardKey(DialogState& state, const inkcell::KeyEvent& ev) 
     if (ev.code == KeyCode::FocusIn || ev.code == KeyCode::FocusOut || ev.code == KeyCode::Mouse)
         return AskKey::Ignored;
     AskDraft& d = state.draft();
+    if (state.help) {
+        const auto did = components::helpKey(ev);
+        if (did != components::HelpKey::Scrolled) state.help = false;
+        if (did != components::HelpKey::CloseAndAct) return AskKey::Handled;
+    } else if (ev.code == KeyCode::Character && ev.ch == '?' && !ev.ctrl() && !d.filtering &&
+               ((c->hasOptions() && !state.onOtherRow()) || c->type == "confirm" || d.text.value.empty())) {
+        state.help = true;
+        components::helpState() = {};
+        return AskKey::Handled;
+    }
     const bool was = state.confirmCancel;
     state.confirmCancel = false;
     const bool plain = ev.code == KeyCode::Character && !ev.ctrl() && !ev.alt();
@@ -455,6 +472,52 @@ inline AskKey handleAskCardKey(DialogState& state, const inkcell::KeyEvent& ev) 
             if (x == '\n' || x == '\r' || x == '\t') x = ' ';
     }
     d.text.handle_key(in);
+    return AskKey::Handled;
+}
+
+// A click picks what it lands on; a click on what is already picked is Enter.
+// So one stray click never answers a question.
+inline AskKey handleAskCardMouse(DialogState& state, const inkcell::KeyEvent& ev) {
+    using inkcell::KeyCode;
+    const DialogCard* c = state.current();
+    if (!c || state.done()) return AskKey::Ignored;
+    auto key = [&](KeyCode code, char ch = 0) {
+        inkcell::KeyEvent k;
+        k.code = code;
+        k.ch = ch;
+        if (ch) k.text = std::string(1, ch);
+        return handleAskCardKey(state, k);
+    };
+    if (ev.mouse_button == inkcell::MouseButton::WheelUp || ev.mouse_button == inkcell::MouseButton::WheelDown) {
+        const bool up = ev.mouse_button == inkcell::MouseButton::WheelUp;
+        if (c->hasOptions() && state.contextMax == 0) {
+            moveAskCursor(state, up ? -1 : 1);
+            return AskKey::Handled;
+        }
+        state.contextScroll = std::max(0, std::min(state.contextScroll + (up ? -3 : 3), state.contextMax));
+        return AskKey::Handled;
+    }
+    if (!ev.mouse_press || ev.mouse_button != inkcell::MouseButton::Left) return AskKey::Handled;
+    state.help = false;
+    for (const auto& h : state.hits) {
+        if (ev.mouse_y != h.y || ev.mouse_x < h.x0 || ev.mouse_x >= h.x1) continue;
+        AskDraft& d = state.draft();
+        state.touched = true;
+        state.confirmCancel = false;
+        if (c->type == "confirm") {
+            if (d.confirm == h.option) return key(KeyCode::Enter);
+            d.confirm = h.option;
+            return AskKey::Handled;
+        }
+        const bool again = d.cursor == h.option;
+        if (d.grabbed) return key(KeyCode::Character, ' ');
+        if (h.option < static_cast<int>(c->options.size()) &&
+            c->options[static_cast<size_t>(h.option)].disabled) return AskKey::Handled;
+        d.cursor = h.option;
+        if (c->type == "multi_choice" && !state.onOtherRow()) return key(KeyCode::Character, ' ');
+        if (c->type == "ranker") return again ? key(KeyCode::Character, ' ') : AskKey::Handled;
+        return again && !state.onOtherRow() ? key(KeyCode::Enter) : AskKey::Handled;
+    }
     return AskKey::Handled;
 }
 

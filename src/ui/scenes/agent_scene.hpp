@@ -23,6 +23,7 @@
 #include "src/ui/chat/chat_view.hpp"
 #include "src/ui/scenes/agent_facts.hpp"
 #include "src/ui/scenes/chat_metrics.hpp"
+#include "src/ui/scenes/agent_cards.hpp"
 #include "src/ui/chat/composer_extras.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/model/ui_prefs.hpp"
@@ -145,6 +146,210 @@ class AgentScene final : public BaseScene {
         if (t.clock) t.clock->mark();
     }
 
+    // ── cards: Enter, clicks, the menu, the reader and the artifacts page ──
+
+    cards::Card selectedCard() const { return cards::cardAt(model_->activeRows(), model_->selectedRow()); }
+
+    void cardEnter() {
+        const auto card = selectedCard();
+        carddesk::perform(*model_, card, cards::defaultFor(card, model_->cardChoices));
+    }
+
+    void artifactDo(chat::ArtifactKey k) {
+        auto& b = model_->artifactBrowser;
+        const auto* e = b.current();
+        if (!e) return;
+        const std::string path = e->shown().path;
+        auto copy = [&](const std::string& text, const std::string& what) {
+            const auto c = chat::copyText(text, "/tmp/leviathan-yank.txt");
+            carddesk::say(*model_, c.copied ? "copied " + what : "no clipboard, wrote " + c.destination, !c.copied);
+        };
+        if (k == chat::ArtifactKey::Open) carddesk::readShownArtifact(*model_);
+        else if (k == chat::ArtifactKey::Editor) {
+            carddesk::openEditor(*model_, {path, 0, 0});
+            b.peekPath.clear();
+        } else if (k == chat::ArtifactKey::YankPath) copy(path, path);
+        else if (k == chat::ArtifactKey::YankText) copy(chat::readArtifact(path), "the text of " + e->name);
+        else if (k == chat::ArtifactKey::Pipe) {
+            const std::string text = chat::readArtifact(path);
+            b.open = false;
+            model_->pipeTextToComposer(text);
+        }
+    }
+
+    // Keys of the pages a card opens. True when one of them took the key.
+    bool cardKey(const inkcell::KeyEvent& event) {
+        using inkcell::KeyCode;
+        if (model_->cardMenu.open) {
+            if (event.code == KeyCode::CtrlC) return false;
+            const auto card = model_->cardMenu.card;
+            carddesk::perform(*model_, card, chat::handleCardMenuKey(model_->cardMenu, event));
+            return true;
+        }
+        if (model_->blockReader.open) {
+            auto& r = model_->blockReader;
+            if (r.searchMode || event.ctrl()) return false;
+            if (event.code == KeyCode::Enter) {
+                carddesk::follow(*model_, chat::readerTarget(r));
+                return true;
+            }
+            if (event.code == KeyCode::Character && event.ch == 'E' && !r.path.empty()) {
+                carddesk::openEditor(*model_, readerPlace(r));
+                return true;
+            }
+            return false;
+        }
+        if (model_->artifactBrowser.open && !model_->contextCanvas.open) {
+            const auto did = chat::handleArtifactKey(model_->artifactBrowser, event);
+            if (did == chat::ArtifactKey::Ignored) {
+                if (event.ctrl() && event.ch == 'a') model_->artifactBrowser.open = false;
+                return event.code != KeyCode::CtrlC && event.ch != 'x';
+            }
+            artifactDo(did);
+            return true;
+        }
+        return false;
+    }
+
+    static cards::Place readerPlace(const chat::BlockReaderState& r) {
+        cards::Place p;
+        p.path = r.path;
+        const auto i = static_cast<size_t>(std::max(0, r.cursor));
+        const int line = i < r.lineSource.size() ? r.lineSource[i] : 0;
+        p.from = line + 1;
+        if (r.diff) p.from = line < static_cast<int>(r.source.size()) ? cards::numbered(r.source[static_cast<size_t>(line)], "+-") : 0;
+        return p;
+    }
+
+    void drawCardPages(inkcell::Surface& surface, inkcell::Rect p, bool field) const {
+        if (model_->artifactBrowser.open && !model_->blockReader.open) {
+            chat::drawArtifactBrowser(surface, p, model_->artifactBrowser);
+        }
+        if (model_->blockReader.open) {
+            chat::drawBlockReader(surface, p, model_->blockReader);
+        }
+        if (model_->contextCanvas.open) {
+            theme::stage(surface, field);
+            theme::Glass glass(surface, surface.bounds());
+            chat::drawContextCanvas(surface, p, model_->contextCanvas);
+        }
+        if (model_->cardMenu.open) chat::drawCardMenu(surface, p, model_->cardMenu, cardRow());
+        // These were pushed and never drawn: a yank or a failed open said nothing.
+        if (const auto* n = model_->notificationStack.answer()) {
+            const auto& c = model_->transcriptWrapCache;
+            const bool page = model_->blockReader.open || model_->artifactBrowser.open || c.paintH < 1;
+            chat::NotificationStack one;
+            auto said = *n;
+            said.source.clear();  // "yank · yanked 5B" says it twice
+            one.push(said);
+            chat::drawNotificationStrip(
+                surface, page ? inkcell::Rect{p.x + 2, p.bottom() - 1, p.w - 4, 1}
+                              : inkcell::Rect{c.paintX, c.paintY + c.paintH - 1, c.paintW, 1}, one);
+        }
+    }
+
+    void pickBlock() {
+        model_->toggleBlockSelection();
+        chat::Notification n;
+        n.id = "select";
+        n.source = "chat";
+        n.lifetimeMs = metrics::kNoticeBriefMs;
+        n.severity = "info";
+        const size_t picked = model_->selectedBlocks.size();
+        n.title = picked ? std::to_string(picked) + (picked == 1 ? " block picked" : " blocks picked") : "nothing picked";
+        model_->notificationStack.push(std::move(n));
+    }
+
+    // The screen row of the selected card's first visible line.
+    int cardRow() const {
+        const auto& c = model_->transcriptWrapCache;
+        for (int y = c.paintY; y < c.paintY + c.paintH; ++y)
+            if (model_->blockAt(c.paintX, y) == model_->selectedBlock) return y;
+        return c.paintY;
+    }
+
+    bool on_mouse(const inkcell::KeyEvent& ev) override {
+        using inkcell::MouseButton;
+        const bool wheel = ev.mouse_button == MouseButton::WheelUp || ev.mouse_button == MouseButton::WheelDown;
+        const int by = ev.mouse_button == MouseButton::WheelUp ? -3 : 3;
+        if (!wheel && !ev.mouse_press) return false;
+        if (model_->cmdPalette.open) return true;
+        if (model_->helpVisible) {
+            if (!wheel) model_->helpVisible = false, model_->closeModalFocus("help");
+            return true;
+        }
+        const auto& paint = model_->transcriptWrapCache;
+        const bool overChat = ev.mouse_y >= paint.paintY && ev.mouse_y < paint.paintY + paint.paintH;
+        if (model_->askActive && !(wheel && overChat)) return askMouse(ev);
+        if (model_->cardMenu.open) {
+            const auto card = model_->cardMenu.card;
+            carddesk::perform(*model_, card, chat::handleCardMenuMouse(model_->cardMenu, ev));
+            return true;
+        }
+        if (model_->contextCanvas.open) return true;
+        if (model_->blockReader.open) {
+            auto& r = model_->blockReader;
+            const int page = std::max(1, r.body_rect.h);
+            if (wheel) {
+                // The view moves and takes the cursor along only when it must.
+                r.scroll = std::max(0, std::min(r.scroll + by, static_cast<int>(r.lines.size()) - page));
+                r.cursor = std::max(r.scroll, std::min(r.cursor, std::min(r.scroll + page, static_cast<int>(r.lines.size())) - 1));
+                return true;
+            }
+            const int line = r.scroll + ev.mouse_y - r.body_rect.y;
+            if (ev.mouse_button != MouseButton::Left || ev.mouse_y < r.body_rect.y ||
+                line >= static_cast<int>(r.lines.size())) return true;
+            r.cursor = line;
+            r.cursorCol = 0;
+            carddesk::follow(*model_, chat::readerTarget(r));
+            return true;
+        }
+        if (model_->artifactBrowser.open) {
+            artifactDo(chat::handleArtifactMouse(model_->artifactBrowser, ev));
+            return true;
+        }
+        if (wheel && model_->chatBodyMode == 3) {
+            model_->factsScroll = std::max(0, std::min(model_->factsScroll + by, model_->factsMaxScroll));
+            return true;
+        }
+        if (wheel && model_->chatBodyMode) {
+            // Over the list it goes from step to step, over the text it scrolls.
+            const bool text = model_->chatBodyMode == 2 && model_->blockAt(ev.mouse_x, ev.mouse_y) < 0;
+            if (text) model_->inspectScroll = std::max(0, std::min(model_->inspectScroll + by, model_->inspectMaxScroll));
+            else {
+                if (!model_->timelineFocus) model_->focusTimeline();
+                model_->stepTo(by < 0 ? -1 : 1);
+            }
+            return true;
+        }
+        if (wheel) {
+            if (by < 0) model_->transcriptView.stick_bottom = false;
+            model_->transcriptView.scroll_by(by);
+            return true;
+        }
+        if (!overChat) {
+            if (ev.mouse_button == MouseButton::Left && ev.mouse_y >= paint.paintY + paint.paintH) model_->focusComposer();
+            return true;
+        }
+        const int block = model_->blockAt(ev.mouse_x, ev.mouse_y);
+        const bool right = ev.mouse_button == MouseButton::Right;
+        if (block < 0 || (ev.mouse_button != MouseButton::Left && !right)) return true;
+        if (!right && model_->cardClick == 2) return true;
+        // Select without moving the page under the pointer.
+        const auto view = model_->transcriptView;
+        model_->focusTimeline();
+        model_->selectedBlock = block;
+        model_->markProjFull();
+        model_->forceFullProject_ = true;
+        model_->rebuildViews();
+        model_->selectionNavPending = false;
+        model_->transcriptView.offset = view.offset;
+        model_->transcriptView.stick_bottom = view.stick_bottom;
+        if (right) carddesk::perform(*model_, selectedCard(), "menu");
+        else if (model_->cardClick == 0) cardEnter();
+        return true;
+    }
+
     // ------------------------------------------------------------------
     // on_key - the chat input contract. Order matters and is the whole
     // reason this reads as a wall: modal surfaces claim keys first, then
@@ -173,7 +378,8 @@ class AgentScene final : public BaseScene {
         if (helpFirst(event)) return true;
         if (!model_->cmdPalette.open) {
             const bool over = model_->blockReader.open || model_->artifactBrowser.open || model_->contextCanvas.open;
-            const bool letters = (over && model_->blockReader.searchMode) ||
+            const bool letters = model_->cardMenu.open || (over && model_->blockReader.searchMode) ||
+                                 (model_->artifactBrowser.open && !model_->blockReader.open && model_->artifactBrowser.filtering) ||
                                  (!over && model_->composer.focused && !model_->composer.value.empty());
             if ((event.code == KeyCode::Function && event.function == 1) ||
                 (!letters && event.code == KeyCode::Character && event.ch == '?' && !event.ctrl() && !event.alt())) {
@@ -202,6 +408,8 @@ class AgentScene final : public BaseScene {
             return true;
         }
 
+        if (cardKey(event)) return true;
+
         // Esc ladder (pi-like): never quit, never route to dashboard, never
         // drill-back. Esc only dismisses overlays / toggles focus rungs.
         // Navigation: `m` → main, Backspace/h → goBack (when not typing).
@@ -219,7 +427,7 @@ class AgentScene final : public BaseScene {
                     model_->blockReader.visual = chat::ReaderVisual::None;
                     return true;
                 }
-                chat::closeBlockReader(model_->blockReader);
+                chat::popBlockReader(model_->blockReader);
                 return true;
             }
             // Only error/warn/sticky alerts consume Esc. Info pulses (route-in,
@@ -299,74 +507,6 @@ class AgentScene final : public BaseScene {
             return true;  // modal
         }
 
-        // Artifacts browser overlay owns keys while open.
-        if (model_->artifactBrowser.open) {
-            auto& ab = model_->artifactBrowser;
-            auto clampCursor = [&]() {
-                if (ab.cursor < 0) ab.cursor = 0;
-                if (!ab.items.empty() && ab.cursor >= (int)ab.items.size())
-                    ab.cursor = (int)ab.items.size() - 1;
-            };
-            if (event.code == KeyCode::Escape ||
-                (event.code == KeyCode::Character && event.ch == 'q' && !event.ctrl())) {
-                if (ab.preview) { ab.preview = false; ab.previewText.clear(); }
-                else ab.open = false;
-                return true;
-            }
-            if (event.code == KeyCode::Character && (event.ch == 'j' || event.ch == 'J') &&
-                !event.ctrl()) {
-                if (ab.preview) ++ab.previewScroll;
-                else { ++ab.cursor; clampCursor(); }
-                return true;
-            }
-            if (event.code == KeyCode::Character && (event.ch == 'k' || event.ch == 'K') &&
-                !event.ctrl()) {
-                if (ab.preview) { if (ab.previewScroll > 0) --ab.previewScroll; }
-                else { --ab.cursor; clampCursor(); }
-                return true;
-            }
-            if (event.code == KeyCode::Enter && !ab.preview) {
-                if (!chat::loadArtifactPreview(ab)) {
-                    chat::Notification n;
-                    n.id = "artifacts";
-                    n.source = "artifacts";
-                    n.severity = "warn";
-                    n.lifetimeMs = metrics::kNoticeMediumMs;
-                    n.title = "cannot read artifact file";
-                    model_->notificationStack.push(std::move(n));
-                }
-                return true;
-            }
-            if (event.code == KeyCode::Character && event.ch == 'y' && !event.ctrl()) {
-                if (ab.cursor >= 0 && ab.cursor < (int)ab.items.size()) {
-                    auto copied = chat::copyText(
-                        ab.items[static_cast<size_t>(ab.cursor)].path, "/tmp/leviathan-yank.txt");
-                    chat::Notification n;
-                    n.id = "artifacts";
-                    n.source = "artifacts";
-                    n.severity = copied.copied ? "info" : "warn";
-                    n.lifetimeMs = metrics::kNoticeMediumMs;
-                    n.title = copied.copied
-                                ? "artifact path yanked"
-                                : ("yank \u2192 " + copied.destination);
-                    model_->notificationStack.push(std::move(n));
-                }
-                return true;
-            }
-            if (event.code == KeyCode::Character && event.ch == 'g' && !event.shift() &&
-                !event.ctrl()) {
-                if (ab.preview) ab.previewScroll = 0;
-                else { ab.cursor = 0; }
-                return true;
-            }
-            if (event.code == KeyCode::Character && event.ch == 'G' && !event.ctrl()) {
-                if (ab.preview) ab.previewScroll = 1000000;
-                else if (!ab.items.empty()) ab.cursor = (int)ab.items.size() - 1;
-                return true;
-            }
-            return true;  // modal: swallow other keys
-        }
-
         // Block reader owns keys while open (cursor / visual / yank / close).
         if (model_->blockReader.open) {
             auto& br = model_->blockReader;
@@ -409,7 +549,7 @@ class AgentScene final : public BaseScene {
                     br.visual = chat::ReaderVisual::None;
                     return true;
                 }
-                chat::closeBlockReader(br);
+                chat::popBlockReader(br);
                 return true;
             }
             if (event.code == KeyCode::Backspace) {
@@ -571,95 +711,6 @@ class AgentScene final : public BaseScene {
                 if (!text.empty()) model_->pipeTextToComposer(text);
                 return true;
             }
-            // Visual pick/range modes (v = toggle-as-you-enter, V = range).
-            if (event.code == KeyCode::Character && event.ch == 'v' && !event.ctrl() &&
-                !event.shift()) {
-                if (model_->blockVisualMode == ShellModel::BlockVisualMode::Pick) {
-                    model_->blockVisualMode = ShellModel::BlockVisualMode::None;
-                } else {
-                    model_->blockVisualMode = ShellModel::BlockVisualMode::Pick;
-                    model_->blockVisualAnchor = model_->selectedBlock;
-                    model_->toggleBlockSelection();
-                }
-                model_->dashboard.flashNotice(
-                    model_->blockVisualMode == ShellModel::BlockVisualMode::Pick
-                        ? "visual pick · j/k toggle · Esc done"
-                        : "visual off");
-                return true;
-            }
-            if (event.code == KeyCode::Character && event.ch == 'V' && !event.ctrl()) {
-                if (model_->blockVisualMode == ShellModel::BlockVisualMode::Range) {
-                    model_->blockVisualMode = ShellModel::BlockVisualMode::None;
-                } else {
-                    model_->blockVisualMode = ShellModel::BlockVisualMode::Range;
-                    model_->blockVisualAnchor = model_->selectedBlock;
-                    model_->applyBlockVisualAfterMove();
-                }
-                model_->dashboard.flashNotice(
-                    model_->blockVisualMode == ShellModel::BlockVisualMode::Range
-                        ? "visual range · j/k extend · Esc done"
-                        : "visual off");
-                return true;
-            }
-            // P: pin selected block text into agent context (seeded System line).
-            if (event.code == KeyCode::Character && event.ch == 'P' && !event.ctrl()) {
-                std::string text = model_->selectedBlocksText();
-                Agent* ag = model_->atRoot() ? model_->rootAgent : model_->currentAgent();
-                if (text.empty() || !ag) {
-                    model_->dashboard.flashNotice("pin · nothing selected");
-                    return true;
-                }
-                ag->seedSystemLine("[pinned block]\n" + text);
-                if (!model_->activeSessionId.empty()) ag->saveSession(model_->activeSessionId);
-                model_->dashboard.flashNotice("pinned block to context");
-                return true;
-            }
-            // e: peek elided body when the selected block carries a ctx:// address.
-            if (event.code == KeyCode::Character && event.ch == 'e' && !event.ctrl() &&
-                !event.shift()) {
-                const TimelineRow* row = model_->selectedRow();
-                std::string hay = row ? (row->title + "\n" + row->body) : std::string();
-                std::string addr;
-                if (auto at = hay.find("ctx://"); at != std::string::npos) {
-                    size_t end = hay.find_first_of(" \t\r\n\"'`,;)", at);
-                    addr = hay.substr(at, end == std::string::npos ? std::string::npos : end - at);
-                }
-                Agent* ag = model_->atRoot() ? model_->rootAgent : model_->currentAgent();
-                if (addr.empty() || !ag) {
-                    model_->dashboard.flashNotice("peek · no ctx:// address in block");
-                    return true;
-                }
-                Json::Value prm(Json::objectValue);
-                prm["path"] = addr;
-                Json::Value res = ag->executeToolByName("context_peek", prm);
-                std::string body = res.get("content", res.get("output", "")).asString();
-                if (body.empty() || !res.get("success", false).asBool()) {
-                    model_->dashboard.flashNotice("peek · " + res.get("error", "failed").asString());
-                    return true;
-                }
-                chat::openBlockReader(model_->blockReader, addr, body, model_->markdownBackend);
-                return true;
-            }
-            // X: export selection to the artifact store.
-            if (event.code == KeyCode::Character && event.ch == 'X' && !event.ctrl()) {
-                std::string text = model_->selectedBlocksText();
-                Agent* ag = model_->atRoot() ? model_->rootAgent : model_->currentAgent();
-                if (text.empty() || !ag) {
-                    model_->dashboard.flashNotice("export · nothing selected");
-                    return true;
-                }
-                Json::Value prm(Json::objectValue);
-                prm["op"] = "put";
-                prm["name"] = "block-export";
-                prm["content"] = text;
-                prm["content_type"] = "text/plain";
-                Json::Value res = ag->executeToolByName("artifact", prm);
-                model_->dashboard.flashNotice(
-                    res.get("success", false).asBool()
-                        ? ("exported · " + res.get("output", "artifact").asString())
-                        : ("export failed · " + res.get("error", "?").asString()));
-                return true;
-            }
             if (event.code == KeyCode::Character && event.ch == 'a' && !event.ctrl() &&
                 !event.shift()) {
                 std::string text = br.visual != chat::ReaderVisual::None
@@ -754,10 +805,7 @@ class AgentScene final : public BaseScene {
                 return true;
             }
             if (event.ch == 'a' && event.ctrl() && !model_->composer.focused) {
-                if (model_->artifactBrowser.open)
-                    model_->artifactBrowser.open = false;
-                else
-                    chat::openArtifactBrowser(model_->artifactBrowser);
+                chat::openArtifactBrowser(model_->artifactBrowser);
                 return true;
             }
             // Ctrl-O: the next view.
@@ -815,10 +863,14 @@ class AgentScene final : public BaseScene {
         if (model_->timelineFocus || !model_->composer.focused) {
             // Leader-leader only when composer doesn't own space
             if (event.code == KeyCode::Character && !event.ctrl() && event.ch == ' ') {
-                if (model_->cmdPalette.noteSpace()) {
+                // Space picks the block. Space twice is still the palette, and
+                // the second one takes the pick back.
+                const bool twice = model_->cmdPalette.noteSpace();
+                if (model_->timelineFocus) pickBlock();
+                if (twice) {
+                    model_->notificationStack.dismissId("select");
                     model_->cmdPalette.show(withSessions(components::chatCommands()));
                     model_->openModalFocus("palette");
-                    return true;
                 }
                 return true;
             }
@@ -1022,20 +1074,6 @@ class AgentScene final : public BaseScene {
             }
             // Chat powers: multi-select blocks (Space), pop exchange
             // (Ctrl-Z), pipe selection to composer (p), ask (a).
-            if (event.code == KeyCode::Character && event.ch == ' ' && !event.ctrl()) {
-                model_->toggleBlockSelection();
-                chat::Notification n;
-                n.id = "select";
-                n.source = "chat";
-                n.lifetimeMs = metrics::kNoticeBriefMs;
-                n.severity = "info";
-                n.title = model_->selectedBlocks.empty()
-                              ? std::string("selection cleared")
-                              : (std::to_string(model_->selectedBlocks.size()) +
-                                 " block(s) selected - p pipe, a/A ask text/refs, y/Y yank body/refs, x delete, J/K move");
-                model_->notificationStack.push(std::move(n));
-                return true;
-            }
             if (event.code == KeyCode::Character && event.ch == 'z' && event.ctrl() &&
                 !model_->running) {
                 Agent* ag = model_->atRoot() ? model_->rootAgent : model_->currentAgent();
@@ -1102,8 +1140,75 @@ class AgentScene final : public BaseScene {
                 model_->transcriptView.scroll_to_end();
                 return true;
             }
+            // A letter with nothing to do here starts a message (below), so
+            // "Please", "explain" and "ok" stay words: P and X want picked
+            // blocks, e an address.
+            const bool picked = !model_->selectedBlocks.empty();
+            // P: pin selected block text into agent context (seeded System line).
+            if (event.code == KeyCode::Character && event.ch == 'P' && !event.ctrl() && picked) {
+                std::string text = model_->selectedBlocksText();
+                Agent* ag = model_->atRoot() ? model_->rootAgent : model_->currentAgent();
+                if (text.empty() || !ag) {
+                    model_->dashboard.flashNotice("pin · nothing selected");
+                    return true;
+                }
+                ag->seedSystemLine("[pinned block]\n" + text);
+                if (!model_->activeSessionId.empty()) ag->saveSession(model_->activeSessionId);
+                model_->dashboard.flashNotice("pinned block to context");
+                return true;
+            }
+            // e: peek elided body when the selected block carries a ctx:// address.
+            const TimelineRow* row = model_->selectedRow();
+            const std::string hay = row ? (row->title + "\n" + row->body) : std::string();
+            if (event.code == KeyCode::Character && event.ch == 'e' && !event.ctrl() &&
+                !event.shift() && hay.find("ctx://") != std::string::npos) {
+                std::string addr;
+                if (auto at = hay.find("ctx://"); at != std::string::npos) {
+                    size_t end = hay.find_first_of(" \t\r\n\"'`,;)", at);
+                    addr = hay.substr(at, end == std::string::npos ? std::string::npos : end - at);
+                }
+                Agent* ag = model_->atRoot() ? model_->rootAgent : model_->currentAgent();
+                if (addr.empty() || !ag) {
+                    model_->dashboard.flashNotice("peek · no ctx:// address in block");
+                    return true;
+                }
+                Json::Value prm(Json::objectValue);
+                prm["path"] = addr;
+                Json::Value res = ag->executeToolByName("context_peek", prm);
+                std::string body = res.get("content", res.get("output", "")).asString();
+                if (body.empty() || !res.get("success", false).asBool()) {
+                    model_->dashboard.flashNotice("peek · " + res.get("error", "failed").asString());
+                    return true;
+                }
+                chat::openBlockReader(model_->blockReader, addr, body, model_->markdownBackend);
+                return true;
+            }
+            // X: export selection to the artifact store.
+            if (event.code == KeyCode::Character && event.ch == 'X' && !event.ctrl() && picked) {
+                std::string text = model_->selectedBlocksText();
+                Agent* ag = model_->atRoot() ? model_->rootAgent : model_->currentAgent();
+                if (text.empty() || !ag) {
+                    model_->dashboard.flashNotice("export · nothing selected");
+                    return true;
+                }
+                Json::Value prm(Json::objectValue);
+                prm["op"] = "put";
+                prm["name"] = "block-export";
+                prm["content"] = text;
+                prm["content_type"] = "text/plain";
+                Json::Value res = ag->executeToolByName("artifact", prm);
+                model_->dashboard.flashNotice(
+                    res.get("success", false).asBool()
+                        ? ("exported · " + res.get("output", "artifact").asString())
+                        : ("export failed · " + res.get("error", "?").asString()));
+                return true;
+            }
             if (event.code == KeyCode::Enter) {
-                model_->enterSelected();
+                cardEnter();
+                return true;
+            }
+            if (event.code == KeyCode::Character && event.ch == '.' && !event.ctrl()) {
+                carddesk::perform(*model_, selectedCard(), "menu");
                 return true;
             }
             if (event.code == KeyCode::Backspace ||
@@ -1871,18 +1976,10 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->transcriptView.content_h = model_->transcriptWrapCache.totalDisplayLines;
 
         components::drawCmdPalette(surface, p, model_->cmdPalette);
-        // Block reader on top of everything except (none) — full-page read mode.
-        if (model_->blockReader.open)
-            chat::drawBlockReader(surface, p, model_->blockReader);
-        if (model_->artifactBrowser.open)
-            chat::drawArtifactBrowser(surface, p, model_->artifactBrowser);
-        if (model_->contextCanvas.open) {
-            theme::stage(surface, vm.fieldEnabled);
-            theme::Glass glass(surface, surface.bounds());
-            chat::drawContextCanvas(surface, p, model_->contextCanvas);
-        }
+        drawCardPages(surface, p, vm.fieldEnabled);
         if (model_->helpVisible && !model_->askActive)
             chat::drawHelpOverlay(surface, p, helpSheet(), model::helpOpenElapsed(model_->helpOpenedAtMs));
+        drawAskHelp(surface);
     }
 
     void handleModelsCommand(const std::string& providerArg) {
@@ -2268,7 +2365,9 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->requestRoute(PendingRoute::Main);
             return true;
         }
-        if (result.openArtifacts) {
+        if (result.openArtifacts && result.artifactsArgs.empty()) {
+            chat::openArtifactBrowser(model_->artifactBrowser);
+        } else if (result.openArtifacts) {
             if (model_->suspendTui) model_->suspendTui();
             int rc = chat::launchArtFullscreen(result.artifactsArgs,
                                               /*manageScreen=*/!static_cast<bool>(model_->suspendTui));
@@ -3693,18 +3792,18 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 return h.key("Enter", "Find").key("Esc", "Cancel");
             }
             h.about = "reading";
+            const auto to = chat::readerTarget(br);
+            if (to.kind != cards::Target::None)
+                h.key("Enter", "Go there", to.kind == cards::Target::File ? to.place.text() : to.name);
+            if (!br.path.empty()) h.key("E", "Open in $EDITOR", readerPlace(br).text());
             h.group("Move").key("j / k", "Line").key("h / l", "Letter").key("w / b / e", "Word").key("u / d", "Half a page")
-                .key("g / G", "Top, end").key("/", "Search").key("n / N", "Next, previous match");
+                .key("g / G", "Top, end", br.refresh ? "at the end it follows new output" : "").key("/", "Search").key("n / N", "Next, previous match");
             h.group("Take").key("v / V", "Select letters, lines").key("y", "Copy", "the line, or what is selected")
                 .key("Y", "Copy it all").key("p", "Put in the prompt").key("a", "Ask about it");
-            h.group("View").key("i", "Line numbers").key("`", "Wrap long lines").key("Esc", "Close");
+            h.group("View").key("i", "Line numbers").key("`", "Wrap long lines").key("Esc", "Back", br.back ? "to " + br.back->title : "");
             return h;
         }
-        if (model_->artifactBrowser.open) {
-            h.title = "Artifacts";
-            return h.key("j / k", "Move").key("g / G", "First, last").key("Enter", "Read it").key("y", "Copy its path")
-                .key("Esc / q", "Back");
-        }
+        if (model_->artifactBrowser.open) return chat::artifactHelp(model_->artifactBrowser);
         if (model_->contextCanvas.open) {
             h.title = "Context map";
             h.about = "every block, as big as it is";
@@ -3722,13 +3821,23 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             h.title = "Agent state";
             h.key("j / k", "Scroll").key("PgUp / PgDn", "Scroll a page").key("g / G", "Top, end");
         } else if (row) {
-            const bool drill = row->drillable && !row->actionName.empty();
             h.title = row->actionName.empty() ? blockWord(row->kind) : row->actionName;
             h.about = row->actionName.empty() ? "" : blockWord(row->kind);
-            h.key("Enter", drill ? "Go into the sub-agent" : "Read it whole")
-                .key("z", row->collapsed ? "Unfold" : "Fold").key("Z", "Fold all of this kind")
+            // What this card is for first, then everything else it can do.
+            const auto card = selectedCard();
+            const auto offers = cards::actionsFor(card);
+            const std::string first = cards::defaultFor(card, model_->cardChoices);
+            auto line = [](const std::string& w) { return inkcell::text::truncate(w.substr(0, w.find('\n')), 48); };
+            if (first == "menu") h.key("Enter", "Ask what to do");
+            for (const auto& a : offers)
+                if (a.id == first) h.key("Enter", a.title, line(a.what));
+            for (const auto& a : offers)  // a hard space: ". t" is one thing to type, not two keys
+                if (a.id != first) h.key(std::string(".\u00a0") + a.key, a.title, a.id == "edit" ? "" : line(a.what));
+            h.group("This block");
+            h.key("z", row->collapsed ? "Unfold" : "Fold").key("Z", "Fold all of this kind")
                 .key("y", "Copy the text").key("Y", "Copy a reference").key("p", "Put in the prompt")
-                .key("a", "Ask about it").key("A", "Ask by reference").key("x", "Remove").key("J / K", "Move down, up")
+                .key("a", "Ask about it").key("A", "Ask by reference").key("P", "Pin in the context", "what is picked").key("X", "Keep as an artifact", "what is picked")
+                .key("x", "Remove").key("J / K", "Move down, up")
                 .key("u / U", "Undo, redo", "removing and moving");
             h.group("Blocks").key("j / k", "Move").key("g g / G", "First, last").key("[ / ]", "Jump four")
                 .key("Space", "Pick several").key("v / V", "Pick while moving, a range");
@@ -3800,7 +3909,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->rebuildViews();
         } else if (action.is("scroll.up")) model_->selectDelta(-1);
         else if (action.is("scroll.down")) model_->selectDelta(1);
-        else if (action.is("history.enter")) model_->enterSelected();
+        else if (action.is("history.enter")) cardEnter();
         else if (action.is("history.back")) model_->goBack();
     }
 };

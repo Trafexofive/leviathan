@@ -272,6 +272,17 @@ Json::Value Agent::dispatchTool(const protocol::ParsedAction& action, bool strea
         }
     }
 
+    // The check above sees the first address only; web_fetch checks each redirect.
+    if (normalized.name == "web_fetch" && normalized.params.isObject()) {
+        normalized.params.removeMember("_allowed_hosts");
+        if (sandboxPolicy_.enabled) {
+            Json::Value hosts(Json::arrayValue);
+            for (const auto& h : sandboxPolicy_.allowedHosts) hosts.append(h);
+            if (!sandboxPolicy_.allowedApiHost.empty()) hosts.append(sandboxPolicy_.allowedApiHost);
+            normalized.params["_allowed_hosts"] = hosts;
+        }
+    }
+
     // Process-mode OS confinement: wrap validated exec calls in bubblewrap
     // when usable (ro root, rw workspace/allowed/binds, private /tmp, net=none
     // unshared, die-with-parent). Falls back to policy-only if unavailable.
