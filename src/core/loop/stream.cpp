@@ -141,6 +141,13 @@ void Agent::streamUntilSettled(AgentContext &ctx, StreamAttempt &a) {
                     }
                     provider_->abortGeneration();
                 };
+                // Wait long only when there is nowhere else to go.
+                const int patience = retryPatienceSec();
+                provider_->setRetryBudgetMs(
+                    1000 * (canRotateEngineTier(engineTier_, hasAltTier(), hasFallbackTier(),
+                                                primaryRevisitUsed_, altStickyPhase_)
+                                ? std::min(patience, kFailoverPatienceSec)
+                                : patience));
                 provider_->generateStream(
                     msgs, [&](const std::string &token, bool isFinal) {
                         if (st.taskComplete)

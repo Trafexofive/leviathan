@@ -4,6 +4,7 @@
 // Single clean interface. All providers implement this.
 // =============================================================================
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -13,6 +14,16 @@
 #include "types.hpp"
 
 namespace leviathan {
+
+// How long one request may wait in all for a limited or failing provider, in
+// seconds, when no other engine is left to try (config retry_patience).
+inline std::atomic<int>& retryPatienceSec() {
+    static std::atomic<int> sec{90};
+    return sec;
+}
+// With another engine to go to, nobody waits longer than this.
+inline constexpr int kFailoverPatienceSec = 45;
+
 
 struct RetrySignal {
     enum class Kind { Network, Http };   // network = transient transport; http = HTTP code retry
@@ -65,6 +76,9 @@ class ILlmProvider {
                                 int maxBackoffMs, double multiplier) {
         (void)maxRetries; (void)initialBackoffMs; (void)maxBackoffMs; (void)multiplier;
     }
+
+    // Upper bound on the time one request spends waiting between retries.
+    virtual void setRetryBudgetMs(int /*ms*/) {}
 
     // Configuration
     virtual void setModel(const std::string& model) = 0;
