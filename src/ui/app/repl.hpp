@@ -124,6 +124,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
         return bridge.requestAsk(params);
     });
     SessionFlushGuard flushGuard(agent, /*cfgSessionId*/ "", noSession);
+    model::loadSharedCap();
     LiveSessions sessions(model, bridge, agent, flushGuard, cfg, noSession);
     std::atomic<bool> wfBusy{false};
     std::atomic<bool> quitPosted{false};

@@ -215,6 +215,8 @@ inline int drawPreview(Pen& pen, inkcell::Rect r, const Page& p, const Item& it)
                    *pane = p.find("chat.footer_pane");
         f.line = !style || style->value.as_string() != "Panel";
         f.details = det && det->value.as_bool();
+        const Item* others = p.find("chat.footer_others");
+        f.othersLive = others && others->value.as_bool() ? 2 : 0;
         f.footerDensity = den ? indexOf(*den, den->value) : 0;
         f.pane = static_cast<chat::ChatFooterPane>(pane ? indexOf(*pane, pane->value) : 0);
         motion::keepAlive(120);

@@ -1964,6 +1964,14 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
 
         // ── Instrument feed (footer was empty without this) ───────────
         foot.queuedSteer = vm.queuedSteer;
+        foot.allUsd = appSpend().usd;
+        foot.allCapUsd = appSpend().capUsd;
+        if (model_->footerOthers)
+            for (const auto& o : model_->openRows()) {
+                if (o.front) continue;
+                if (o.state == LiveState::Waiting) ++foot.othersAsking;
+                else if (isBusy(o.state)) ++foot.othersLive;
+            }
         foot.bodyMode = model_->chatBodyMode;
         foot.focusLine.clear();
         foot.openLine.clear();
@@ -2081,6 +2089,13 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                     foot.retryReason = chat::plainProviderError(why == std::string::npos ? said : said.substr(why + 2));
                 }
                 break;
+            }
+            AgentBridge::RetryWait w;
+            if (model_->running && bridge().retryWait(w, foot.retryInMs)) {
+                foot.retryAttempt = std::max(1, w.attempt);
+                foot.retryMax = w.max;
+                foot.retryShared = w.shared;
+                foot.retryReason = chat::plainProviderError(w.reason);
             }
             const auto& d = model_->dashboard;
             if (!model_->running && !model_->failed && d.noticeExpireAtMs > 0) foot.note = d.notice;
@@ -2994,6 +3009,9 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 L.push_back("spent      " + formatUsd(slashAg->sessionCostUsd()));
                 L.push_back("cap        " + (c.maxCostUsd > 0 ? formatUsd(c.maxCostUsd)
                                                               : std::string("(off)")));
+                L.push_back("all        " + formatUsd(appSpend().usd) +
+                            (appSpend().capUsd > 0 ? " of " + formatUsd(appSpend().capUsd) : std::string(", no cap")) +
+                            ", every session since leviathan started");
                 L.push_back("tokens     prompt " + formatTokensShort(slashAg->sessionPromptTokens()) +
                             " · completion " + formatTokensShort(slashAg->sessionCompletionTokens()) +
                             " · cached " + formatTokensShort(slashAg->sessionCachedTokens()));
@@ -3002,7 +3020,17 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->appendNotice("cost", L);
         }
         if (result.budgetCommand) {
-            if (!slashAg) {
+            if (result.budgetArg.rfind("all", 0) == 0) {
+                // One cap for every session together.
+                const std::string arg = result.budgetArg.substr(3);
+                char* end = nullptr;
+                const double v = std::strtod(arg.c_str(), &end);
+                if (end != arg.c_str()) model::setSharedCap(v);
+                const double cap = appSpend().capUsd;
+                noticeLines("budget", {std::string("all sessions: ") + (cap > 0 ? "cap " + formatUsd(cap) : std::string("no cap")) +
+                                           ", spent " + formatUsd(appSpend().usd),
+                                       "usage: /budget all <usd>  (0 = off)"});
+            } else if (!slashAg) {
                 noticeLines("budget", {"no live agent"});
             } else if (result.budgetArg.empty()) {
                 double cap = slashAg->maxCostUsd();
@@ -3010,7 +3038,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                                                   formatUsd(slashAg->sessionCostUsd()))
                                                : std::string("cap off · spent " +
                                                              formatUsd(slashAg->sessionCostUsd())),
-                                       "usage: /budget <usd>  (0 = off)"});
+                                       "usage: /budget <usd>  (0 = off), /budget all <usd> for every session together"});
             } else {
                 try {
                     double v = std::stod(result.budgetArg);

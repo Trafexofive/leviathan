@@ -166,6 +166,8 @@ struct ShellModel : SessionState {
     // Cyclable footer under the prompt (Ctrl-F). See chat_footer.hpp.
     chat::ChatFooterPane chatFooterPane = chat::ChatFooterPane::Live;
     int footerStyle = 0;          // 0 one line · 1 the three-row panel
+    bool footerOthers = true;     // the line counts other running sessions
+    bool warnSharedFiles = true;  // say so when two running sessions change files in one place
     bool footerDetails = false;   // the facts under the line (Ctrl-F)
     int footerDensity = 0;  // 0 auto · 1 compact · 2 expanded (Settings · CHAT)
     int markdownBackend = 0;  // 0 legacy · 1 md4c · 2 plain (Settings · CHAT)

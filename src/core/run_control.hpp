@@ -22,9 +22,14 @@ inline std::atomic<bool> g_hardKill{false};
 inline std::atomic<uint8_t> g_hardKillKind{
     static_cast<uint8_t>(RunStopKind::None)};
 
+class FileTrail;  // core/file_trail.hpp
+
 struct RunControl {
     std::atomic<bool> running{true};
     std::atomic<uint8_t> kind{static_cast<uint8_t>(RunStopKind::None)};
+    // Where this agent's tools note the files they write (file_trail.hpp). A
+    // child notes on the trail of the agent that started it.
+    std::atomic<FileTrail*> trail{nullptr};
 
     bool isRunning() const {
         if (g_hardKill.load(std::memory_order_acquire))
@@ -105,6 +110,9 @@ struct TlsRunGuard {
     RunControl* prev;
     explicit TlsRunGuard(RunControl* rc) : prev(tlsRunControl) {
         tlsRunControl = rc;
+        if (rc && prev && rc != prev)
+            if (FileTrail* t = prev->trail.load(std::memory_order_acquire))
+                rc->trail.store(t, std::memory_order_release);
         if (rc)
             rc->armTurn();
     }
