@@ -5,6 +5,7 @@
 // (opencode-go, local ollama/llamacpp, *-free/:free models) have zero marginal
 // cost -> cost stays $0 but token counters still track usage (quota hybrid).
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <mutex>
 #include <set>
@@ -69,6 +70,23 @@ inline double estimateCostUsd(const std::string& provider, const std::string& mo
             static_cast<double>(cached) * p.cachedPerM +
             static_cast<double>(completionTokens) * p.outputPerM) /
            1000000.0;
+}
+
+// What every agent in this process has spent since it started, children
+// included, and the cap they share (0 = none). The per-session cap is on the
+// agent; whichever is reached first stops the turn.
+struct AppSpend {
+    std::atomic<double> usd{0.0};
+    std::atomic<double> capUsd{0.0};
+    void add(double d) {
+        double was = usd.load();
+        while (!usd.compare_exchange_weak(was, was + d)) {}
+    }
+    bool reached() const { return capUsd.load() > 0.0 && usd.load() >= capUsd.load(); }
+};
+inline AppSpend& appSpend() {
+    static AppSpend s;
+    return s;
 }
 
 inline std::string formatUsd(double usd) {

@@ -22,6 +22,7 @@ struct RetrySignal {
     long httpStatus = 0;      // populated for Http
     std::string curlError;    // populated for Network
     int backoffMs = 0;        // wait before next attempt
+    bool shared = false;      // refused to another session on the same key; this one waits along
     std::string reason;       // provider's own message, scrubbed + truncated
 };
 

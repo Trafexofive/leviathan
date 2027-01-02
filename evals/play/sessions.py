@@ -44,8 +44,10 @@ def tmux(*args: str) -> str:
 
 
 class Tui:
-    def __init__(self, name: str, port: int):
+    def __init__(self, name: str, model: SlowModel):
+        port = model.server_port
         self.name = name
+        self.model = model
         self.dir = Path(tempfile.mkdtemp(prefix=f"lev-{name}-"))
         (self.dir / "home").mkdir()
         (self.dir / "ws").mkdir()
@@ -57,7 +59,7 @@ class Tui:
                 f"kind: Agent\nname: {agent}\nversion: \"1.0\"\nsummary: scripted\n"
                 "cognitive_engine:\n  primary:\n    provider: llamacpp\n    model: local\n"
                 f"context:\n  harness: {harness}\nruntime:\n  max_iterations: 40\n"
-                "import:\n  tools:\n    - exec\n    - ask_tool\n")
+                "import:\n  tools:\n    - exec\n    - ask_tool\n    - fs_write\n")
         self.env = {
             "HOME": self.dir / "home", "PATH": os.environ["PATH"], "LANG": "C.UTF-8", "TERM": "xterm-256color",
             "LLAMACPP_BASE_URL": f"http://127.0.0.1:{port}/v1", "NO_PROXY": "127.0.0.1,localhost",
@@ -477,13 +479,97 @@ def a_manifest_reaches_every_session(t: Tui) -> None:
         check("loop finished after" in t.file(name), f"{name} did not finish in its own session")
 
 
+@case
+def one_cap_for_all(t: Tui) -> None:
+    """The shared cap holds in every session and after a restart.
+
+    That it stops them is in test-completion-policy: the scripted model is free."""
+    t.send("/budget all 5")
+    t.wait("all sessions: cap $5", 3)
+    t.send("/new")
+    t.wait("new session", 4)
+    t.send("/cost")
+    t.wait("$0.0000 of $5", 3)
+    t.start()
+    t.send("/budget all")
+    t.wait("all sessions: cap $5", 3)
+    t.send("/budget all 0")
+    t.wait("all sessions: no cap", 3)
+
+
+@case
+def footer_counts_the_others(t: Tui) -> None:
+    """The chat says how many others run or ask, and nothing when none do."""
+    t.send("alone here")
+    t.wait("quick answer", 5)
+    check("other" not in t.text().splitlines()[-1], "it counts itself")
+    t.send("asks later [[ask:Deploy after 3]]")
+    t.send("/new")
+    t.wait("new session", 4)
+    t.wait("1 other live", 3)
+    t.wait("1 other asks", 6)
+    t.send("slow too [[slow:60 b]]")
+    t.send("/new")
+    t.wait(lambda s: "1 other live" in s and "1 other asks" in s, 4)
+
+
+@case
+def same_folder_same_file(t: Tui) -> None:
+    """Two running sessions write in one folder: said once, and once for a file."""
+    t.send("writes a [[write:30 a.txt one]]")
+    time.sleep(.8)
+    t.send("/new")
+    t.wait("new session", 4)
+    t.send("writes b [[write:3 b.txt two]]")
+    t.wait("are both changing files in ws", 5)
+    t.wait("wrote b.txt", 6)
+    t.send("writes a too [[write:3 a.txt three]]")
+    t.wait("both changed a.txt", 5)
+
+
+@case
+def apart_is_no_news(t: Tui) -> None:
+    """In two folders there is nothing to say."""
+    (t.dir / "elsewhere").mkdir()
+    t.send("writes a [[write:8 a.txt one]]")
+    time.sleep(.8)
+    t.send("/new")
+    t.wait("new session", 4)
+    t.send(f"/cwd {t.dir / 'elsewhere'}")
+    time.sleep(.3)
+    t.send("writes b [[write:4 a.txt two]]")
+    end = time.time() + 4
+    while time.time() < end:
+        check("both chang" not in t.text(), "it warned about two different folders")
+        time.sleep(.05)
+    check((t.dir / "elsewhere/a.txt").exists() and (t.dir / "ws/a.txt").exists(), "a file is missing")
+
+
+@case
+def one_wait_for_a_rate_limit(t: Tui) -> None:
+    """One session is refused; the others wait along and aren't refused themselves."""
+    t.send("first [[limited:5 x]]")
+    time.sleep(.8)
+    for name in "bcd":
+        t.send("/new")
+        t.wait(lambda s: "first" not in s, 4)
+        t.send(f"{name} waits [[quick]]")
+        t.wait(lambda s: "waiting along with another session" in s and "Rate limited" in s, 3)
+    for n in "1234":
+        t.keys(f"M-{n}")
+        t.wait(lambda s: "quick answer" in s, 14)
+    check(len(t.model.refused) == 1, f"{len(t.model.refused)} requests were refused, not 1")
+    came = sorted(a[2] for a in t.model.asked)[1:]
+    check(len(came) == 4, f"{len(came)} requests came after the wait, not 4")
+    check(min(b - a for a, b in zip(came, came[1:])) > .7, "they all came back at the same moment")
+
+
 def run(fn, show: bool) -> bool:
     model = SlowModel()
     threading.Thread(target=model.serve_forever, kwargs={"poll_interval": .05}, daemon=True).start()
     began, t = time.time(), None
     try:
-        t = Tui(fn.__name__, model.server_port)
-        t.model = model
+        t = Tui(fn.__name__, model)
         fn(t)
         err = None
     except AssertionError as e:

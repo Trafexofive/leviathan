@@ -186,6 +186,11 @@ struct ChatFooterModel {
     int retryAttempt = 0;
     int retryMax = 0;
     int64_t retryInMs = 0;
+    bool retryShared = false;  // waits along with another session
+    int othersLive = 0;        // other sessions with a turn running
+    int othersAsking = 0;      // other sessions with a question for you
+    double allUsd = 0.0;       // every session together, since the app started
+    double allCapUsd = 0.0;    // the cap they share (0 = off)
     std::string note;          // a passing remark ("compacted 40 lines")
 };
 

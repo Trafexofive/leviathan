@@ -31,6 +31,8 @@ namespace leviathan::ui {
 
 class AgentBridge {
    public:
+    using Clock = std::chrono::steady_clock;
+
     AgentBridge() {
         wakeFd_ = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
         if (wakeFd_ < 0) {
@@ -128,6 +130,26 @@ class AgentBridge {
     // returned. Unlike snapshot().running this holds before the first token and
     // after a stop, while the agent still winds down.
     void setTurnActive(bool on) { turnActive_.store(on, std::memory_order_release); }
+    // The provider said to come back later, and the worker waits.
+    struct RetryWait {
+        int attempt = 0, max = 0;
+        bool shared = false;  // another session was refused, this one waits along
+        std::string reason;
+        Clock::time_point until{};
+    };
+    void setRetryWait(RetryWait w) {
+        std::lock_guard<std::mutex> lock(mu_);
+        retryWait_ = std::move(w);
+    }
+    // False once the wait is over.
+    bool retryWait(RetryWait& w, int64_t& leftMs) const {
+        std::lock_guard<std::mutex> lock(mu_);
+        leftMs = std::chrono::duration_cast<std::chrono::milliseconds>(retryWait_.until - Clock::now()).count();
+        if (leftMs <= 0) return false;
+        w = retryWait_;
+        return true;
+    }
+
     bool turnActive() const { return turnActive_.load(std::memory_order_acquire); }
 
     UiSnapshot snapshot() const {
@@ -310,6 +332,7 @@ class AgentBridge {
     mutable std::mutex mu_;
     std::deque<UiEvent> queue_;
     UiSnapshot snapshot_;
+    RetryWait retryWait_;
 
     std::mutex jobCallMu_, jobMu_;
     std::condition_variable jobCv_;
@@ -328,7 +351,6 @@ class AgentBridge {
         askCv_.notify_all();
     }
 
-    using Clock = std::chrono::steady_clock;
     mutable std::mutex askMu_;
     std::condition_variable askCv_;
     bool askPending_ = false;
