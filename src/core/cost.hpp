@@ -11,6 +11,8 @@
 #include <set>
 #include <string>
 
+#include "src/core/price_book.hpp"
+
 namespace leviathan {
 
 // Unknown is not Free: an unknown model reads $0 but the money cap can never
@@ -26,6 +28,10 @@ struct ModelPricing {
 };
 
 inline ModelPricing pricingFor(const std::string& provider, const std::string& model) {
+    if (UserPrice p; PriceBook::instance().find(provider, model, p)) {
+        const bool paid = p.input > 0 || p.output > 0;
+        return {p.input, p.output, p.cached, paid, paid ? PriceKind::Metered : PriceKind::Free};
+    }
     auto contains = [&](const char* s) {
         return model.find(s) != std::string::npos;
     };
