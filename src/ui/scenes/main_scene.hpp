@@ -73,18 +73,12 @@ class MainScene final : public BaseScene {
         model_->dashboard.refreshAll();
         model_->dashboard.focus = model::DashboardFocus::Content;
         model_->dashboard.searchMode = false;
-        // Vet-fix: phantom-live UX guard. The hub used to inherit a stale
-        // `model_->running = true` carry-over after a previous turn that
-        // crashed before TurnDone got published. Reconcile against the
-        // bridge's authoritative snapshot so the dashboard never shows
-        // "● live" before the operator actually sent anything.
-        {
-            auto snap = bridge_.snapshot();
-            if (!snap.running) {
-                model_->running = false;
-                if (model_->status.empty() || model_->status == "cancelling")
-                    model_->status = "ready";
-            }
+        // A turn that died without a TurnDone must not stay "live" forever. Ask
+        // the worker, not the event stream: a turn that has not said anything yet
+        // is running too, and dropping it here let another session take its agent.
+        if (!bridge_.turnActive() && !bridge_.snapshot().running) {
+            model_->running = false;
+            if (model_->status.empty() || model_->status == "cancelling") model_->status = "ready";
         }
         bumpNotice();
         highlightActiveAgent();
@@ -424,6 +418,10 @@ class MainScene final : public BaseScene {
         for (char& c : o) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         return o;
     }
+
+    // The agent is inside a turn, or still winding one down after a stop.
+    // Nothing may point it at another session until this is false.
+    bool agentBusy() const { return model_->running || bridge_.turnActive(); }
 
     // Session/workflow ops — definitions in hub_session_ops.hpp
     bool workflowSelectionActive() const;

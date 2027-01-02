@@ -322,15 +322,16 @@ inline void MainScene::resumeSelectedSession() {
     // and kills the point of "live". Same session → just return to chat.
     {
         const auto* sel = model_->dashboard.selectedSession();
-        if (model_->running && sel) {
+        if (agentBusy() && sel) {
             if (!model_->activeSessionId.empty() && sel->id == model_->activeSessionId) {
                 model_->dashboard.flashNotice("live · returning to chat");
                 model_->requestRoute(PendingRoute::Agent);
                 return;
             }
             model_->dashboard.flashNotice(
-                "live turn on " + suffix(model_->activeSessionId) +
-                " — stop (x) before resuming another session");
+                model_->running ? "live turn on " + suffix(model_->activeSessionId) +
+                                      " — stop (x) before resuming another session"
+                                : "still stopping " + suffix(model_->activeSessionId) + ", try again in a moment");
             return;
         }
     }
@@ -473,10 +474,11 @@ inline void MainScene::createSession() {
     // turn is running. clearHistory() here used to wipe the worker's messages
     // mid-stream, switch activeSessionId under it and corrupt session names
     // and files. Refuse until the live turn stops (x / Ctrl-C), like resume.
-    if (model_->running) {
+    if (agentBusy()) {
         model_->dashboard.flashNotice(
-            "live turn on " + suffix(model_->activeSessionId) +
-            " — stop (x / Ctrl-C) before creating a new session");
+            model_->running ? "live turn on " + suffix(model_->activeSessionId) +
+                                  " — stop (x / Ctrl-C) before creating a new session"
+                            : "still stopping " + suffix(model_->activeSessionId) + ", try again in a moment");
         return;
     }
     // Apply session CWD before the session is born — every tool it spawns

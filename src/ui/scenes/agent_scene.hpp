@@ -2554,8 +2554,9 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             return true;
         };
         if (result.newSession) {
-            if (model_->running) {
-                noticeLines("new session", {"turn live — stop first (Ctrl-C / x)"});
+            if (model_->running || bridge_.turnActive()) {
+                noticeLines("new session", {model_->running ? "turn live — stop first (Ctrl-C / x)"
+                                                            : "the last turn is still stopping, try again in a moment"});
             } else if (!result.newAgentArg.empty()) {
                 auto agents = catalog::discoverAgents(model_->dashboard.manifestDir);
                 std::string want = result.newAgentArg;

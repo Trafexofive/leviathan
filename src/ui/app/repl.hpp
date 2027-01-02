@@ -350,6 +350,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                 model.pendingContinue = false;
                 model.pendingSubmit.clear();  // continue wins over stale text
                 workerBusy.store(true, std::memory_order_release);
+                bridge.setTurnActive(true);
                 model.running = true;
                 model.done = false;
                 model.failed = false;
@@ -366,6 +367,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                             std::this_thread::sleep_for(
                                 std::chrono::milliseconds(5));
                         g_running = true;
+                        bridge.setTurnActive(false);
                         workerBusy.store(false, std::memory_order_release);
                     });
             } else if (!model.pendingSubmit.empty() &&
@@ -374,6 +376,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                 model.pendingSubmit.clear();
                 chat::savePromptHistory(model.promptHistory);
                 workerBusy.store(true, std::memory_order_release);
+                bridge.setTurnActive(true);
                 model.running = true;
                 model.done = false;
                 model.failed = false;
@@ -389,6 +392,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                             std::this_thread::sleep_for(
                                 std::chrono::milliseconds(5));
                         g_running = true;
+                        bridge.setTurnActive(false);
                         workerBusy.store(false, std::memory_order_release);
                     });
             }

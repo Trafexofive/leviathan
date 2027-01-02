@@ -98,6 +98,12 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFr
     } else if (dash.searchMode || !dash.searchQuery.empty()) {
         sub = "/" + dash.searchQuery + (dash.searchMode ? "█" : "") + "   esc clears";
         st = theme::text();
+    } else if (dash.section == model::DashboardSection::Sessions && dash.noticeExpireAtMs == 0) {
+        // Counted here, not in the notice: a turn can end while the page is open,
+        // and a flashed message used to take the count with it when it went.
+        sub = homeui::plural(static_cast<long long>(dash.sessions.size()), "session");
+        if (!model_->activeSessionId.empty()) sub += model_->running ? " · 1 live" : " · 1 open";
+        sub += dash.showArchivedSessions ? " · archived" : dash.showSubSessions ? " · sub-agents nested" : " · sub-agents hidden";
     } else if (!dash.notice.empty()) {
         sub = dash.notice;
     } else if (home) {
@@ -530,8 +536,8 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
                           theme::dim());
             if (!armed) theme::inkRight(surface, xTurns, y, std::to_string(s.turnCount), theme::dim());
         }
-        theme::inkRight(surface, right, y, active && liveTurn ? "live" : homeui::shortAge(homeui::parseIso(s.updated), wall),
-                        active && liveTurn ? theme::green() : theme::dim());
+        theme::inkRight(surface, right, y, active ? (liveTurn ? "live" : "open") : homeui::shortAge(homeui::parseIso(s.updated), wall),
+                        active ? (liveTurn ? theme::green() : theme::green_soft()) : theme::dim());
     }
     if (start > 0) theme::inkRight(surface, frame.x + listW, listTop, "↑", theme::cyan_soft());
     if (start + visible < total) theme::inkRight(surface, frame.x + listW, listBottom - 1, "↓", theme::cyan_soft());
