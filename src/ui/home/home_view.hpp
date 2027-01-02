@@ -573,7 +573,8 @@ inline void drawMachine(Surface& s, Rect r, const HomeSnap& S) {
     base.fg = th::mix(th::panel_bg().bg, base.fg, .4f);
     for (int i = 0; i < r.w; ++i) {
         const int at = n - r.w + i;
-        const float f = at >= 0 ? m.cpu[static_cast<size_t>(at)] : -1.f;
+        // Before the first reading there is nothing to know: carry it back flat.
+        const float f = n == 0 ? -1.f : m.cpu[static_cast<size_t>(std::max(0, at))];
         const int lvl = f < 0 ? 0 : std::max(1, static_cast<int>(std::lround(f * static_cast<float>(ch) * 8.f)));
         auto st = heat(f);
         st.fg = th::mix(th::panel_bg().bg, st.fg, .45f + .5f * static_cast<float>(i) / static_cast<float>(r.w));

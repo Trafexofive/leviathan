@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <functional>
 #include <sstream>
 #include <string>
@@ -112,8 +113,13 @@ int run_list_picker(int count, const std::function<std::string(int row, bool sel
         select(STDIN_FILENO + 1, &fds, nullptr, nullptr, nullptr);  // block
         char buf[64];
         ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
-        if (n <= 0)
+        if (n < 0 && (errno == EINTR || errno == EAGAIN))
             return {};
+        if (n <= 0) {  // the terminal is gone: cancel, or this spins forever
+            inkcell::KeyEvent gone;
+            gone.code = inkcell::KeyCode::Escape;
+            return gone;
+        }
         auto evs = decoder.feed(std::string(buf, buf + n));
         if (!evs.empty())
             return evs.front();

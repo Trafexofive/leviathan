@@ -273,6 +273,13 @@ static void test_timeout_kills_process_group() {
             alive = false;
             break;
         }
+        // Killed but not yet collected by init still answers kill(pid, 0).
+        std::ifstream st("/proc/" + std::to_string(gpid) + "/stat");
+        std::string line;
+        if (std::getline(st, line) && line.find(") Z ") != std::string::npos) {
+            alive = false;
+            break;
+        }
         usleep(50000);
     }
     if (alive) kill(static_cast<pid_t>(gpid), SIGKILL);

@@ -523,7 +523,7 @@ void test_home_panels() {
     Repo r;
     facts_detail::readStatus("# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +1 -2\n1 .M N... a.cpp\n? b.cpp\n", r);
     check(r.branch == "main" && r.ahead == 1 && r.behind == 2 && r.changed == 2, "git status reads as branch, ahead, behind, changed");
-    facts_detail::readLog("aaa\t1700000000\tfirst\twith a tab\nbbb\t1690000000\tsecond\nbroken\n", r);
+    facts_detail::readLog("aaa\t1700000000\tfirst\twith a tab\nbbb\t1690000000\tsecond\nbroken\n", r, r.ahead);
     check(r.log.size() == 2 && !r.log[0].pushed && r.log[1].pushed && r.log[0].what == "first\twith a tab", "the newest commit is not pushed, the next one is");
     const auto j = facts_detail::jiffies("cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 1 1 1\n");
     check(j[0] == 150 && j[1] == 1000, "busy time leaves out idle and waiting for the disk");
