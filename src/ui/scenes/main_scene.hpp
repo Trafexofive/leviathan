@@ -73,18 +73,12 @@ class MainScene final : public BaseScene {
         model_->dashboard.refreshAll();
         model_->dashboard.focus = model::DashboardFocus::Content;
         model_->dashboard.searchMode = false;
-        // Vet-fix: phantom-live UX guard. The hub used to inherit a stale
-        // `model_->running = true` carry-over after a previous turn that
-        // crashed before TurnDone got published. Reconcile against the
-        // bridge's authoritative snapshot so the dashboard never shows
-        // "● live" before the operator actually sent anything.
-        {
-            auto snap = bridge_.snapshot();
-            if (!snap.running) {
-                model_->running = false;
-                if (model_->status.empty() || model_->status == "cancelling")
-                    model_->status = "ready";
-            }
+        // A turn that died without a TurnDone must not stay "live" forever. Ask
+        // the worker, not the event stream: a turn that has not said anything yet
+        // is running too, and dropping it here let another session take its agent.
+        if (!bridge_.turnActive() && !bridge_.snapshot().running) {
+            model_->running = false;
+            if (model_->status.empty() || model_->status == "cancelling") model_->status = "ready";
         }
         bumpNotice();
         highlightActiveAgent();
@@ -391,10 +385,6 @@ class MainScene final : public BaseScene {
         auto& dash = model_->dashboard;
         // Context lines are sticky (no TTL). Ephemeral feedback uses flashNotice.
         dash.noticeExpireAtMs = 0;
-        if (dash.searchMode) {
-            dash.notice = "search: " + dash.searchQuery;
-            return;
-        }
         // What the page holds is pageFacts(), counted when drawn. The notice is
         // only ever a message, and moving on clears it.
         dash.notice.clear();
@@ -458,6 +448,10 @@ class MainScene final : public BaseScene {
         return o;
     }
 
+    // The agent is inside a turn, or still winding one down after a stop.
+    // Nothing may point it at another session until this is false.
+    bool agentBusy() const { return model_->running || bridge_.turnActive(); }
+
     // Session/workflow ops — definitions in hub_session_ops.hpp
     bool workflowSelectionActive() const;
     void openHelp();
@@ -469,7 +463,8 @@ class MainScene final : public BaseScene {
     void resumeSelectedSession();
     void createSession();
     void submitHomePrompt();
-    void killLiveSession();
+    void stopSelectedTurn();
+    void deleteOpenSession();
     void forkSelectedSession();
     void retitleSelectedSession();
     void exportSelectedSession();

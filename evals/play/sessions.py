@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Drive sessions in the real TUI, in tmux, against a slow scripted model.
+
+Each case gets its own home, so nothing of yours is read or written. What it
+checks is what ends up on the screen and in the session files.
+
+    sessions.py                 every case
+    sessions.py leave launch    only cases whose name contains one of these
+    sessions.py --show          print the last screen of each case
+    LEVIATHAN_BIN=path          try another binary
+
+Needs tmux; without it the run says so and is skipped.
+"""
+from __future__ import annotations
+
+import concurrent.futures as futures
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from slow_model import SlowModel  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+BIN = Path(os.environ.get("LEVIATHAN_BIN", ROOT / "leviathan")).resolve()
+SOCKET = f"lev-play-{os.getpid()}"
+CASES = []
+
+
+def case(fn):
+    CASES.append(fn)
+    return fn
+
+
+def tmux(*args: str) -> str:
+    return subprocess.run(["tmux", "-L", SOCKET, *args], capture_output=True, text=True).stdout
+
+
+class Tui:
+    def __init__(self, name: str, port: int):
+        self.name = name
+        self.dir = Path(tempfile.mkdtemp(prefix=f"lev-{name}-"))
+        (self.dir / "home").mkdir()
+        (self.dir / "ws").mkdir()
+        for agent in ("player", "second"):
+            d = self.dir / "manifests" / "agents" / agent
+            d.mkdir(parents=True)
+            harness = os.path.relpath(ROOT / "manifests/harness/local.md", d)
+            (d / "agent.yml").write_text(
+                f"kind: Agent\nname: {agent}\nversion: \"1.0\"\nsummary: scripted\n"
+                "cognitive_engine:\n  primary:\n    provider: llamacpp\n    model: local\n"
+                f"context:\n  harness: {harness}\nruntime:\n  max_iterations: 40\n"
+                "import:\n  tools:\n    - exec\n    - ask_tool\n")
+        self.env = {
+            "HOME": self.dir / "home", "PATH": os.environ["PATH"], "LANG": "C.UTF-8", "TERM": "xterm-256color",
+            "LLAMACPP_BASE_URL": f"http://127.0.0.1:{port}/v1", "NO_PROXY": "127.0.0.1,localhost",
+            "LEVIATHAN_MANIFEST_DIRS": self.dir / "manifests"}
+        self.start()
+
+    def start(self, *args: str) -> None:
+        tmux("kill-session", "-t", self.name)
+        cmd = ["env", "-i", *(f"{k}={v}" for k, v in self.env.items()), str(BIN), "-m",
+               str(self.dir / "manifests/agents/player/agent.yml"), *args]
+        line = " ".join(f"'{c}'" for c in cmd) + f" 2>>{self.dir}/err; echo EXIT $?; sleep 999"
+        tmux("new-session", "-d", "-s", self.name, "-x", "130", "-y", "36", "-c", str(self.dir / "ws"), line)
+        self.wait(lambda t: "player" in t or "EXIT" in t, 20)
+        time.sleep(.5)
+
+    def text(self) -> str:
+        return tmux("capture-pane", "-p", "-t", self.name)
+
+    def keys(self, *keys: str) -> None:
+        for k in keys:
+            tmux("send-keys", "-t", self.name, k)
+            time.sleep(.15)
+
+    def send(self, text: str) -> None:
+        tmux("send-keys", "-t", self.name, "-l", text)
+        time.sleep(.15)
+        self.keys("Enter")
+
+    def wait(self, want, secs: float = 10) -> str:
+        end = time.time() + secs
+        while time.time() < end:
+            t = self.text()
+            if want(t) if callable(want) else want in t:
+                return t
+            time.sleep(.05)
+        raise AssertionError(f"never saw {want!r}")
+
+    def page(self, key: str, title: str) -> None:
+        """Open a hub page, from the chat or from another page."""
+        for _ in range(5):
+            if "w Workflows" in self.text():
+                break
+            self.keys("BSpace")
+            time.sleep(.3)
+            if "w Workflows" in self.text():
+                break
+            self.keys("Escape")
+            time.sleep(.4)
+        self.keys(key)
+        self.wait(lambda t: title in t.splitlines()[0] + t.splitlines()[1], 5)
+        time.sleep(.2)
+
+    def files(self) -> dict[str, str]:
+        """First prompt of each saved session: everything said in it."""
+        out = {}
+        for p in (self.dir / "home").rglob("sessions/*.json"):
+            try:
+                rec = json.loads(p.read_text()).get("records") or []
+            except ValueError:
+                raise AssertionError(f"{p.name} is not valid JSON")
+            said = [r.get("content", "") for r in rec]
+            out[said[0].removeprefix("User: ") if said else p.stem] = "\n".join(said)
+        return out
+
+    def file(self, start: str) -> str:
+        for first, said in self.files().items():
+            if start in first:
+                return said
+        raise AssertionError(f"no saved session starts with {start!r}: {list(self.files())}")
+
+
+def check(ok: bool, what: str) -> None:
+    if not ok:
+        raise AssertionError(what)
+
+
+@case
+def leave_before_the_first_word(t: Tui) -> None:
+    """Send, leave before the model says anything, go for another session."""
+    t.send("older chat")
+    t.wait("quick answer")
+    t.page("s", "Sessions")
+    t.keys("n")
+    time.sleep(.5)
+    t.send("slow one [[think:6 tea]]")
+    time.sleep(.5)
+    t.page("s", "Sessions")
+    t.wait("1 live", 2)
+    t.keys("j", "Enter")
+    t.wait("stop (x)", 3)
+    t.wait("1 open", 10)
+    t.keys("g", "Enter")
+    t.wait("thought about tea", 5)
+    time.sleep(.6)
+    check("thought about tea" in t.file("slow one"), "the answer is not in the session that asked")
+    check("quick answer" in t.file("older chat"), "the older session lost its answer")
+    check("tea" not in t.file("older chat"), "the answer landed in the other session")
+    check("older chat" not in t.file("slow one"), "the other session's text is in this file")
+
+
+@case
+def x_stops_and_keeps(t: Tui) -> None:
+    """x ends the turn and never the session. Only d d deletes."""
+    t.send("keep me [[slow:80 w]]")
+    t.wait("w3 ")
+    t.page("s", "Sessions")
+    t.keys("d", "d")
+    t.wait("not deleted", 2)
+    t.keys("x")
+    t.wait("1 open", 8)
+    t.keys("x")
+    t.wait("no turn is running", 2)
+    t.keys("X", "K")
+    time.sleep(.5)
+    check("keep me" in t.file("keep me"), "x removed the session")
+    t.keys("d", "d")
+    t.wait("deleted", 2)
+    t.wait("0 sessions", 8)
+    time.sleep(.5)
+    check(not t.files(), "the file is still there after d d")
+
+
+@case
+def launch_another_agent(t: Tui) -> None:
+    """Another agent from Manifests gets its own session."""
+    t.send("first agent here")
+    t.wait("quick answer")
+    time.sleep(.5)
+    t.page("m", "Manifests")
+    t.keys("/")
+    t.send("second")
+    time.sleep(.3)
+    t.keys("Enter")
+    t.wait(lambda s: "second" in s and "w Workflows" not in s, 8)
+    time.sleep(.5)
+    t.send("second agent here")
+    t.wait("quick answer")
+    time.sleep(.8)
+    check("second agent" not in t.file("first agent here"), "the new agent wrote into the old session")
+    check("first agent" not in t.file("second agent here"), "the new agent's session holds the old text")
+
+
+@case
+def launch_waits_for_a_running_turn(t: Tui) -> None:
+    """Enter on another agent during a turn says so and changes nothing."""
+    t.send("busy here [[think:5 tea]]")
+    time.sleep(.5)
+    t.page("m", "Manifests")
+    t.keys("/")
+    t.send("second")
+    time.sleep(.3)
+    t.keys("Enter")
+    t.wait("before launching", 2)
+    time.sleep(5.5)
+    check("w Workflows" in t.text(), "it jumped to the other agent when the turn ended")
+    check("thought about tea" in t.file("busy here"), "the turn did not finish in its own session")
+
+
+def run(fn, show: bool) -> bool:
+    model = SlowModel()
+    threading.Thread(target=model.serve_forever, kwargs={"poll_interval": .05}, daemon=True).start()
+    began, t = time.time(), None
+    try:
+        t = Tui(fn.__name__, model.server_port)
+        fn(t)
+        err = None
+    except AssertionError as e:
+        err = str(e)
+    screen = t.text().rstrip() if t else ""
+    if t:
+        tmux("kill-session", "-t", t.name)
+    print(f"{'ok  ' if not err else 'FAIL'} {fn.__name__}  {time.time() - began:.0f} s" + (f"\n     {err}" if err else ""))
+    if t and (err or show):
+        print("\n".join("     | " + line for line in screen.splitlines() if line.strip()))
+    if t and not err:
+        shutil.rmtree(t.dir, ignore_errors=True)
+    elif t:
+        print(f"     files kept in {t.dir}")
+    model.shutdown()
+    return not err
+
+
+def main() -> int:
+    if not shutil.which("tmux"):
+        print("skipped: needs tmux")
+        return 0
+    if not BIN.exists():
+        print(f"no binary at {BIN}: run make")
+        return 2
+    want = [a for a in sys.argv[1:] if not a.startswith("-")]
+    todo = [c for c in CASES if not want or any(w in c.__name__ for w in want)]
+    with futures.ThreadPoolExecutor(4) as pool:
+        ok = list(pool.map(lambda c: run(c, "--show" in sys.argv), todo))
+    tmux("kill-server")
+    print(f"{sum(ok)} of {len(ok)} passed")
+    return 0 if all(ok) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
