@@ -1,10 +1,17 @@
 #include <chrono>
 #include <future>
 #include <iostream>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <set>
+#include <unistd.h>
 #include <memory>
 #include <string>
 #include <thread>
 
+#include "src/ui/app/model_boot.hpp"
 #include "src/ui/scenes/agent_scene.hpp"
 #include "src/ui/scenes/main_scene.hpp"
 
@@ -453,6 +460,138 @@ void test_chat_scroll_keys() {
     scene.on_key(key(inkcell::KeyCode::ArrowUp));
     check(model->transcriptView.offset == 1, "ArrowUp scrolls one line back");
 }
+// Settings: every row has a place, says what it does, can be changed, put back
+// and found, and the page draws at any size.
+void test_settings_page() {
+    namespace st = leviathan::ui::settings;
+    const auto dir = std::filesystem::temp_directory_path() / ("lev-settings-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(dir);
+    const char* had = std::getenv("XDG_CONFIG_HOME");
+    const std::string before = had ? had : "";
+    setenv("XDG_CONFIG_HOME", dir.c_str(), 1);
+
+    InkcellAppConfig cfg;
+    AgentBridge bridge;
+    auto model = std::make_shared<ShellModel>();
+    // As main() starts it: no ui.json, no flags.
+    uiPrefShadow() = UiPrefState{};
+    initializeChatModel(model, cfg);
+    check(model->truncateBodies && model->showThoughts, "a first start shows thoughts and short cards");
+    scenes::MainScene scene(cfg, bridge, model);
+    scene.on_enter();
+    model->dashboard.select(model::DashboardSection::Settings);
+    model::openSettings(*model);
+    auto& page = model->settingsPage;
+    using K = inkcell::KeyCode;
+    auto press = [&](char c) { scene.on_key(key(K::Character, c)); };
+
+    std::set<std::string> placed;
+    for (const auto& kv : st::places()) placed.insert(kv.first);
+    for (const auto& it : page.items()) {
+        check(placed.count(it.key) == 1, it.key + " has a place on the page");
+        check(!it.description.empty(), it.key + " says what it does");
+        placed.erase(it.key);
+    }
+    for (const auto& k : placed) check(false, k + " has a place but no row");
+    check(page.changedIn("") == 0, "a fresh install has nothing marked as changed, not " + std::to_string(page.changedIn("")));
+
+    // Every row that can be changed changes, and r puts it back.
+    std::set<std::string> dull;
+    for (const auto& sec : page.sections()) {
+        page.openSection(sec);
+        const int n = static_cast<int>(page.rows().size());
+        for (int i = 0; i < n; ++i) {
+            const auto* it = page.selected();
+            for (const auto& bad : components::helpClashes(scene.helpSheet())) check(false, it->key + " sheet, " + bad);
+            if (st::Page::hasDefault(*it) && it->is_enabled() && it->kind != st::Kind::Path && it->key != "style.page") {
+                const auto was = it->value;
+                press(it->kind == st::Kind::Bool && it->value.as_bool() ? 'h' : 'l');
+                check(!page.selected()->value.equals(was), it->key + " changes");
+                press('r');
+                check(page.selected()->value.equals(was), it->key + " goes back");
+            }
+            press('j');
+        }
+    }
+    check(page.changedIn("") == 0, "and nothing is left changed");
+
+    // A long list tries values as it moves; Esc takes them back, Enter keeps them.
+    page.openSection("Background");
+    press('j');
+    check(page.selected()->key == "look.shader", "the picture is the second row");
+    const int shader = gfx::activeFieldIndex();
+    scene.on_key(key(K::Enter));
+    press('j');
+    press('j');
+    check(gfx::activeFieldIndex() == shader + 2, "the list shows a value live");
+    scene.on_key(key(K::Escape));
+    check(gfx::activeFieldIndex() == shader && page.mode() == st::Mode::Browse, "Esc puts it back");
+
+    // See-through reaches the compositor and the file.
+    press('j');
+    check(page.selected()->key == "look.see_through", "see-through is under it");
+    for (int i = 0; i < 4; ++i) press('l');
+    check(gfx::fieldOverlayAlphaPct() == 60 && uiPrefShadow().seeThroughPct == 40, "see-through applies");
+    std::ifstream f(dir / "leviathan" / "ui.json");
+    const std::string saved((std::istreambuf_iterator<char>(f)), {});
+    check(saved.find("\"see_through_pct\"") != std::string::npos && saved.find("40") != std::string::npos, "and is saved");
+    press('r');
+
+    // Keys that change a value behind the page's back show up on it.
+    page.openSection("Look");
+    const auto theme = page.selected()->value;
+    press('T');
+    model::openSettings(*model);
+    check(!page.selected()->value.equals(theme), "T shows on the Theme row");
+    press('T');
+
+    press('/');
+    for (const char c : std::string("gauge")) press(c);
+    check(page.searching() && page.rows().size() == 1 && page.selected()->key == "chat.footer_style", "search reads the words about a row");
+    press('q');
+    check(model->pendingRoute != PendingRoute::Quit && page.query() == "gaugeq", "letters stay in the search");
+    scene.on_key(key(K::Escape));
+    check(!page.searching(), "Esc leaves the search");
+    check(page.openSection("palette") && page.section() == "Commands" && page.openSection("DEV"), "the old section names still open");
+    check(!page.openSection("nope"), "an unknown one does not");
+
+    for (const auto& [w, h] : std::vector<std::pair<int, int>>{{24, 8}, {40, 12}, {60, 20}, {80, 24}, {100, 30}, {140, 42}, {200, 60}, {320, 100}})
+        for (const auto& sec : page.sections()) {
+            page.openSection(sec);
+            for (int i = 0; i < static_cast<int>(page.rows().size()); ++i) {
+                inkcell::Surface surface({w, h});
+                scene.draw(surface);
+                const auto text = surfaceText(surface);
+                if (w >= 60 && text.find(page.selected()->label) == std::string::npos)
+                    check(false, page.selected()->key + " is on screen at " + std::to_string(w) + "x" + std::to_string(h));
+                press('j');
+            }
+        }
+
+    page.openSection("This page");
+    check(page.selected()->key == "style.page", "the classic page is one choice away");
+    press('l');
+    inkcell::Surface classic({140, 42});
+    scene.draw(classic);
+    check(uiPrefShadow().settingsClassic && surfaceText(classic).find("OVERLAYS") != std::string::npos, "and still draws");
+    uiPrefShadow().settingsClassic = false;
+
+    // What was saved holds at the next start, and a flag beats it for one run.
+    model->truncateBodies = false;
+    persistUiPrefs(*model);
+    auto again = std::make_shared<ShellModel>();
+    initializeChatModel(again, cfg);
+    check(!again->truncateBodies, "Short Cards off survives a restart");
+    cfg.truncateBodies = true;
+    initializeChatModel(again, cfg);
+    check(again->truncateBodies, "--truncate beats the setting");
+    uiPrefShadow() = UiPrefState{};
+
+    if (had) setenv("XDG_CONFIG_HOME", before.c_str(), 1);
+    else unsetenv("XDG_CONFIG_HOME");
+    std::filesystem::remove_all(dir);
+}
+
 }  // namespace
 
 void test_agent_debug_cycle() {
@@ -495,6 +634,7 @@ int main() {
     test_turn_stays_live_on_the_hub();
     test_key_sheet();
     test_chat_key_sheets();
+    test_settings_page();
     test_ask_choice_roundtrip();
     test_ask_notes_only_auto_completes();
     test_slash_and_completion();

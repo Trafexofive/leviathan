@@ -3392,28 +3392,12 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 want.erase(want.begin());
             while (!want.empty() && std::isspace(static_cast<unsigned char>(want.back())))
                 want.pop_back();
-            for (char& c : want)
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             if (!want.empty()) {
-                // Rebuild the page so section_cursor_ starts at LOOK, then walk
-                // to the requested section (SettingsPage owns its cursor).
-                model_->settingsPage = inkcell::widgets::SettingsPage();
-                model::initSettingsPage(model_->settingsPage, *model_);
-                model_->settingsPageReady = true;
-                static const char* kOrder[] = {"LOOK", "CHAT", "CONTEXT", "MODEL",
-                                               "SESSION", "OVERLAYS", "VOICE", "STYLE",
-                                               "KEYS", "DEV", "ACTIONS"};
-                int idx = -1;
-                for (int i = 0; i < static_cast<int>(sizeof(kOrder) / sizeof(kOrder[0])); ++i)
-                    if (want == kOrder[i]) { idx = i; break; }
-                if (idx < 0) {
-                    noticeLines("settings", {std::string("unknown section: ") + want,
-                                             "sections: LOOK CHAT CONTEXT MODEL SESSION OVERLAYS VOICE STYLE KEYS DEV ACTIONS"});
-                } else {
-                    for (int i = 0; i < idx; ++i) {
-                        inkcell::KeyEvent ev(inkcell::KeyCode::Character, 'j');
-                        model_->settingsPage.on_key(ev);
-                    }
+                model::openSettings(*model_);
+                if (!model_->settingsPage.openSection(want)) {
+                    std::string names;
+                    for (const auto& n : model_->settingsPage.sections()) names += (names.empty() ? "" : ", ") + n;
+                    noticeLines("settings", {"no section called " + want, "there is " + names});
                 }
             }
             model_->dashboard.select(model::DashboardSection::Settings);
@@ -3458,16 +3442,16 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 L.push_back(found ? (std::string("shader → ") + gfx::activeFieldName())
                                   : ("unknown shader: " + tok[1]));
             } else if (sub == "intensity" && tok.size() >= 2) {
-                try { gfx::setFieldIntensityPct(std::stoi(tok[1])); L.push_back("intensity set"); }
+                try { model_->fieldIntensityPct = std::stoi(tok[1]); gfx::setFieldIntensityPct(model_->fieldIntensityPct); L.push_back("intensity set"); }
                 catch (...) { L.push_back("usage: /field intensity <50..200>"); }
             } else if (sub == "speed" && tok.size() >= 2) {
-                try { gfx::setFieldSpeedPermille(std::stoi(tok[1])); L.push_back("speed set"); }
+                try { model_->fieldSpeedPermille = std::stoi(tok[1]); gfx::setFieldSpeedPermille(model_->fieldSpeedPermille); L.push_back("speed set"); }
                 catch (...) { L.push_back("usage: /field speed <500..2000>"); }
             } else if (sub == "interval" && tok.size() >= 2) {
-                try { gfx::setFieldBucketMs(std::stoi(tok[1])); L.push_back("interval set"); }
+                try { model_->fieldIntervalMs = std::stoi(tok[1]); gfx::setFieldBucketMs(model_->fieldIntervalMs); L.push_back("interval set"); }
                 catch (...) { L.push_back("usage: /field interval <50..2000>"); }
             } else if (sub == "alpha" && tok.size() >= 2) {
-                try { gfx::setFieldOverlayAlphaPct(std::stoi(tok[1])); L.push_back("overlay alpha set"); }
+                try { uiPrefShadow().seeThroughPct = std::max(0, std::min(100, 100 - std::stoi(tok[1]))); setSeeThrough(uiPrefShadow().seeThroughPct); L.push_back("overlay alpha set"); }
                 catch (...) { L.push_back("usage: /field alpha <0..100>"); }
             } else {
                 L.push_back(std::string("field   ") + (gfx::fieldEnabled() ? "on" : "off") +
@@ -3722,9 +3706,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             addArg("dump", "export raw context JSON to /tmp", "arg");
             addArg("analyze", "analyze context: offline + Snap + LLM (optional question)", "arg");
         } else if (cmd == "/settings") {
-            for (const char* s : {"LOOK", "CHAT", "CONTEXT", "MODEL", "SESSION", "OVERLAYS",
-                                  "VOICE", "STYLE", "KEYS", "DEV", "ACTIONS"})
-                addArg(s, std::string("open ") + s + " section", "section");
+            model::openSettings(*model_);
+            for (const auto& s : model_->settingsPage.sections()) addArg(s, "open " + s, "section");
         } else if (cmd == "/session" || cmd == "/copy" || cmd == "/export" ||
                    cmd == "/summarize" || cmd == "/ask") {
             std::vector<std::pair<std::string, std::string>> subs;

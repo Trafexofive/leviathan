@@ -43,15 +43,13 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     // the settings section instead of the pill.
     if (dash.section == model::DashboardSection::Settings && !event.ctrl() &&
         !model_->cmdPalette.open) {
-        if (!model_->settingsPageReady) {
-            model::initSettingsPage(model_->settingsPage, *model_);
-            model_->settingsPageReady = true;
-        }
-        if (event.code == KeyCode::Escape &&
-            model_->settingsPage.on_key(event)) {
+        model::openSettings(*model_);
+        const bool classic = uiPrefShadow().settingsClassic;
+        if (classic ? model_->settingsClassicPage.on_key(event) : model_->settingsPage.on_key(event)) {
+            if (classic != uiPrefShadow().settingsClassic) model_->settingsPageReady = false;  // the other page takes over
             return true;
         }
-        if (model_->settingsPage.on_key(event)) return true;
+        model_->settingsPageReady = false;  // T, b, z: a global key may change a value shown here
     }
 
     // Palette has priority when open / closing input sink

@@ -46,17 +46,26 @@ inline inkcell::Style panel_3() {
 }
 
 // ── Type ramp ────────────────────────────────────────────────────────
+// Quiet text was picked for a nearly solid page. The more background shows
+// through, the closer it moves to normal text, or it drowns. 0..1.
+inline float& airFlag() { static float v = 0.f; return v; }
+inline inkcell::Color quiet(inkcell::Color c) {
+    const float t = airFlag() * .55f;
+    auto ch = [t](uint8_t a, int b) { return static_cast<uint8_t>(static_cast<float>(a) + (static_cast<float>(b) - static_cast<float>(a)) * t); };
+    return t <= 0.f ? c : inkcell::Color::rgb(ch(c.r, 222), ch(c.g, 228), ch(c.b, 236));
+}
+
 inline inkcell::Style dim() {
     auto s = panel_bg();
     // No SGR dim: terminals halve it on top of the colour, and 110 grey came
     // out near 2:1 on the panel. This is the quietest text that still reads.
-    s.fg = color(inkcell::Color::rgb(124, 128, 140), inkcell::Color::rgb(112, 126, 152));
+    s.fg = quiet(color(inkcell::Color::rgb(124, 128, 140), inkcell::Color::rgb(112, 126, 152)));
     return s;
 }
 inline inkcell::Style muted() {
     // dim-ish without SGR dim — readable secondary labels
     auto s = panel_bg();
-    s.fg = color(inkcell::Color::rgb(158, 162, 174), inkcell::Color::rgb(146, 160, 188));
+    s.fg = quiet(color(inkcell::Color::rgb(158, 162, 174), inkcell::Color::rgb(146, 160, 188)));
     return s;
 }
 inline inkcell::Style text() {
