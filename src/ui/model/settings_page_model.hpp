@@ -442,12 +442,25 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                              : v.as_string() == "Agent Debug" ? 3 : 0;
             save(v);
         });
-    p.add_enum("CHAT", "chat.footer_pane", "Footer Pane",
+    p.add_enum("CHAT", "chat.footer_style", "Footer", {"Line", "Panel"},
+               m.footerStyle == 1 ? std::string("Panel") : std::string("Line"))
+        .desc("Line: one line that changes with the state, the context gauge on the prompt's edge. Panel: the three rows from before")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.footerStyle = v.as_string() == "Panel" ? 1 : 0;
+            save(v);
+        });
+    p.add_bool("CHAT", "chat.footer_details", "Footer Details", m.footerDetails)
+        .desc("Line: keep tokens, cache, limits, history and mode under it (Ctrl-F)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.footerDetails = v.as_bool();
+            save(v);
+        });
+    p.add_enum("CHAT", "chat.footer_pane", "Panel Shows",
                {"Live", "Session", "Engine"},
                m.chatFooterPane == chat::ChatFooterPane::Session ? std::string("Session")
                : m.chatFooterPane == chat::ChatFooterPane::Engine ? std::string("Engine")
                                                                  : std::string("Live"))
-        .desc("Which pane the chat footer shows by default (Ctrl-F cycles)")
+        .desc("Panel footer: which page it opens on (Ctrl-F cycles)")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             const std::string s = v.as_string();
             m.chatFooterPane = s == "Session" ? chat::ChatFooterPane::Session
@@ -456,13 +469,13 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             save(v);
         });
     // Index-aligned with the stored encoding (0/1/2) — bindable.
-    p.add_enum("CHAT", "chat.footer_density", "Footer Density",
+    p.add_enum("CHAT", "chat.footer_density", "Panel Height",
                {"Auto", "Compact", "Expanded"},
                m.footerDensity == 1 ? std::string("Compact")
                : m.footerDensity == 2 ? std::string("Expanded")
                                       : std::string("Auto"))
         .bind(&m.footerDensity)
-        .desc("Auto: idle 3 rows, live 4, detail panes 5 · Compact: always 3 · Expanded: always 5")
+        .desc("Panel footer: Auto 3 rows, Compact 2, Expanded 5")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             const std::string s = v.as_string();
             m.footerDensity = s == "Compact" ? 1 : s == "Expanded" ? 2 : 0;

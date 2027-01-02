@@ -19,6 +19,7 @@
 #include "src/ui/chat/ask_card.hpp"
 #include "src/ui/chat/chat_blocks.hpp"
 #include "src/ui/chat/chat_footer.hpp"
+#include "src/ui/chat/foot_line.hpp"
 #include "src/ui/chat/markdown_spans.hpp"
 #include "src/ui/chat/notification.hpp"
 #include "src/ui/chat/transcript_cache.hpp"
@@ -379,7 +380,10 @@ inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const Ch
     if (scroll < 0) scroll = 0;
 
     const int hiddenAbove = scroll;
-    if (foot && (foot->running || foot->failed)) {
+    if (foot && foot->line) {  // the state is in the line below
+        if (hiddenAbove > 0)
+            theme::ink(surface, {box.x + padX, box.y}, "↑ " + std::to_string(hiddenAbove) + " more", theme::dim());
+    } else if (foot && (foot->running || foot->failed)) {
         const bool stalled = footerStalled(*foot);
         const auto st = foot->failed ? theme::red() : stalled ? theme::amber() : theme::green();
         std::string word = footerStateWord(*foot);
@@ -449,6 +453,8 @@ inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const Ch
     }
 
     // Bottom rule: scroll-down counter when content continues below.
+    if (foot && foot->line)
+        drawContextRail(surface, {box.x + 1, box.bottom() - 1, box.w - 1, 1}, *foot, uiPrefShadow().overlayAnimMs > 0);
     const int hiddenBelow =
         std::max(0, static_cast<int>(lines.size()) - (scroll + contentH));
     if (hiddenBelow > 0)
@@ -1284,9 +1290,10 @@ inline void drawCompletionMenu(inkcell::Surface& surface, inkcell::Rect area,
 
 // Footer height is density/pane-driven (see chat_footer.hpp).
 inline int chatFooterReserve(const ChatFooterModel* footer, int frameH, int promptH,
-                             int menuH) {
+                             int menuH, int frameW) {
     if (!footer) return 0;
     const int avail = std::max(1, frameH - promptH - menuH - 2);
+    if (footer->line) return footLineHeight(*footer, std::max(1, avail - 4), frameW);
     if (frameH < 12) return std::min(footerHeightFor(*footer, 5), std::max(1, frameH / 4));
     return footerHeightFor(*footer, avail);
 }
@@ -1876,7 +1883,7 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
     // Layout (bottom-up): footer(5) · prompt · menu · transcript.
     const int promptH = std::max(m.ask ? 1 : 3, promptBoxHeight(m, frame.w));
     int menuH = completionMenuHeight(m, frame.w);
-    const int footerH = chatFooterReserve(footer, frame.h, promptH, menuH);
+    const int footerH = chatFooterReserve(footer, frame.h, promptH, menuH, frame.w);
     const int footerY = frame.bottom() - footerH;
     // Pi-editor layout: prompt box (rules embedded), completion menu BELOW
     // its bottom rule, then the footer instrument.
@@ -1907,8 +1914,10 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
         drawAskCard(surface, {frame.x, promptY, frame.w, promptH}, *m.ask, m.askLeftMs);
     else
         drawPromptBox(surface, {frame.x, promptY, frame.w, promptH}, m, footer);
-    if (footer && footerH > 0)
-        drawChatFooter(surface, {frame.x, footerY, frame.w, footerH}, *footer);
+    if (footer && footerH > 0) {
+        if (footer->line) drawFootLine(surface, {frame.x, footerY, frame.w, footerH}, *footer);
+        else drawChatFooter(surface, {frame.x, footerY, frame.w, footerH}, *footer);
+    }
 }
 
 }  // namespace leviathan::ui::chat

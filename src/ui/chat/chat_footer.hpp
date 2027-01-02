@@ -172,6 +172,15 @@ struct ChatFooterModel {
     int footerDensity = 0;  // 0 auto · 1 compact(3) · 2 expanded(5)
     std::string compactProfile;  // light | balanced | aggressive | trim | …
     std::vector<std::string> extraLines;
+    // ── foot_line.hpp ──
+    bool line = true;          // one line (else the three-row panel in this file)
+    bool details = false;      // Ctrl-F: the facts under the line
+    std::string failText;      // first line of the error that ended the turn
+    std::string retryReason;   // a retry under way (attempt 0 = none)
+    int retryAttempt = 0;
+    int retryMax = 0;
+    int64_t retryInMs = 0;
+    std::string note;          // a passing remark ("compacted 40 lines")
 };
 
 inline bool footerStalled(const ChatFooterModel& f) {
