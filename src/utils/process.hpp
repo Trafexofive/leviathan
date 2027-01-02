@@ -42,4 +42,10 @@ struct Result {
 
 Result run(const Spec& spec);
 
+// Give this thread, and the threads it starts, a working directory of its own,
+// so the rest of the process can go elsewhere. False when the system won't
+// (some containers forbid it) or the directory can't be entered; the thread
+// then stays with the process.
+bool ownWorkingDir(const std::string& dir);
+
 }  // namespace leviathan::process

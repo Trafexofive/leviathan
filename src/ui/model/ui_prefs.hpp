@@ -77,7 +77,6 @@ struct UiPrefState {
     bool rememberLastCwd = false;
     // When ON, CWD change skips killing the live session. When OFF
     // (default), CWD change tears down the live session and its file.
-    bool keepLiveOnCwdChange = false;
     // When OFF (default), the Sessions page / resume lists only sessions
     // minted under the current CWD (per-project view). When ON, all
     // sessions across projects are shown (recent-select + resume).
@@ -378,7 +377,6 @@ inline void loadUiPrefs() {
     if (shad.navPillHideMs > 60000) shad.navPillHideMs = 60000;
     shad.sessionCwd = jsonGetString(body, "session_cwd");
     shad.rememberLastCwd = jsonGetBool(body, "remember_last_cwd", false);
-    shad.keepLiveOnCwdChange = jsonGetBool(body, "keep_live_on_cwd_change", false);
     shad.globalSessions = jsonGetBool(body, "global_sessions", false);
     shad.uiDevMode = jsonGetBool(body, "ui_dev_mode", false);
     shad.paletteWidthPct = std::max(40, std::min(90, jsonGetInt(body, "palette_width_pct", 57)));
@@ -518,7 +516,6 @@ inline void applyUiPrefsToModel(Model& model) {
     model.navPillHideMs = s.navPillHideMs;
     model.sessionCwd = s.sessionCwd;
     model.rememberLastCwd = s.rememberLastCwd;
-    model.keepLiveOnCwdChange = s.keepLiveOnCwdChange;
     model.globalSessions = s.globalSessions;
     model.uiDevMode = s.uiDevMode;
     // Restore the Sessions page position and filter. The list is refreshed
@@ -568,7 +565,6 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.navPillHideMs = model.navPillHideMs;
     s.sessionCwd = model.sessionCwd;
     s.rememberLastCwd = model.rememberLastCwd;
-    s.keepLiveOnCwdChange = model.keepLiveOnCwdChange;
     s.globalSessions = model.globalSessions;
     s.uiDevMode = model.uiDevMode;
     // Remember where the operator was, by id. Guard the index: the list can
@@ -643,7 +639,6 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["nav_pill_hide_ms"] = s.navPillHideMs;
     root["session_cwd"] = s.sessionCwd;
     root["remember_last_cwd"] = s.rememberLastCwd;
-    root["keep_live_on_cwd_change"] = s.keepLiveOnCwdChange;
     root["global_sessions"] = s.globalSessions;
     root["ui_dev_mode"] = s.uiDevMode;
     root["cursor_session_id"] = s.cursorSessionId;

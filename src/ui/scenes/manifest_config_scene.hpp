@@ -46,6 +46,7 @@ class ManifestConfigScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (jumpKey(event)) return true;
         if (model_->cmdPalette.open && !model_->cmdPalette.closing) {
             std::string action;
             if (components::handleCmdPaletteKey(model_->cmdPalette, event, &action)) {

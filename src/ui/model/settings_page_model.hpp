@@ -893,7 +893,7 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
     // ════════════════════════════════════════════════════════ SESSION ══
     p.add_path("SESSION", "session.cwd", "Working Directory", m.sessionCwd)
         .bind(&m.sessionCwd)
-        .desc("Directory the agent operates in (e to edit; empty = process cwd)")
+        .desc("Directory new and resumed sessions work in (e to edit; empty = where you started). Open ones keep theirs")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             m.sessionCwd = v.as_string();
             save(v);
@@ -903,13 +903,6 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
         .desc("Reuse the previous working directory on launch (chdir at boot)")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             m.rememberLastCwd = v.as_bool();
-            save(v);
-        });
-    p.add_bool("SESSION", "session.keep_live", "Keep Live", m.keepLiveOnCwdChange)
-        .bind(&m.keepLiveOnCwdChange)
-        .desc("Keep the live turn attached when the cwd changes")
-        .on_change([&m, save](const inkcell::YamlValue& v) {
-            m.keepLiveOnCwdChange = v.as_bool();
             save(v);
         });
     p.add_enum("SESSION", "session.scope", "Session Scope",

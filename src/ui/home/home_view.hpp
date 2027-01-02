@@ -103,6 +103,10 @@ inline std::vector<int> recentIdx(const model::DashboardState& d, const std::str
             std::find(out.begin(), out.end(), i) == out.end())
             out.push_back(i);
     };
+    // Open ones first, in the order that numbers them.
+    for (const auto& r : d.open)
+        for (int i = 0; i < n; ++i)
+            if (d.sessions[static_cast<size_t>(i)].id == r.id) push(i);
     for (int i = 0; i < n; ++i)
         if (!liveId.empty() && d.sessions[static_cast<size_t>(i)].id == liveId) push(i);
     for (int i = 0; i < n; ++i)
@@ -119,6 +123,36 @@ inline std::vector<int> recentIdx(const model::DashboardState& d, const std::str
 inline std::string sessionTitle(const SessionInfo& s) {
     const std::string t = oneLine(s.title, 200);
     return t.empty() ? "untitled" : t;
+}
+
+// ── How an open session stands: one word and one mark, the same everywhere ──
+
+struct LiveMark {
+    std::string mark, word;
+    inkcell::Style style;
+};
+
+inline LiveMark liveMark(const LiveRow& r, int64_t now) {
+    switch (r.state) {
+        case LiveState::Waiting: return {"?", "asks", th::amber()};
+        case LiveState::Running: return {spin(now), "live", th::green()};
+        case LiveState::Stopping: return {spin(now), "ending", th::muted()};
+        default: break;
+    }
+    if (r.unseen && r.failed) return {"●", "failed", th::red()};
+    if (r.unseen) return {"●", "done", th::cyan()};
+    return {"●", "open", th::green_soft()};
+}
+
+// "2 live   1 asks   1 open", in the order of what needs you.
+inline std::string openSummary(const std::vector<LiveRow>& open, const std::string& gap) {
+    std::string out;
+    for (const char* word : {"asks", "live", "ending", "failed", "done", "open"}) {
+        int n = 0;
+        for (const auto& r : open) n += liveMark(r, 0).word == word;
+        if (n) out += (out.empty() ? "" : gap) + std::to_string(n) + " " + (n > 1 && std::string(word) == "asks" ? "ask" : word);
+    }
+    return out;
 }
 
 // ── Snapshot ────────────────────────────────────────────────────────────
@@ -309,11 +343,11 @@ inline void drawRecents(Surface& s, Rect r, const HomeSnap& S) {
     for (int i = start; i < total && y < r.bottom(); ++i, ++y) {
         const auto& se = S.d->sessions[static_cast<size_t>(S.recents[static_cast<size_t>(i)])];
         const bool on = S.focus && !S.typing && sel == i;
-        const bool active = !S.activeId.empty() && se.id == S.activeId;
+        const LiveRow* open = S.d->openRow(se.id);
+        const LiveMark m = open ? liveMark(*open, S.now) : LiveMark{};
         if (on) selectBar(s, {r.x, y, r.w, 1}, S.ease);
         int rx = r.right() - 1;
-        th::inkRight(s, rx, y, active ? (S.live ? "live" : "open") : shortAge(parseIso(se.updated), S.wall),
-                     active ? (S.live ? th::green() : th::green_soft()) : th::dim());
+        th::inkRight(s, rx, y, open ? m.word : shortAge(parseIso(se.updated), S.wall), open ? m.style : th::dim());
         rx -= 8;
         if (cols) {
             th::inkRight(s, rx, y, std::to_string(se.turnCount), th::dim());
@@ -323,9 +357,10 @@ inline void drawRecents(Surface& s, Rect r, const HomeSnap& S) {
         }
         const bool star = S.d->favoriteSessionIds.count(se.id) > 0;
         int x = r.x + 2;
+        if (const int n = S.d->openNumber(se.id)) x = th::ink(s, {x, y}, std::to_string(n) + " ", th::dim());
+        if (open) x = th::ink(s, {x, y}, m.mark + " ", m.style);
         if (star) x = th::ink(s, {x, y}, "★ ", th::amber());
-        else if (active) x = th::ink(s, {x, y}, "● ", th::green_soft());
-        const auto st = on ? th::bright() : active ? th::text() : th::text().with_fg(th::mix(th::muted().fg, th::text().fg, .55f));
+        const auto st = on ? th::bright() : open ? th::text() : th::text().with_fg(th::mix(th::muted().fg, th::text().fg, .55f));
         th::inkFit(s, x, y, rx - x - 1, sessionTitle(se), st);
     }
     if (start + rows < total) th::inkRight(s, r.right(), r.bottom() - 1, "↓", th::cyan_soft());

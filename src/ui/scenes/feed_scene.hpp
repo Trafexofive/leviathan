@@ -43,6 +43,7 @@ class FeedScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (jumpKey(event)) return true;
         if (askKey(event)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {

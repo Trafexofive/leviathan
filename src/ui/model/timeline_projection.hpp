@@ -716,6 +716,10 @@ inline void ShellModel::rebuildViews() {
         return;
     }
     viewRebuildPending = false;
+    if (parked) {  // nobody is looking; laid out whole when it is opened again
+        forceFullProject_ = true;
+        return;
+    }
     ++viewRebuildCount;
 
     // Cap eviction shifts indices — always full after that.

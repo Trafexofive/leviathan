@@ -71,8 +71,9 @@ inline std::string MainScene::pageFacts() const {
     for (const auto& s : d.sessions) armed += s.id == d.armedSessionId && s.turnCount == 0;
     std::string out = homeui::plural(static_cast<long long>(d.sessions.size()) - armed, "session");
     if (armed) out += gap + "1 waiting for its first turn";
-    if (model_->running) out += gap + "1 live";
-    else if (!armed && !model_->activeSessionId.empty()) out += gap + "1 open";
+    std::vector<LiveRow> open = d.open;  // the armed one is counted above
+    if (armed) open.erase(std::remove_if(open.begin(), open.end(), [&](const LiveRow& r) { return r.id == d.armedSessionId; }), open.end());
+    if (!open.empty()) out += gap + homeui::openSummary(open, gap);
     if (!d.showSubSessions) out += gap + "sub-agents hidden";
     if (d.showArchivedSessions) out += gap + "archive";
     return out;
@@ -92,7 +93,7 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFr
     if (bar.w >= 44) {
         lim = theme::inkRight(surface, bar.right(), bar.y, right, theme::dim(), bar.x + 24) - 2;
         lim = theme::inkRight(surface, lim, bar.y, activeName(), theme::muted(), bar.x + 24) - 2;
-        if (model_->running)
+        if (std::any_of(dash.open.begin(), dash.open.end(), [](const LiveRow& r) { return r.state == LiveState::Running; }))
             lim = theme::inkRight(surface, lim, bar.y, homeui::spin(model::DashboardState::nowMs()),
                                   theme::green(), bar.x + 24) - 2;
     }
@@ -428,8 +429,6 @@ inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) 
 inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect frame) const {
     detail::ScopedProbe probe("sessions.page");
     const auto& dash = model_->dashboard;
-    const std::string& liveId = model_->activeSessionId;
-    const bool liveTurn = model_->running;
 
     // Wide: list beside the selected session's last exchange. Medium: list over
     // two lines about the selection. Narrow: one line per session.
@@ -445,7 +444,7 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         return;
     }
 
-    // ── Ordering: live first, then most recently touched; sub-agent
+    // ── Ordering: open first, by number, then most recently touched; sub-agent
     //    sessions nest directly under their parent (indented), never
     //    interleaved by recency. Orphans (parent gone) trail at the end.
     std::vector<int> roots;
@@ -457,9 +456,9 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
     auto byLiveRecency = [&](int a, int b) {
         const auto& sa = dash.sessions[static_cast<size_t>(a)];
         const auto& sb = dash.sessions[static_cast<size_t>(b)];
-        const bool la = !liveId.empty() && sa.id == liveId;
-        const bool lb = !liveId.empty() && sb.id == liveId;
-        if (la != lb) return la;
+        const LiveRow *la = dash.openRow(sa.id), *lb = dash.openRow(sb.id);
+        if (la && lb) return la < lb;  // the order in dash.open
+        if (la || lb) return la != nullptr;
         const bool fa = dash.favoriteSessionIds.count(sa.id);
         const bool fb = dash.favoriteSessionIds.count(sb.id);
         if (fa != fb) return fa;
@@ -517,7 +516,8 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         const int i = order[static_cast<size_t>(row)];
         const auto& s = dash.sessions[static_cast<size_t>(i)];
         const bool on = i == dash.sessionIndex;
-        const bool active = !liveId.empty() && s.id == liveId;
+        const LiveRow* open = dash.openRow(s.id);
+        const homeui::LiveMark mark = open ? homeui::liveMark(*open, model::DashboardState::nowMs()) : homeui::LiveMark{};
         const bool armed = s.id == dash.armedSessionId && s.turnCount == 0;
         const bool child = s.isSubagent() || s.isFork();
         if (on)
@@ -530,15 +530,15 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
                                                     dash.sessions[static_cast<size_t>(order[static_cast<size_t>(row + 1)])].isFork());
             x = theme::ink(surface, {x, y}, last ? "└ " : "├ ", theme::dim());
         }
-        if (active) x = theme::ink(surface, {x, y}, liveTurn ? homeui::spin(model::DashboardState::nowMs()) : "●",
-                                   liveTurn ? theme::green() : theme::green_soft()) + 1;
+        if (const int n = dash.openNumber(s.id)) x = theme::ink(surface, {x, y}, std::to_string(n) + " ", theme::dim());
+        if (open && !armed) x = theme::ink(surface, {x, y}, mark.mark, mark.style) + 1;
         else if (armed) x = theme::ink(surface, {x, y}, "○ ", theme::amber());
         if (!armed && dash.favoriteSessionIds.count(s.id)) x = theme::ink(surface, {x, y}, "★ ", theme::amber());
 
         std::string title = armed ? "New session, starts on the first turn" : homeui::sessionTitle(s);
         if (s.isSubagent()) title = nonempty(s.subName, nonempty(s.agentName, title));
         else if (!armed && s.title.empty()) title = "untitled " + suffix(s.id);
-        auto st = on ? theme::bright() : child ? theme::muted() : active ? theme::text()
+        auto st = on ? theme::bright() : child ? theme::muted() : open ? theme::text()
                   : theme::text().with_fg(theme::mix(theme::muted().fg, theme::text().fg, .55f));
         if (armed) st = theme::amber_soft();
         theme::inkFit(surface, x, y, titleEnd - x, title, st);
@@ -548,8 +548,8 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
                           theme::dim());
             if (!armed) theme::inkRight(surface, xTurns, y, std::to_string(s.turnCount), theme::dim());
         }
-        theme::inkRight(surface, right, y, active ? (liveTurn ? "live" : "open") : homeui::shortAge(homeui::parseIso(s.updated), wall),
-                        active ? (liveTurn ? theme::green() : theme::green_soft()) : theme::dim());
+        theme::inkRight(surface, right, y, open ? mark.word : homeui::shortAge(homeui::parseIso(s.updated), wall),
+                        open ? mark.style : theme::dim());
     }
     if (start > 0) theme::inkRight(surface, frame.x + listW, listTop, "↑", theme::cyan_soft());
     if (start + visible < total) theme::inkRight(surface, frame.x + listW, listBottom - 1, "↓", theme::cyan_soft());

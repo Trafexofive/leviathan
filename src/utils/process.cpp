@@ -2,6 +2,7 @@
 #include "process.hpp"
 
 #include <fcntl.h>
+#include <sched.h>
 #include <signal.h>
 #include <sys/select.h>
 #include <sys/types.h>
@@ -16,6 +17,11 @@
 extern char** environ;
 
 namespace leviathan::process {
+
+bool ownWorkingDir(const std::string& dir) {
+    if (::unshare(CLONE_FS) != 0) return false;
+    return dir.empty() || ::chdir(dir.c_str()) == 0;
+}
 
 static bool setNonblocking(int fd) {
     int flags = fcntl(fd, F_GETFL, 0);

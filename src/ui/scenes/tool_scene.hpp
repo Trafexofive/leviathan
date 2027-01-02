@@ -105,6 +105,7 @@ class ToolScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (jumpKey(event)) return true;
         if (askKey(event)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {
@@ -778,10 +779,15 @@ class ToolScene final : public BaseScene {
         outView_.scroll_to_end();
 
         auto model = model_;
-        AgentBridge* bridge = &bridge_;
-        Agent* agentPtr = model_->rootAgent;
+        // Both are held: the session may be closed before the tool is done.
+        auto bridge = model_->bridge;
+        auto agentPtr = model_->agentRef;
+        if (!agentPtr && model_->rootAgent) agentPtr = std::shared_ptr<Agent>(model_->rootAgent, [](Agent*) {});
+        std::error_code cwdError;
+        const std::string cwd = std::filesystem::current_path(cwdError).string();
         Json::Value paramsCopy = params_;
-        std::thread worker([model, bridge, agentPtr, name, paramsCopy]() {
+        std::thread worker([model, bridge, agentPtr, name, paramsCopy, cwd]() {
+            process::ownWorkingDir(cwd);
             std::string raw;
             auto t0 = std::chrono::steady_clock::now();
             try {
