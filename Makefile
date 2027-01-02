@@ -267,7 +267,7 @@ test-history-log: $(HISTORY_LOG_TEST_BIN)
 
 LAYOUT_TEST_BIN := $(BUILD_DIR)/layout-test
 $(LAYOUT_TEST_BIN): src/testing/layout_test.cpp src/ui/layout/hub_layout.hpp src/ui/home/home_layout.hpp \
-		src/ui/components/dock.hpp src/ui/gfx/pixel_type.hpp src/ui/theme/ink.hpp
+		src/ui/components/dock.hpp src/ui/components/help_sheet.hpp src/ui/gfx/pixel_type.hpp src/ui/theme/ink.hpp
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 

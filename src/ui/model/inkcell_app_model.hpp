@@ -117,7 +117,7 @@ struct ShellModel : TimelineStore {
     // zenMode: pill auto-hides after navPillHideMs of idle nav; reappears on g/s/a/?/dock.
     bool zenMode = false;
     // Idle screen: the hub shows a clock after this many minutes without a key.
-    int idleMinutes = 5;  // 0 = never
+    int idleMinutes = 0;  // 0 = never
     int64_t lastKeyMs = 0;
     bool idleShown = false;
     bool headerVisible = true;  // app-bar master toggle (settings CHROME.header)
@@ -130,6 +130,7 @@ struct ShellModel : TimelineStore {
     // DashboardSection boot page; -1 = Home (settings CHROME.start_page)
     // Master pill switch — false removes the dock (stage uses full bottom padding).
     bool navPillEnabled = true;
+    int dockStyle = 0;  // 0 line · 1 boxed pill
     // Auto-hide delay in zen mode (ms). 0 = never auto-hide.
     int navPillHideMs = 3000;
     // Session CWD applied on create/resume (Settings · CWD). Empty = process CWD.

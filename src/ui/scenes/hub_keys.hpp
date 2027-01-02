@@ -20,6 +20,19 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         return true;
     }
 
+    if (model_->helpVisible) {
+        const auto act = components::helpKey(event);
+        if (act != components::HelpKey::Scrolled) model_->helpVisible = false;
+        if (act != components::HelpKey::CloseAndAct) return true;
+    } else if (!model_->cmdPalette.open && event.code == KeyCode::Function && event.function == 1) {
+        openHelp();  // also while typing, where ? is a letter
+        return true;
+    } else if (event.code == KeyCode::Character && event.ch == '?' && !event.ctrl() &&
+               (model_->sessionTreeOpen || model_->gitGraphOpen || model_->manifestDebugOpen)) {
+        openHelp();
+        return true;
+    }
+
     // Settings is a widget-owned surface. Dispatch here, before the global
     // shortcuts below, so no hub key can shadow text entry or row editing
     // inside the page. Previously "s" cycled the shader and digits 0-9 picked
@@ -235,7 +248,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
             const auto* sel = dash.selectedManifest();
             if (sel) {
                 auto info = model::buildManifestDebug(*sel, dash.manifests, &dash.relicHealth);
-                model_->manifestDebugTitle = "MANIFEST DEBUG · " + info.kind + " · " + info.name;
+                model_->manifestDebugTitle = "Manifest check · " + info.kind + " · " + info.name;
                 model_->manifestDebugPath = info.path;
                 model_->manifestDebugLines = std::move(info.lines);
                 model_->manifestDebugScroll = 0;
@@ -261,7 +274,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         model_->manifestDebugScroll = 0;
         model_->manifestDebugMaxScroll = 0;
         model_->manifestDebugFlash.clear();
-        model_->manifestDebugTitle = "MANIFEST DEBUG · " + info.kind + " · " + info.name;
+        model_->manifestDebugTitle = "Manifest check · " + info.kind + " · " + info.name;
         model_->manifestDebugPath = info.path;
         model_->manifestDebugLines = std::move(info.lines);
         return true;
@@ -457,20 +470,6 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     // Settings section unreachable by keyboard. (Same rule the calendar
     // shell documents: "never hijack Tab to highlight the nav pill".)
     // ctrl-j / ctrl-k still move the dock cursor directly.
-    // F1 opens the contextual help card (the calendar help card, hub edition).
-    // ? toggles the same card (operator directive: help on ?, Settings via pill).
-    if (event.code == KeyCode::Function && event.function == 1) {
-        model_->helpVisible = !model_->helpVisible;
-        if (model_->helpVisible) model_->helpOpenedAtMs = model::DashboardState::nowMs();
-        return true;
-    }
-    if (model_->helpVisible) {
-        if (event.code == KeyCode::Escape ||
-            (event.code == KeyCode::Character && event.ch == 63)) {
-            model_->helpVisible = false;
-            return true;
-        }
-    }
     // Tab cycles CONTENT focus only. It must never move the section cursor
     // (ctrl-j / ctrl-k own the dock) and must never park focus on the pill:
     // while focus was Dock, the section keys below were unreachable, which is
@@ -875,10 +874,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 bumpNotice();
                 return true;
             case '?':
-                // Help card for the current section (calendar pattern), not
-                // a Settings jump. Settings stays on the pill (ctrl-j/k + enter).
-                model_->helpVisible = !model_->helpVisible;
-        if (model_->helpVisible) model_->helpOpenedAtMs = model::DashboardState::nowMs();
+                openHelp();
                 return true;
             case 'b':
             case 'B':  // toggle field on/off (global)

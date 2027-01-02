@@ -486,11 +486,10 @@ void test_chat_help_and_theme() {
     inkcell::Surface s({100, 30});
     theme::set(theme::Variant::Graphite);
     check(std::string(theme::name()) == "graphite", "graphite is the default chat theme");
-    chat::drawHelpOverlay(s, {2, 2, 96, 26});
-    check(containsRow(s, "HELP"), "chat help overlay renders on demand");
-    check(containsRow(s, "Ctrl-T") &&
-              (containsRow(s, "Ctrl-O") || containsRow(s, "Body View")),
-          "chat help documents thoughts toggle and body-view cycle");
+    chat::drawHelpOverlay(s, {2, 2, 96, 26},
+                          components::HelpSheet{"Prompt", "to default", {}}.key("Ctrl-T", "Hide thoughts").key("Ctrl-O", "Next view"));
+    check(containsRow(s, "Prompt") && containsRow(s, "to default"), "the ? sheet names what its keys act on");
+    check(containsRow(s, "Ctrl-T") && containsRow(s, "Next view"), "the ? sheet lists its keys");
     theme::toggle();
     check(std::string(theme::name()) == "neon", "chat theme toggles to neon");
     theme::set(theme::Variant::Graphite);

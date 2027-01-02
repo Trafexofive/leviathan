@@ -317,6 +317,12 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             m.headerVisible = v.as_bool();
             save(v);
         });
+    p.add_enum("LOOK", "look.dock_style", "Dock Style", {"Line", "Pill"}, std::string(m.dockStyle == 1 ? "Pill" : "Line"))
+        .desc("Line: one row with a lit chip. Pill: the boxed dock with the sliding thumb")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.dockStyle = v.as_string() == "Pill" ? 1 : 0;
+            save(v);
+        });
     p.add_bool("LOOK", "look.nav_pill", "Nav Pill", m.navPillEnabled)
         .bind(&m.navPillEnabled)
         .desc("Floating section dock at the bottom of the hub")

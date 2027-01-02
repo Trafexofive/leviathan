@@ -3,8 +3,8 @@
 //
 //   bar      1 row    page name + context, agent + model + state
 //   content  the page
-//   hints    1 row    the keys that matter here, dropped on short screens
-//   dock     1 row    sections, sliding marker
+//   dock     1 row    sections, sliding marker (3 for the boxed pill)
+// No key legends: every key lives in the ? sheet.
 //
 // Nothing overlaps, nothing leaves the terminal, content gets every row the
 // chrome does not use. Covered by layout_test across the size matrix.
@@ -16,10 +16,10 @@
 namespace leviathan::ui::layout {
 
 struct HubFrame {
-    inkcell::Rect bar{}, content{}, hints{}, dock{};
+    inkcell::Rect bar{}, content{}, dock{};
 };
 
-inline HubFrame solveHub(int w, int h, bool wantBar, bool wantHints, bool wantDock) {
+inline HubFrame solveHub(int w, int h, bool wantBar, int dockRows) {
     HubFrame f;
     w = std::max(1, w);
     h = std::max(1, h);
@@ -31,15 +31,11 @@ inline HubFrame solveHub(int w, int h, bool wantBar, bool wantHints, bool wantDo
         f.bar = {padX, top, iw, 1};
         top += h >= 16 ? 2 : 1;
     }
-    if (wantDock && h >= 10) {
-        bot -= h >= 28 ? 2 : 1;  // breathing row under the dock on tall screens
-        f.dock = {padX, bot, iw, 1};
+    if (dockRows > 1 && (h < 18 || w < 48)) dockRows = 1;  // the boxed pill needs room
+    if (dockRows > 0 && h >= 10) {
+        bot -= dockRows + (h >= 28 ? 1 : 0);  // breathing row under the dock on tall screens
+        f.dock = {padX, bot, iw, dockRows};
         bot -= h >= 16 ? 1 : 0;
-    }
-    if (wantHints && h >= 22 && w >= 60) {
-        bot -= 1;
-        f.hints = {padX, bot, iw, 1};
-        bot -= h >= 28 ? 1 : 0;
     }
     f.content = {padX, top, iw, std::max(1, bot - top)};
     return f;

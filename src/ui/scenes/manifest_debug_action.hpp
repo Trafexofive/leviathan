@@ -36,7 +36,7 @@ inline bool openManifestDebugForPath(ShellModel* model, const std::string& path,
     model->manifestDebugScroll = 0;
     model->manifestDebugMaxScroll = 0;
     model->manifestDebugFlash = "opened from " + std::string(hit->kind) + " page";
-    model->manifestDebugTitle = "MANIFEST DEBUG · " + info.kind + " · " + info.name;
+    model->manifestDebugTitle = "Manifest check · " + info.kind + " · " + info.name;
     model->manifestDebugPath = info.path;
     model->manifestDebugLines = std::move(info.lines);
     model->requestRoute(PendingRoute::Main);

@@ -59,11 +59,12 @@ struct UiPrefState {
     bool autoFollowLive = true;
     // Hub chrome: zen hides the floating nav pill until nav keys are used.
     bool zenMode = false;
-    int idleMinutes = 5;  // 0 = never
+    int idleMinutes = 0;  // 0 = never
     bool showHeader = true;
     int startSection = -1;
     // Master switch — off removes the pill entirely (stage fills the bottom).
     bool navPillEnabled = true;
+    int dockStyle = 0;  // 0 line · 1 boxed pill
     int homeStyle = 0;  // 0 Bridge · 1 Tape · 2 Quiet
     // How long the pill stays visible after nav activity in zen mode (ms).
     // 0 = never auto-hide (always up while enabled).
@@ -369,10 +370,11 @@ inline void loadUiPrefs() {
     shad.routeAnimMs = std::max(0, std::min(1000, jsonGetInt(body, "route_anim_ms", 160)));
     shad.autoFollowLive = jsonGetBool(body, "auto_follow_live", true);
     shad.zenMode = jsonGetBool(body, "zen_mode", false);
-    shad.idleMinutes = std::max(0, std::min(120, jsonGetInt(body, "idle_minutes", 5)));
+    shad.idleMinutes = std::max(0, std::min(120, jsonGetInt(body, "idle_minutes", 0)));
     shad.showHeader = jsonGetBool(body, "show_header", true);
     shad.startSection = jsonGetInt(body, "start_section", -1);
     shad.navPillEnabled = jsonGetBool(body, "nav_pill_enabled", true);
+    shad.dockStyle = std::max(0, std::min(1, jsonGetInt(body, "dock_style", 0)));
     shad.homeStyle = std::max(0, std::min(2, jsonGetInt(body, "home_style", 0)));
     shad.navPillHideMs = jsonGetInt(body, "nav_pill_hide_ms", 3000);
     // Clamp known carousel values.
@@ -517,6 +519,7 @@ inline void applyUiPrefsToModel(Model& model) {
     model.headerVisible = s.showHeader;
     model.startSectionPref = s.startSection;
     model.navPillEnabled = s.navPillEnabled;
+    model.dockStyle = s.dockStyle;
     model.dashboard.homeStyle = s.homeStyle;
     model.navPillHideMs = s.navPillHideMs;
     model.sessionCwd = s.sessionCwd;
@@ -568,6 +571,7 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.showHeader = model.headerVisible;
     s.startSection = model.startSectionPref;
     s.navPillEnabled = model.navPillEnabled;
+    s.dockStyle = model.dockStyle;
     s.homeStyle = model.dashboard.homeStyle;
     s.navPillHideMs = model.navPillHideMs;
     s.sessionCwd = model.sessionCwd;
@@ -644,6 +648,7 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["show_header"] = s.showHeader;
     root["start_section"] = s.startSection;
     root["nav_pill_enabled"] = s.navPillEnabled;
+    root["dock_style"] = s.dockStyle;
     root["home_style"] = s.homeStyle;
     root["nav_pill_hide_ms"] = s.navPillHideMs;
     root["session_cwd"] = s.sessionCwd;

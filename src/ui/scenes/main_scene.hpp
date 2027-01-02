@@ -36,7 +36,7 @@
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/gfx/shaders_dedsec.hpp"
 #include "src/ui/components/dock.hpp"
-#include "src/ui/components/key_hints.hpp"
+#include "src/ui/components/pill_nav.hpp"
 #include "src/ui/home/home_view.hpp"
 #include "src/ui/layout/hub_layout.hpp"
 #include "src/ui/theme/glass.hpp"
@@ -108,7 +108,7 @@ class MainScene final : public BaseScene {
         }
 
         // ── Chrome visibility ─────────────────────────────────────────────
-        // Zen hides bar, hints and dock; navigation brings them back briefly.
+        // Zen hides bar and dock; navigation brings them back briefly.
         const bool dockOn = model_->navPillEnabled;
         const int hideMs = model_->navPillHideMs;
         const bool zen = model_->zenMode;
@@ -133,7 +133,7 @@ class MainScene final : public BaseScene {
         theme::stage(surface);
 
         const layout::HubFrame f =
-            layout::solveHub(full.w, full.h, wantBar, model_->headerVisible && !zen, dockShown);
+            layout::solveHub(full.w, full.h, wantBar, !dockShown ? 0 : model_->dockStyle == 1 ? 3 : 1);
         if (f.bar.h) drawAppBar(surface, f);
 
         // Page slide: content travels with the dock marker. Clipped, so a page
@@ -152,8 +152,15 @@ class MainScene final : public BaseScene {
                 drawContent(surface, c);
             }
         }
-        if (f.hints.h) components::drawKeyHints(surface, f.hints, pageHints());
-        if (f.dock.h)
+        if (f.dock.h == 3) {
+            pill_.select(dash.navigationIndex);
+            const bool dockFocused = dash.focus == model::DashboardFocus::Dock;
+            pill_.pill_colors(components::pillColors(dockFocused));
+            inkcell::widgets::WidgetState st;
+            st.focused = dockFocused;
+            static const inkcell::Theme skin = inkcell::Theme::deep_space();
+            pill_.draw(surface, f.dock, st, skin);
+        } else if (f.dock.h)
             components::drawDock(surface, f.dock, dockItems(), dash.navigationIndex, dash.navPrevIndex,
                                  dash.navAnimT(), dash.focus == model::DashboardFocus::Dock);
 
@@ -182,14 +189,20 @@ class MainScene final : public BaseScene {
 
         // Contextual help last: it is modal-ish and must sit above the pill.
         if (model_->helpVisible)
-            chat::drawHelpOverlay(
-                surface, full, model::sectionHelpRegistry(dash.section),
-                (std::string("HELP  ·  ") + model::sectionDisplayName(dash.section)).c_str(),
-                model_->helpOpenedAtMs > 0 ? (model::DashboardState::nowMs() - model_->helpOpenedAtMs) : int64_t{100000});
+            chat::drawHelpOverlay(surface, full, helpSheet(), model::helpOpenElapsed(model_->helpOpenedAtMs));
         components::drawCmdPalette(surface, full, model_->cmdPalette);
     }
 
    private:
+    // The boxed pill with the sliding thumb (Settings, LOOK, Dock Style).
+    static inkcell::widgets::Tabs makePill() {
+        inkcell::widgets::Tabs t;
+        t.skin(inkcell::widgets::TabsSkin::Pill).number_keys(false).animation_ms(model::DashboardState::navAnimDurationMs);
+        for (const auto& it : dockItems()) t.tab(it.label, it.key);
+        return t;
+    }
+    mutable inkcell::widgets::Tabs pill_ = makePill();
+
     // Dock order is visual (Home centred) and matches kPillOrder.
     static const std::vector<components::DockItem>& dockItems() {
         static const std::vector<components::DockItem> k = {
@@ -200,7 +213,7 @@ class MainScene final : public BaseScene {
 
     // Draw panels — definitions in hub_draw.hpp
     void drawAppBar(inkcell::Surface& surface, const layout::HubFrame& frame) const;
-    std::vector<components::KeyHint> pageHints() const;
+    std::string pageFacts() const;
     void drawContent(inkcell::Surface& surface, inkcell::Rect frame) const;
     void sectionHead(inkcell::Surface& surface, inkcell::Rect frame, const std::string& title,
                      const std::string& subtitle) const;
@@ -212,8 +225,7 @@ class MainScene final : public BaseScene {
     void paintManifestDetail(inkcell::Surface& s, inkcell::Rect inner, float alpha,
                              const catalog::ManifestEntry& m) const;
     void drawManifests(inkcell::Surface& surface, inkcell::Rect frame,
-                       const std::string& title = "Manifests", bool showKindChips = true,
-                       const std::string& legendOverride = {}) const;
+                       const std::string& title = "Manifests", bool showKindChips = true) const;
     void drawTools(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawRelics(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawFeeds(inkcell::Surface& surface, inkcell::Rect frame) const;
@@ -223,9 +235,6 @@ class MainScene final : public BaseScene {
     void drawSessionTree(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawEvals(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const;
-    // Shared kind-list helper for Tools / Relics hub pages.
-    void drawKindRegistry(inkcell::Surface& surface, inkcell::Rect frame, const char* kind,
-                          const char* title, const char* legend) const;
     void drawWorkflowStage(inkcell::Surface& surface, inkcell::Rect frame,
                            const catalog::ManifestEntry& m, float tsec) const;
 
@@ -436,6 +445,8 @@ class MainScene final : public BaseScene {
 
     // Session/workflow ops — definitions in hub_session_ops.hpp
     bool workflowSelectionActive() const;
+    void openHelp();
+    components::HelpSheet helpSheet() const;
     void activate();
     void queueWorkflowRun(const catalog::ManifestEntry& m);
     void queueToolRun(const catalog::ManifestEntry& m);
@@ -465,4 +476,5 @@ class MainScene final : public BaseScene {
 
 #include "src/ui/scenes/hub_draw.hpp"
 #include "src/ui/scenes/hub_session_ops.hpp"
+#include "src/ui/scenes/hub_help.hpp"
 #include "src/ui/scenes/hub_keys.hpp"
