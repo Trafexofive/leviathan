@@ -18,6 +18,7 @@
 #include "src/ui/home/session_preview.hpp"
 #include "src/ui/model/dashboard_model.hpp"
 #include "src/ui/model/workflow_run_model.hpp"
+#include "src/ui/theme/fx.hpp"
 #include "src/ui/theme/ink.hpp"
 
 namespace leviathan::ui::homeui {
@@ -224,9 +225,10 @@ inline void heading(Surface& s, Rect r, const std::string& title, const std::str
     th::inkRight(s, r.right(), r.y, right, th::dim(), x + 2);
 }
 
-inline void selectBar(Surface& s, Rect r, float ease) {
-    th::lift(s, r, .4f + .6f * ease);
-    for (int y = r.y; y < r.bottom(); ++y) th::ink(s, {r.x, y}, "▌", th::cyan());
+// `list` is where the rows are, so the bar never leaves them on its way.
+inline void selectBar(Surface& s, Rect r, Rect list) {
+    const int y = fx::listBar().draw(s, r, list, .13f);
+    th::ink(s, {r.x, y}, "▌", th::cyan());
 }
 
 // Thin gauge, one row. The marker is where trimming starts.
@@ -346,7 +348,7 @@ inline void drawRecents(Surface& s, Rect r, const HomeSnap& S) {
         const bool on = S.focus && !S.typing && sel == i;
         const LiveRow* open = S.d->openRow(se.id);
         const LiveMark m = open ? liveMark(*open, S.now) : LiveMark{};
-        if (on) selectBar(s, {r.x, y, r.w, 1}, S.ease);
+        if (on) selectBar(s, {r.x, y, r.w, 1}, {r.x, r.y + (r.h >= 3), r.w, r.h - (r.h >= 3)});
         int rx = r.right() - 1;
         th::inkRight(s, rx, y, open ? m.word : shortAge(parseIso(se.updated), S.wall), open ? m.style : th::dim());
         rx -= 8;
@@ -722,7 +724,7 @@ inline void drawTape(Surface& s, const HomeLayout& L, const HomeSnap& S) {
     for (int i = start, y = r.y; i < total && y < r.bottom(); ++i, ++y) {
         const auto& se = S.d->sessions[static_cast<size_t>(S.recents[static_cast<size_t>(i)])];
         const bool on = S.focus && !S.typing && sel == i, active = se.id == S.activeId;
-        if (on) selectBar(s, {r.x, y, r.w, 1}, S.ease);
+        if (on) selectBar(s, {r.x, y, r.w, 1}, r);
         const double age = std::difftime(S.wall, parseIso(se.updated));
         const int x = at(age);
         // Length is work done, not duration: turns against the busiest session.

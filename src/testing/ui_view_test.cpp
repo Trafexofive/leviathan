@@ -726,6 +726,78 @@ void test_context_map() {
         }
 }
 
+// Effects: each does what its switch says, stops with motion off, and leaves
+// the words alone.
+bool sameColor(inkcell::Color a, inkcell::Color b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
+
+void test_effects() {
+    namespace fx = leviathan::ui::fx;
+    namespace motion = leviathan::ui::motion;
+    const int level = motion::level();
+    motion::setLevel(1);
+
+    // The ring leaves the middle, passes, and is gone at the end.
+    check(fx::ringAt(.05f, .08f) > fx::ringAt(.9f, .08f), "a ripple starts at its origin");
+    check(fx::ringAt(.9f, .5f) > .1f || fx::ringAt(1.f, .6f) > .05f, "a ripple reaches the far corner");
+    check(fx::ringAt(.3f, 1.f) == 0.f, "a ripple ends");
+
+    inkcell::Surface s({60, 12});
+    s.clear(leviathan::ui::theme::base_bg());
+    s.text({2, 3}, "the words stay", leviathan::ui::theme::text());
+    const auto words = s.cell({2, 3}).style.fg;
+    fx::ripples().clear();
+    fx::ripple(.5f, .5f, leviathan::ui::theme::green().fg);
+    fx::ripples().back().at = motion::now() - motion::ms(900) / 3;
+    fx::drawRipples(s);
+    int lit = 0;
+    for (int y = 0; y < 12; ++y)
+        for (int x = 0; x < 60; ++x) lit += !sameColor(s.cell({x, y}).style.bg, leviathan::ui::theme::base_bg().bg);
+    check(lit > 40, "a ripple shows on the background");
+    check(s.cell({2, 3}).glyph == "t" && sameColor(s.cell({2, 3}).style.fg, words), "a ripple leaves text alone");
+    fx::ripples().back().at = motion::now() - motion::ms(900) - 50;
+    fx::drawRipples(s);
+    check(fx::ripples().empty(), "a finished ripple is dropped");
+
+    // Decoding keeps the width, the spaces and every letter that has settled.
+    const std::string title = "Context map";
+    for (int t = 0; t <= 260; t += 13) {
+        const auto d = fx::decode(title, t, 240);
+        check(d.size() == title.size() && d[7] == ' ', "decoding keeps its width and spaces");
+    }
+    check(fx::decode(title, 120, 240).substr(0, 5) == "Conte", "decoding settles from the left");
+    check(fx::decode(title, 240, 240) == title, "a title ends as itself");
+    check(fx::decode("\xe2\x97\x86 é", 10, 240) == "\xe2\x97\x86 é", "only plain letters decode");
+
+    // The bar ends on the row it was asked for and never leaves the list.
+    fx::Bar bar;
+    bar.draw(s, {0, 2, 20, 1}, {0, 2, 20, 6}, .2f);
+    bar.draw(s, {0, 6, 20, 1}, {0, 2, 20, 6}, .2f);
+    check(bar.y.at() < 6.f, "the bar is on its way");
+    bar.y.jump(6.f);
+    check(bar.draw(s, {0, 6, 20, 1}, {0, 2, 20, 6}, .2f) == 6, "the bar arrives");
+    check(bar.draw(s, {5, 3, 20, 1}, {5, 2, 20, 6}, .2f) == 3, "another list: no travel");
+
+    // A page comes up from the background and ends as it was drawn.
+    motion::arrivedAt() = motion::now();
+    check(fx::arrived() < .5f, "a page starts in the background");
+    motion::arrivedAt() = motion::now() - motion::ms(200) - 5;
+    check(fx::arrived() == 1.f, "a page ends up whole");
+    motion::arrivedAt() = 0;
+
+    // Off means off: one by one, and all of them with motion.
+    for (int e = 0; e < fx::EffectCount; ++e) check(fx::on(static_cast<fx::Effect>(e)), "effects start on");
+    fx::switches()[fx::Decoding] = false;
+    check(fx::decode(title, 10, 240) == title, "decoding off: the title is there at once");
+    fx::switches()[fx::Decoding] = true;
+    motion::setLevel(0);
+    for (int e = 0; e < fx::EffectCount; ++e) check(!fx::on(static_cast<fx::Effect>(e)), "no effect with motion off");
+    fx::ripple(.5f, .5f, leviathan::ui::theme::green().fg);
+    check(fx::ripples().empty(), "no ripple with motion off");
+    motion::Glide g;
+    check(fx::scrolled(g, 9, 20) == 9, "no slide with motion off");
+    motion::setLevel(level);
+}
+
 void test_command_palette_customization() {
     auto& pp = uiPrefShadow();
     const int w0 = pp.paletteWidthPct, h0 = pp.paletteHeightPct, rows0 = pp.paletteMaxRows;
@@ -845,6 +917,7 @@ int main() {
     test_steps();
     test_outline_and_inspector();
     test_context_map();
+    test_effects();
     test_command_palette_customization();
     std::cout << "\n" << (failures == 0 ? "all passed" : "failures: " + std::to_string(failures)) << "\n";
     return failures == 0 ? 0 : 1;

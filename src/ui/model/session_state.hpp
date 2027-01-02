@@ -21,6 +21,7 @@
 #include "src/ui/chat/notification.hpp"
 #include "src/ui/chat/transcript_cache.hpp"
 #include "src/ui/model/timeline_store.hpp"
+#include "src/ui/theme/motion.hpp"
 
 namespace leviathan::ui {
 
@@ -80,6 +81,7 @@ struct SessionState : TimelineStore {
     std::string tabStem;  // prefix used to build tabMatches
     mutable inkcell::widgets::ScrollViewState transcriptView;
     mutable inkcell::widgets::ScrollViewState inspectorView;
+    motion::Glide scrollGlide;
 
     // Focus + history navigation
     Agent* rootAgent = nullptr;

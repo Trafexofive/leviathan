@@ -318,6 +318,7 @@ struct ShellModel : SessionState {
         activePage = std::move(page);
         routeAnimStartMs = model::DashboardState::nowMs();
         routeTicks = snapshotMode() ? 0 : 10;
+        if (!snapshotMode()) motion::arrive();
     }
 
     // ── Manifest page ring (Ctrl-J/K from chat + dedicated pages) ──

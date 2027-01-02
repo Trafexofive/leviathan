@@ -180,6 +180,18 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
             model->fullFrameRequested = false;
         }
         bool live = model->running || model->routeTicks > 0;
+        {
+            // The background answers what happens to the session in front.
+            static std::string whose;
+            static bool ran = false, asked = false;
+            const bool same = whose == model->activeSessionId;
+            const float y = model->activePage == "Chat" ? .93f : .3f;
+            if (same && model->running && !ran) fx::ripple(.5f, y, theme::green().fg);
+            if (same && !model->running && ran)
+                model->failed ? fx::ripple(.05f, .97f, theme::red().fg, 1.4f) : fx::ripple(.05f, .97f, theme::cyan().fg);
+            if (same && model->askActive && !asked) fx::ripple(.5f, .8f, theme::amber().fg, 1.2f);
+            whose = model->activeSessionId, ran = model->running, asked = model->askActive;
+        }
         // Shell escape worker (!cmd / !!cmd) signals via atomic only — keep
         // ticking until drain() lands the Log row (otherwise idle-skip parks
         // and output never appears until the next keypress).

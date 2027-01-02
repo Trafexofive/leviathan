@@ -354,6 +354,7 @@ struct DashboardState {
         navPrevIndex = fromIdx;
         navAnimDir = dir >= 0 ? 1 : -1;
         navAnimStartMs = nowMs();
+        motion::arrive();
     }
 
     // Always slide-up magnitude (caller may abs).

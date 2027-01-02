@@ -17,6 +17,7 @@
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/model/timeline_codec.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
+#include "src/ui/theme/fx.hpp"
 #include "src/ui/theme/motion.hpp"
 
 namespace leviathan::ui {
@@ -39,6 +40,8 @@ inline void setSeeThrough(int pct) {
     gfx::setFieldOverlayAlphaPct(100 - pct);
     theme::airFlag() = std::max(0.f, static_cast<float>(pct - 20) / 80.f);
 }
+
+inline constexpr const char* kFxKeys[] = {"fx_ripples", "fx_fresh_text", "fx_decoding", "fx_gliding_bar", "fx_smooth_scroll", "fx_fading_pages"};
 
 struct UiPrefState {
     bool showThoughts = true;
@@ -69,6 +72,7 @@ struct UiPrefState {
     int fieldSpeedPermille = 1000;
     int seeThroughPct = 20;       // how much of the field shows through the page
     int motionLevel = 1;          // 0 off · 1 snappy · 2 fluid (theme/motion.hpp)
+    bool effects[6] = {true, true, true, true, true, true};  // fx::Effect, in order (theme/fx.hpp)
     int routeAnimMs = 160;  // scene-switch entry animation (0 = off)
     // Stick transcript to live edge while the agent streams.
     bool autoFollowLive = true;
@@ -449,6 +453,7 @@ inline void loadUiPrefs() {
     setSeeThrough(shad.seeThroughPct);
     shad.motionLevel = std::max(0, std::min(2, jsonGetInt(body, "motion_level", 1)));
     motion::setLevel(shad.motionLevel);
+    for (int i = 0; i < fx::EffectCount; ++i) fx::switches()[i] = shad.effects[i] = jsonGetBool(body, kFxKeys[i], true);
     shad.settingsLayout = std::max(0, std::min(4, jsonGetInt(body, "settings_layout", 0)));
     shad.settingsToggle = std::max(0, std::min(2, jsonGetInt(body, "settings_toggle_style", 0)));
     shad.settingsCycle = std::max(0, std::min(3, jsonGetInt(body, "settings_cycle_style", 0)));
@@ -714,6 +719,7 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["settings_classic"] = s.settingsClassic;
     root["see_through_pct"] = s.seeThroughPct;
     root["motion_level"] = s.motionLevel;
+    for (int i = 0; i < fx::EffectCount; ++i) root[kFxKeys[i]] = s.effects[i];
     root["settings_layout"] = s.settingsLayout;
     root["settings_toggle_style"] = s.settingsToggle;
     root["settings_cycle_style"] = s.settingsCycle;
