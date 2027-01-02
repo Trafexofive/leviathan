@@ -44,6 +44,7 @@ class FeedScene final : public BaseScene {
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
         if (askKey(event)) return true;
+        if (helpFirst(event)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {
             if (openManifestDebugForPath(model_.get(), model_->activeFeedManifestPath, "feed")) return true;
@@ -160,7 +161,7 @@ class FeedScene final : public BaseScene {
                 glass.finish();
                 chat::drawHelpOverlay(surface, p,
                     model::manifestSceneHelpRegistry("feed", false),
-                    "HELP  ·  FEEDS", model::helpOpenElapsed(model_->helpOpenedAtMs));
+                    "Feeds", model::helpOpenElapsed(model_->helpOpenedAtMs));
             }
             return;
         }
@@ -195,7 +196,7 @@ class FeedScene final : public BaseScene {
         if (y < p.y + p.h - 8) {
             surface.text({p.x, y++}, "LAST SAMPLE", theme::violet_soft());
             if (!sampleKnown_) {
-                surface.text({p.x + 2, y++}, "(no cached sample — ↵ refresh)",
+                surface.text({p.x + 2, y++}, "No sample yet",
                              theme::italic_dim());
             } else {
                 int lines = 0;
@@ -236,7 +237,7 @@ class FeedScene final : public BaseScene {
             glass.finish();
             chat::drawHelpOverlay(surface, p,
                 model::manifestSceneHelpRegistry("feed", true),
-                "HELP  ·  FEED", model::helpOpenElapsed(model_->helpOpenedAtMs));
+                "Feed", model::helpOpenElapsed(model_->helpOpenedAtMs));
         }
     }
 

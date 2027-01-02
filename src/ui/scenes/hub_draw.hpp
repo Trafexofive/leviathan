@@ -64,6 +64,47 @@ struct ScopedProbe {
 
 // One row, no box: where you are and what it is doing on the left, who answers
 // on the right. Edit prompts, errors and the search box take over the left.
+// What the old bar counted for each page: how many, which filter, which view.
+inline std::string MainScene::pageFacts() const {
+    using S = model::DashboardSection;
+    const auto& d = model_->dashboard;
+    const std::string gap = "   ";
+    switch (d.section) {
+        case S::Sessions: {
+            int armed = 0;
+            for (const auto& s : d.sessions) armed += s.id == d.armedSessionId && s.turnCount == 0;
+            std::string out = homeui::plural(static_cast<long long>(d.sessions.size()) - armed, "session");
+            if (armed) out += gap + "1 waiting for its first turn";
+            // Counted when drawn: a turn can end, and a message can expire, with the page open.
+            if (model_->running) out += gap + "1 live";
+            else if (!armed && !model_->activeSessionId.empty()) out += gap + "1 open";
+            return out + gap + (d.showArchivedSessions ? "archived" : d.showSubSessions ? "sub-agents nested" : "sub-agents hidden");
+        }
+        case S::Relics: {
+            int up = 0;
+            for (const auto& kv : d.relicHealth) up += kv.second;
+            std::string out = homeui::plural(static_cast<long long>(d.manifests.size()), "relic");
+            if (!d.relicHealth.empty()) out += gap + std::to_string(up) + " up" + gap + std::to_string(d.relicHealth.size() - static_cast<size_t>(up)) + " down";
+            return out + (d.manifestTree ? gap + "tree" : "");
+        }
+        case S::Manifests:
+        case S::Tools:
+        case S::Feeds:
+        case S::Workflows: {
+            const char* what = d.section == S::Tools ? "tool" : d.section == S::Feeds ? "feed" : d.section == S::Workflows ? "workflow" : "manifest";
+            std::string out = homeui::plural(static_cast<long long>(d.manifests.size()), what);
+            if (d.section == S::Manifests && !d.manifestFilter.empty()) out += gap + d.manifestFilter + "s only";
+            if (!d.tagFilter.empty()) out += gap + "#" + d.tagFilter;
+            return out + (d.manifestTree ? gap + "tree" : "");
+        }
+        case S::Evals:
+            return homeui::plural(static_cast<long long>(d.evals.size()), "eval") + gap +
+                   (d.evalRoot.empty() ? std::string("no evals folder") : chat::shortHomePath(d.evalRoot));
+        case S::Settings: return "settings.yml";
+        default: return "";
+    }
+}
+
 inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFrame& frame) const {
     const inkcell::Rect bar = frame.bar;
     detail::ScopedProbe probe("appbar");
@@ -71,7 +112,9 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFr
     const bool home = dash.section == model::DashboardSection::Home;
 
     std::string right = nonempty(model_->agentModel, nonempty(cfg_.model, "no model"));
-    if (model_->uiDevMode) right += "   " + std::to_string(model_->devFrameMs) + "ms";
+    if (model_->uiDevMode)
+        right += "   " + std::to_string(model_->devFrameMs) + "ms" +
+                 (model_->devFps > 0.f ? " " + std::to_string(static_cast<int>(model_->devFps + .5f)) + "fps" : " idle");
     int lim = bar.right();
     if (bar.w >= 44) {
         lim = theme::inkRight(surface, bar.right(), bar.y, right, theme::dim(), bar.x + 24) - 2;
@@ -90,13 +133,13 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFr
     std::string sub;
     auto st = theme::muted();
     if (dash.manifestImportMode) {
-        sub = "import from " + dash.manifestImportBuffer + "█   ↵ import   esc cancel";
+        sub = "import from " + dash.manifestImportBuffer + "█";
         st = theme::text();
     } else if (!model_->launchError.empty()) {
         sub = model_->launchError;
         st = theme::red();
-    } else if (dash.searchMode || !dash.searchQuery.empty()) {
-        sub = "/" + dash.searchQuery + (dash.searchMode ? "█" : "") + "   esc clears";
+    } else if (dash.searchMode || (!dash.searchQuery.empty() && dash.noticeExpireAtMs <= 0)) {
+        sub = "/" + dash.searchQuery + (dash.searchMode ? "█" : "");
         st = theme::text();
     } else if (!dash.notice.empty()) {
         sub = dash.notice;
@@ -109,38 +152,10 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFr
             return p;
         }();
         sub = cwd;
+    } else {
+        sub = pageFacts();
     }
     theme::inkFit(surface, x, bar.y, lim - x - 1, sub, st);
-}
-
-// The keys worth knowing on this page, most useful first.
-inline std::vector<components::KeyHint> MainScene::pageHints() const {
-    using S = model::DashboardSection;
-    const auto& d = model_->dashboard;
-    switch (d.section) {
-        case S::Home:
-            if (d.homePrompt) return {{"↵", "send"}, {"esc", "keep the draft"}, {"^U", "clear"}};
-            if (model_->running) return {{"c", "open chat"}, {"i", "steer"}, {"x", "stop"}, {"j/k", "move"}};
-            return {{"i", "ask"}, {"↵", "open"}, {"r", "resume last"}, {"j/k", "move"}, {"H", "layout"}, {"^P", "commands"}};
-        case S::Sessions:
-            return {{"↵", "resume"}, {"n", "new"}, {"/", "search"}, {"r", "rename"}, {"f", "fork"}, {"t", "tree"},
-                    {"*", "star"}, {"d", "delete"}, {"V", "archive"}, {"y", "copy id"}};
-        case S::Manifests:
-            return {{"↵", "open"}, {"/", "search"}, {"0-9", "kind"}, {"I", "inspect"}, {"v", "tree"}, {"e", "export"},
-                    {"i", "import"}, {"d", "archive"}};
-        case S::Tools:
-        case S::Feeds:
-            return {{"↵", "open"}, {"/", "search"}, {"I", "inspect"}, {"v", "tree"}, {"e", "export"}, {"i", "import"}, {"d", "archive"}};
-        case S::Relics:
-            return {{"↵", "open"}, {"p", "probe"}, {"I", "inspect"}, {"v", "tree"}, {"e", "export"}, {"d", "archive"}};
-        case S::Workflows:
-            return {{"r", "run"}, {"↵", "open"}, {"x", "stop"}, {"I", "inspect"}, {"j/k", "move"}};
-        case S::Evals:
-            return {{"↵", "reload"}, {"f", "filter"}, {"PgDn", "scroll"}, {"y", "copy path"}, {"r", "refresh"}};
-        case S::Settings:
-            return {{"↵", "change"}, {"←/→", "cycle"}, {"j/k", "move"}, {"/", "search"}};
-    }
-    return {};
 }
 
 inline void MainScene::drawContent(inkcell::Surface& surface, inkcell::Rect frame) const {
@@ -176,7 +191,6 @@ inline void MainScene::drawManifestDebug(inkcell::Surface& surface, inkcell::Rec
     int y = frame.y;
     surface.text({frame.x, y}, inkcell::text::truncate(model_->manifestDebugTitle, width - 12),
                  theme::bright());
-    surface.text({frame.right() - 11, y}, "MANIFEST DBG", theme::dim());
     ++y;
     if (y < frame.bottom()) {
         surface.fill({frame.x, y, frame.w, 1}, " ", theme::panel_2());
@@ -220,10 +234,10 @@ inline void MainScene::drawManifestDebug(inkcell::Surface& surface, inkcell::Rec
     const int fy = y + bodyH;
     if (fy < frame.bottom()) {
         surface.fill({frame.x, fy, frame.w, 1}, " ", theme::panel_2());
-        std::string foot = "j/k scroll · PgUp/PgDn page · g/G ends · y yank report · r refresh · Esc/I close";
+        std::string foot;
         if (total > bodyH)
-            foot += "  [" + std::to_string(scroll) + "/" + std::to_string(maxScroll) + "]";
-        if (!model_->manifestDebugFlash.empty()) foot += "  ·  " + model_->manifestDebugFlash;
+            foot += "[" + std::to_string(scroll) + "/" + std::to_string(maxScroll) + "]";
+        if (!model_->manifestDebugFlash.empty()) foot += (foot.empty() ? "" : "   ") + model_->manifestDebugFlash;
         surface.text({frame.x, fy}, inkcell::text::truncate(foot, width), theme::dim());
     }
 }
@@ -234,7 +248,6 @@ inline void MainScene::drawGitGraph(inkcell::Surface& surface, inkcell::Rect fra
     const int width = std::max(10, frame.w);
     int y = frame.y;
     surface.text({frame.x, y}, "GIT GRAPH  ·  read-only repository view", theme::bright());
-    surface.text({frame.right() - 9, y}, "CTRL-G", theme::dim());
     ++y;
     surface.fill({frame.x, y, frame.w, 1}, " ", theme::panel_2());
     ++y;
@@ -275,10 +288,10 @@ inline void MainScene::drawGitGraph(inkcell::Surface& surface, inkcell::Rect fra
     const int fy = y + bodyH;
     if (fy < frame.bottom()) {
         surface.fill({frame.x, fy, frame.w, 1}, " ", theme::panel_2());
-        std::string foot = "j/k scroll · PgUp/PgDn page · g/G ends · y yank report · r refresh · Esc/Ctrl-G close";
+        std::string foot;
         if (total > bodyH)
-            foot += "  [" + std::to_string(scroll) + "/" + std::to_string(maxScroll) + "]";
-        if (!model_->gitGraphFlash.empty()) foot += "  ·  " + model_->gitGraphFlash;
+            foot += "[" + std::to_string(scroll) + "/" + std::to_string(maxScroll) + "]";
+        if (!model_->gitGraphFlash.empty()) foot += (foot.empty() ? "" : "   ") + model_->gitGraphFlash;
         surface.text({frame.x, fy}, inkcell::text::truncate(foot, width), theme::dim());
     }
 }
@@ -288,7 +301,7 @@ inline void MainScene::drawSessionTree(inkcell::Surface& surface, inkcell::Rect 
     surface.fill(frame, " ", theme::panel_bg());
     const int width = std::max(10, frame.w);
     int y = frame.y;
-    surface.text({frame.x, y}, "SESSION TREE  ·  forks / subagents (J/K lineage)", theme::bright());
+    surface.text({frame.x, y}, "SESSION TREE  ·  forks / subagents", theme::bright());
     surface.text({frame.right() - 7, y}, "SESSIONS", theme::dim());
     ++y;
     surface.fill({frame.x, y, frame.w, 1}, " ", theme::panel_2());
@@ -323,10 +336,10 @@ inline void MainScene::drawSessionTree(inkcell::Surface& surface, inkcell::Rect 
     const int fy = y + bodyH;
     if (fy < frame.bottom()) {
         surface.fill({frame.x, fy, frame.w, 1}, " ", theme::panel_2());
-        std::string foot = "j/k select · Enter resume · y yank id · r refresh · Esc/q/t close";
+        std::string foot;
         if (total > bodyH)
-            foot += "  [" + std::to_string(sel + 1) + "/" + std::to_string(total) + "]";
-        if (!model_->sessionTreeFlash.empty()) foot += "  ·  " + model_->sessionTreeFlash;
+            foot += "[" + std::to_string(sel + 1) + "/" + std::to_string(total) + "]";
+        if (!model_->sessionTreeFlash.empty()) foot += (foot.empty() ? "" : "   ") + model_->sessionTreeFlash;
         surface.text({frame.x, fy}, inkcell::text::truncate(foot, width), theme::dim());
     }
 }
@@ -335,10 +348,6 @@ inline void MainScene::sectionHead(inkcell::Surface& surface, inkcell::Rect fram
                  const std::string& /*subtitle*/) const {
     // No static legends — keys live in the dynamic ? help sheet.
     surface.text({frame.x, frame.y}, title, theme::bright());
-    const std::string hint = "? keys";
-    const int hw = inkcell::text::display_width(hint);
-    if (frame.w > hw + 6)
-        surface.text({frame.right() - hw, frame.y}, hint, theme::dim());
 }
 
 inline void MainScene::metricTile(inkcell::Surface& surface, inkcell::Rect r, const std::string& label,
@@ -349,8 +358,7 @@ inline void MainScene::metricTile(inkcell::Surface& surface, inkcell::Rect r, co
     surface.text({r.x + 2, r.y + 2}, inkcell::text::truncate(value, r.w - 4), valueSt);
 }
 
-inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) const {
-    detail::ScopedProbe probe("home.page");
+inline homeui::HomeSnap MainScene::homeSnap() const {
     auto& dash = model_->dashboard;
     homeui::HomeSnap S;
     S.d = &dash;
@@ -401,6 +409,13 @@ inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) 
         for (auto it = model_->rootRows.rbegin(); it != model_->rootRows.rend(); ++it)
             if (it->kind == TimelineKind::User) { S.asked = it->body; break; }
     }
+    return S;
+}
+
+inline void MainScene::drawHome(inkcell::Surface& surface, inkcell::Rect frame) const {
+    detail::ScopedProbe probe("home.page");
+    auto& dash = model_->dashboard;
+    const homeui::HomeSnap S = homeSnap();
     homeui::drawHomePage(surface, frame, static_cast<homeui::HomeStyle>(dash.homeStyle), S, dash.hubEntryT());
     // The preview lands from a worker; ask for the frame that shows it.
     if (homeui::previewCache().busy()) dash.selAnimStartMs = S.now - 60;
@@ -422,7 +437,7 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
     int y = frame.y;
     if (dash.sessions.empty()) {
         theme::inkFit(surface, frame.x + 1, y, frame.w - 2,
-                      dash.searchQuery.empty() ? "Nothing here yet. Press n to start a session." : "Nothing matches.",
+                      dash.searchQuery.empty() ? "Nothing here yet." : "Nothing matches.",
                       theme::muted());
         return;
     }
@@ -476,12 +491,15 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
     const int agentW = tier == Tier::Narrow ? 0 : std::min(14, listW / 5);
     const int right = frame.x + listW - 1;
     const int xTurns = right - 8;                      // right edge of the turn count
-    const int xAgent = xTurns - 5 - agentW;
+    const int idW = listW >= 96 ? 28 : 0;
+    const int xId = xTurns - 5 - idW;
+    const int xAgent = (idW ? xId - 2 : xTurns - 5) - agentW;
     const int titleEnd = (agentW ? xAgent : right - 7) - 1;
 
     if (tier != Tier::Narrow && frame.h >= 8) {
         theme::ink(surface, {frame.x + 2, y}, "Session", theme::dim());
         theme::inkFit(surface, xAgent, y, agentW, "Agent", theme::dim());
+        if (idW) theme::ink(surface, {xId, y}, "Id", theme::dim());
         theme::inkRight(surface, xTurns, y, "Turns", theme::dim());
         theme::inkRight(surface, right, y, "Last", theme::dim());
         ++y;
@@ -528,10 +546,11 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         if (agentW) {
             theme::inkFit(surface, xAgent, y, agentW, s.isSubagent() ? "sub-agent" : s.isFork() ? "fork" : nonempty(s.agentName, "?"),
                           theme::dim());
+            if (idW) theme::inkFit(surface, xId, y, idW, s.id, theme::dim());
             if (!armed) theme::inkRight(surface, xTurns, y, std::to_string(s.turnCount), theme::dim());
         }
-        theme::inkRight(surface, right, y, active && liveTurn ? "live" : homeui::shortAge(homeui::parseIso(s.updated), wall),
-                        active && liveTurn ? theme::green() : theme::dim());
+        theme::inkRight(surface, right, y, active ? (liveTurn ? "live" : "open") : homeui::shortAge(homeui::parseIso(s.updated), wall),
+                        active ? (liveTurn ? theme::green() : theme::green_soft()) : theme::dim());
     }
     if (start > 0) theme::inkRight(surface, frame.x + listW, listTop, "↑", theme::cyan_soft());
     if (start + visible < total) theme::inkRight(surface, frame.x + listW, listBottom - 1, "↓", theme::cyan_soft());
@@ -578,7 +597,6 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
     if (describing) editor(d.x, dy++, d.w);
     else if (!sel->description.empty())
         dy = homeui::paragraph(surface, d.x, dy, d.w, 2, sel->description, theme::muted());
-    if (renaming || describing) theme::inkFit(surface, d.x, dy++, d.w, "↵ save   esc cancel", theme::dim());
 
     // Facts at the bottom, the conversation in between.
     std::vector<std::pair<std::string, std::string>> facts;
@@ -676,8 +694,7 @@ inline void MainScene::paintManifestDetail(inkcell::Surface& s, inkcell::Rect r,
     if (!m.source.empty() && m.source != "override") add("source", m.source);
 
     if (r.bottom() - y >= 2) ++y;
-    const bool launch = m.launchable && m.kind == "agent" && r.h >= 12;
-    const int end = r.bottom() - (launch ? 2 : 0), label = std::min(12, r.w / 3);
+    const int end = r.bottom(), label = std::min(12, r.w / 3);
     for (const auto& [k, v] : facts) {
         if (y >= end) break;
         theme::inkFit(s, r.x, y, label - 1, k, theme::dim());
@@ -686,19 +703,15 @@ inline void MainScene::paintManifestDetail(inkcell::Surface& s, inkcell::Rect r,
         const bool wrap = k == "tags" || k == "file";
         y = homeui::paragraph(s, r.x + label, y, r.w - label, std::min(wrap ? 2 : 1, end - y), v, st);
     }
-    if (launch && y + 1 < r.bottom())
-        theme::inkFit(s, r.x, y + 1, r.w, isLive ? "↵ back to its chat" : "↵ start a chat with " + m.name, theme::green_soft());
 }
 
 inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect frame,
-                                     const std::string& title, bool showKindChips,
-                                     const std::string& legendOverride) const {
+                                     const std::string& title, bool showKindChips) const {
     detail::ScopedProbe probe("manifests.page");
     const auto& dash = model_->dashboard;
     auto L = layout::manifestLayoutFor(frame.w);
 
     (void)title;
-    (void)legendOverride;
     int y = frame.y;
 
     // One filter row. On Manifests the digits pick a kind; on the kind pages
@@ -713,11 +726,33 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
                              dash.manifestFilter == facets[i]});
         }
     }
-    if (!dash.tagFilter.empty()) chips.push_back({"", dash.tagFilter, static_cast<int>(dash.manifests.size()), true});
-    if (!chips.empty()) {
-        components::drawFilterRow(surface, {frame.x, y, frame.w, 1}, chips);
-        y += frame.h >= 14 ? 2 : 1;
+    if (!chips.empty()) components::drawFilterRow(surface, {frame.x, y++, frame.w, 1}, chips);
+    // Categories with their counts; the lit one is the facet in force.
+    std::map<std::string, int> cats;
+    for (const auto& m : dash.manifests) ++cats[m.category];
+    if ((cats.size() > 1 && frame.h >= 16) || !dash.tagFilter.empty()) {
+        // Biggest first, whole names only, the rest as a count.
+        std::vector<std::pair<std::string, int>> row(cats.begin(), cats.end());
+        std::stable_sort(row.begin(), row.end(), [&](const auto& a, const auto& b) {
+            const bool fa = a.first == dash.tagFilter, fb = b.first == dash.tagFilter;
+            return fa != fb ? fa : a.second > b.second;
+        });
+        int x = frame.x;
+        size_t i = 0;
+        for (; i < row.size(); ++i) {
+            const std::string n = std::to_string(row[i].second);
+            const int w = inkcell::text::display_width(row[i].first) + static_cast<int>(n.size()) + 3;
+            if (x + w + (i + 1 < row.size() ? 9 : 0) > frame.right()) break;
+            const bool lit = row[i].first == dash.tagFilter;
+            if (lit) theme::lift(surface, {x, y, w, 1}, 1.f, .17f);
+            const int nx = theme::ink(surface, {x + 1, y}, row[i].first, lit ? theme::bright() : theme::amber_soft());
+            theme::ink(surface, {nx + 1, y}, n, theme::dim());
+            x += w + 1;
+        }
+        if (i < row.size()) theme::ink(surface, {x + 1, y}, "+" + std::to_string(row.size() - i) + " more", theme::dim());
+        ++y;
     }
+    if (y > frame.y && frame.h >= 14) ++y;
 
     if (dash.manifests.empty()) {
         bool filtered = !dash.tagFilter.empty() || !dash.searchQuery.empty() ||
@@ -725,34 +760,27 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
                          !dash.manifestFilter.empty());
         if (filtered) {
             surface.text({frame.x, y++},
-                         "No matches — Esc clears filters  ·  a all manifests  ·  ? keys",
+                         "Nothing matches the filter.",
                          theme::amber());
         } else if (dash.section == model::DashboardSection::Relics) {
             surface.text({frame.x, y++}, "No relic manifests discovered.", theme::amber());
             if (y < frame.bottom())
                 surface.text({frame.x, y++},
                              "Add a module under manifests/relics/<name>/relic.yml "
-                             "(or a lab overlay), then R reload.",
-                             theme::dim());
-            if (y < frame.bottom())
-                surface.text({frame.x, y++}, "p probes the selected relic health  ·  v tree  ·  ? keys",
+                             "(or a lab overlay). It shows up on reload.",
                              theme::dim());
         } else if (dash.section == model::DashboardSection::Feeds) {
             surface.text({frame.x, y++}, "No feed manifests discovered.", theme::amber());
             if (y < frame.bottom())
                 surface.text({frame.x, y++},
                              "Add a module under manifests/feeds/<name>/feed.yml "
-                             "(or a lab overlay), then R reload.",
-                             theme::dim());
-            if (y < frame.bottom())
-                surface.text({frame.x, y++},
-                             "Enter opens feed page · v tree · a all manifests · ? keys",
+                             "(or a lab overlay). It shows up on reload.",
                              theme::dim());
         } else if (dash.section == model::DashboardSection::Tools) {
             surface.text({frame.x, y++}, "No tool manifests discovered.", theme::amber());
             if (y < frame.bottom())
                 surface.text({frame.x, y++},
-                             "Add a module under manifests/tools/<name>/tool.yml, then R reload.",
+                             "Add a module under manifests/tools/<name>/tool.yml. It shows up on reload.",
                              theme::dim());
         } else {
             surface.text({frame.x, y++}, assets::MANIFESTS_EMPTY, theme::amber());
@@ -844,7 +872,11 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
         auto nameSt = selected ? theme::bright() : depth ? theme::muted()
                       : theme::text().with_fg(theme::mix(theme::muted().fg, theme::text().fg, .7f));
         int after = theme::inkFit(surface, nx, y, nameEnd - nx - 1, m.name, nameSt);
-        if (active) theme::ink(surface, {after + 1, y}, "●", theme::green());
+        if (m.kind == "workflow") {
+            const auto run = model_->workflowRun.snapshot();
+            if (run.live && (run.path == m.path || run.name == m.name))
+                theme::ink(surface, {after + 1, y}, homeui::spin(model::DashboardState::nowMs()), theme::green());
+        }
         if (m.kind == "relic") {
             auto hit = dash.relicHealth.find(m.name);
             if (hit != dash.relicHealth.end())
@@ -853,7 +885,19 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
         }
         if (kindW) theme::inkFit(surface, nameEnd, y, kindW - 1, m.kind, theme::kindAccent(m.kind, false));
         const int sx = nameEnd + kindW;
-        theme::inkFit(surface, sx, y, rowX + rowW - 1 - sx, homeui::oneLine(nonempty(m.summary, m.runtime), 240), theme::dim());
+        int ex = rowX + rowW - 1;
+        if (L.showTagColumn && rowW >= 96 && !m.tags.empty()) {
+            std::string tags;
+            for (const auto& t : m.tags) {
+                if (inkcell::text::display_width(tags) + inkcell::text::display_width(t) + 2 > L.tagColMax) break;
+                tags += (tags.empty() ? "" : "  ") + t;
+            }
+            ex = theme::inkRight(surface, ex, y, tags, theme::violet_soft(), sx + 24) - 2;
+        }
+        std::string about = homeui::oneLine(nonempty(m.summary, m.runtime), 240);
+        if (m.kind == "relic" && !m.endpoints.empty())
+            about = homeui::plural(static_cast<long long>(m.endpoints.size()), "endpoint") + (about.empty() ? "" : "   " + about);
+        theme::inkFit(surface, sx, y, ex - sx, about, theme::dim());
         ++y;
     }
 
@@ -871,128 +915,49 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
     const auto* sel = dash.selectedManifest();
     if (!sel) return;
     // The detail follows the cursor with a short nudge, no card, no shadow.
-    const int dx = swiping ? std::max(0, components::listNudgeX(1, cardT)) : 0;
-    if (L.showDetail) paintManifestDetail(surface, {det.x + 2 + dx, det.y, det.w - 2 - dx, det.h}, 1.f, *sel);
-    else paintManifestDetail(surface, {det.x + 2 + dx, det.y + 1, det.w - 3 - dx, det.h - 1}, 1.f, *sel);
-}
-
-// AAA options: j/k focus · h/l or enter cycle · no redundant dumps
-// Shared list+card registry for Tools / Relics pill pages.
-inline void MainScene::drawKindRegistry(inkcell::Surface& surface, inkcell::Rect frame,
-                                        const char* kind, const char* title,
-                                        const char* legend) const {
-    auto& dash = model_->dashboard;
-    sectionHead(surface, frame, title, legend);
-
-    int y = frame.y + 2;  // sectionHead is 2 rows; no dead gap
-    // Ensure facet matches kind so dash.manifests is the right list.
-    // (select path sets filter; redraw is read-only — filter is set on enter.)
-    std::vector<const catalog::ManifestEntry*> items;
-    for (const auto& m : dash.manifests)
-        if (m.kind == kind) items.push_back(&m);
-    if (items.empty()) {
-        // Full discovery fallback if facet cache empty
-        auto all = catalog::discoverManifestsCached(dash.manifestDir);
-        for (const auto& m : all)
-            if (m.kind == kind) items.push_back(&m);
+    const inkcell::Rect card = L.showDetail ? inkcell::Rect{det.x + 1, det.y, det.w - 1, det.h}
+                                            : inkcell::Rect{det.x + 1, det.y + 1, det.w - 2, det.h - 1};
+    // Cards swipe on a soft arc, the old one leaving as the new one lands. No
+    // box: each layer clears its own patch of the sheet and fades with its pose.
+    auto layer = [&](const catalog::ManifestEntry& m, components::CardPose pose) {
+        auto clip = surface.scoped_clip(card);
+        const inkcell::Rect r{pose.x, pose.y, card.w, card.h};
+        const int x0 = std::max(r.x, card.x), x1 = std::min(r.right(), card.right());
+        const int y0 = std::max(r.y, card.y), y1 = std::min(r.bottom(), card.bottom());
+        if (x1 <= x0 || y1 <= y0) return;
+        surface.fill({x0, y0, x1 - x0, y1 - y0}, " ", theme::panel_bg());
+        paintManifestDetail(surface, {r.x + 1, r.y, r.w - 1, r.h}, pose.alpha, m);
+        if (pose.alpha >= .995f) return;
+        for (int yy = y0; yy < y1; ++yy)
+            for (int xx = x0; xx < x1; ++xx) {
+                const inkcell::Cell c = surface.cell({xx, yy});
+                if (c.continuation || c.glyph == " ") continue;
+                surface.put({xx, yy}, c.glyph, c.style.with_fg(theme::mix(c.style.bg, c.style.fg, pose.alpha)));
+            }
+    };
+    if (swiping && dash.cardPrevIndex >= 0 && dash.cardPrevIndex < static_cast<int>(dash.manifests.size())) {
+        layer(dash.manifests[static_cast<size_t>(dash.cardPrevIndex)], components::outgoingPose(card, dash.cardAnimDir, cardT));
+        layer(*sel, components::incomingPose(card, dash.cardAnimDir, cardT));
+    } else {
+        layer(*sel, {card.x, card.y, 1.f});
     }
-
-    if (items.empty()) {
-        surface.fill({frame.x, y, frame.w, std::max(1, frame.bottom() - y)}, " ", theme::panel_bg());
-        surface.text({frame.x, y},
-                     std::string("No ") + kind + " manifests found.", theme::amber());
-        return;
-    }
-
-    int sel = std::max(0, std::min(dash.manifestIndex, (int)items.size() - 1));
-    // Prefer path match against selectedManifest when kinds align
-    if (const auto* cur = dash.selectedManifest()) {
-        if (cur->kind == kind) {
-            for (int i = 0; i < (int)items.size(); ++i)
-                if (items[static_cast<size_t>(i)]->path == cur->path) {
-                    sel = i;
-                    break;
-                }
-        }
-    }
-
-    auto L = layout::manifestLayoutFor(frame.w);
-    int listW = L.listW;
-    int listBottom = frame.bottom();
-    const bool floatingCard = !L.showDetail && frame.h >= 14;
-    if (floatingCard) listBottom = frame.bottom() - std::min(12, frame.h / 3);
-
-    int visible = std::max(1, listBottom - y);
-    int start = std::max(0, std::min(sel - visible / 3,
-                                     std::max(0, (int)items.size() - visible)));
-
-    for (int i = start; i < (int)items.size() && y < listBottom; ++i) {
-        const auto& m = *items[static_cast<size_t>(i)];
-        bool selected = (i == sel);
-        components::drawCardRow(surface, {frame.x, y, listW, 1}, selected, false, selAnimTFor(dash, static_cast<int>(dash.section) * 1000000 + dash.manifestIndex));
-        components::kindChip(surface, frame.x + 2, y, m.kind, selected);
-        std::string name = std::string(selected ? "› " : "  ") + m.name;
-        if (selected) name += "  ↵ open";
-        // Meta chips on the right of the name when room
-        std::string extra;
-        if (m.kind == "tool" && !m.runtime.empty()) extra = m.runtime;
-        if (m.kind == "relic") {
-            const auto& hc = dash.relicHealth;
-            auto hit = hc.find(m.name);
-            std::string dot = hit == hc.end() ? "?" : (hit->second ? "●" : "○");
-            extra = dot + " " + std::to_string(m.endpoints.size()) + " ep";
-        }
-        int nameCol = frame.x + 8;
-        int nameBudget = listW - 10;
-        if (!extra.empty() && nameBudget > 20) {
-            int ew = inkcell::text::display_width(extra) + 1;
-            nameBudget = std::max(8, nameBudget - ew);
-            surface.text({nameCol + nameBudget + 1, y},
-                         inkcell::text::truncate(extra, ew), theme::dim());
-        }
-        surface.text({nameCol, y},
-                     inkcell::text::truncate(name, nameBudget),
-                     selected ? theme::bright() : theme::text());
-        ++y;
-    }
-
-    // Detail card — reuse paint path via a temporary Manifests-style body.
-    inkcell::Rect det;
-    if (L.showDetail)
-        det = {frame.x + L.detailX, frame.y + 4, L.detailW, frame.h - 5};
-    else if (floatingCard)
-        det = {frame.x, listBottom, frame.w, frame.bottom() - listBottom};
-    else
-        return;
-
-    surface.fill(det, " ", theme::panel_bg());
-    if (sel < 0 || sel >= (int)items.size()) return;
-    const auto& m = *items[static_cast<size_t>(sel)];
-    // Same painter as the Manifests page card — Tools/Relics details must
-    // not drift into a stripped copy again.
-    paintManifestDetail(surface, {det.x + 2, det.y + 1, det.w - 4, det.h - 2}, 1.f, m);
 }
 
 inline void MainScene::drawTools(inkcell::Surface& surface, inkcell::Rect frame) const {
     detail::ScopedProbe probe("tools.page");
-    // Same manifest browser chrome as Manifests (rows, card, swipe) — just
-    // scoped to kind=tool with the kind chips hidden.
-    drawManifests(surface, frame, "Tools", /*showKindChips=*/false,
-                  "tool · j/k select · ↵ open tool page · v tree · a all manifests");
+    drawManifests(surface, frame, "Tools", /*showKindChips=*/false);
 }
 
 inline void MainScene::drawRelics(inkcell::Surface& surface, inkcell::Rect frame) const {
     auto& dash = model_->dashboard;
     refreshRelicHealthIfStale(dash);
     detail::ScopedProbe probe("relics.page");
-    drawManifests(surface, frame, "Relics", /*showKindChips=*/false,
-                  "relic · j/k select · ↵ open relic page · p probe · v tree · a all manifests");
+    drawManifests(surface, frame, "Relics", /*showKindChips=*/false);
 }
 
 inline void MainScene::drawFeeds(inkcell::Surface& surface, inkcell::Rect frame) const {
     detail::ScopedProbe probe("feeds.page");
-    drawManifests(surface, frame, "Feeds", /*showKindChips=*/false,
-                  "feed · j/k select · ↵ open feed page · v tree · a all manifests");
+    drawManifests(surface, frame, "Feeds", /*showKindChips=*/false);
 }
 
 // Dedicated Workflows hub page — list + live canvas stage (not jammed into cards).
@@ -1009,28 +974,17 @@ inline void MainScene::drawWorkflows(inkcell::Surface& surface, inkcell::Rect fr
 
     auto live = model_->workflowRun.snapshot();
     bool anyLive = live.live;
-    sectionHead(surface, frame, "Workflows",
-                std::to_string(wfs.size()) + " workflows" +
-                    (anyLive ? "  ·  ● " + std::string(model::runStatusLabel(live.status)) : ""));
-    if (frame.h > 2)
-        surface.text({frame.x, frame.y + 1},
-                     inkcell::text::truncate(
-                         "j/k select · Enter open workflow · r run/resume · x stop live · "
-                         "i inputs · . frame · z zen · ? keys",
-                         frame.w),
-                     theme::dim());
 
     if (wfs.empty()) {
         surface.text({frame.x, frame.y + 4}, "No workflows in manifests/.", theme::amber());
         if (frame.y + 5 < frame.bottom())
             surface.text({frame.x, frame.y + 5},
-                         "Add manifests/workflows/<name>/workflow.yml then R reload "
-                         "(or press a for all manifests · ? keys).",
+                         "Add manifests/workflows/<name>/workflow.yml. It shows up on reload.",
                          theme::dim());
         return;
     }
 
-    int y = frame.y + 2;  // sectionHead is 2 rows; no dead gap
+    int y = frame.y;
     int sel = 0;
     const auto* cur = dash.selectedManifest();
     for (int i = 0; i < (int)wfs.size(); ++i)
@@ -1059,7 +1013,7 @@ inline void MainScene::drawWorkflows(inkcell::Surface& surface, inkcell::Rect fr
         const bool owned = !owner.empty();
         const int indent = owned ? 2 : 0;  // nested under owner, like sub-sessions
         std::string head = (selected ? "\u203a " : "  ") + m.name;
-        surface.text({frame.x + 2 + indent, r0}, inkcell::text::truncate(head, listW - 6 - indent),
+        surface.text({frame.x + 2 + indent, r0}, inkcell::text::truncate(head, listW - 14 - indent),
                      selected ? theme::bright() : theme::text());
         int steps = 0;
         {
@@ -1075,7 +1029,7 @@ inline void MainScene::drawWorkflows(inkcell::Surface& surface, inkcell::Rect fr
         }
         if (!rr.empty()) {
             int rw = (int)inkcell::text::display_width(rr);
-            surface.text({frame.right() - 1 - rw, r0}, rr,
+            surface.text({frame.x + listW - 1 - rw, r0}, rr,
                          liveHere ? theme::green() : theme::dim());
         }
         {
@@ -1323,7 +1277,11 @@ inline void MainScene::drawSettings(inkcell::Surface& surface, inkcell::Rect fra
         st.show_defaults = up.settingsShowDefaults;
         st.show_inspector = up.settingsShowInspector;
     }
-    page.draw(surface, frame, theme::activeInkcellTheme(), true);
+    // The widget draws every unselected label in the muted tone, which is most
+    // of the page: give it the readable one.
+    inkcell::Theme skin = theme::activeInkcellTheme();
+    skin.palette.text_muted = theme::muted().fg;
+    page.draw(surface, frame, skin, true);
 }
 
 

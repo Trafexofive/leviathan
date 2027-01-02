@@ -47,6 +47,7 @@ class RelicScene final : public BaseScene {
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
         if (askKey(event)) return true;
+        if (helpFirst(event)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {
             if (openManifestDebugForPath(model_.get(), model_->activeRelicManifestPath, "relic")) return true;
@@ -176,7 +177,7 @@ class RelicScene final : public BaseScene {
                 glass.finish();
                 chat::drawHelpOverlay(surface, p,
                     model::manifestSceneHelpRegistry("relic", false),
-                    "HELP  ·  RELICS", model::helpOpenElapsed(model_->helpOpenedAtMs));
+                    "Relics", model::helpOpenElapsed(model_->helpOpenedAtMs));
             }
             return;
         }
@@ -293,7 +294,7 @@ class RelicScene final : public BaseScene {
             glass.finish();
             chat::drawHelpOverlay(surface, p,
                 model::manifestSceneHelpRegistry("relic", true),
-                "HELP  ·  RELIC", model::helpOpenElapsed(model_->helpOpenedAtMs));
+                "Relic", model::helpOpenElapsed(model_->helpOpenedAtMs));
         }
     }
 

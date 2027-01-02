@@ -113,10 +113,17 @@ inline void MainScene::activate() {
             return;
         }
         if (m->kind == "agent" && m->launchable) {
+            if (model_->running) {
+                dash.flashNotice("live turn on " + suffix(model_->activeSessionId) +
+                                 " — stop (x / Ctrl-C) before launching another agent");
+                return;
+            }
             // Real launch — REPL tick hot-swaps Agent then opens chat.
             dash.yankBuffer = "leviathan -m " + m->path + " --tui experimental";
             model_->pendingLaunchManifest = m->path;
-            dash.flashNotice("launching " + m->name + "…");
+            // The tick launches once the worker is free, so say what it waits for.
+            if (agentBusy()) dash.flashNotice("launching " + m->name + " when the last turn has stopped…", 15000);
+            else dash.flashNotice("launching " + m->name + "…");
             model_->launchError.clear();
             return;
         }
@@ -315,25 +322,27 @@ inline void MainScene::resumeLastWorkflow() {
 
 inline void MainScene::resumeSelectedSession() {
     if (!model_->rootAgent) {
-        model_->dashboard.notice = "agent runtime unavailable";
+        model_->dashboard.flashNotice("agent runtime unavailable");
         return;
     }
     // Live turn owns the agent slot. Switching sessions mid-turn races history_
     // and kills the point of "live". Same session → just return to chat.
     {
         const auto* sel = model_->dashboard.selectedSession();
-        if (model_->running && sel) {
+        if (agentBusy() && sel) {
             if (!model_->activeSessionId.empty() && sel->id == model_->activeSessionId) {
                 model_->dashboard.flashNotice("live · returning to chat");
                 model_->requestRoute(PendingRoute::Agent);
                 return;
             }
             model_->dashboard.flashNotice(
-                "live turn on " + suffix(model_->activeSessionId) +
-                " — stop (x) before resuming another session");
+                model_->running ? "live turn on " + suffix(model_->activeSessionId) +
+                                      " — stop (x) before resuming another session"
+                                : "still stopping " + suffix(model_->activeSessionId) + ", try again in a moment");
             return;
         }
     }
+    model_->drain(bridge_);  // the last turn's ending belongs to the session it ran in
     // Apply session CWD on resume — operator can change CWD setting, hit
     // resume, and tools in the resumed session inherit the new process CWD.
     std::string cwd = applySessionCwd();
@@ -354,7 +363,10 @@ inline void MainScene::resumeSelectedSession() {
             // Without this, ↳ enter after hub resume shows empty nested chats.
             model_->rootAgent->loadStateCheckpoint(id);
         });
-    if (!result.ok) return;
+    if (!result.ok) {
+        model_->dashboard.flashNotice(result.notice);
+        return;
+    }
     // loadSession may have repaired records:[] from the state
     // checkpoint into agent.history_ + re-saved the session file.
     // Prefer re-reading the session so the chat UI gets the same
@@ -375,7 +387,8 @@ inline void MainScene::resumeSelectedSession() {
     }
     if (full.records.empty() && !records.empty()) full.records = records;
     if (full.records.empty() && model_->rootAgent) {
-        for (const auto& h : model_->rootAgent->history()) {
+        const auto lines = model_->rootAgent->historySnapshot();
+        for (const auto& h : *lines) {
             SessionRecord rec;
             if (h.rfind("User: ", 0) == 0) {
                 rec.role = SessionRecord::USER;
@@ -466,19 +479,21 @@ inline void MainScene::resumeSelectedSession() {
 
 inline void MainScene::createSession() {
     if (!model_->rootAgent) {
-        model_->dashboard.notice = "agent runtime unavailable";
+        model_->dashboard.flashNotice("agent runtime unavailable");
         return;
     }
     // Harness 101: never mutate the shared live agent / transcript while a
     // turn is running. clearHistory() here used to wipe the worker's messages
     // mid-stream, switch activeSessionId under it and corrupt session names
     // and files. Refuse until the live turn stops (x / Ctrl-C), like resume.
-    if (model_->running) {
+    if (agentBusy()) {
         model_->dashboard.flashNotice(
-            "live turn on " + suffix(model_->activeSessionId) +
-            " — stop (x / Ctrl-C) before creating a new session");
+            model_->running ? "live turn on " + suffix(model_->activeSessionId) +
+                                  " — stop (x / Ctrl-C) before creating a new session"
+                            : "still stopping " + suffix(model_->activeSessionId) + ", try again in a moment");
         return;
     }
+    model_->drain(bridge_);  // the last turn's ending belongs to the session it ran in
     // Apply session CWD before the session is born — every tool it spawns
     // (exec, fs_*, etc.) inherits the new process CWD.
     std::string cwd = applySessionCwd();
@@ -496,7 +511,10 @@ inline void MainScene::createSession() {
         nonempty(model_->agentModel, cfg_.model),
         nonempty(model_->agentProvider, cfg_.provider),
         [&] { model_->rootAgent->clearHistory(); });
-    if (!result.ok) return;
+    if (!result.ok) {
+        model_->dashboard.flashNotice(result.notice);
+        return;
+    }
     model_->clearTranscript();
     model_->activeSessionId = result.sessionId;
     model_->dashboard.armedSessionId = result.sessionId;
@@ -529,70 +547,64 @@ inline void MainScene::submitHomePrompt() {
         model_->submitComposer();
 }
 
-inline void MainScene::killLiveSession() {
-    // Operator-locked requirement: a way to end a live session in-place
-    // from the Sessions page (not just refuse-to-delete). We:
-    //   1) flip g_running so the worker exits its current iteration;
-    //   2) explicitly tell the model the live run is cancelled;
-    //   3) drop the persistence file (which the Sessions list can now
-    //      re-read on next refresh — it's truly gone);
-    //   4) clear the in-memory transcript so a stale chat footer
-    //      doesn't haunt the operator.
-    const auto* sel = model_->dashboard.selectedSession();
-    if (!sel) {
-        model_->dashboard.notice = "no session selected";
+// x: end the running turn and keep the session. Deleting is d d, nothing else.
+inline void MainScene::stopSelectedTurn() {
+    auto& dash = model_->dashboard;
+    const auto* sel = dash.selectedSession();
+    if (!model_->running) {
+        dash.flashNotice("no turn is running");
         return;
     }
-    std::string id = sel->id;
-    if (model_->activeSessionId.empty()) {
-        // Selected the row but nothing live → just delete it.
-        deleteSelectedSession();
+    if (sel && sel->id != model_->activeSessionId) {
+        dash.flashNotice("the running turn is in " + suffix(model_->activeSessionId) + " — select it to stop it");
         return;
     }
-    if (model_->activeSessionId != id) {
-        model_->dashboard.notice =
-            "live is " + suffix(model_->activeSessionId) + " — select it to kill";
+    bridge_.cancelAllAsks();
+    if (model_->rootAgent) model_->rootAgent->requestStop(RunStopKind::Operator);
+    else requestRunStop(RunStopKind::Operator);
+    model_->status = "cancelling";
+    dash.flashNotice("stopping the turn, the session stays");
+}
+
+// d d on the session that is open: drop its file and its transcript. Never
+// under a running turn: the worker saves when it ends and would bring the file
+// back, so that one is stopped first.
+inline void MainScene::deleteOpenSession() {
+    const std::string id = model_->activeSessionId;
+    if (agentBusy()) {
+        model_->dashboard.flashNotice("not deleted: " + suffix(id) + " is still running. x stops it");
         return;
     }
-    // 1. signal worker to stop. Next iteration check will exit before
-    // a new prompt() round, and the bridge publishes TurnDone.
-    if (model_->rootAgent)
-        model_->rootAgent->requestStop(RunStopKind::Operator);
-    else
-        requestRunStop(RunStopKind::Operator);
-    // 2. clear live flags synchronously so the hub reflects the state
-    // immediately (the worker may take a moment to publish TurnDone).
-    model_->running = false;
-    model_->status = "stopped";
     try {
-        // Drain any coalesced ui_timeline write BEFORE remove — otherwise
-        // AsyncUiTimelineWriter can resurrect the file after delete.
+        model_->drain(bridge_);
+        // Flush the coalesced ui_timeline write before the remove, or it can
+        // put the file back.
         session::AsyncUiTimelineWriter::instance().flush();
         session::SessionManager sessions;
         sessions.remove(id);
-        // 3. clear in-memory session record of the dead session.
         model_->activeSessionId.clear();
         session::activeSession().clear();
         model_->pendingSubmit.clear();
         if (model_->rootAgent) model_->rootAgent->clearHistory();
         model_->clearTranscript();
+        model_->status = "ready";
         model_->dashboard.refreshSessions(sessions);
-        model_->dashboard.notice = "killed live session " + suffix(id);
+        model_->dashboard.flashNotice("deleted " + suffix(id));
     } catch (const std::exception& e) {
-        model_->dashboard.notice = std::string("kill failed: ") + e.what();
+        model_->dashboard.flashNotice(std::string("delete failed: ") + e.what());
     }
 }
 
 inline void MainScene::forkSelectedSession() {
     const auto* sel = model_->dashboard.selectedSession();
     if (!sel) {
-        model_->dashboard.notice = "no session selected";
+        model_->dashboard.flashNotice("no session selected");
         return;
     }
     try {
         session::SessionManager sessions;
         if (!sessions.exists(sel->id)) {
-            model_->dashboard.notice = "session missing on disk";
+            model_->dashboard.flashNotice("session missing on disk");
             return;
         }
         std::string newId = session::mintSessionId();
@@ -607,25 +619,24 @@ inline void MainScene::forkSelectedSession() {
                 break;
             }
         }
-        model_->dashboard.notice =
-            "forked " + suffix(sel->id) + " → " + suffix(fork.id) +
-            (fork.uiTimelineJson.empty() ? " (records only)" : " (ui timeline)");
+        model_->dashboard.flashNotice("forked " + suffix(sel->id) + " → " + suffix(fork.id) +
+            (fork.uiTimelineJson.empty() ? " (records only)" : " (ui timeline)"));
     } catch (const std::exception& e) {
-        model_->dashboard.notice = std::string("fork failed: ") + e.what();
+        model_->dashboard.flashNotice(std::string("fork failed: ") + e.what());
     }
 }
 
 inline void MainScene::retitleSelectedSession() {
     const auto* sel = model_->dashboard.selectedSession();
     if (!sel) {
-        model_->dashboard.notice = "no session selected";
+        model_->dashboard.flashNotice("no session selected");
         return;
     }
     try {
         session::SessionManager sessions;
         Session s = sessions.load(sel->id);
         if (s.id.empty()) {
-            model_->dashboard.notice = "session missing on disk";
+            model_->dashboard.flashNotice("session missing on disk");
             return;
         }
         // Prefer first user record as title; if already titled, clear (toggle).
@@ -645,15 +656,14 @@ inline void MainScene::retitleSelectedSession() {
             next.clear();  // clear custom title → fall back to prompt/id
         }
         if (!session::setSessionTitle(sessions, sel->id, next)) {
-            model_->dashboard.notice = "title update failed";
+            model_->dashboard.flashNotice("title update failed");
             return;
         }
         model_->dashboard.refreshSessions(sessions);
-        model_->dashboard.notice =
-            next.empty() ? ("cleared title on " + suffix(sel->id))
-                         : ("titled " + suffix(sel->id) + " → " + next);
+        model_->dashboard.flashNotice(next.empty() ? ("cleared title on " + suffix(sel->id))
+                         : ("titled " + suffix(sel->id) + " → " + next));
     } catch (const std::exception& e) {
-        model_->dashboard.notice = std::string("title failed: ") + e.what();
+        model_->dashboard.flashNotice(std::string("title failed: ") + e.what());
     }
 }
 
@@ -663,19 +673,19 @@ inline void MainScene::exportSelectedSession() {
     // Falls back to a notice if anything stalls so the operator can recover.
     const auto* sel = model_->dashboard.selectedSession();
     if (!sel) {
-        model_->dashboard.notice = "no session selected";
+        model_->dashboard.flashNotice("no session selected");
         return;
     }
     try {
         session::SessionManager sessions;
         std::string path = "/tmp/leviathan-session-" + sel->id + ".json";
         if (sessions.exportToFile(sel->id, path)) {
-            model_->dashboard.notice = "exported → " + path;
+            model_->dashboard.flashNotice("exported → " + path);
         } else {
-            model_->dashboard.notice = "export failed (empty/loadable?): " + sel->id;
+            model_->dashboard.flashNotice("export failed (empty/loadable?): " + sel->id);
         }
     } catch (const std::exception& e) {
-        model_->dashboard.notice = std::string("export error: ") + e.what();
+        model_->dashboard.flashNotice(std::string("export error: ") + e.what());
     }
 }
 
@@ -753,13 +763,12 @@ inline void MainScene::restoreSelectedSession() {
 inline void MainScene::deleteSelectedSession() {
     const auto* sel = model_->dashboard.selectedSession();
     if (!sel) {
-        model_->dashboard.notice = "no session selected";
+        model_->dashboard.flashNotice("no session selected");
         return;
     }
     std::string id = sel->id;
-    // Live/open session: stop it, drop its file and in-memory transcript.
     if (model_->activeSessionId == id) {
-        killLiveSession();
+        deleteOpenSession();
         return;
     }
     // Lazy-armed session (not on disk yet): just discard the arm.
@@ -767,7 +776,7 @@ inline void MainScene::deleteSelectedSession() {
         model_->dashboard.armedSessionId.clear();
         session::SessionManager sessions;
         model_->dashboard.refreshSessions(sessions);
-        model_->dashboard.notice = "discarded armed session " + suffix(id);
+        model_->dashboard.flashNotice("discarded armed session " + suffix(id));
         return;
     }
     try {
@@ -778,9 +787,9 @@ inline void MainScene::deleteSelectedSession() {
             std::max(0, std::min(model_->dashboard.sessionIndex,
                                  static_cast<int>(model_->dashboard.sessions.size()) - 1));
         model_->dashboard.refreshSessions(sessions);
-        model_->dashboard.notice = "deleted " + id;
+        model_->dashboard.flashNotice("deleted " + id);
     } catch (const std::exception& e) {
-        model_->dashboard.notice = std::string("delete failed: ") + e.what();
+        model_->dashboard.flashNotice(std::string("delete failed: ") + e.what());
     }
 }
 

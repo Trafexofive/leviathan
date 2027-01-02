@@ -36,7 +36,7 @@
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/gfx/shaders_dedsec.hpp"
 #include "src/ui/components/dock.hpp"
-#include "src/ui/components/key_hints.hpp"
+#include "src/ui/components/pill_nav.hpp"
 #include "src/ui/home/home_view.hpp"
 #include "src/ui/layout/hub_layout.hpp"
 #include "src/ui/theme/glass.hpp"
@@ -73,18 +73,12 @@ class MainScene final : public BaseScene {
         model_->dashboard.refreshAll();
         model_->dashboard.focus = model::DashboardFocus::Content;
         model_->dashboard.searchMode = false;
-        // Vet-fix: phantom-live UX guard. The hub used to inherit a stale
-        // `model_->running = true` carry-over after a previous turn that
-        // crashed before TurnDone got published. Reconcile against the
-        // bridge's authoritative snapshot so the dashboard never shows
-        // "● live" before the operator actually sent anything.
-        {
-            auto snap = bridge_.snapshot();
-            if (!snap.running) {
-                model_->running = false;
-                if (model_->status.empty() || model_->status == "cancelling")
-                    model_->status = "ready";
-            }
+        // A turn that died without a TurnDone must not stay "live" forever. Ask
+        // the worker, not the event stream: a turn that has not said anything yet
+        // is running too, and dropping it here let another session take its agent.
+        if (!bridge_.turnActive() && !bridge_.snapshot().running) {
+            model_->running = false;
+            if (model_->status.empty() || model_->status == "cancelling") model_->status = "ready";
         }
         bumpNotice();
         highlightActiveAgent();
@@ -101,8 +95,14 @@ class MainScene final : public BaseScene {
         const auto full = surface.bounds();
         dash.tickNotice();  // flash TTL; context notices (bumpNotice) stay
 
+        if (model_->idleShown) {
+            theme::stage(surface);
+            homeui::drawIdle(surface, homeSnap());
+            return;
+        }
+
         // ── Chrome visibility ─────────────────────────────────────────────
-        // Zen hides bar, hints and dock; navigation brings them back briefly.
+        // Zen hides bar and dock; navigation brings them back briefly.
         const bool dockOn = model_->navPillEnabled;
         const int hideMs = model_->navPillHideMs;
         const bool zen = model_->zenMode;
@@ -127,7 +127,7 @@ class MainScene final : public BaseScene {
         theme::stage(surface);
 
         const layout::HubFrame f =
-            layout::solveHub(full.w, full.h, wantBar, model_->headerVisible && !zen, dockShown);
+            layout::solveHub(full.w, full.h, wantBar, !dockShown ? 0 : model_->dockStyle == 1 ? 3 : 1);
         if (f.bar.h) drawAppBar(surface, f);
 
         // Page slide: content travels with the dock marker. Clipped, so a page
@@ -146,9 +146,16 @@ class MainScene final : public BaseScene {
                 drawContent(surface, c);
             }
         }
-        if (f.hints.h) components::drawKeyHints(surface, f.hints, pageHints());
-        if (f.dock.h)
-            components::drawDock(surface, f.dock, dockItems(), dash.navigationIndex, dash.navPrevIndex,
+        if (f.dock.h == 3) {
+            syncPill(dash);
+            const bool dockFocused = dash.focus == model::DashboardFocus::Dock;
+            pill_.pill_colors(components::pillColors(dockFocused));
+            inkcell::widgets::WidgetState st;
+            st.focused = dockFocused;
+            static const inkcell::Theme skin = inkcell::Theme::deep_space();
+            pill_.draw(surface, f.dock, st, skin);
+        } else if (f.dock.h)
+            components::drawDock(surface, f.dock, dockItems(), takenKeys(dash.section), dash.navigationIndex, dash.navPrevIndex,
                                  dash.navAnimT(), dash.focus == model::DashboardFocus::Dock);
 
         // Diff ghosting heals on SECTION switches only. (Selection moves
@@ -176,14 +183,20 @@ class MainScene final : public BaseScene {
 
         // Contextual help last: it is modal-ish and must sit above the pill.
         if (model_->helpVisible)
-            chat::drawHelpOverlay(
-                surface, full, model::sectionHelpRegistry(dash.section),
-                (std::string("HELP  ·  ") + model::sectionDisplayName(dash.section)).c_str(),
-                model_->helpOpenedAtMs > 0 ? (model::DashboardState::nowMs() - model_->helpOpenedAtMs) : int64_t{100000});
+            chat::drawHelpOverlay(surface, full, helpSheet(), model::helpOpenElapsed(model_->helpOpenedAtMs));
         components::drawCmdPalette(surface, full, model_->cmdPalette);
     }
 
    private:
+    // The boxed pill with the sliding thumb (Settings, LOOK, Dock Style).
+    static inkcell::widgets::Tabs makePill() {
+        inkcell::widgets::Tabs t;
+        t.skin(inkcell::widgets::TabsSkin::Pill).number_keys(false).animation_ms(model::DashboardState::navAnimDurationMs);
+        for (const auto& it : dockItems()) t.tab(it.label, it.key);
+        return t;
+    }
+    mutable inkcell::widgets::Tabs pill_ = makePill();
+
     // Dock order is visual (Home centred) and matches kPillOrder.
     static const std::vector<components::DockItem>& dockItems() {
         static const std::vector<components::DockItem> k = {
@@ -192,21 +205,52 @@ class MainScene final : public BaseScene {
         return k;
     }
 
+    // Dock letters this page uses for itself (hub_keys.hpp): there they do the
+    // page's job, so neither the dock nor the "?" sheet may offer them as a jump.
+    static std::string takenKeys(model::DashboardSection s) {
+        using S = model::DashboardSection;
+        switch (s) {
+            case S::Sessions: return "tfe";   // tree, fork, export
+            case S::Manifests: return "fe";   // next kind, export
+            case S::Tools:
+            case S::Relics:
+            case S::Feeds: return "e";
+            case S::Evals: return "f";
+            case S::Settings: return "l";     // next value
+            default: return "";
+        }
+    }
+    void syncPill(const model::DashboardState& dash) const {
+        const std::string taken = takenKeys(dash.section);
+        pill_.select(dash.navigationIndex);
+        if (taken == pillTaken_) return;
+        pillTaken_ = taken;
+        pill_.clear();
+        for (const auto& it : dockItems())
+            pill_.tab(it.label, taken.find(it.key[0]) == std::string::npos ? it.key : "·");
+        pill_.select(dash.navigationIndex);  // clear() keeps the slide that just began
+    }
+    mutable std::string pillTaken_;
+
+   public:
+    components::HelpSheet helpSheet() const;
+
+   private:
     // Draw panels — definitions in hub_draw.hpp
     void drawAppBar(inkcell::Surface& surface, const layout::HubFrame& frame) const;
-    std::vector<components::KeyHint> pageHints() const;
+    std::string pageFacts() const;
     void drawContent(inkcell::Surface& surface, inkcell::Rect frame) const;
     void sectionHead(inkcell::Surface& surface, inkcell::Rect frame, const std::string& title,
                      const std::string& subtitle) const;
     void metricTile(inkcell::Surface& surface, inkcell::Rect r, const std::string& label,
                     const std::string& value, inkcell::Style valueStyle) const;
+    homeui::HomeSnap homeSnap() const;
     void drawHome(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawSessions(inkcell::Surface& surface, inkcell::Rect frame) const;
     void paintManifestDetail(inkcell::Surface& s, inkcell::Rect inner, float alpha,
                              const catalog::ManifestEntry& m) const;
     void drawManifests(inkcell::Surface& surface, inkcell::Rect frame,
-                       const std::string& title = "Manifests", bool showKindChips = true,
-                       const std::string& legendOverride = {}) const;
+                       const std::string& title = "Manifests", bool showKindChips = true) const;
     void drawTools(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawRelics(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawFeeds(inkcell::Surface& surface, inkcell::Rect frame) const;
@@ -216,9 +260,6 @@ class MainScene final : public BaseScene {
     void drawSessionTree(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawEvals(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const;
-    // Shared kind-list helper for Tools / Relics hub pages.
-    void drawKindRegistry(inkcell::Surface& surface, inkcell::Rect frame, const char* kind,
-                          const char* title, const char* legend) const;
     void drawWorkflowStage(inkcell::Surface& surface, inkcell::Rect frame,
                            const catalog::ManifestEntry& m, float tsec) const;
 
@@ -253,6 +294,8 @@ class MainScene final : public BaseScene {
             dash.manifestFilter = "feed";
             dash.refreshManifests();
             model_->launchError.clear();
+        } else if (id == "act.idle") {
+            model_->idleShown = true;
         } else if (id == "act.home_style") {
             dash.select(model::DashboardSection::Home);
             dash.homeStyle = (dash.homeStyle + 1) % homeui::kHomeStyleN;
@@ -342,29 +385,9 @@ class MainScene final : public BaseScene {
         auto& dash = model_->dashboard;
         // Context lines are sticky (no TTL). Ephemeral feedback uses flashNotice.
         dash.noticeExpireAtMs = 0;
-        if (dash.searchMode) {
-            dash.notice = "search: " + dash.searchQuery;
-            return;
-        }
-        // Section context for the app-bar subline. No keybind advertisements
-        // here (search state lives in the page body); state only.
-        const bool kindPage =
-            dash.section == model::DashboardSection::Tools ||
-            dash.section == model::DashboardSection::Relics ||
-            dash.section == model::DashboardSection::Feeds ||
-            dash.section == model::DashboardSection::Workflows;
-        if (dash.section == model::DashboardSection::Manifests || kindPage) {
-            dash.notice = std::to_string(dash.manifests.size()) + " shown";
-            if (!dash.manifestFilter.empty()) dash.notice += " · " + dash.manifestFilter;
-            if (!dash.tagFilter.empty()) dash.notice += " · #" + dash.tagFilter;
-        } else if (dash.section == model::DashboardSection::Sessions) {
-            dash.notice = std::to_string(dash.sessions.size()) + " sessions";
-            dash.notice += dash.showSubSessions ? " · sub-agents nested" : " · sub-agents hidden";
-        } else if (dash.section == model::DashboardSection::Settings) {
-            dash.notice = "ui.json + settings.yml";
-        } else {
-            dash.notice.clear();  // Home — app bar pulse is enough
-        }
+        // What the page holds is pageFacts(), counted when drawn. The notice is
+        // only ever a message, and moving on clears it.
+        dash.notice.clear();
     }
 
     static std::string suffix(const std::string& value) {
@@ -425,8 +448,13 @@ class MainScene final : public BaseScene {
         return o;
     }
 
+    // The agent is inside a turn, or still winding one down after a stop.
+    // Nothing may point it at another session until this is false.
+    bool agentBusy() const { return model_->running || bridge_.turnActive(); }
+
     // Session/workflow ops — definitions in hub_session_ops.hpp
     bool workflowSelectionActive() const;
+    void openHelp();
     void activate();
     void queueWorkflowRun(const catalog::ManifestEntry& m);
     void queueToolRun(const catalog::ManifestEntry& m);
@@ -435,7 +463,8 @@ class MainScene final : public BaseScene {
     void resumeSelectedSession();
     void createSession();
     void submitHomePrompt();
-    void killLiveSession();
+    void stopSelectedTurn();
+    void deleteOpenSession();
     void forkSelectedSession();
     void retitleSelectedSession();
     void exportSelectedSession();
@@ -456,4 +485,5 @@ class MainScene final : public BaseScene {
 
 #include "src/ui/scenes/hub_draw.hpp"
 #include "src/ui/scenes/hub_session_ops.hpp"
+#include "src/ui/scenes/hub_help.hpp"
 #include "src/ui/scenes/hub_keys.hpp"

@@ -9,6 +9,7 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
@@ -113,6 +114,12 @@ class AgentBridge {
         drainWakeFd();
         return out;
     }
+
+    // A worker is inside a turn, from the moment it is started until it has
+    // returned. Unlike snapshot().running this holds before the first token and
+    // after a stop, while the agent still winds down.
+    void setTurnActive(bool on) { turnActive_.store(on, std::memory_order_release); }
+    bool turnActive() const { return turnActive_.load(std::memory_order_acquire); }
 
     UiSnapshot snapshot() const {
         std::lock_guard<std::mutex> lock(mu_);
@@ -234,6 +241,7 @@ class AgentBridge {
 
    private:
     int wakeFd_ = -1;
+    std::atomic<bool> turnActive_{false};
     mutable std::mutex mu_;
     std::deque<UiEvent> queue_;
     UiSnapshot snapshot_;

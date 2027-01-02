@@ -9,13 +9,14 @@
 
 #include "../protocol/events.hpp"
 #include "agent_run_helpers.hpp"
+#include "history_log.hpp"
 #include "protocol_log.hpp"
 #include "types.hpp"
 
 namespace leviathan {
 
 struct TurnEmitter {
-    std::vector<std::string>& history;
+    HistoryLog& history;
     ProtocolLog& events;
     StreamCallback& onToken;
     const int& iteration;

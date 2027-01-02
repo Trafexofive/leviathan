@@ -57,15 +57,19 @@ class Glass {
         const inkcell::Color sheet = panel_bg().bg;
         // Tokens that mean "the page itself" in one file or another.
         const inkcell::Color same[] = {sheet, base_bg().bg, footer_bg().bg, footer_bg_focus().bg};
+        auto isPage = [&](const inkcell::Color& c) {
+            for (const auto& k : same)
+                if (k.r == c.r && k.g == c.g && k.b == c.b) return true;
+            return false;
+        };
+        heal(isPage);
         size_t i = 0;
         for (int y = r_.y; y < r_.bottom(); ++y)
             for (int x = r_.x; x < r_.right(); ++x, ++i) {
                 const auto& c = s_.cell({x, y});
                 auto st = c.style;
                 const inkcell::Color u = under_[i];
-                bool page = false;
-                for (const auto& k : same) page = page || (k.r == st.bg.r && k.g == st.bg.g && k.b == st.bg.b);
-                if (page) {
+                if (isPage(st.bg)) {
                     st.bg = u;
                 } else {
                     auto over = [](uint8_t under, uint8_t over_, uint8_t plain) {
@@ -81,6 +85,38 @@ class Glass {
     }
 
    private:
+    // A label written with a page-coloured style on top of a bar leaves a hole
+    // in the bar the shape of the label. Where a stretch of words has the same
+    // bar on both sides, the words belong to the bar.
+    template <class IsPage>
+    void heal(IsPage isPage) {
+        for (int y = r_.y; y < r_.bottom(); ++y) {
+            for (int x = r_.x + 1; x < r_.right(); ++x) {
+                const inkcell::Color bar = s_.cell({x - 1, y}).style.bg;
+                if (isPage(bar) || !isPage(s_.cell({x, y}).style.bg)) continue;
+                int end = x, blanks = 0;
+                bool words = false, gap = false;
+                for (; end < r_.right() && isPage(s_.cell({end, y}).style.bg); ++end) {
+                    const auto& g = s_.cell({end, y}).glyph;
+                    const bool blank = g.empty() ? false : g == " ";
+                    blanks = blank ? blanks + 1 : 0;
+                    words = words || !blank;
+                    gap = gap || blanks > 3;
+                }
+                if (end < r_.right() && words && !gap) {
+                    const inkcell::Color other = s_.cell({end, y}).style.bg;
+                    if (other.r == bar.r && other.g == bar.g && other.b == bar.b)
+                        for (int k = x; k < end; ++k) {
+                            auto st = s_.cell({k, y}).style;
+                            st.bg = bar;
+                            s_.restyle({k, y}, st);
+                        }
+                }
+                x = end;
+            }
+        }
+    }
+
     inkcell::Surface& s_;
     inkcell::Rect r_{};
     std::vector<inkcell::Color> under_;

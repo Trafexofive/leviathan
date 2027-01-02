@@ -15,6 +15,7 @@
 #include "src/session/manager.hpp"
 #include "src/manifest/agent_catalog.hpp"
 #include "src/core/cost.hpp"
+#include "src/ui/model/section_help.hpp"
 #include "src/ui/chat/block_reader.hpp"
 #include "src/ui/chat/chat_commands.hpp"
 #include "src/ui/manifest_yaml_edit.hpp"
@@ -166,6 +167,18 @@ class AgentScene final : public BaseScene {
             return askKey(event);
         }
 
+        if (helpFirst(event)) return true;
+        if (!model_->cmdPalette.open) {
+            const bool over = model_->blockReader.open || model_->artifactBrowser.open || model_->contextCanvas.open;
+            const bool letters = (over && model_->blockReader.searchMode) ||
+                                 (!over && model_->composer.focused && !model_->composer.value.empty());
+            if ((event.code == KeyCode::Function && event.function == 1) ||
+                (!letters && event.code == KeyCode::Character && event.ch == '?' && !event.ctrl() && !event.alt())) {
+                showHelp();
+                return true;
+            }
+        }
+
         // Command palette (ctrl-p / space×2 when not typing)
         if (model_->cmdPalette.open && !model_->cmdPalette.closing) {
             std::string action;
@@ -183,15 +196,6 @@ class AgentScene final : public BaseScene {
                 model_->openModalFocus("palette");
             else
                 model_->closeModalFocus("palette");
-            return true;
-        }
-
-        // Help-overlay own Esc/?. Always closes first, regardless of focus rung.
-        if (model_->helpVisible &&
-            (event.code == KeyCode::Escape ||
-             (event.code == KeyCode::Character && event.ch == '?'))) {
-            model_->helpVisible = false;
-            model_->closeModalFocus("help");
             return true;
         }
 
@@ -711,15 +715,6 @@ class AgentScene final : public BaseScene {
             return true;
         }
 
-        if (model_->helpVisible) {
-            if (event.code == KeyCode::Escape ||
-                (event.code == KeyCode::Character && event.ch == '?')) {
-                model_->helpVisible = false;
-                model_->closeModalFocus("help");
-            }
-            return true;
-        }
-
         // Pi UX: 1st Ctrl-C cancels in-flight turn / ask; 2nd (when idle) exits.
         // Engine no longer hard-quits before the scene sees Ctrl-C.
         if (event.code == KeyCode::CtrlC) {
@@ -807,7 +802,8 @@ class AgentScene final : public BaseScene {
             }
             // Cycle chat footer pane (live / session / engine) under the prompt.
             if (event.ch == 'f' || event.ch == 'F') {
-                model_->chatFooterPane = chat::nextFooterPane(model_->chatFooterPane, +1);
+                if (model_->footerStyle == 0) model_->footerDetails = !model_->footerDetails;
+                else model_->chatFooterPane = chat::nextFooterPane(model_->chatFooterPane, +1);
                 persistUiPrefs(*model_);
                 return true;
             }
@@ -964,12 +960,6 @@ class AgentScene final : public BaseScene {
 
             if (event.code == KeyCode::Character && (event.ch == 'm' || event.ch == 'M')) {
                 model_->requestRoute(PendingRoute::Main);
-                return true;
-            }
-            if (event.code == KeyCode::Character && event.ch == '?') {
-                model_->helpVisible = true;
-                model_->helpOpenedAtMs = model::DashboardState::nowMs();
-                model_->openModalFocus("help");
                 return true;
             }
             if (event.code == KeyCode::Character && event.ch == 'T') {
@@ -1279,16 +1269,6 @@ class AgentScene final : public BaseScene {
 
         if (event.code == KeyCode::Escape) {
             model_->focusTimeline();
-            return true;
-        }
-        // Pi-style: ? on an empty composer opens the contextual help sheet;
-        // with text present it inserts a literal ? into the prompt.
-        if (model_->composer.focused && event.code == KeyCode::Character &&
-            event.ch == '?' && !event.ctrl() && !event.alt() &&
-            model_->composer.value.empty()) {
-            model_->helpVisible = true;
-            model_->helpOpenedAtMs = model::DashboardState::nowMs();
-            model_->openModalFocus("help");
             return true;
         }
         if (event.code == KeyCode::Tab) {
@@ -1705,6 +1685,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         chat::ChatFooterModel foot;
         foot.pane = model_->chatFooterPane;
         foot.footerDensity = model_->footerDensity;
+        foot.line = model_->footerStyle == 0;
+        foot.details = model_->footerDetails;
         foot.running = vm.running;
         foot.failed = vm.failed;
         foot.inputFocused = vm.inputFocused;
@@ -1733,6 +1715,10 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         foot.model = vm.model;
         foot.sessionId = vm.sessionId;
         foot.path = vm.path;
+        if (foot.line) {  // the details name the folder the tools work in
+            static const std::string cwd = [] { std::error_code ec; return std::filesystem::current_path(ec).string(); }();
+            foot.path = model_->sessionCwd.empty() ? cwd : model_->sessionCwd;
+        }
         foot.themeName = theme::name();
         foot.bodyFmt = std::string("in:") + bodyRenderModeName(model_->actionBodyMode) +
                        " · out:" + bodyRenderModeName(model_->resultBodyMode) +
@@ -1816,7 +1802,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 // last generation number from harness iteration tags in history
                 // instead of showing a meaningless turn 0/cap.
                 int best = 0;
-                for (const auto& h : live->history()) {
+                const auto lines = live->historySnapshot();
+                for (const auto& h : *lines) {
                     size_t at = h.find("iteration=\"");
                     if (at != std::string::npos) {
                         std::string num = h.substr(at + 11, 6);
@@ -1828,7 +1815,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 foot.iterCurrent = best;
             }
             foot.historyMax = c.effectiveHistoryCap();
-            foot.historyUsed = static_cast<int>(live->history().size());
+            foot.historyUsed = static_cast<int>(live->historyCount());
             // Same estimator compact uses. Live stream bytes are NOT prompt tokens.
             foot.ctxUsedTokens = live->estimatedPromptTokens();
             if (foot.ctxMaxTokens <= 0) foot.ctxMaxTokens = metrics::kFallbackCtxWindow;
@@ -1916,10 +1903,12 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                             if (k == std::string::npos) k = body.find("\"path\": ");
                             std::string s;
                             auto extract = [&](const char* key) {
-                                std::string pat = std::string("\"") + key + "\":\"";
+                                const std::string pat = std::string("\"") + key + "\":";
                                 auto at = body.find(pat);
                                 if (at == std::string::npos) return std::string();
-                                at += pat.size();
+                                at = body.find_first_not_of(' ', at + pat.size());
+                                if (at == std::string::npos || body[at] != '"') return std::string();
+                                ++at;
                                 auto end = body.find('"', at);
                                 if (end == std::string::npos) return std::string();
                                 return body.substr(at, end - at);
@@ -1941,11 +1930,11 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                         } else if (n == "fs_write" || n == "write") {
                             foot.phaseDetail = detail.empty() ? "writing" : ("writing " + detail);
                         } else if (n == "exec" || n == "bash" || n == "shell") {
-                            foot.phaseDetail = detail.empty() ? "running command" : ("exec " + detail);
+                            foot.phaseDetail = detail.empty() ? "running command" : ("running " + detail);
                         } else if (n == "grep" || n == "search") {
-                            foot.phaseDetail = detail.empty() ? "searching" : ("search " + detail);
+                            foot.phaseDetail = detail.empty() ? "searching" : ("searching for " + detail);
                         } else if (n == "list" || n == "ls") {
-                            foot.phaseDetail = detail.empty() ? "listing" : ("list " + detail);
+                            foot.phaseDetail = detail.empty() ? "listing" : ("listing " + detail);
                         } else if (n == "ask" || n.find("ask") != std::string::npos) {
                             foot.phaseKey = "ask";
                             foot.phaseDetail = "card";
@@ -2071,10 +2060,34 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 foot.lastResultLine.clear();  // truth row shows statusHint
         }
 
-        // Reserve: fixed 3-row footer + prompt + menu.
+        // What the line says when something is off: the newest note decides, and
+        // anything the model has sent since means the trouble is over.
+        {
+            const auto& rows = model_->activeRows();
+            for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+                if (it->kind == TimelineKind::Error && model_->failed) {
+                    foot.failText = chat::plainProviderError(it->body.substr(0, it->body.find('\n')));
+                    const size_t nl = it->body.find('\n');
+                    if (nl != std::string::npos) foot.failText += " " + chat::plainProviderError(it->body.substr(nl + 1));
+                }
+                if (it->kind != TimelineKind::Status) break;
+                if (!model_->running || !TimelineStore::isRecovery(*it)) continue;
+                if (!chat::parseRetryNote(it->body, foot.retryAttempt, foot.retryMax, foot.retryReason)) {
+                    const std::string said = it->body.substr(0, it->body.find('\n'));
+                    foot.retryAttempt = std::max(1, TimelineStore::recoveryTries(it->body));
+                    const size_t why = said.find(". ");
+                    foot.retryReason = chat::plainProviderError(why == std::string::npos ? said : said.substr(why + 2));
+                }
+                break;
+            }
+            const auto& d = model_->dashboard;
+            if (!model_->running && !model_->failed && d.noticeExpireAtMs > 0) foot.note = d.notice;
+        }
+
+        // Reserve: footer + prompt + menu.
         int menuH = chat::completionMenuHeight(vm, p.w);
         const int promptH = chat::promptBoxHeight(vm, p.w);
-        const int footerH = chat::chatFooterReserve(&foot, p.h, promptH, menuH);
+        const int footerH = chat::chatFooterReserve(&foot, p.h, promptH, menuH, p.w);
         model_->transcriptView.viewport_h =
             std::max(1, p.h - footerH - promptH - menuH);  // prompt borders live in promptH
         // Keep scroll math in DISPLAY space (wrap total), not source-line count.
@@ -2089,16 +2102,6 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         if (model_->transcriptWrapCache.totalDisplayLines > 0)
             model_->transcriptView.content_h = model_->transcriptWrapCache.totalDisplayLines;
 
-        if (!model_->askActive && model_->helpVisible) {
-            const int64_t elapsed =
-                model_->helpOpenedAtMs > 0
-                    ? (model::DashboardState::nowMs() - model_->helpOpenedAtMs)
-                    : int64_t{100000};
-            const TimelineRow* selRow = model_->timelineFocus ? model_->selectedRow() : nullptr;
-            chat::drawHelpOverlay(surface, p, currentHelpRegistry(),
-                                  selRow ? "HELP · BLOCK" : "HELP", elapsed);
-        }
-        // Palette above help/ask chrome
         components::drawCmdPalette(surface, p, model_->cmdPalette);
         // Block reader on top of everything except (none) — full-page read mode.
         if (model_->blockReader.open)
@@ -2107,6 +2110,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             chat::drawArtifactBrowser(surface, p, model_->artifactBrowser);
         if (model_->contextCanvas.open)
             chat::drawContextCanvas(surface, p, model_->contextCanvas);
+        if (model_->helpVisible && !model_->askActive)
+            chat::drawHelpOverlay(surface, p, helpSheet(), model::helpOpenElapsed(model_->helpOpenedAtMs));
     }
 
     void handleModelsCommand(const std::string& providerArg) {
@@ -2359,7 +2364,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 model_->appendNotice("continue", {"already running"});
             } else if (!model_->rootAgent) {
                 model_->appendNotice("continue", {"no live agent"});
-            } else if (model_->rootAgent->history().empty()) {
+            } else if (model_->rootAgent->historyCount() == 0) {
                 model_->appendNotice("continue", {"nothing to continue — empty history"});
             } else {
                 // Silent kick: empty prompt, no YOU row (agent skips User: push).
@@ -2390,7 +2395,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 }
             }
             if (first.empty() && model_->rootAgent) {
-                for (const auto& h : model_->rootAgent->history()) {
+                const auto lines = model_->rootAgent->historySnapshot();
+                for (const auto& h : *lines) {
                     if (h.rfind("User: ", 0) == 0) {
                         first = h.substr(6);
                         break;
@@ -2554,8 +2560,9 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             return true;
         };
         if (result.newSession) {
-            if (model_->running) {
-                noticeLines("new session", {"turn live — stop first (Ctrl-C / x)"});
+            if (model_->running || bridge_.turnActive()) {
+                noticeLines("new session", {model_->running ? "turn live — stop first (Ctrl-C / x)"
+                                                            : "the last turn is still stopping, try again in a moment"});
             } else if (!result.newAgentArg.empty()) {
                 auto agents = catalog::discoverAgents(model_->dashboard.manifestDir);
                 std::string want = result.newAgentArg;
@@ -2577,6 +2584,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                     session::activeSession().set(id, session::activeSession().isEphemeral());
                     model_->dashboard.armedSessionId.clear();
                     model_->pendingLaunchManifest = foundPath;
+                    model_->pendingLaunchKeepsSession = true;
                     model_->requestRoute(PendingRoute::Agent);
                     noticeLines("new session",
                                 {"armed " + id + " · launching " + want + "…"});
@@ -2615,7 +2623,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 double cap = a->maxCostUsd();
                 L.push_back("spend     " + formatUsd(a->sessionCostUsd()) +
                             (cap > 0.0 ? " / " + formatUsd(cap) : " · no cap"));
-                L.push_back("history   " + std::to_string(a->history().size()) + " lines · " +
+                L.push_back("history   " + std::to_string(a->historyCount()) + " lines · " +
                             std::to_string(model_->rootRows.size()) + " timeline rows");
             } else {
                 L.push_back("agent     no live agent");
@@ -2713,7 +2721,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 d["session_tokens"] = static_cast<Json::Int64>(slashAg->sessionTotalTokens());
                 d["cost_usd"] = slashAg->sessionCostUsd();
                 Json::Value hist(Json::arrayValue);
-                for (const auto& h : slashAg->history()) hist.append(h);
+                const auto lines = slashAg->historySnapshot();
+                for (const auto& h : *lines) hist.append(h);
                 d["history"] = hist;
                 Json::Value prompts(Json::arrayValue);
                 for (const auto& pp : slashAg->iterationPrompts()) prompts.append(pp);
@@ -2758,7 +2767,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                         noticeLines("context", {"analyze failed: tools/context_analyze/probe_analyze.py not found"});
                     } else {
                         std::string task;
-                        for (const auto& h : slashAg->history()) {
+                        const auto lines = slashAg->historySnapshot();
+                        for (const auto& h : *lines) {
                             if (h.rfind("User: ", 0) == 0) { task = h.substr(6); break; }
                         }
                         if (task.size() > 1200) task = task.substr(0, 1200);
@@ -2825,7 +2835,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                                                : model_->activeSessionId));
                 L.push_back("window    " + formatTokensShort(win) + " tok  ·  prompt ~" +
                             formatTokensShort(slashAg->estimatedPromptTokens()) + " tok");
-                L.push_back("history   " + std::to_string(slashAg->history().size()) +
+                L.push_back("history   " + std::to_string(slashAg->historyCount()) +
                             " lines  ·  cap " + std::to_string(c.effectiveHistoryCap()));
                 L.push_back(std::string("trim      ") +
                             (c.trim.filterEnabled ? "filter" : (c.trim.enabled ? "tail" : "off")) +
@@ -3418,9 +3428,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->requestRoute(PendingRoute::Main);
         }
         if (result.openHelp) {
-            model_->helpVisible = true;
-            model_->helpOpenedAtMs = model::DashboardState::nowMs();
-            model_->openModalFocus("help");
+            showHelp();
         }
         if (result.toggleZen) {
             model_->zenMode = !model_->zenMode;
@@ -3870,118 +3878,102 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         if (model_->tabMatchIndex < 0) model_->tabMatchIndex = 0;
     }
 
-    void addBlockHelp(inkcell::CommandRegistry& reg, const std::string& key,
-                      const std::string& title, const std::string& desc) const {
-        inkcell::Command c;
-        c.id = "block." + key;
-        c.category = "THIS VIEW";
-        c.default_key = key;
-        c.title = title;
-        c.description = desc;
-        c.visible = true;
-        c.enabled = true;
-        reg.add(c);
-    }
-
-    inkcell::CommandRegistry currentHelpRegistry() const {
-        using inkcell::CommandRegistry;
+   public:
+    // What "?" says in the chat: the view on top, or the highlighted block, or
+    // the prompt; then what works in the chat whatever has focus. Keys are
+    // handled in on_key above and have to be named here in the same change.
+    components::HelpSheet helpSheet() const {
+        components::HelpSheet h;
+        if (model_->blockReader.open) {
+            const auto& br = model_->blockReader;
+            h.title = br.title.empty() ? "Reader" : br.title;
+            if (br.searchMode) {
+                h.about = "search";
+                return h.key("Enter", "Find").key("Esc", "Cancel");
+            }
+            h.about = "reading";
+            h.group("Move").key("j / k", "Line").key("h / l", "Letter").key("w / b / e", "Word").key("u / d", "Half a page")
+                .key("g / G", "Top, end").key("/", "Search").key("n / N", "Next, previous match");
+            h.group("Take").key("v / V", "Select letters, lines").key("y", "Copy", "the line, or what is selected")
+                .key("Y", "Copy it all").key("p", "Put in the prompt").key("a", "Ask about it");
+            h.group("View").key("i", "Line numbers").key("`", "Wrap long lines").key("Esc", "Close");
+            return h;
+        }
+        if (model_->artifactBrowser.open) {
+            h.title = "Artifacts";
+            return h.key("j / k", "Move").key("g / G", "First, last").key("Enter", "Read it").key("y", "Copy its path")
+                .key("Esc / q", "Back");
+        }
+        if (model_->contextCanvas.open) {
+            h.title = "Context map";
+            h.about = "every block, one tile each";
+            return h.key("h j k l", "Move").key("g / G", "First, last").key("Enter", "Read the block").key("+ / -", "Zoom")
+                .key("r", "Read again").key("Esc / q", "Close", "the chat stays on this block");
+        }
         const TimelineRow* row = model_->timelineFocus ? model_->selectedRow() : nullptr;
-        if (!row) {
-            CommandRegistry reg;
-            auto add = [&](const std::string& k, const std::string& title, const std::string& desc) {
-                addBlockHelp(reg, k, title, desc);
-            };
-            if (model_->composer.focused) {
-                add("Enter", "Send", "submit prompt or run slash command");
-                add("Shift+Enter", "Newline", "insert a line break");
-                add("Tab", "Complete", "slash/arg completion to LCP (no cycle)");
-                add("↑/↓", "History / rows", "prompt history or completion row");
-                add("Ctrl-J/K", "Menu / Page", "traverse completion rows or cycle pages");
-                add("Ctrl-P", "Palette", "command palette");
-                add("Ctrl-C / Ctrl-X", "Stop", "stop the running turn");
-                add("Ctrl-O", "View", "cycle stream / compact / alt view");
-                add("Ctrl-T", "Thoughts", "toggle thought rows");
-                add("Ctrl-F", "Footer", "cycle footer pane");
-                add("Esc", "Timeline", "focus transcript block selection");
-                add("?", "Help", "this sheet");
-            } else {
-                add("j/k", "Move", "select previous / next block");
-                add("g/G", "Ends", "first / last block");
-                add("Enter", "Open", "read selected block / drill sub-agent");
-                add("z", "Collapse", "toggle selected block body");
-                add("y", "Yank", "copy selected block(s) text");
-                add("F", "Fork", "fork active session (deep copy; same as /fork)");
-                add("p", "Pipe", "stage selected block(s) into composer");
-                add("a", "Ask", "ask with selected block(s) as context");
-                add("A", "Ask refs", "ask with stable block/action/ctx references");
-                add("Space", "Pick", "toggle block in multi-selection");
-                add("v", "Visual pick", "toggle-as-you-move selection");
-                add("V", "Visual range", "grab contiguous block range");
-                add("Ctrl-Z", "Pop exchange", "undo last exchange");
-                add("Esc", "Composer", "return focus to the prompt box");
-                add("?", "Help", "this sheet");
-            }
-            return reg;
+        if (model_->composer.focused) {
+            h.title = "Prompt";
+            h.about = "to " + nonempty(model_->agentName, "the agent");
+            h.key("Enter", "Send").key("Shift+Enter", "New line").key("Tab", "Complete", "commands, paths after @")
+                .key("Up / Down", "Earlier prompts", "or the completion list").key("/", "Commands").key("!", "Run in the shell", "!! puts the output in the prompt")
+                .key("Ctrl-U", "Clear").key("Ctrl-W", "Delete a word").key("Esc", "Go to the blocks");
+        } else if (model_->chatBodyMode == 3) {
+            h.title = "Agent state";
+            h.key("j / k", "Scroll").key("PgUp / PgDn", "Scroll a page").key("g / G", "Top, end");
+        } else if (row) {
+            const bool drill = row->drillable && !row->actionName.empty();
+            h.title = row->actionName.empty() ? blockWord(row->kind) : row->actionName;
+            h.about = row->actionName.empty() ? "" : blockWord(row->kind);
+            h.key("Enter", drill ? "Go into the sub-agent" : "Read it whole")
+                .key("z", row->collapsed ? "Unfold" : "Fold").key("Z", "Fold all of this kind")
+                .key("y", "Copy the text").key("Y", "Copy a reference").key("p", "Put in the prompt")
+                .key("a", "Ask about it").key("A", "Ask by reference").key("x", "Remove").key("J / K", "Move down, up")
+                .key("u / U", "Undo, redo", "removing and moving");
+            h.group("Blocks").key("j / k", "Move").key("g g / G", "First, last").key("[ / ]", "Jump four")
+                .key("Space", "Pick several").key("v / V", "Pick while moving, a range").key("Up / Down", "Scroll")
+                .key("PgUp / PgDn", "Scroll half a page");
+            if (model_->chatBodyMode == 2) h.key("f", "Filter by kind");
+        } else {
+            h.title = "Blocks";
+            h.key("j / k", "Move").key("Up / Down", "Scroll");
         }
-        CommandRegistry reg;
-        auto kindName = [&]() -> std::string {
-            switch (row->kind) {
-                case TimelineKind::User: return "user prompt";
-                case TimelineKind::Thought: return "thought";
-                case TimelineKind::Action:
-                    return row->actionName.empty() ? std::string("action")
-                                                   : ("action · " + row->actionName);
-                case TimelineKind::Result:
-                    return row->actionName.empty() ? std::string("result")
-                                                   : ("result · " + row->actionName);
-                case TimelineKind::Response: return "response";
-                case TimelineKind::Final: return "final response";
-                case TimelineKind::Error: return "error";
-                case TimelineKind::Status: return "status";
-                case TimelineKind::Stream: return "raw stream";
-                case TimelineKind::Log: return "shell log";
-                case TimelineKind::Ledger: return "context ledger";
-            }
-            return "block";
-        };
-        std::string enterLabel = "Read";
-        std::string enterDesc = "open full block reader";
-        if (row->drillable && !row->actionName.empty()) {
-            enterLabel = "Drill";
-            enterDesc = "enter sub-agent history";
-        } else if (row->kind == TimelineKind::Action) {
-            enterLabel = "Inspect";
-            enterDesc = "open full action payload reader";
-        } else if (row->kind == TimelineKind::Result) {
-            enterLabel = "Inspect";
-            enterDesc = "open full result reader";
+        if (!model_->composer.focused) {
+            h.key("i / Esc", "Write").key("F", "Fork the session");
+            if (!model_->atRoot()) h.key("h", "Back to the parent");
         }
-        addBlockHelp(reg, "Enter", enterLabel + " · " + kindName(), enterDesc);
-        addBlockHelp(reg, "j/k", "Move", "select previous / next block");
-        addBlockHelp(reg, "g/G", "Ends", "first / last block");
-        addBlockHelp(reg, "z", row->collapsed ? "Expand" : "Collapse", "toggle block body collapse");
-        addBlockHelp(reg, "Z", "Collapse all", "collapse/expand all blocks of the same kind");
-        addBlockHelp(reg, "y", "Yank", "copy selected block(s) text");
-        addBlockHelp(reg, "Y", "Yank refs", "copy stable block/action/ctx:// references");
-        addBlockHelp(reg, "F", "Fork", "fork active session (deep copy; same as /fork)");
-        addBlockHelp(reg, "x", "Delete", "delete selected block(s) (u undo)");
-        addBlockHelp(reg, "J/K", "Move", "move selected block(s) down / up (u undo)");
-        addBlockHelp(reg, "u/U", "Undo/Redo", "undo / redo block operator edits");
-        addBlockHelp(reg, "a", "Ask", "ask with selection text");
-        addBlockHelp(reg, "A", "Ask refs", "ask with stable block/action/ctx references");
-        addBlockHelp(reg, "p", "Pipe", "stage selected block(s) into composer");
-        addBlockHelp(reg, "a", "Ask", "ask with selected block(s) as context");
-        addBlockHelp(reg, "Space", "Pick", "toggle block in multi-selection");
-        addBlockHelp(reg, "v", "Visual pick", "toggle-as-you-move selection (Esc ends)");
-        addBlockHelp(reg, "V", "Visual range", "grab contiguous block range");
-        addBlockHelp(reg, "P", "Pin", "inject selected block into agent context");
-        addBlockHelp(reg, "e", "Peek", "open ctx:// body when block elided");
-        addBlockHelp(reg, "Ctrl-Z", "Pop", "undo last exchange (not while running)");
-        addBlockHelp(reg, "Ctrl-J/K", "Scroll", "fine scroll transcript ±1");
-        addBlockHelp(reg, "Esc", "Composer", "return focus to the prompt box");
-        return reg;
+        h.group("Chat");
+        if (model_->running) h.key("Ctrl-X / C", "Stop the agent");
+        h.key("Ctrl-O", "Next view", "stream, compact, inspector, agent state").key("Ctrl-Shift-O", model_->truncateBodies ? "Whole blocks" : "Short blocks")
+            .key("Ctrl-T", model_->showThoughts ? "Hide thoughts" : "Show thoughts").key("Ctrl-R", model_->showRaw ? "Hide raw output" : "Show raw output")
+            .key("Ctrl-F", "Footer details").key("Ctrl-G", "Context map");
+        if (!model_->composer.focused)
+            h.key("Ctrl-A", "Artifacts").key("Ctrl-Z", "Take back the last exchange").key("m", "Home").key("T", "Theme");
+        // cycleManifestPage(): with one page these fall through to the text or the scroll.
+        if (model_->manifestPages.size() > 1) h.key("Ctrl-J / K", "Previous, next page");
+        else if (model_->composer.focused) h.key("Ctrl-J", "Scroll down a line").key("Ctrl-K", "Delete to the end");
+        else h.key("Ctrl-J / K", "Scroll a line");
+        h.key("Ctrl-P", "Commands");
+        if (!model_->running) h.key("Ctrl-C", "Quit");
+        return h;
+    }
+    static const char* blockWord(TimelineKind k) {
+        switch (k) {
+            case TimelineKind::User: return "your prompt";
+            case TimelineKind::Thought: return "thought";
+            case TimelineKind::Action: return "call";
+            case TimelineKind::Result: return "result";
+            case TimelineKind::Response: return "reply";
+            case TimelineKind::Final: return "answer";
+            case TimelineKind::Error: return "error";
+            case TimelineKind::Status: return "status";
+            case TimelineKind::Stream: return "raw output";
+            case TimelineKind::Log: return "shell";
+            case TimelineKind::Ledger: return "context";
+        }
+        return "block";
     }
 
+   private:
     void handle(const inkcell::Action& action) override {
         if (action.is("shell.focus_composer")) model_->focusComposer();
         else if (action.is("shell.focus_timeline")) model_->focusTimeline();

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "src/ui/components/dock.hpp"
+#include "src/ui/components/help_sheet.hpp"
 #include "src/ui/gfx/pixel_type.hpp"
 #include "src/ui/home/home_layout.hpp"
 #include "src/ui/layout/hub_layout.hpp"
@@ -56,9 +57,40 @@ std::vector<std::pair<int, int>> sizes() {
     return v;
 }
 
+// Nothing else on screen names a key, so the sheet may scroll but never drop one.
+void helpSheets() {
+    components::HelpSheet h;
+    h.title = "sheet";
+    int rows = 0;
+    for (int g = 0; g < 5; ++g) {
+        h.group("Group " + std::to_string(g));
+        for (int i = 0; i < 3 + g * 3; ++i, ++rows)
+            h.key(i % 4 ? "j / k" : "Ctrl-Shift-O", "Action number " + std::to_string(i),
+                  i % 3 ? "" : "a description long enough to need a second line in a narrow column");
+    }
+    for (const auto& [w, ht] : sizes())
+        for (int style = 0; style < 3; ++style) {
+            if (ht < 10) continue;
+            const Rect page{0, 0, w, ht};
+            const auto L = components::solveHelp(page, h, style);
+            const std::string at = "help " + std::to_string(w) + "x" + std::to_string(ht) + " style " + std::to_string(style);
+            check(L.sheet.w > 0 && L.sheet.x >= 0 && L.sheet.y >= 0 && L.sheet.right() <= w && L.sheet.bottom() <= ht, at + " sheet inside " + str(L.sheet));
+            check(L.body.x >= L.sheet.x && L.body.right() <= L.sheet.right() && L.body.bottom() <= L.sheet.bottom(), at + " body inside");
+            check(L.cols * L.colW + (L.cols - 1) * 4 <= L.body.w, at + " columns fit");
+            check(L.maxScroll + L.body.h >= L.rows, at + " every line can be reached");
+            int seen = 0;
+            for (const auto& c : L.col) {
+                for (const auto& ln : c) seen += ln.kind == components::HelpLine::Key;
+                check(c.empty() || c.back().kind != components::HelpLine::Head, at + " no heading left behind");
+            }
+            check(seen == rows, at + " keeps all " + std::to_string(rows) + " keys, has " + std::to_string(seen));
+        }
+}
+
 }  // namespace
 
 int main() {
+    helpSheets();
     const std::vector<components::DockItem> dock = {{"a", "Manifests"}, {"t", "Tools"}, {"l", "Relics"}, {"f", "Feeds"},
                                                     {"o", "Home"}, {"s", "Sessions"}, {"w", "Workflows"},
                                                     {"e", "Evals"}, {",", "Settings"}};
@@ -68,13 +100,17 @@ int main() {
 
     for (const auto& [w, h] : sizes()) {
         const std::string at = std::to_string(w) + "x" + std::to_string(h);
-        for (int chrome = 0; chrome < 8; ++chrome) {
-            const auto f = layout::solveHub(w, h, chrome & 1, chrome & 2, chrome & 4);
-            tiles(at + " hub", {0, 0, w, h}, {{"bar", f.bar}, {"content", f.content}, {"hints", f.hints}, {"dock", f.dock}});
+        for (int chrome = 0; chrome < 6; ++chrome) {
+            const auto f = layout::solveHub(w, h, chrome & 1, chrome / 2 == 2 ? 3 : chrome / 2);
+            tiles(at + " hub", {0, 0, w, h}, {{"bar", f.bar}, {"content", f.content}, {"dock", f.dock}});
             check(f.content.h >= std::min(5, h), at + " hub keeps content rows");
         }
 
-        const auto f = layout::solveHub(w, h, true, true, true);
+        const auto idle = homeui::solveIdle(w, h, needs.clockW);
+        tiles(at + " idle", {0, 0, w, h}, {{"clock", idle.clock}, {"date", idle.date}, {"status", idle.status}});
+        check(idle.date.h == 1, at + " idle shows the date");
+
+        const auto f = layout::solveHub(w, h, true, 1);
         if (w >= 32 && f.dock.h)
             for (int cur = 0; cur < static_cast<int>(dock.size()); ++cur) {
                 const auto L = components::solveDock(f.dock, dock, cur);
