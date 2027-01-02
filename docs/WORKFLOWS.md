@@ -301,6 +301,15 @@ Resuming keeps every step that finished. A step that was cut off, by a stop or b
 again from its start, and what its script left running is stopped first. So a step that must not
 happen twice (a payment, a mail) checks for itself whether it already did.
 
+## The page
+
+`w`, then a workflow: its runs, its steps, and what the selected step was sent and answered. `r`
+asks for the inputs and runs it, `d` shows what would happen without calling anything. A run
+belongs to no page: leave it, start others, come back. A question you close unanswered leaves the
+run waiting, and the page answers it later. Save the file and the page draws it again. `?` has every
+key. Settings · WORKFLOWS picks the layout (Flow, Timeline, Outline) and whether the form is shown
+when every input already has a value.
+
 ## Older files
 
 A file whose `steps:` is a list of `id:` and `type:` still loads and runs the way it did, through

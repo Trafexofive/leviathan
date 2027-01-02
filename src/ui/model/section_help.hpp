@@ -1,7 +1,7 @@
 #pragma once
-// Keys of the module pages (tool, relic, feed, workflow) for the "?" sheet. The
-// hub and the chat build theirs beside their key handlers: scenes/hub_help.hpp
-// and AgentScene::helpSheet().
+// Keys of the module pages (tool, relic, feed) for the "?" sheet. The
+// hub and the chat build theirs beside their key handlers: scenes/hub_help.hpp,
+// WorkflowScene::helpSheet() and AgentScene::helpSheet().
 
 #include <string>
 #include <vector>
@@ -51,27 +51,7 @@ inline inkcell::CommandRegistry manifestSceneHelpRegistry(const std::string& kin
     auto add = [&](const char* key, const char* title, const char* desc) {
         addHelp(reg, "THIS VIEW", key, title, desc);
     };
-    if (kind == "workflow") {
-        if (!detail) {
-            add("j/k", "Move", "workflow rows");
-            add("Enter", "Open", "open workflow page");
-            add("Ctrl-J/K", "Page", "cycle manifest pages");
-            add("Esc/m", "Hub", "back to hub");
-        } else {
-            add("r", "Run", "run / resume this workflow");
-            add("x", "Stop", "cancel live run");
-            add("i", "Inputs", "toggle inputs panel");
-            add("Enter", "Run / edit", "run or edit focused input");
-            add("j/k", "Move", "fields / nodes");
-            add("h/l", "Pan", "move canvas horizontally");
-            add("+/-", "Zoom", "zoom canvas");
-            add(".", "Frame", "fit canvas to selection");
-            add("[ / ]", "Node", "previous / next canvas node");
-            add("I", "Debug", "manifest debug overlay (validation/module/ownership/VCS)");
-            add("Esc/m", "Back", "kind list / hub");
-            add("Ctrl-J/K", "Page", "cycle manifest pages");
-        }
-    } else if (kind == "relic") {
+    if (kind == "relic") {
         if (!detail) {
             add("j/k", "Move", "relic rows");
             add("Enter", "Open", "open relic page");

@@ -25,15 +25,6 @@ namespace leviathan::ui {
 
 // Chat-side prefs live on ShellModel — keep a shadow copy so load works
 // before the model exists, then apply.
-// Camera snapshot for one workflow manifest (see UiPrefState::wfCams).
-struct WfCamPref {
-    std::string path;
-    int zoomX100 = 100;  // zoom * 100
-    int x = 0;
-    int y = 0;
-    int focus = 0;
-};
-
 // One number for how much of the background comes through, and for how light
 // quiet text has to be to stay readable on it.
 inline void setSeeThrough(int pct) {
@@ -106,10 +97,8 @@ struct UiPrefState {
     // (/export-dump, /dump-prompt, /prompts) and does not require agent.yml
     // runtime.dev_mode or LEVIATHAN_DEV_MODE env.
     bool uiDevMode = false;
-    // Per-workflow canvas camera memory (bounded, most-recent-first). Lets the
-    // Workflow page reopen at the zoom/pan you left it at — no more resetting
-    // to the overview every time you jump in and out.
-    std::vector<WfCamPref> wfCams;
+    int workflowShape = 0;       // flow::Shape: 0 flow · 1 timeline · 2 outline
+    int workflowForm = 0;        // before a run: 0 always ask · 1 only when something is missing
     // Sessions page memory, so reopening the app lands where you left it.
     // Keyed by id (ordering is live-first and shifts between launches).
     std::string cursorSessionId;
@@ -198,39 +187,10 @@ inline void applyLaunchCwd(Model& model) {
 
 inline UiPrefState& uiPrefShadow() {
     // Heap-allocated on purpose: its destructor is never invoked at process
-    // exit, so the atexit prefs flush (which reads this live, incl. the
-    // wfCams vector) never touches already-destroyed members.
+    // exit, so the atexit prefs flush (which reads this live) never touches
+    // already-destroyed members.
     static UiPrefState* s = new UiPrefState();
     return *s;
-}
-
-// Remember a workflow camera in the in-memory table (cheap; called per draw).
-inline void wfCamRemember(const std::string& path, float zoom, float x, float y, int focus) {
-    if (path.empty()) return;
-    auto& v = uiPrefShadow().wfCams;
-    auto it = std::find_if(v.begin(), v.end(),
-                           [&](const WfCamPref& c) { return c.path == path; });
-    WfCamPref c;
-    c.path = path;
-    c.zoomX100 = static_cast<int>(zoom * 100.f + 0.5f);
-    c.x = static_cast<int>(x);
-    c.y = static_cast<int>(y);
-    c.focus = focus;
-    if (it != v.end()) {
-        *it = c;
-        std::rotate(v.begin(), it, it + 1);  // most-recent-first
-    } else {
-        v.insert(v.begin(), c);
-        if (v.size() > 16) v.resize(16);
-    }
-}
-
-// Look up a remembered camera for a workflow path (nullptr if never visited).
-inline const WfCamPref* wfCamFind(const std::string& path) {
-    if (path.empty()) return nullptr;
-    for (const auto& c : uiPrefShadow().wfCams)
-        if (c.path == path) return &c;
-    return nullptr;
 }
 
 inline std::string uiPrefsPath() {
@@ -304,8 +264,8 @@ inline std::string& cachedUiShaderId();
 inline std::string serializeUiPrefs(const std::string&, const std::string&);
 inline void writeUiPrefsFile(const std::string&);
 
-// Flush UI prefs on process exit (normal return or SIGINT) so the workflow
-// camera memory survives. Registered once per process, idemPOTENT.
+// Flush UI prefs on process exit (normal return or SIGINT).
+// Registered once per process.
 inline void installUiPrefsFlush() {
     static std::once_flag once;
     std::call_once(once, []() {
@@ -318,7 +278,7 @@ inline void installUiPrefsFlush() {
 }
 
 inline void loadUiPrefs() {
-    installUiPrefsFlush();  // ensure prefs (incl. workflow cams) flush on exit
+    installUiPrefsFlush();  // ensure prefs flush on exit
     std::ifstream in(uiPrefsPath());
     if (!in) return;
     std::ostringstream ss;
@@ -411,6 +371,8 @@ inline void loadUiPrefs() {
     shad.homeDays = jsonGetBool(body, "home_days", true);
     shad.homeAgents = jsonGetBool(body, "home_agents", true);
     shad.homeStyle = std::max(0, std::min(2, jsonGetInt(body, "home_style", 0)));
+    shad.workflowShape = std::max(0, std::min(2, jsonGetInt(body, "workflow_shape", 0)));
+    shad.workflowForm = std::max(0, std::min(1, jsonGetInt(body, "workflow_form", 0)));
     shad.navPillHideMs = jsonGetInt(body, "nav_pill_hide_ms", 3000);
     // Clamp known carousel values.
     if (shad.navPillHideMs < 0) shad.navPillHideMs = 0;
@@ -478,42 +440,6 @@ inline void loadUiPrefs() {
             f0 = f1 + 1;
         }
     }
-    // wf_cams: entries split by 0x1e, fields by 0x1f (control chars never
-    // appear in manifest paths). path|zoomX100|x|y|focus.
-    {
-        shad.wfCams.clear();
-        std::string raw = jsonGetString(body, "wf_cams");
-        size_t e0 = 0;
-        while (e0 <= raw.size()) {
-            size_t e1 = raw.find('\x1e', e0);
-            if (e1 == std::string::npos) e1 = raw.size();
-            std::string entry = raw.substr(e0, e1 - e0);
-            if (!entry.empty()) {
-                size_t f0 = 0;
-                std::vector<std::string> fields;
-                while (f0 <= entry.size()) {
-                    size_t f1 = entry.find('\x1f', f0);
-                    if (f1 == std::string::npos) f1 = entry.size();
-                    fields.push_back(entry.substr(f0, f1 - f0));
-                    if (f1 == entry.size()) break;
-                    f0 = f1 + 1;
-                }
-                if (fields.size() >= 5) {
-                    try {
-                        WfCamPref c;
-                        c.path = fields[0];
-                        c.zoomX100 = std::stoi(fields[1]);
-                        c.x = std::stoi(fields[2]);
-                        c.y = std::stoi(fields[3]);
-                        c.focus = std::stoi(fields[4]);
-                        if (shad.wfCams.size() < 16) shad.wfCams.push_back(c);
-                    } catch (...) {}
-                }
-            }
-            if (e1 == raw.size()) break;
-            e0 = e1 + 1;
-        }
-    }
 }
 
 // Apply shadow → live model (call after model construct / load).
@@ -564,6 +490,8 @@ inline void applyUiPrefsToModel(Model& model) {
     model.navPillEnabled = s.navPillEnabled;
     model.dockStyle = s.dockStyle;
     model.dashboard.homeStyle = s.homeStyle;
+    model.dashboard.workflowShape = s.workflowShape;
+    model.dashboard.workflowForm = s.workflowForm;
     model.navPillHideMs = s.navPillHideMs;
     model.sessionCwd = s.sessionCwd;
     model.rememberLastCwd = s.rememberLastCwd;
@@ -621,6 +549,8 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.navPillEnabled = model.navPillEnabled;
     s.dockStyle = model.dockStyle;
     s.homeStyle = model.dashboard.homeStyle;
+    s.workflowShape = model.dashboard.workflowShape;
+    s.workflowForm = model.dashboard.workflowForm;
     s.navPillHideMs = model.navPillHideMs;
     s.sessionCwd = model.sessionCwd;
     s.rememberLastCwd = model.rememberLastCwd;
@@ -633,7 +563,8 @@ inline void captureUiPrefsFromModel(const Model& model) {
         if (dash.sessionIndex >= 0 &&
             dash.sessionIndex < static_cast<int>(dash.sessions.size()))
             s.cursorSessionId = dash.sessions[static_cast<size_t>(dash.sessionIndex)].id;
-        s.sessionFilter = dash.searchQuery;
+        // Only the session list keeps its search: one typed on another page would hide things there after a restart.
+        s.sessionFilter = dash.section == std::decay_t<decltype(dash.section)>::Sessions ? dash.searchQuery : "";
         s.favoriteSessionIds.assign(dash.favoriteSessionIds.begin(), dash.favoriteSessionIds.end());
         s.showSubSessions = dash.showSubSessions;
         s.manifestTree = dash.manifestTree;
@@ -703,6 +634,8 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["nav_pill_enabled"] = s.navPillEnabled;
     root["dock_style"] = s.dockStyle;
     root["home_style"] = s.homeStyle;
+    root["workflow_shape"] = s.workflowShape;
+    root["workflow_form"] = s.workflowForm;
     root["home_logo"] = s.homeLogo;
     root["home_repo"] = s.homeRepo;
     root["home_machine"] = s.homeMachine;
@@ -759,15 +692,6 @@ inline std::string serializeUiPrefs(const std::string& themeName,
         }
         root["favorite_sessions"] = joined;
     }
-    std::string wf;
-    for (size_t i = 0; i < s.wfCams.size(); ++i) {
-        const auto& c = s.wfCams[i];
-        if (i) wf += '\x1e';
-        wf += c.path + '\x1f' + std::to_string(c.zoomX100) + '\x1f' +
-              std::to_string(c.x) + '\x1f' + std::to_string(c.y) + '\x1f' +
-              std::to_string(c.focus);
-    }
-    root["wf_cams"] = wf;
     Json::StreamWriterBuilder wb;
     wb["indentation"] = "  ";
     return Json::writeString(wb, root);

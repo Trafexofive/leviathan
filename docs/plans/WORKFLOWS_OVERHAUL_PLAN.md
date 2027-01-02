@@ -1,5 +1,8 @@
 # Workflows Surface — Overhaul Improvement Plan
 
+> Built on 2027-01-02 with a new engine under it. The files named below are gone: the page is
+> `src/ui/workflow/`, its keys `src/ui/scenes/workflow_scene.hpp`, the language `docs/WORKFLOWS.md`.
+
 Status: plan only (no code changed). Scope: hub **Workflows** section, dedicated
 `WorkflowScene` detail page, canvas/stage/rail/run components, workflow run
 model/runner, and their state/persistence seams. Base revision: `618ba41`

@@ -179,7 +179,7 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
             app.engine().request_full_frame();
             model->fullFrameRequested = false;
         }
-        bool live = model->running || model->routeTicks > 0;
+        bool live = model->running || model->routeTicks > 0 || model->workflowRuns.any();
         // Shell escape worker (!cmd / !!cmd) signals via atomic only — keep
         // ticking until drain() lands the Log row (otherwise idle-skip parks
         // and output never appears until the next keypress).

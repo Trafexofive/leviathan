@@ -64,7 +64,7 @@ inline components::HelpSheet MainScene::helpSheet() const {
         if (m.kind == "agent" && m.launchable) h.key("Enter", "Start a chat with it");
         else if (m.kind == "agent") h.key("Enter", "Why it cannot start");
         else h.key("Enter", "Open its page");
-        if (d.section == S::Workflows) h.key("r", "Run it here");
+        if (d.section == S::Workflows) h.key("r", "Run it", "asks for its input first");
         if (d.section == S::Relics) h.key("p", "Check its health now");
         h.key("I", "Check the file", "parsing, ownership, git");
         if (d.section != S::Workflows)
@@ -86,7 +86,7 @@ inline components::HelpSheet MainScene::helpSheet() const {
             }
             h.group("Home").key("i", "Write a prompt").key("j / k", "Move").key("g / G", "First, last")
                 .key("n", "New session").key("r", "Resume", "the latest session or workflow");
-            if (model_->running || model_->workflowRun.isLive()) h.key("x", "Stop", "what is running");
+            if (model_->running || model_->workflowRuns.any()) h.key("x", "Stop", "what is running");
             h.key("/", "Search sessions").key("H", "Layout", "Bridge, Tape, Quiet");
             break;
         }
@@ -125,16 +125,13 @@ inline components::HelpSheet MainScene::helpSheet() const {
             const auto* m = d.selectedManifest();
             h.title = model::sectionDisplayName(d.section);
             if (m) module(*m);
-            if (all && workflowSelectionActive()) {
-                h.group("Canvas").key("Tab", "List, canvas").key("h j k l", "Move around", "once it has focus")
-                    .key("[ / ]", "Previous, next step").key(".", "Centre").key("z", "Full size");
-            }
             h.group(model::sectionDisplayName(d.section)).key("j / k", "Move").key("g / G", "First, last");
-            if (all) h.key("/", "Search").key("0-9", "Show one kind").key("f", "Next kind").key("r", "Resume", "the last workflow");
+            h.key("/", "Search");
+            if (all) h.key("0-9", "Show one kind").key("f", "Next kind").key("r", "Resume", "the last workflow");
             if (d.section != S::Workflows)
                 h.key("v", d.manifestTree ? "Flat list" : "Ownership tree").key("i", "Import a module");
-            else if (model_->workflowRun.isLive())
-                h.key("x / Esc", "Stop the run");
+            else if (m && model_->workflowRuns.running(m->path))
+                h.key("x", "Stop its run");
             if (!d.searchQuery.empty() || !d.tagFilter.empty() || !d.manifestFilter.empty()) h.key("Esc", "Clear the filter");
             break;
         }

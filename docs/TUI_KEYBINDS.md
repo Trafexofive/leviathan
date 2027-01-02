@@ -41,11 +41,11 @@ leviathan run --ephemeral -p "…"           # headless one-shot
 | `?`, `F1` | Every key for what is highlighted |
 | `Ctrl-G` | Git |
 | `z` | Zen mode (hide chrome/pill; nav activity resurfaces) |
-| `Z` | Workflow selection: expand canvas (legacy); elsewhere zen toggle |
+| `Z` | Zen mode |
 | `T` | Toggle theme Graphite ↔ Neon (persisted) |
 | `b` | Toggle field backdrop on/off (persisted) |
 | `R` | Refresh manifests/sessions (re-scan) |
-| `/` | Search/filter on Home/Sessions/Manifests |
+| `/` | Search on every list except Evals |
 | `Esc` | Clear active filter/search/input (back out) |
 | `Ctrl-P` | Command palette |
 | any key | Leaves the idle screen (off by default; Settings · LOOK · Idle Screen, or the command palette) |
@@ -76,7 +76,7 @@ leviathan run --ephemeral -p "…"           # headless one-shot
 | `v` | Toggle ownership tree (default **on**; header shows `tree on` / `flat`; persisted) |
 | `0-9` | Kind facet (`0` = all; Tools/Relics are kind-scoped) |
 | `a` | All manifests (clears kind/tag/search + memo) |
-| `f` / `F` | Cycle kind facet (widget) / expand workflow canvas on selected workflow |
+| `f` | Cycle kind facet (widget) |
 | `/` | Filter manifests (name/summary/relPath/category/tags) |
 | `e` | Export selected module → `./exported-manifests/<name>` (collision suffix) |
 | `i` | Import module dir/file into primary manifests root (path modal in app bar) |
@@ -84,8 +84,37 @@ leviathan run --ephemeral -p "…"           # headless one-shot
 | `R` | Reload manifests from disk |
 | `?` | Contextual help (includes `v` tree, export/import/archive) |
 
-Workflow selection extras: `r` resume/run in place, `.` frame canvas, `Z` expand
-canvas, `[`/`]` step nodes, `r` run.
+## Workflows
+
+| Key | Action |
+|---|---|
+| `j/k`, `g/G` | Move. The selected one is drawn beside the list, with its last runs as bars |
+| `Enter` | Open its page |
+| `r` | Open its page with the form for its inputs |
+| `x` | Stop its run |
+| `/` | Search by name, summary, path |
+
+### The page of one workflow
+
+Runs on the left, the steps in the middle, what the selected step did on the right.
+
+| Key | Action |
+|---|---|
+| `h j k l` | Move over the steps, and into the runs |
+| `Tab` | Runs, steps, details |
+| `Enter` | Read all of a step. On a question that waits: answer it |
+| `r` | Start a run. The form holds the last input |
+| `d` | Dry run: what would happen, calling nothing |
+| `x` | Stop |
+| `R` | Take a failed or stopped run on from where it ended |
+| `f` | Run again from the selected step, keeping what came before |
+| `a` | Answer a question that waits |
+| `c` | Compare with the run before it |
+| `[` `]` | Previous, next round of a loop or item of a list |
+| `v` `V` | Flow, timeline, outline (also Settings · WORKFLOWS · Layout) |
+| `y` `Y` | Copy a step's answer, copy what it was given |
+| `I` | Check the file |
+| `Esc` | One layer back. A run goes on without its page |
 
 ## Sessions
 
@@ -223,8 +252,6 @@ refs including selected blocks.
 
 ## Sessions / workflow / manifest config pages
 
-- Workflow canvas: `j/k` select, `Enter` open, `r` run/resume, `x` stop, `.` frame,
-  `0-9` facets, `Tab` canvas focus, `?` help.
 - Manifest config sub-pages (`manifest_config_scene`): `j/k` rows, `Enter` open
   value, `Esc` back, `r` reload, `?` help.
 - Feed/Relic scenes: context `?` help; Relics `p` probe health; Feeds `r` sample.

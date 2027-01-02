@@ -17,7 +17,8 @@
 #include "src/ui/home/home_layout.hpp"
 #include "src/ui/home/session_preview.hpp"
 #include "src/ui/model/dashboard_model.hpp"
-#include "src/ui/model/workflow_run_model.hpp"
+#include "src/ui/workflow/runs.hpp"
+#include "src/workflows/store.hpp"
 #include "src/ui/theme/ink.hpp"
 
 namespace leviathan::ui::homeui {
@@ -174,7 +175,7 @@ struct HomeSnap {
     bool wired = false;
     std::vector<int> recents;
     std::vector<std::pair<std::string, int>> kinds;
-    model::WorkflowRunState wf;
+    std::vector<flow::LiveRun> wf;  // workflows going, newest last
     Logo logo = Logo::Big;
     std::vector<Panel> panels;  // the ones with something to show
     Machine machine;
@@ -295,14 +296,16 @@ inline void drawActions(Surface& s, Rect r, const HomeSnap& S) {
 
 inline void drawNow(Surface& s, Rect r, const HomeSnap& S) {
     if (r.h < 1 || r.w < 16) return;
-    const bool wfOnly = !S.live && S.wf.live;
+    const bool wfOnly = !S.live && !S.wf.empty();
     const auto st = S.stalled ? th::amber() : th::green();
     int x = th::ink(s, {r.x, r.y}, S.stalled ? "▲" : spin(S.now), st) + 1;
     std::string head, tail;
     if (wfOnly) {
-        head = S.wf.name.empty() ? "workflow" : S.wf.name;
-        tail = "step " + std::to_string(S.wf.currentIdx + 1) + " of " + std::to_string(S.wf.steps.size()) +
-               "   " + fmtSpan(static_cast<int64_t>(S.wf.elapsedMs));
+        const auto& w = S.wf.back();
+        head = w.name + (w.asks ? " asks you something" : w.stopping ? " is stopping" : w.step.empty() ? "" : ": " + w.step);
+        if (S.wf.size() > 1) head += "   and " + std::to_string(S.wf.size() - 1) + " more";
+        tail = std::to_string(w.done) + " of " + std::to_string(w.all) + "   " +
+               fmtSpan(static_cast<int64_t>((workflows::nowSeconds() - w.since) * 1000));
     } else {
         head = S.stalled ? "No tokens for " + fmtSpan(S.quietMs) : (S.status.empty() ? "Working" : S.status);
         if (!S.stalled && !head.empty()) head[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(head[0])));
@@ -313,8 +316,7 @@ inline void drawNow(Surface& s, Rect r, const HomeSnap& S) {
     const int lim = th::inkRight(s, r.right(), r.y, tail, th::muted(), x + 12);
     th::inkFit(s, x, r.y, lim - x - 2, head, st);
     if (r.h >= 2) {
-        const int at = S.wf.currentIdx;
-        const std::string line = !wfOnly ? S.asked : at >= 0 && at < static_cast<int>(S.wf.steps.size()) ? S.wf.steps[static_cast<size_t>(at)].name : "";
+        const std::string line = wfOnly ? "" : S.asked;
         th::inkFit(s, r.x + 2, r.y + 1, r.w - 4, oneLine(line), th::dim());
     }
 }
@@ -749,7 +751,7 @@ inline void drawTape(Surface& s, const HomeLayout& L, const HomeSnap& S) {
 
 inline HomeNeeds needsOf(const HomeSnap& S) {
     HomeNeeds n;
-    n.live = S.live || S.wf.live;
+    n.live = S.live || !S.wf.empty();
     n.sessions = static_cast<int>(S.recents.size());
     n.markW = gfx::pixelTextWidth(kMark);
     n.clockW = gfx::pixelTextWidth("00:00");
@@ -806,7 +808,7 @@ inline void drawIdle(Surface& s, const HomeSnap& S) {
     if (!L.status.h) return;
     if (S.stalled) centre(L.status, "▲ No tokens for " + fmtSpan(S.quietMs), th::amber());
     else if (S.live) centre(L.status, std::string(spin(S.now)) + " " + S.agent + " is working   " + fmtSpan(S.turnMs), th::green());
-    else if (S.wf.live) centre(L.status, std::string(spin(S.now)) + " " + S.wf.name + " is running", th::green());
+    else if (!S.wf.empty()) centre(L.status, std::string(spin(S.now)) + " " + S.wf.back().name + (S.wf.back().asks ? " asks you something" : " is running"), th::green());
     else if (const SessionInfo* se = S.selected())
         centre(L.status, sessionTitle(*se) + "   " + shortAge(parseIso(se->updated), S.wall), th::dim());
 }

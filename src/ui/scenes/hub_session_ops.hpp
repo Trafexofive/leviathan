@@ -121,11 +121,7 @@ inline void MainScene::activate() {
             return;
         }
         if (m->kind == "workflow") {
-            // Full workflow page (canvas + run), mirroring the tool page.
-            model_->activeWorkflowManifestPath = m->path;
-            model_->activeWorkflowName = m->name;
-            model_->requestRoute(PendingRoute::Workflow);
-            dash.flashNotice("workflow · " + m->name);
+            openWorkflow(m->path, m->name);
             return;
         }
         if (m->kind == "tool") {
@@ -185,31 +181,8 @@ inline void MainScene::activate() {
         return;
     }
     if (dash.section == model::DashboardSection::Workflows) {
-        // Enter opens the full workflow page (run stays inside the page via ↵/r).
-        auto all = catalog::discoverManifests(dash.manifestDir);
-        std::vector<catalog::ManifestEntry> wfs;
-        for (const auto& e : all)
-            if (e.kind == "workflow") wfs.push_back(e);
-        if (wfs.empty())
-            for (const auto& m : dash.manifests)
-                if (m.kind == "workflow") wfs.push_back(m);
-        if (wfs.empty()) {
-            dash.flashNotice("no workflow selected");
-            return;
-        }
-        const auto* cur = dash.selectedManifest();
-        int sel = 0;
-        for (int i = 0; i < (int)wfs.size(); ++i)
-            if (cur && wfs[(size_t)i].path == cur->path) {
-                sel = i;
-                break;
-            }
-        sel = std::max(0, std::min(sel, (int)wfs.size() - 1));
-        const auto& m = wfs[(size_t)sel];
-        model_->activeWorkflowManifestPath = m.path;
-        model_->activeWorkflowName = m.name;
-        model_->requestRoute(PendingRoute::Workflow);
-        dash.flashNotice("workflow · " + m.name);
+        if (const auto* m = dash.selectedManifest()) openWorkflow(m->path, m->name);
+        else dash.flashNotice("no workflow selected");
         return;
     }
 }
@@ -269,48 +242,23 @@ inline void MainScene::queueRelicRun(const catalog::ManifestEntry& m) {
                                          : " · no endpoints"));
 }
 
-inline bool MainScene::workflowSelectionActive() const {
-    const auto* m = model_->dashboard.selectedManifest();
-    return m && m->kind == "workflow" &&
-           model::workflowRunnablePath(m->path, m->name);
+// `form`: with its run form up, the last input filled in.
+inline void MainScene::openWorkflow(const std::string& path, const std::string& name, bool form) {
+    model_->activeWorkflowManifestPath = path;
+    model_->activeWorkflowName = name;
+    model_->pageKindList = model_->detailFromKindList = false;
+    model_->openWorkflowForm = form;
+    model_->requestRoute(PendingRoute::Workflow);
 }
 
-// Infinite canvas stage: header + graph void + optional live strip.
-inline void MainScene::queueWorkflowRun(const catalog::ManifestEntry& m) {
-    auto& dash = model_->dashboard;
-    if (!model::workflowRunnablePath(m.path, m.name)) {
-        dash.flashNotice("workflow spec · not runnable");
-        return;
-    }
-    if (model_->workflowRun.isLive()) {
-        dash.flashNotice("workflow already running · Esc/x stop");
-        return;
-    }
-    dash.yankBuffer = "workflow run " + m.path;
-    model_->pendingRunWorkflow = m.path;
-    dash.wfCanvasFocus = true;
-    dash.flashNotice("running " + m.name + "…");
-}
-
+// Back to the workflow that was started last: what it did, and R takes it on.
 inline void MainScene::resumeLastWorkflow() {
     auto& dash = model_->dashboard;
-    auto snap = model_->workflowRun.snapshot();
-    std::string path = snap.path;
-    if (path.empty()) {
-        const auto* m = dash.selectedManifest();
-        if (m && m->kind == "workflow") path = m->path;
-    }
-    if (path.empty()) {
-        dash.flashNotice("no workflow to resume");
-        return;
-    }
-    if (model_->workflowRun.isLive()) {
-        dash.flashNotice("already running");
-        return;
-    }
-    model_->pendingRunWorkflow = path;
-    dash.wfCanvasFocus = true;
-    dash.flashNotice("re-running " + (snap.name.empty() ? path : snap.name) + "…");
+    std::string path = model_->workflowRuns.last();
+    if (path.empty())
+        if (const auto* m = dash.selectedManifest(); m && m->kind == "workflow") path = m->path;
+    if (path.empty()) dash.flashNotice("no workflow was started yet");
+    else openWorkflow(path, std::filesystem::path(path).stem().string());
 }
 
 // The agent.yml a saved session wants, or "" when its agent has none.

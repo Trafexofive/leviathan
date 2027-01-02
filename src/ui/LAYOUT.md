@@ -7,7 +7,8 @@ src/ui/
   app/          assembly, runtime, launcher, turn, REPL
   scenes/       inkcell Scene subclasses (hub, agent, workflow, tool, relic)
   views/        draw-only surfaces (shell, timeline) — no key policy
-  components/   reusable chrome (pills, palette, chips, workflow widgets)
+  components/   reusable chrome (pills, palette, chips)
+  workflow/     one workflow: view (state), graph (where a step goes), page (drawing), runs (what runs now)
   chat/         transcript / composer / ask / footer (chat-domain, not generic widgets)
   model/        state, reducers, timeline, dashboard — no Surface draws
   theme/        Leviathan theme pack (product-local; not inkcell catalog)

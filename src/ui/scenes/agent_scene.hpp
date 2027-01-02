@@ -3185,17 +3185,14 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                         hit = m;
                         break;
                     }
-                if (!hit && !wfs.empty() && a.rfind("run ", 0) != 0) hit = wfs.front();
                 if (!hit) {
                     noticeLines("workflows", {"workflow not found: " + name});
-                } else if (model_->workflowRun.isLive()) {
-                    noticeLines("workflows", {"workflow already running"});
                 } else {
-                    model_->pendingRunWorkflow = hit->path;
                     model_->activeWorkflowManifestPath = hit->path;
                     model_->activeWorkflowName = hit->name;
+                    model_->openWorkflowForm = true;
                     model_->requestRoute(PendingRoute::Workflow);
-                    noticeLines("workflows", {"running " + hit->name + " …"});
+                    noticeLines("workflows", {"opening " + hit->name});
                 }
             } else {
                 std::vector<std::string> L;

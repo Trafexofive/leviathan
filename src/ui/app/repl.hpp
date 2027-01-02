@@ -1,7 +1,7 @@
 #pragma once
 // Interactive inkcell entry points: shell/smoke/one-shot/repl runners. Each
 // builds a ShellModel + inkcell App, then runs turn workers against the
-// bridge. The REPL owns the hub hot-swap + workflow + submit dispatch.
+// bridge. The REPL owns the hub hot-swap + submit dispatch.
 
 #include <atomic>
 #include <chrono>
@@ -26,7 +26,6 @@
 #include "src/ui/bridge/agent_bridge.hpp"
 #include "src/ui/chat/prompt_history.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
-#include "src/ui/model/workflow_runner.hpp"
 
 namespace leviathan::ui {
 
@@ -126,15 +125,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
     SessionFlushGuard flushGuard(agent, /*cfgSessionId*/ "", noSession);
     model::loadSharedCap();
     LiveSessions sessions(model, bridge, agent, flushGuard, cfg, noSession);
-    std::atomic<bool> wfBusy{false};
     std::atomic<bool> quitPosted{false};
-    std::thread wfWorker;
-
-    auto joinWfWorker = [&]() {
-        if (wfWorker.joinable())
-            wfWorker.join();
-        wfBusy.store(false, std::memory_order_release);
-    };
 
     // Seed -p into the same submit path as a typed Enter.
     if (!cfg.initialPrompt.empty()) {
@@ -163,57 +154,16 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
     // (runs first).
     installCoalescedTick(
         app, bridge, model,
-        [&sessions, &wfBusy, &wfWorker, &joinWfWorker, &quitPosted, exitOnDone,
+        [&sessions, &quitPosted, exitOnDone,
          quitAskedMs = int64_t{0}](inkcell::App &app, ShellModel &model,
                                    AgentBridge &) mutable {
-            if (model.pendingStopWorkflow) {
-                model.pendingStopWorkflow = false;
-                model.workflowRun.requestCancel();
-            }
-
-            if (!model.pendingRunWorkflow.empty() &&
-                !wfBusy.load(std::memory_order_acquire)) {
-                std::string path = model.pendingRunWorkflow;
-                model.pendingRunWorkflow.clear();
-                joinWfWorker();
-                wfBusy.store(true, std::memory_order_release);
-                model.dashboard.notice = "workflow running…";
-                wfWorker = std::thread([&model, bridge = model.bridge, path, &wfBusy, provider = model.agentProvider,
-                                        engine = model.agentModel]() {
-                    try {
-                        Json::Value runInputs;
-                        if (!model.pendingRunInputsJson.empty()) {
-                            Json::CharReaderBuilder rb;
-                            std::unique_ptr<Json::CharReader> rd(rb.newCharReader());
-                            rd->parse(model.pendingRunInputsJson.data(),
-                                      model.pendingRunInputsJson.data() + model.pendingRunInputsJson.size(),
-                                      &runInputs, nullptr);
-                            model.pendingRunInputsJson.clear();
-                        }
-                        auto result = model::runWorkflowOnHub(
-                            path, model.workflowRun, bridge.get(), runInputs, provider, engine);
-                        if (result.success) {
-                            model.dashboard.notice =
-                                "workflow ok · " + result.workflowName + " · " +
-                                std::to_string(
-                                    static_cast<int>(result.elapsedMs)) +
-                                "ms";
-                        } else if (result.error == "cancelled" ||
-                                   model.workflowRun.cancelRequested()) {
-                            model.dashboard.notice = "workflow cancelled";
-                        } else {
-                            model.dashboard.notice =
-                                "workflow fail · " + (result.error.empty()
-                                                          ? result.workflowName
-                                                          : result.error);
-                        }
-                    } catch (const std::exception &e) {
-                        model.workflowRun.fail(e.what());
-                        model.dashboard.notice =
-                            std::string("workflow exception · ") + e.what();
-                    }
-                    wfBusy.store(false, std::memory_order_release);
-                });
+            for (const auto &r : model.workflowRuns.ended()) {
+                // Long enough to be read from another page.
+                const std::string how = r.status == "succeeded" ? "is done"
+                                        : r.status == "waiting" ? "waits for your answer"
+                                        : r.status == "cancelled" ? "stopped"
+                                                                  : "failed: " + homeui::oneLine(r.error, 160);
+                model.dashboard.flashNotice(r.name + " " + how, r.status == "failed" ? 9000 : 5000);
             }
 
             if (!model.pendingLaunchManifest.empty()) {
@@ -222,8 +172,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                 // Kind-dispatch: only build an Agent for kind=agent. Other
                 // kinds route to their dedicated scene (tool →
                 // scenes::ToolScene) or show a notice until the matching scene
-                // ships (relic/feed/etc). Workflow has its own path via
-                // pendingRunWorkflow above.
+                // ships (relic/feed/etc).
                 std::string kind = ManifestLoader::detectKind(path);
                 if (kind != "agent") {
                     if (kind == "tool") {
@@ -318,9 +267,9 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
 
     int rc = app.run(startAtDashboard ? "main" : "agent");
     g_running = false;
-    model->workflowRun.requestCancel();
+    model->workflowRuns.stop();
     sessions.shutdown();  // stops the turns, waits, saves every open session
-    joinWfWorker();
+    model->workflowRuns.finish();
     chat::savePromptHistory(model->promptHistory);
     clearRunStop();
     flushGuard.rebind(*model->rootAgent, model->activeSessionId);

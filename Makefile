@@ -300,6 +300,13 @@ $(CHAT_SCENE_TEST_BIN): $(OBJS) $(CHAT_SCENE_TEST_SRC) src/ui/scenes/agent_scene
 test-chat-scene: $(CHAT_SCENE_TEST_BIN) | inkcell-lib
 	./$(CHAT_SCENE_TEST_BIN)
 
+# ── The workflow page, by its keys ──
+WORKFLOW_PAGE_TEST_BIN := $(BUILD_DIR)/workflow-page-test
+$(WORKFLOW_PAGE_TEST_BIN): $(OBJS) src/testing/workflow_page_test.cpp src/ui/scenes/workflow_scene.hpp src/ui/scenes/main_scene.hpp
+	$(CXX) $(CXXFLAGS) src/testing/workflow_page_test.cpp $(filter-out $(BUILD_DIR)/main.o,$(OBJS)) -o $@ $(INKCELL_LIB) $(LDFLAGS)
+test-workflow-page: $(WORKFLOW_PAGE_TEST_BIN) | inkcell-lib
+	./$(WORKFLOW_PAGE_TEST_BIN)
+
 # ── Parser + streaming reducer performance regression gates ──
 PERF_TEST_SRC := src/testing/perf_test.cpp
 PERF_TEST_BIN := $(BUILD_DIR)/perf-test
@@ -898,7 +905,7 @@ play-relics: $(BIN_CLI)
 	PLAY_DOCKER=1 python3 evals/play/play.py -j 1 relic:
 
 .PHONY: ui-smoke test-session-controller
-ui-smoke: test-layout test-history-log test-reply-ink test-chat-scene test-ui-model test-session-controller
+ui-smoke: test-layout test-history-log test-reply-ink test-chat-scene test-workflow-page test-ui-model test-session-controller
 	@echo "✓ ui-smoke (layout + chat-scene + ui-model + session-controller) passed"
 
 dev: clean all

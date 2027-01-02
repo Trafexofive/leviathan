@@ -475,12 +475,6 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     // why Settings felt untabbable. Forcing Content here is the whole fix.
     if (event.code == KeyCode::Tab) {
         dash.focus = model::DashboardFocus::Content;
-        if (dash.section == model::DashboardSection::Manifests && workflowSelectionActive()) {
-            dash.wfCanvasFocus = !dash.wfCanvasFocus;
-            dash.flashNotice(dash.wfCanvasFocus ? "canvas focus · hjkl pan · [] node"
-                                                : "list focus");
-            return true;
-        }
         return true;
     }
 
@@ -514,22 +508,6 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     }
 
     if (event.code == KeyCode::Escape) {
-        if (model_->workflowRun.isLive() || model_->workflowRun.isActive()) {
-            model_->pendingStopWorkflow = true;
-            model_->workflowRun.requestCancel();
-            dash.flashNotice("stopping workflow…");
-            return true;
-        }
-        if (dash.wfCanvasExpanded) {
-            dash.wfCanvasExpanded = false;
-            dash.flashNotice("canvas docked");
-            return true;
-        }
-        if (dash.wfCanvasFocus) {
-            dash.wfCanvasFocus = false;
-            dash.flashNotice("list focus");
-            return true;
-        }
         if (dash.focus == model::DashboardFocus::Dock) {
             dash.focus = model::DashboardFocus::Content;
             return true;
@@ -561,46 +539,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                         (event.code == KeyCode::Character && (event.ch == 'k' || event.ch == 'K'));
         const bool down = event.code == KeyCode::ArrowDown ||
                           (event.code == KeyCode::Character && (event.ch == 'j' || event.ch == 'J'));
-        const bool left = event.code == KeyCode::ArrowLeft ||
-                          (event.code == KeyCode::Character && (event.ch == 'h' || event.ch == 'H'));
-        const bool right = event.code == KeyCode::ArrowRight ||
-                           (event.code == KeyCode::Character && (event.ch == 'l' || event.ch == 'L'));
-
-        // Infinite canvas owns hjkl when focused (workflow selected).
-        if (dash.section == model::DashboardSection::Manifests && dash.wfCanvasFocus &&
-            workflowSelectionActive()) {
-            const float pan = event.shift() ? 8.f : 3.f;
-            if (left) {
-                dash.wfCamX -= pan;
-                return true;
-            }
-            if (right) {
-                dash.wfCamX += pan;
-                return true;
-            }
-            if (up) {
-                dash.wfCamY -= pan;
-                return true;
-            }
-            if (down) {
-                dash.wfCamY += pan;
-                return true;
-            }
-            if (event.code == KeyCode::Character && (event.ch == '[' || event.ch == 'p')) {
-                dash.wfFocusNode = std::max(0, dash.wfFocusNode - 1);
-                dash.wfAnimNodePending = true;
-                return true;
-            }
-            if (event.code == KeyCode::Character && (event.ch == ']' || event.ch == 'n')) {
-                ++dash.wfFocusNode;
-                dash.wfAnimNodePending = true;
-                return true;
-            }
-        }
-
-        if (false) {
-            // (settings handled at the top of on_key)
-        } else {
+        {
             if (up) {
                 if (dash.section == model::DashboardSection::Home) dash.moveHome(-1);
                 else if (dash.section == model::DashboardSection::Sessions) dash.moveSession(-1);
@@ -684,32 +623,16 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
             return true;
         }
 
-        // Workflows: r runs the selected workflow in place (no page hop).
-        if (dash.section == model::DashboardSection::Workflows && event.ch == 'r') {
+        // Workflows: r opens the page with its run form up, x stops the runs started here.
+        if (dash.section == model::DashboardSection::Workflows && (event.ch == 'r' || event.ch == 'x')) {
             const auto* sel = dash.selectedManifest();
-            std::string path = sel ? sel->path : std::string();
-            std::string wname = sel ? sel->name : std::string();
-            if (path.empty()) {
-                auto all = catalog::discoverManifestsCached(dash.manifestDir);
-                for (const auto& m : all)
-                    if (m.kind == "workflow") { path = m.path; wname = m.name; break; }
+            if (!sel) dash.flashNotice("no workflow selected");
+            else if (event.ch == 'r') openWorkflow(sel->path, sel->name, true);
+            else if (!model_->workflowRuns.running(sel->path)) dash.flashNotice(sel->name + " is not running here");
+            else {
+                model_->workflowRuns.stop(sel->path);
+                dash.flashNotice("stopping " + sel->name);
             }
-            if (path.empty()) {
-                dash.flashNotice("no workflow selected");
-                return true;
-            }
-            if (!model::workflowRunnablePath(path, wname)) {
-                dash.flashNotice("workflow spec · not runnable");
-                return true;
-            }
-            if (model_->workflowRun.isLive()) {
-                dash.flashNotice("already running \u00b7 x stop (workflow page)");
-                return true;
-            }
-            model_->pendingRunWorkflow = path;
-            model_->activeWorkflowManifestPath = path;
-            model_->activeWorkflowName = wname;
-            dash.flashNotice("running " + wname + "\u2026");
             return true;
         }
 
@@ -730,9 +653,8 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         }
         switch (event.ch) {
             case '/':
-                if (dash.section == model::DashboardSection::Manifests ||
-                    dash.section == model::DashboardSection::Sessions ||
-                    dash.section == model::DashboardSection::Home) {
+                // Every list. On a page where it did nothing, what was typed after it ran as keys.
+                if (dash.section != model::DashboardSection::Evals) {
                     if (dash.section == model::DashboardSection::Home)
                         dash.select(model::DashboardSection::Sessions);
                     dash.searchMode = true;
@@ -742,17 +664,9 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 break;
             case 'c':
             case 'C':
-                // Chat route always — canvas center is '.' (no clash).
+                // Chat, from every page.
                 model_->requestRoute(PendingRoute::Agent);
                 return true;
-            case '.':
-                if (dash.section == model::DashboardSection::Manifests &&
-                    workflowSelectionActive()) {
-                    dash.wfAnimFramePending = true;  // animated frame in draw
-                    dash.flashNotice("frame");
-                    return true;
-                }
-                break;
             case 'o':
             case 'O':
                 dash.select(model::DashboardSection::Home);
@@ -812,7 +726,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 return true;
             case 'w':
             case 'W':
-                // Workflows hub page (canvas lives here, not on manifest cards).
+                // Workflows hub page: list, last runs, graph.
                 dash.select(model::DashboardSection::Workflows);
                 model_->launchError.clear();
                 bumpNotice();
@@ -838,13 +752,6 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     return true;
                 }
                 if (dash.section == model::DashboardSection::Manifests) {
-                    if (event.ch == 'F' && workflowSelectionActive()) {
-                        dash.wfCanvasExpanded = !dash.wfCanvasExpanded;
-                        dash.wfCanvasFocus = dash.wfCanvasExpanded;
-                        dash.flashNotice(dash.wfCanvasExpanded ? "canvas expanded"
-                                                              : "canvas docked");
-                        return true;
-                    }
                     dash.cycleManifestFilter();
                     bumpNotice();
                     return true;
@@ -1022,10 +929,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     return true;
                 }
                 if (dash.section == model::DashboardSection::Home) {
-                    const auto wf = model_->workflowRun.snapshot();
-                    const bool wfExists = !wf.path.empty() ||
-                                          wf.status != model::RunStatus::Idle;
-                    if (wfExists && (model_->activeSessionId.empty() || wf.live)) {
+                    if (model_->workflowRuns.any() && !model_->running) {
                         resumeLastWorkflow();
                         return true;
                     }
@@ -1045,7 +949,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                         resumeSelectedSession();
                         return true;
                     }
-                    if (wfExists) {
+                    if (!model_->workflowRuns.last().empty()) {
                         resumeLastWorkflow();
                         return true;
                     }
@@ -1104,10 +1008,9 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     dash.flashNotice("stopping live turn…");
                     return true;
                 }
-                if (model_->workflowRun.isLive() || model_->workflowRun.isActive()) {
-                    model_->pendingStopWorkflow = true;
-                    model_->workflowRun.requestCancel();
-                    dash.flashNotice("stopping workflow…");
+                if (dash.section == model::DashboardSection::Home && model_->workflowRuns.any()) {
+                    model_->workflowRuns.stop();
+                    dash.flashNotice("stopping the workflow");
                     return true;
                 }
                 break;
@@ -1152,16 +1055,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 return false;
             case 'z':
             case 'Z':
-                // Manifests + workflow selection: Z expands canvas (legacy).
-                // Elsewhere / Settings: Z toggles zen (pill auto-hide).
-                if (dash.section == model::DashboardSection::Manifests &&
-                    workflowSelectionActive()) {
-                    dash.wfCanvasExpanded = !dash.wfCanvasExpanded;
-                    dash.wfCanvasFocus = true;
-                    dash.flashNotice(dash.wfCanvasExpanded ? "infinite canvas"
-                                                           : "canvas docked");
-                    return true;
-                }
+                // Zen: the bars hide themselves.
                 model_->zenMode = !model_->zenMode;
                 // Turning zen ON must take effect now. Bumping nav activity here
                 // marked the chrome "hot" for the whole hide window, so the toggle

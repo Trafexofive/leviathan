@@ -34,7 +34,7 @@ enum class DashboardSection {
     Manifests = 2,
     Tools = 3,      // tool registry list → ↵ tool page
     Relics = 4,     // relic registry list → ↵ relic page
-    Workflows = 5,  // canvas + run (not jammed into cards)
+    Workflows = 5,  // list + graph; a page per workflow
     Settings = 6,
     Evals = 7,      // eval artifacts / cases / results browser
     Feeds = 8       // feed registry list → ↵ feed page
@@ -306,23 +306,9 @@ struct DashboardState {
     int64_t cardAnimStartMs = 0;
     static constexpr int cardAnimDurationMs = 480;  // longer = less rigid at 30fps
 
-    // Workflow infinite canvas (Manifests detail when kind=workflow)
-    float wfCamX = 0.f;
-    float wfCamY = 0.f;
-    float wfCamZoom = 1.f;
-    int wfFocusNode = 0;
-    bool wfCanvasFocus = false;  // true: keys pan/select on canvas; false: list
-    bool wfCanvasExpanded = false;  // list collapses; canvas owns the stage
-    std::string wfCanvasPath;  // path graph was built for (invalidate on change)
-    // Camera intent pending (consumed in draw): zoom step, animated reframes.
-    float wfZoomStep = 0.f;         // +1/-1 pending zoom hop; 0 = none
-    bool wfAnimFramePending = false;  // '.' → animated frame graph
-    bool wfAnimNodePending = false;   // '['/']' → animated focus-node center
-    bool wfAnimActive = false;        // a camera animation is mid-flight
-    float wfAnimFromX = 0.f, wfAnimFromY = 0.f, wfAnimFromZ = 1.f;
-    float wfAnimToX = 0.f, wfAnimToY = 0.f, wfAnimToZ = 1.f;
-    float wfAnimT0 = 0.f;
-    float wfAnimDur = 0.f;
+    // The workflow page (Settings, WORKFLOWS)
+    int workflowShape = 0;
+    int workflowForm = 0;
 
     // Kind facet order for 1-9 binding (0/all is unnumbered / `f` or `0`)
     static const std::vector<std::string>& kindFacets() {
@@ -803,6 +789,10 @@ struct DashboardState {
             }
             manifests.push_back(std::move(m));
         }
+        // What is called that comes before what only mentions it.
+        if (!searchQuery.empty())
+            std::stable_partition(manifests.begin(), manifests.end(),
+                                  [&](const auto& m) { return containsFold(m.name, searchQuery); });
         // Ownership tree: a manifest nested under another manifest's directory
         // belongs to that owner (nearest ancestor wins). Standalone = root.
         {

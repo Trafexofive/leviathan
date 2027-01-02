@@ -142,6 +142,8 @@ inline const std::vector<std::pair<std::string, Place>>& places() {
         {"session.manifest_tree", {"Manifests", ""}},
         {"engine.manifest_dir", {"Manifests", "Folders"}},
         {"engine.manifest_dirs", {"Manifests", "Folders"}},
+        {"workflows.shape", {"Workflows", ""}},
+        {"workflows.form", {"Workflows", ""}},
         {"voice.stt_provider", {"Voice", "Hearing"}},
         {"voice.stt_model", {"Voice", "Hearing"}},
         {"voice.tts_provider", {"Voice", "Speaking"}},

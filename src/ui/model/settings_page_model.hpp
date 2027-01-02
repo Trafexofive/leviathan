@@ -1122,6 +1122,22 @@ inline void declareSettings(P& p, ShellModel& m) {
     // overlay_anim_ms / overlay_bg_dim); the help/overlay renderers pick
     // them up from the ui prefs shadow as their wiring lands — ask before
     // deleting, they are the operator-requested overlay knobs.
+    p.add_enum("WORKFLOWS", "workflows.shape", "Layout", {"Flow", "Timeline", "Outline"},
+               std::string(m.dashboard.workflowShape == 1 ? "Timeline" : m.dashboard.workflowShape == 2 ? "Outline" : "Flow"))
+        .desc("Flow: steps as a graph. Timeline: when each one ran. Outline: one line a step, with its answer (v cycles on the page)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            m.dashboard.workflowShape = s == "Timeline" ? 1 : s == "Outline" ? 2 : 0;
+            save(v);
+        });
+    p.add_enum("WORKFLOWS", "workflows.form", "Before a Run", {"Always ask", "Only what is missing"},
+               std::string(m.dashboard.workflowForm == 1 ? "Only what is missing" : "Always ask"))
+        .desc("The form is filled with the last input. The second starts at once when nothing is missing")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.dashboard.workflowForm = v.as_string() == "Always ask" ? 0 : 1;
+            save(v);
+        });
+
     p.add_enum("OVERLAYS", "overlay.help_style", "Key Sheet",
                {"Classic", "Floating", "Fullscreen"},
                uiPrefShadow().helpStyle == 0 ? std::string("Classic")

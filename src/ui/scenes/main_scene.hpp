@@ -30,9 +30,6 @@
 #include "src/ui/components/chips.hpp"
 #include "src/ui/components/chrome.hpp"
 #include "src/ui/components/cmd_palette.hpp"
-#include "src/ui/components/workflow_canvas.hpp"
-#include "src/ui/components/workflow_rail.hpp"
-#include "src/ui/components/workflow_run.hpp"
 #include "src/ui/gfx/blit.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/gfx/shaders_dedsec.hpp"
@@ -47,11 +44,11 @@
 #include "src/ui/layout/sbtui_layout.hpp"
 #include "src/ui/model/dashboard_controller.hpp"
 #include "src/ui/model/ui_prefs.hpp"
-#include "src/ui/model/workflow_runner.hpp"
+#include "src/ui/workflow/page.hpp"
+#include "src/ui/workflow/runs.hpp"
 #include "src/ui/model/manifest_debug_model.hpp"
 #include "src/ui/model/git_graph_model.hpp"
 #include "src/ui/model/session_tree_model.hpp"
-#include "src/workflows/workflow_engine.hpp"
 
 namespace leviathan::ui::scenes {
 
@@ -235,6 +232,8 @@ class MainScene final : public BaseScene {
         pill_.select(dash.navigationIndex);  // clear() keeps the slide that just began
     }
     mutable std::string pillTaken_;
+    mutable flow::Page preview_;     // the workflow under the cursor
+    mutable flow::RunIndex runIndex_;
     mutable ChatSample chatSample_;  // Settings shows what its chat rows do
 
    public:
@@ -265,8 +264,6 @@ class MainScene final : public BaseScene {
     void drawSessionTree(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawEvals(inkcell::Surface& surface, inkcell::Rect frame) const;
     void drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const;
-    void drawWorkflowStage(inkcell::Surface& surface, inkcell::Rect frame,
-                           const catalog::ManifestEntry& m, float tsec) const;
 
     void runPaletteAction(const std::string& id) {
         if (sessionAction(id)) return;
@@ -345,9 +342,8 @@ class MainScene final : public BaseScene {
             persistUiPrefs(*model_);
         } else if (id == "act.launch" || id == "act.wf_run") activate();
         else if (id == "act.wf_stop") {
-            model_->pendingStopWorkflow = true;
-            model_->workflowRun.requestCancel();
-            dash.flashNotice("stopping workflow…");
+            model_->workflowRuns.stop();
+            dash.flashNotice(model_->workflowRuns.any() ? "stopping" : "no workflow is running here");
         } else if (id == "act.wf_resume") {
             resumeLastWorkflow();
         } else if (id == "nav.wf_facet") {
@@ -355,14 +351,6 @@ class MainScene final : public BaseScene {
             dash.manifestFilter = "workflow";
             dash.refreshManifests();
             dash.flashNotice("facet · workflow");
-        } else if (id == "act.wf_canvas") {
-            if (workflowSelectionActive()) {
-                dash.wfCanvasExpanded = !dash.wfCanvasExpanded;
-                dash.wfCanvasFocus = true;
-                dash.flashNotice(dash.wfCanvasExpanded ? "infinite canvas" : "canvas docked");
-            } else {
-                dash.flashNotice("select a workflow first");
-            }
         } else if (id == "sys.quit") model_->requestRoute(PendingRoute::Quit);
         bumpNotice();
     }
@@ -440,11 +428,10 @@ class MainScene final : public BaseScene {
     bool agentBusy() const { return model_->running || bridge().turnActive(); }
 
     // Session/workflow ops — definitions in hub_session_ops.hpp
-    bool workflowSelectionActive() const;
     void openHelp();
     void settingsKeys(components::HelpSheet& h) const;
     void activate();
-    void queueWorkflowRun(const catalog::ManifestEntry& m);
+    void openWorkflow(const std::string& path, const std::string& name, bool form = false);
     void queueToolRun(const catalog::ManifestEntry& m);
     void queueRelicRun(const catalog::ManifestEntry& m);
     void resumeLastWorkflow();

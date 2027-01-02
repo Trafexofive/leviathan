@@ -45,7 +45,7 @@ namespace inkcell { class Engine; }
 #include "src/ui/model/session_host.hpp"    // the other open sessions
 #include "src/ui/model/session_state.hpp"   // what belongs to one session
 #include "src/ui/model/event_reducer.hpp"   // reduceUiEvent (F3)
-#include "src/ui/model/workflow_run_model.hpp"
+#include "src/ui/workflow/runs.hpp"
 #include "src/ui/text/sanitize.hpp"         // sanitizeForDisplay (F2)
 #include "src/ui/bridge/agent_bridge.hpp"
 
@@ -221,12 +221,9 @@ struct ShellModel : SessionState {
     // newly built agent (repl tick clears both).
     std::string pendingResumeSessionId;
     std::string launchError;  // last hot-swap failure (surfaced on Home/app bar)
-    // Hub Enter on kind=workflow — REPL tick runs WorkflowEngine on a worker.
-    std::string pendingRunWorkflow;
-    std::string pendingRunInputsJson;  // workflow inputs panel -> runner (JSON object)
-    bool pendingStopWorkflow = false;
     // Shared live run hub (worker writes, UI snapshots).
-    model::WorkflowRunHub workflowRun;
+    flow::Runs workflowRuns;           // started here, several at once
+    bool openWorkflowForm = false;     // the workflow page opens with its run form up
     // ── Tool scene state ───────────────────────────────────────────────
     // Hub Enter on kind=tool routes to scenes::ToolScene (full UX: input
     // form auto-gen from input_schema + streaming output + run history).

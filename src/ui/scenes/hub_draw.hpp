@@ -5,6 +5,7 @@
 // Hub dashboard draw panels — out-of-line MainScene methods (hub peel).
 // Included at the bottom of main_scene.hpp after MainScene is complete.
 
+#include "src/workflows/types.hpp"
 #include "src/ui/model/settings_table.hpp"
 #include "src/ui/model/settings_page_model.hpp"
 #include "src/ui/chat/chat_footer.hpp"
@@ -14,7 +15,6 @@
 #include <thread>
 #include <vector>
 
-#include "src/ui/components/workflow_stage.hpp"
 #include "src/ui/scenes/chat_metrics.hpp"
 #include "src/core/cost.hpp"
 #include "src/relics/reliquary.hpp"
@@ -376,7 +376,7 @@ inline homeui::HomeSnap MainScene::homeSnap() const {
     S.model = nonempty(model_->agentModel, cfg_.model);
     S.activeId = model_->activeSessionId;
     S.recents = homeui::recentIdx(dash, S.activeId);
-    S.wf = model_->workflowRun.snapshot();
+    S.wf = model_->workflowRuns.live();
     S.typing = dash.homePrompt;
     S.draft = model_->composer.value;
     S.draftCursor = model_->composer.cursor;
@@ -887,8 +887,7 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
                       : theme::text().with_fg(theme::mix(theme::muted().fg, theme::text().fg, .7f));
         int after = theme::inkFit(surface, nx, y, nameEnd - nx - 1, m.name, nameSt);
         if (m.kind == "workflow") {
-            const auto run = model_->workflowRun.snapshot();
-            if (run.live && (run.path == m.path || run.name == m.name))
+            if (model_->workflowRuns.running(m.path))
                 theme::ink(surface, {after + 1, y}, homeui::spin(model::DashboardState::nowMs()), theme::green());
         }
         if (m.kind == "relic") {
@@ -974,100 +973,93 @@ inline void MainScene::drawFeeds(inkcell::Surface& surface, inkcell::Rect frame)
     drawManifests(surface, frame, "Feeds", /*showKindChips=*/false);
 }
 
-// Dedicated Workflows hub page — list + live canvas stage (not jammed into cards).
+// Workflows: every one with how its last run ended, and the one under the cursor drawn.
 inline void MainScene::drawWorkflows(inkcell::Surface& surface, inkcell::Rect frame) const {
     auto& dash = model_->dashboard;
-    std::vector<const catalog::ManifestEntry*> wfs;
-    for (const auto& m : dash.manifests)
-        if (m.kind == "workflow") wfs.push_back(&m);
-    if (wfs.empty()) {
-        auto all = catalog::discoverManifestsCached(dash.manifestDir);
-        for (const auto& m : all)
-            if (m.kind == "workflow") wfs.push_back(&m);
-    }
-
-    auto live = model_->workflowRun.snapshot();
-    bool anyLive = live.live;
-
-    if (wfs.empty()) {
-        surface.text({frame.x, frame.y + 4}, "No workflows in manifests/.", theme::amber());
-        if (frame.y + 5 < frame.bottom())
-            surface.text({frame.x, frame.y + 5},
-                         "Add manifests/workflows/<name>/workflow.yml. It shows up on reload.",
-                         theme::dim());
+    const auto& all = dash.manifests;
+    if (all.empty() && !dash.searchQuery.empty()) {
+        theme::inkFit(surface, frame.x, frame.y + 1, frame.w, "No workflow matches \"" + dash.searchQuery + "\".", theme::muted());
+        theme::inkFit(surface, frame.x, frame.y + 2, frame.w, "Esc shows them all again.", theme::dim());
         return;
     }
-
-    int y = frame.y;
-    int sel = 0;
-    const auto* cur = dash.selectedManifest();
-    for (int i = 0; i < (int)wfs.size(); ++i)
-        if (cur && wfs[(size_t)i]->path == cur->path) {
-            sel = i;
-            break;
-        }
-
-    // List: 2-line chrome rows | stage: canvas, 2-col gap, no divider glyph.
-    const int listW = std::min(42, std::max(24, frame.w / 3));
-    int listH = std::max(4, frame.bottom() - y - 1);
-    int vis = std::max(1, listH / 2);
-    int start = std::max(0, std::min(sel - vis / 3, std::max(0, (int)wfs.size() - vis)));
-
-    for (int i = start; i < (int)wfs.size() && (i - start) < vis; ++i) {
-        const auto& m = *wfs[(size_t)i];
-        bool selected = (i == sel);
-        bool liveHere = live.live && (live.path == m.path || live.name == m.name);
-        int r0 = y + (i - start) * 2;
-        if (r0 + 1 >= frame.bottom()) break;
-        components::fillRect(surface, {frame.x, r0, listW, 2},
-                             selected ? theme::panel_3() : theme::panel_bg());
-        if (selected)
-            components::accentBar(surface, frame.x, r0, 2, theme::footer_accent_focus());
-        const std::string owner = catalog::workflowOwnerOf(m);
-        const bool owned = !owner.empty();
-        const int indent = owned ? 2 : 0;  // nested under owner, like sub-sessions
-        std::string head = (selected ? "\u203a " : "  ") + m.name;
-        surface.text({frame.x + 2 + indent, r0}, inkcell::text::truncate(head, listW - 14 - indent),
-                     selected ? theme::bright() : theme::text());
-        int steps = 0;
-        {
-            auto& e = workflows::WorkflowEngine::instance().load(m.path);
-            if (e.isValid()) steps = (int)e.manifest().steps.size();
-        }
-        std::string rr = liveHere ? "● live" : (steps > 0 ? std::to_string(steps) + " steps" : "");
-        if (!liveHere && live.path == m.path && live.status != model::RunStatus::Idle) {
-            const bool runOk = live.status == model::RunStatus::Succeeded;
-            rr = (runOk ? "✓ " : "✗ ") +
-                 std::string(model::runStatusLabel(live.status)) + " · " +
-                 components::formatRunElapsed(live.elapsedMs);
-        }
-        if (!rr.empty()) {
-            int rw = (int)inkcell::text::display_width(rr);
-            surface.text({frame.x + listW - 1 - rw, r0}, rr,
-                         liveHere ? theme::green() : theme::dim());
-        }
-        {
-            // Summary stays clean on line 2; ownership is a right-aligned
-            // dim tag (owner tail) — or "standalone" when unowned.
-            std::string tag = "standalone";
-            if (owned) {
-                tag = "\u21b3 " + owner;
-                if ((int)tag.size() > 22) tag = "\u2026" + owner.substr(owner.rfind('/') + 1);
-            }
-            int tw = (int)inkcell::text::display_width(tag);
-            int sumW = listW - 5 - indent - tw - 2;
-            if (sumW > 6)
-                surface.text({frame.x + 3 + indent, r0 + 1},
-                             inkcell::text::truncate(m.summary, sumW), theme::italic_dim());
-            surface.text({frame.x + listW - tw - 1, r0 + 1},
-                         inkcell::text::truncate(tag, tw), theme::dim());
-        }
+    if (all.empty()) {
+        theme::inkFit(surface, frame.x, frame.y + 1, frame.w, "No workflows yet.", theme::muted());
+        theme::inkFit(surface, frame.x, frame.y + 2, frame.w, "A file in manifests/workflows/ shows up here as soon as it is saved.", theme::dim());
+        return;
     }
+    const double now = gfx::nowSeconds();
+    runIndex_.tick(now);
+    const auto* cur = dash.selectedManifest();
+    const int n = static_cast<int>(all.size());
+    int sel = 0;
+    for (int i = 0; i < n; ++i) if (cur && all[static_cast<size_t>(i)].path == cur->path) sel = i;
 
-    inkcell::Rect stage{frame.x + listW + 2, y, std::max(12, frame.w - listW - 2),
-                        frame.bottom() - y};
-    if (stage.w >= 12 && stage.h >= 6 && sel >= 0 && sel < (int)wfs.size())
-        drawWorkflowStage(surface, stage, *wfs[(size_t)sel], gfx::nowSeconds());
+    const bool split = frame.w >= 84;
+    const int listW = split ? std::min(46, frame.w * 2 / 5) : frame.w;
+    const int rows = std::max(1, frame.h / 2);
+    const int from = std::max(0, std::min(sel - rows / 3, n - rows));
+    for (int i = from; i < n && i - from < rows; ++i) {
+        const auto& m = all[static_cast<size_t>(i)];
+        const int y = frame.y + (i - from) * 2;
+        const bool on = i == sel;
+        if (on) {
+            flow::lift(surface, {frame.x, y, listW, 2}, .15f);
+            for (int k = 0; k < 2; ++k) theme::ink(surface, {frame.x, y + k}, "▌", theme::cyan());
+        }
+        const auto& runs = runIndex_.of(m.name);
+        int lim = frame.x + listW - 1;
+        if (!runs.empty()) {
+            const auto& r = runs.front();
+            const auto look = flow::lookOf(r);
+            theme::ink(surface, {frame.x + 2, y}, flow::markOf(look, now), flow::styleOf(look));
+            lim = theme::inkRight(surface, lim, y, flow::ago(r.started), theme::dim(), frame.x + 12) - 1;
+        } else {
+            theme::ink(surface, {frame.x + 2, y}, "·", theme::dim());
+        }
+        theme::inkFit(surface, frame.x + 4, y, lim - frame.x - 5, m.name, on ? theme::bright() : theme::text());
+        theme::inkFit(surface, frame.x + 4, y + 1, listW - 6, homeui::oneLine(m.summary, 200), theme::dim());
+    }
+    if (n > rows) {
+        const int len = std::max(1, frame.h * rows / n), top = (frame.h - len) * from / std::max(1, n - rows);
+        for (int k = 0; k < len; ++k) theme::ink(surface, {frame.x + listW - 1, frame.y + top + k}, "▕", theme::dim());
+    }
+    if (!split) return;
+
+    const auto& m = all[static_cast<size_t>(sel)];
+    auto& v = preview_.view;
+    v.open(m.path);
+    v.tick(now);
+    const inkcell::Rect r{frame.x + listW + 3, frame.y, frame.w - listW - 3, frame.h};
+    int y = r.y;
+    const auto& runs = runIndex_.of(m.name);
+    int lim = r.right();
+    if (runs.size() > 1) {
+        const int w = std::min({static_cast<int>(runs.size()) * 2, 40, r.w / 3});
+        lim = r.right() - w - 2;
+        flow::drawHistory(surface, {r.right() - w, y, w, 2}, runs);
+    }
+    theme::inkFit(surface, r.x, y++, lim - r.x, m.name, theme::bright());
+    std::vector<std::string> facts;
+    if (v.file && v.file->valid()) {
+        facts.push_back(homeui::plural(v.file->stepCount(), "step"));
+        std::string takes;
+        for (const auto& k : workflows::propertyOrder(v.file->input)) takes += (takes.empty() ? "takes " : ", ") + k;
+        if (!takes.empty()) facts.push_back(takes);
+        if (v.file->older) facts.push_back("older form");
+    }
+    if (const std::string owner = catalog::workflowOwnerOf(m); !owner.empty()) facts.push_back("of " + owner);
+    std::string line;
+    for (const auto& f : facts) line += (line.empty() ? "" : "   ") + f;
+    theme::inkFit(surface, r.x, y++, lim - r.x, line, theme::muted());
+    for (const auto& l : model_->workflowRuns.live())
+        if (l.path == m.path && y < r.bottom())
+            theme::inkFit(surface, r.x, y++, r.w, std::string(flow::markOf(flow::Look::Running, now)) + " " +
+                          (l.asks ? "asks you something" : l.step) + "   " + std::to_string(l.done) + " of " + std::to_string(l.all), theme::cyan());
+    y++;
+    if (y + 3 < r.bottom()) {
+        preview_.motion.still = motion::level() == 0;
+        preview_.drawPreview(surface, {r.x, y, r.w, r.bottom() - y}, now);
+    }
 }
 inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame) const {
     detail::ScopedProbe probe("evals.page");
@@ -1301,9 +1293,4 @@ inline void MainScene::drawSettings(inkcell::Surface& surface, inkcell::Rect fra
     page.draw(surface, frame, skin, true);
 }
 
-
-inline void MainScene::drawWorkflowStage(inkcell::Surface& surface, inkcell::Rect frame,
-                       const catalog::ManifestEntry& m, float tsec) const {
-    components::drawWorkflowDetail(surface, frame, m, *model_, tsec);
-}
 }  // namespace leviathan::ui::scenes
