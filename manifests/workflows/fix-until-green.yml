@@ -1,0 +1,59 @@
+kind: Workflow
+name: fix-until-green
+summary: "Run the tests, let a small model fix what is red, stop when it is green or the limits are"
+
+models:
+  small: nvidia/qwen/qwen3.8-27b
+  big: gemini/gemini-3.5-flash
+
+input:
+  path: path = .
+  test: string = make test
+  rounds: integer = 5
+
+limits: { time: 30m, tokens: 400k, cost: 0.50 }
+
+steps:
+  loop:
+    repeat: { until: tests.ok, max: "${input.rounds}" }
+    steps:
+      tests:
+        run: ${input.test|raw}
+        cwd: ${input.path}
+        timeout: 10m
+        on_fail: continue            # red is an answer here, not the end
+
+      fix:
+        when: not tests.ok
+        agent: coder-worker
+        model: [small, big]          # the big one only gets what the small one failed
+        session: fixer               # remembers what it tried last round
+        prompt: |
+          Round ${round}. `${input.test}` fails in ${input.path}. Work there. Fix the cause, never the test.
+          ${tests.output|tail:120}
+        returns:
+          cause: string
+          files: string[]
+
+output:
+  rounds: ${loop.rounds}
+  causes: ${loop.history|pluck:fix.cause}
+
+import:
+  agents: [../../manifests-lab/agents/coder/agents/coder-worker/agent.yml]
+
+tests:
+  green at once costs nothing:
+    mock: { tests: ok }
+    expect: { status: succeeded, output: { rounds: 1 }, skipped: [fix] }
+  red, one fix, green:
+    mock:
+      tests: [{ fail: "1 failed" }, ok]
+      fix: { cause: "off by one", files: [a.c] }
+    expect: { status: succeeded, output: { rounds: 2, causes: ["off by one"] } }
+  never green:
+    input: { rounds: 2 }
+    mock:
+      tests: { fail: "1 failed" }
+      fix: { cause: "no idea", files: [] }
+    expect: { status: failed }

@@ -178,7 +178,8 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                 joinWfWorker();
                 wfBusy.store(true, std::memory_order_release);
                 model.dashboard.notice = "workflow running…";
-                wfWorker = std::thread([&model, bridge = model.bridge, path, &wfBusy]() {
+                wfWorker = std::thread([&model, bridge = model.bridge, path, &wfBusy, provider = model.agentProvider,
+                                        engine = model.agentModel]() {
                     try {
                         Json::Value runInputs;
                         if (!model.pendingRunInputsJson.empty()) {
@@ -190,7 +191,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                             model.pendingRunInputsJson.clear();
                         }
                         auto result = model::runWorkflowOnHub(
-                            path, model.workflowRun, bridge.get(), runInputs);
+                            path, model.workflowRun, bridge.get(), runInputs, provider, engine);
                         if (result.success) {
                             model.dashboard.notice =
                                 "workflow ok · " + result.workflowName + " · " +

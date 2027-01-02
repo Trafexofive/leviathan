@@ -12,6 +12,7 @@
 #include "src/cli/options.hpp"
 #include "src/cli/run.hpp"
 #include "src/cli/serve.hpp"
+#include "src/cli/workflow.hpp"
 #include "src/utils/legacy_migration.hpp"
 
 using namespace leviathan;
@@ -44,6 +45,10 @@ int main(int argc, char* argv[]) {
     // Voice subcommand is parsed standalone: its --out/--voice/--model flags
     // are local to the command surface (not global CLI getopt flags).
     if (argc >= 2 && std::string(argv[1]) == "voice") return cmdVoiceRaw(argc, argv);
+    // So is workflow: its inputs are key=value words, and its flags are its own.
+    if (argc >= 2)
+        for (const char* name : {"workflow", "workflows", "wf"})
+            if (std::string(argv[1]) == name) return cmdWorkflow(argc, argv);
     signal(SIGINT, signalHandler);
     signal(SIGTERM, signalHandler);  // atexit still runs on default-handled SIGTERM if we catch it
     signal(SIGWINCH, signalHandler);

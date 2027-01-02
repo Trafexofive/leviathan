@@ -664,8 +664,10 @@ test-protocol-list: $(PROTOCOL_TEST_BIN)
 WORKFLOW_ENGINE_TEST_SRC := src/testing/workflow_engine_test.cpp
 WORKFLOW_ENGINE_TEST_BIN := $(BUILD_DIR)/workflow-engine-test
 
-$(WORKFLOW_ENGINE_TEST_BIN): $(WORKFLOW_ENGINE_TEST_SRC) $(wildcard src/workflows/*.hpp src/manifest/*yaml*.hpp)
-	$(CXX) $(CXXFLAGS) $(WORKFLOW_ENGINE_TEST_SRC) -o $@ $(LDFLAGS)
+WORKFLOW_ENGINE_OBJS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(wildcard src/workflows/*.cpp))
+
+$(WORKFLOW_ENGINE_TEST_BIN): $(WORKFLOW_ENGINE_TEST_SRC) $(WORKFLOW_ENGINE_OBJS) $(wildcard src/workflows/*.hpp)
+	$(CXX) $(CXXFLAGS) $(WORKFLOW_ENGINE_TEST_SRC) $(WORKFLOW_ENGINE_OBJS) -o $@ $(LDFLAGS)
 
 test-workflows: $(WORKFLOW_ENGINE_TEST_BIN)
 	./$(WORKFLOW_ENGINE_TEST_BIN)

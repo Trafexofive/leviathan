@@ -497,13 +497,13 @@ def _(p): assert not p["a1"].ok, f"a workflow that does not exist reports succes
 def _(p): assert p["a1"].ok and "succeeded" in p["a1"].body, p["a1"]
 
 @wf("code-review", {"target": "a.c"}, setup=two_files)
-def _(p): assert p["a1"].ok and "code-review" in p["a1"].body, p["a1"]
+def _(p): assert p["a1"].ok and p["a1"].json["todos"] == 1 and "on lines 2" in p["a1"].json["report"], p["a1"]
 
 @wf("content-create", {"topic": "pipes", "out_dir": "@ws@/out"})
 def _(p): assert p["a1"].ok and (p.ws / "out/draft.md").exists(), p["a1"]
 
 @wf("production-deploy", {"commit": "abc"})
-def _(p): assert "a1" in p.results and "sub-agent" in p["a1"].body, p["a1"]  # its code-quality agent is not shipped
+def _(p): assert not p["a1"].ok and "input.deploy is required" in p["a1"].body, p["a1"]  # the rest is in its own tests: it asks a cloud model
 
 
 def good_project(ws):

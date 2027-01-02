@@ -1,0 +1,74 @@
+kind: Workflow
+name: claim-check
+summary: "Pull the claims out of a draft, check each against fetched pages, and keep what three votes agree on"
+
+models:
+  small: nvidia/qwen/qwen3.8-27b
+
+input:
+  draft: path
+  votes: integer = 3
+
+import:
+  tools: [web_search, web_fetch]
+
+limits: { tokens: 300k, time: 20m }
+
+steps:
+  text: { run: "cat ${input.draft}" }
+
+  claims:
+    llm: |
+      List every claim in this text that a reader could check: numbers, dates, versions, who did what.
+      ${text}
+    model: small
+    returns: { claims: [{ claim: string, query: string }] }
+    cache: true
+
+  check:
+    each: ${claims.claims|take:25}
+    as: c
+    at_once: 3
+    on_fail: continue
+    steps:
+      found:
+        tool: web_search
+        with: { query: "${c.query}", max_results: 5 }
+        retry: { max: 3, wait: 2s, backoff: 2 }
+      vote:
+        each: ${input.votes}
+        at_once: 3
+        llm: |
+          Claim: ${c.claim}
+          Search results:
+          ${found|json|cut:5000}
+          Does the evidence support the claim? Answer unclear when it does not say.
+        model: small
+        returns: { verdict: supported | wrong | unclear, source: string? }
+      settled:
+        set:
+          claim: ${c.claim}
+          verdict: ${vote|pluck:verdict|majority ?? 'unclear'}
+          sources: ${vote|pluck:source|uniq}
+
+  report:
+    set:
+      md: |
+        # Claims in ${input.draft|basename}
+
+        ${check.*.settled|group:verdict|json}
+    write: ${input.draft}.claims.md
+
+output:
+  wrong: ${check.*.settled|where:verdict,wrong}
+  unclear: ${check.*.settled|where:verdict,unclear|len}
+
+tests:
+  two of three win:
+    input: { draft: README.md }
+    mock:
+      text: "It has 12 tools."
+      claims: { claims: [{ claim: "12 tools", query: "tools" }] }
+      found: ok
+      vote: [{ verdict: wrong, source: a }, { verdict: supported, source: b }, { verdict: wrong, source: a }]
+    expect: { status: succeeded, output: { unclear: 0 } }

@@ -4,6 +4,9 @@
 #include <fcntl.h>
 #include <sched.h>
 #include <signal.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <sys/select.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -109,6 +112,9 @@ Result run(const Spec& spec) {
     pid_t pid = fork();
     if (pid == 0) {
         setpgid(0, 0);
+#ifdef __linux__
+        if (spec.dieWithParent) prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
         close(outPipe[0]);
         close(errPipe[0]);
         close(inPipe[1]);
