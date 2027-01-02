@@ -75,7 +75,9 @@ inline std::string MainScene::pageFacts() const {
             for (const auto& s : d.sessions) armed += s.id == d.armedSessionId && s.turnCount == 0;
             std::string out = homeui::plural(static_cast<long long>(d.sessions.size()) - armed, "session");
             if (armed) out += gap + "1 waiting for its first turn";
-            if (!model_->activeSessionId.empty()) out += gap + (model_->running ? "1 live" : "1 open");
+            // Counted when drawn: a turn can end, and a message can expire, with the page open.
+            if (model_->running) out += gap + "1 live";
+            else if (!armed && !model_->activeSessionId.empty()) out += gap + "1 open";
             return out + gap + (d.showArchivedSessions ? "archived" : d.showSubSessions ? "sub-agents nested" : "sub-agents hidden");
         }
         case S::Relics: {
@@ -136,7 +138,7 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFr
     } else if (!model_->launchError.empty()) {
         sub = model_->launchError;
         st = theme::red();
-    } else if (dash.searchMode || !dash.searchQuery.empty()) {
+    } else if (dash.searchMode || (!dash.searchQuery.empty() && dash.noticeExpireAtMs <= 0)) {
         sub = "/" + dash.searchQuery + (dash.searchMode ? "█" : "");
         st = theme::text();
     } else if (!dash.notice.empty()) {
@@ -547,8 +549,8 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
             if (idW) theme::inkFit(surface, xId, y, idW, s.id, theme::dim());
             if (!armed) theme::inkRight(surface, xTurns, y, std::to_string(s.turnCount), theme::dim());
         }
-        theme::inkRight(surface, right, y, active && liveTurn ? "live" : homeui::shortAge(homeui::parseIso(s.updated), wall),
-                        active && liveTurn ? theme::green() : theme::dim());
+        theme::inkRight(surface, right, y, active ? (liveTurn ? "live" : "open") : homeui::shortAge(homeui::parseIso(s.updated), wall),
+                        active ? (liveTurn ? theme::green() : theme::green_soft()) : theme::dim());
     }
     if (start > 0) theme::inkRight(surface, frame.x + listW, listTop, "↑", theme::cyan_soft());
     if (start + visible < total) theme::inkRight(surface, frame.x + listW, listBottom - 1, "↓", theme::cyan_soft());

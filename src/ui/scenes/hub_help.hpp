@@ -101,10 +101,8 @@ inline components::HelpSheet MainScene::helpSheet() const {
                     .key("y", "Copy its id").key("e", "Export").key("t", "Family tree", "forks and sub-agents");
                 if (d.showArchivedSessions) h.key("V", "Restore");
                 else h.key("V V", "Archive", "can be restored");
-                h.key("d d", "Delete", "for good");
-                // killLiveSession(): the open one stops first; with none open it just deletes.
-                if (model_->activeSessionId.empty() || s->id == model_->activeSessionId)
-                    h.key("x", "Stop and delete", "at once, for good");
+                h.key("d d", "Delete", "for good; not while its turn runs");
+                if (model_->running && s->id == model_->activeSessionId) h.key("x / X / K", "Stop the turn", "the session stays");
             }
             h.group("Sessions").key("j / k", "Move").key("g / G", "First, last").key("/", "Search")
                 .key("n", "New session")

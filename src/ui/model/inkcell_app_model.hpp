@@ -216,6 +216,7 @@ struct ShellModel : TimelineStore {
     // Hub Enter on a launchable agent sets this path; REPL tick hot-swaps the
     // live Agent then routes to the chat scene. Cleared after attempt.
     std::string pendingLaunchManifest;
+    bool pendingLaunchKeepsSession = false;  // /new AGENT has armed its id already
     // After hub resume requests a manifest hot-swap, load this session onto the
     // newly built agent (repl tick clears both).
     std::string pendingResumeSessionId;

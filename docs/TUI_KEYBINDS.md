@@ -98,9 +98,9 @@ canvas, `[`/`]` step nodes, `r` run.
 | `i` | Describe session (inline) |
 | `f` | Fork session (deep copy, `forked_from`; forks nest under parent) |
 | `F` | Fork active session from chat timeline/block focus (same as `/fork`) |
-| `d`, `d` | Delete session (confirmation) |
+| `d`, `d` | Delete session (confirmation; refused while its turn runs) |
 | `e` | Export session JSON |
-| `x` | Stop the open session and delete its record (with none open: delete the selected one, no second press) |
+| `x` / `X` / `K` | Stop the running turn. The session stays; only `d`, `d` deletes |
 | `*` | Star/favorite (pins first) |
 | `u` | Toggle sub-agent sessions visibility (nested under parents) |
 | `/` | Filter sessions |
