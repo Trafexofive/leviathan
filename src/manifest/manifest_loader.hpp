@@ -28,7 +28,8 @@
 #include "../relics/docker_dispatcher.hpp"
 #include "../relics/reliquary.hpp"
 #include "../tools/registry.hpp"
-#include "../workflows/workflow_engine.hpp"
+#include "../core/workflow_host.hpp"
+#include "../workflows/library.hpp"
 #include "yaml_json.hpp"
 
 namespace leviathan {
@@ -1042,11 +1043,11 @@ class ManifestLoader {
         auto* importNode = ManifestYaml::find(root, "import");
         if (!importNode)
             return;
-        auto* list = ManifestYaml::find(*importNode, "feeds");
-        if (!list)
-            return;
+        if (auto* list = ManifestYaml::find(*importNode, "feeds"))
+            loadFeeds(manifestPath, agent, yamlNodeToJsonValue(*list));
+    }
+    static void loadFeeds(const std::string& manifestPath, Agent& agent, const Json::Value& entries) {
         auto& engine = feeds::FeedEngine::instance();
-        const Json::Value entries = yamlNodeToJsonValue(*list);
         for (const auto& entry : entries.isArray() ? entries : Json::Value(Json::arrayValue)) {
             std::string name, label;
             feeds::FeedSetup setup;
@@ -1152,14 +1153,10 @@ class ManifestLoader {
     }
 
     static void loadRelics(const std::string& manifestPath, Agent& agent) {
-        auto yaml = readFile(manifestPath);
-        if (yaml.empty())
-            return;
-        auto root = ManifestYaml::parse(yaml);
-        auto* importNode = ManifestYaml::find(root, "import");
-        if (!importNode)
-            return;
-        auto relicNames = ManifestYaml::getList(*importNode, "relics");
+        loadRelics(manifestPath, agent, importedNames(manifestPath, "relics"));
+    }
+    static void loadRelics(const std::string& manifestPath, Agent& agent,
+                           std::vector<std::string> relicNames) {
         for (auto& name : relicNames) {
             if (name.size() >= 2 && name.front() == '"' && name.back() == '"')
                 name = name.substr(1, name.size() - 2);
@@ -1236,16 +1233,16 @@ class ManifestLoader {
     }
 
     static std::vector<ToolSchema> loadTools(const std::string& manifestPath, Agent& agent) {
-        auto yaml = readFile(manifestPath);
-        if (yaml.empty())
-            return {};
-
-        auto root = ManifestYaml::parse(yaml);
-        auto* importNode = ManifestYaml::find(root, "import");
-        if (!importNode)
-            return {};
-
-        auto toolNames = ManifestYaml::getList(*importNode, "tools");
+        return loadTools(manifestPath, agent, importedNames(manifestPath, "tools"));
+    }
+    static std::vector<std::string> importedNames(const std::string& manifestPath, const char* kind) {
+        const auto root = ManifestYaml::parse(readFile(manifestPath));
+        const auto* node = ManifestYaml::find(root, "import");
+        return node ? ManifestYaml::getList(*node, kind) : std::vector<std::string>{};
+    }
+    // `toolNames` as an import list would have them, found from manifestPath.
+    static std::vector<ToolSchema> loadTools(const std::string& manifestPath, Agent& agent,
+                                             std::vector<std::string> toolNames) {
         std::vector<ToolSchema> schemas;
         // CLASS-1: builtin tool.yml lookup must not depend on process CWD.
         // Hint = agent.yml path → catalog walks binary/project/LEVIATHAN_HOME roots.
@@ -1458,13 +1455,6 @@ class ManifestLoader {
         if (wfList.empty())
             return "";
 
-        // Compact workflow cards by default (name + summary + step spine).
-        // Full step XML drowned parent prompts and duplicated tool guidance.
-        // Set LEVIATHAN_WORKFLOW_FULL=1 to restore legacy full toXml dumps.
-        const bool fullXml = []() {
-            const char* e = std::getenv("LEVIATHAN_WORKFLOW_FULL");
-            return e && e[0] && std::string(e) != "0" && std::string(e) != "false";
-        }();
         std::ostringstream ss;
         for (auto& wfName : wfList) {
             std::error_code ec;
@@ -1475,39 +1465,12 @@ class ManifestLoader {
                 warnImport("workflow", wfName, manifestPath, "no such workflow");
                 continue;
             }
-            auto& wf = workflows::WorkflowEngine::instance().load(wfPath.string());
-            if (!wf.isValid()) {
-                warnImport("workflow", wfName, manifestPath, wfPath.string() + " has no name");
+            const auto wf = workflows::Library::instance().load(wfPath.string());
+            if (!wf || !wf->valid()) {
+                warnImport("workflow", wfName, manifestPath, wf ? wf->problemText() : "cannot read " + wfPath.string());
                 continue;
             }
-            const auto& m = wf.manifest();
-            if (fullXml) {
-                ss << workflows::WorkflowEngine::instance().toXml(m);
-                continue;
-            }
-            ss << "<workflow name=\"" << m.name << "\" version=\"" << m.version << "\">\n";
-            if (!m.summary.empty())
-                ss << "  <summary>" << m.summary << "</summary>\n";
-            ss << "  <step_count>" << m.steps.size() << "</step_count>\n";
-            if (!m.steps.empty()) {
-                ss << "  <spine>";
-                for (size_t i = 0; i < m.steps.size(); ++i) {
-                    if (i)
-                        ss << " → ";
-                    const auto& st = m.steps[i];
-                    ss << st.id;
-                    if (!st.type.empty())
-                        ss << "(" << st.type;
-                    if (!st.tool.empty())
-                        ss << ":" << st.tool;
-                    else if (!st.agent.empty())
-                        ss << ":" << st.agent;
-                    if (!st.type.empty())
-                        ss << ")";
-                }
-                ss << "</spine>\n";
-            }
-            ss << "</workflow>\n";
+            ss << workflowCard(*wf);
         }
         return ss.str();
     }

@@ -1,0 +1,78 @@
+kind: Workflow
+name: model-race
+summary: "Same small jobs for every model, scored by running what they wrote and not by taste"
+
+# leviathan workflow run model-race
+# leviathan workflow run model-race models='["nvidia/qwen/qwen3.8-27b"]' tries=1
+
+input:
+  models: string[] = [nvidia/qwen/qwen3.8-27b, nvidia/nvidia/nemotron-3.5-lightning-30b-a3b]
+  tries: integer = 2
+  jobs: path?                            # JSON: [{ name, ask, check }], `check` finds the answer in $code
+
+steps:
+  jobs:
+    run: cat ${input.jobs ?? '${run.here}/model-race/jobs.json'}
+    returns:
+      jobs: { type: "object[]" }
+
+  race:
+    matrix: { model: "${input.models}", job: "${jobs.jobs}", try: "${input.tries}" }
+    at_once: 2                           # free tiers count requests per minute
+    steps:
+      answer:
+        llm: |
+          ${matrix.job.ask}
+          Answer with one ```bash block and nothing else.
+        model: ${matrix.model}
+        timeout: 2m
+        retry: { max: 3, wait: 15s, backoff: 2, when: "answer.error|match:'429|rate|503'" }
+        on_fail: continue
+      score:
+        needs: []
+        run: |
+          cd "$(mktemp -d)"
+          timeout 20 bash -c "$check"
+        env:
+          code: ${answer|find:'```(?:bash|sh)?\n([\s\S]*?)```' ?? answer}
+          check: ${matrix.job.check}
+        on_fail: continue
+      row:
+        needs: []
+        set:
+          model: ${matrix.model}
+          job: ${matrix.job.name}
+          passed: ${score.ok}
+          ms: ${answer.ms}
+          why: ${answer.ok ? (score.ok ? null : score.error) : answer.error}
+
+  table:
+    each: ${input.models}
+    as: m
+    set:
+      model: ${m}
+      passed: ${race.*.row|where:model,${m}|where:passed|len}
+      of: ${race.*.row|where:model,${m}|len}
+
+  best:
+    set: { model: "${table|sort:passed|reverse|pluck:model|first}" }
+    remember: { best: "${best.model}" }
+
+output:
+  best: ${best.model}
+  before: ${state.best}
+  table: ${table}
+  failed: ${race.*.row|without:passed}
+
+tests:
+  the one that is right wins:
+    input:
+      models: [a/one, b/two]
+      tries: 1
+    mock:
+      jobs: { jobs: [{ name: n, ask: q, check: c }] }
+      answer: "```bash\necho 1\n```"
+      score:
+        - { ok: false, error: "exit code 1" }
+        - ok
+    expect: { status: succeeded, output: { best: b/two, failed: [{ model: a/one, job: n, passed: false }] } }

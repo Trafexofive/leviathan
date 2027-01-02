@@ -1,171 +1,82 @@
-# =============================================================================
-# Production deploy with full lifecycle (slices 1-13 in one workflow)
-#
-# Demonstrates: schema validation, map, switch, try_catch, emit, checkpoint,
-#               return, human, parallel_join, parallel_race (commented).
-# =============================================================================
-
 kind: Workflow
-version: "2.0"
 name: production-deploy
-summary: "Review → notify → deploy with rollback, health checks, and resumable state."
+summary: "Review a commit, ask, deploy it, check that it is up, and put the old one back when it is not"
 
-description: |
-  End-to-end production deploy. The LLM (or operator) supplies commit
-  and environment. The workflow:
-    1. Validates the inputs (slice 1: input_schema)
-    2. Reviews the commit via the code-quality sub-agent
-    3. If BLOCKERs are found, asks the human (slice 2: human)
-    4. Switches on environment (slice 3: switch)
-    5. Deploys with try_catch and rollback (slice 5: try_catch)
-    6. Notifies via emit (slice 2: emit)
-    7. Auto-checkpoints after every step (slice 10: auto_checkpoint)
+# leviathan workflow run production-deploy commit=abc123 deploy=./deploy.sh \
+#   health='curl -sf localhost:8080/health' rollback=./rollback.sh
 
-input_schema:
-  type: object
-  required: [commit]
-  properties:
-    commit:
-      type: string
-      description: "Commit hash or branch name"
-    environment:
-      type: string
-      enum: [staging, production]
-      default: staging
-    require_clean_review:
-      type: boolean
-      default: true
+models:
+  reader: nvidia/qwen/qwen3.8-27b
 
-output_schema:
-  type: object
-  required: [status]
-  properties:
-    status:
-      type: string
-      enum: [succeeded, failed, cancelled, rolled_back]
-    commit:
-      type: string
-    reason:
-      type: string
+input:
+  commit: string = HEAD
+  environment: staging | production = staging
+  deploy: string                         # commands. They find $COMMIT and $ENVIRONMENT
+  health: string
+  rollback: string
 
-auto_checkpoint: true   # slice 10: save state after every step
+concurrency: { key: "deploy-${input.environment}", busy: wait }
+limits: { time: 1h, tokens: 60k }
 
 steps:
-  - id: review
-    type: agent
-    name: "Code review"
-    agent: code-quality
-    params:
-      target: "${input.commit}"
-    on_error: abort
+  change:
+    run: git show --stat --patch ${input.commit} | head -c 40000
 
-  - id: check_blockers
-    type: switch
-    on: "${review.blocker_count}"
-    cases:
-      - value: "0"
-        steps:
-          - id: log_clean
-            type: emit
-            event: "deploy.review_clean"
-            payload:
-              commit: "${input.commit}"
-              environment: "${input.environment}"
-      - value: "0"   # duplicate to show case iteration
-        steps: []
-    default:
-      - id: confirm_with_blockers
-        type: human
-        prompt: "Found ${review.blocker_count} BLOCKER(s) in ${input.commit}. Continue? (y/n)"
-        default: "n"
-        timeout_sec: 30
-        response_var: confirmed
-      - id: gate
-        type: switch
-        on: "${confirmed}"
-          # Note: switch only works on string; using the variable
-        cases:
-          - value: "n"
-            steps:
-              - id: cancel
-                type: return
-                value:
-                  status: "cancelled"
-                  reason: "BLOCKERs present, user declined"
+  review:
+    llm: |
+      Read this commit before it is deployed to ${input.environment}. Name only what would break it there.
+      ${change}
+    model: reader
+    returns:
+      blockers: string[]
+      summary: string
 
-  - id: route
-    type: switch
-    on: "${input.environment}"
-    cases:
-      - value: "staging"
-        steps:
-          - id: deploy_staging
-            type: tool
-            name: "Deploy to staging"
-            tool: exec
-            params:
-              command: "echo deploying ${input.commit} to staging"
-      - value: "production"
-        steps:
-          - id: deploy_production
-            type: try_catch
-            body:
-              - id: deploy
-                type: tool
-                name: "Deploy to production"
-                tool: exec
-                params:
-                  command: "echo deploying ${input.commit} to production"
-              - id: verify
-                type: tool
-                name: "Health check"
-                tool: exec
-                params:
-                  command: "echo health check after ${input.commit}"
-            catch:
-              - id: rollback
-                type: tool
-                name: "Rollback production"
-                tool: exec
-                params:
-                  command: "echo rolling back ${input.commit}"
-              - id: notify_rollback
-                type: emit
-                event: "deploy.rolled_back"
-                payload:
-                  commit: "${input.commit}"
-                  reason: "deploy or health check failed"
-              - id: fail
-                type: return
-                value:
-                  status: "rolled_back"
-                  commit: "${input.commit}"
-                  reason: "deploy or health check failed"
-            finally:
-              - id: log_deploy_attempt
-                type: emit
-                event: "deploy.attempt_logged"
-                payload:
-                  commit: "${input.commit}"
-                  environment: "${input.environment}"
+  approve:
+    when: input.environment == production or review.blockers|len > 0
+    ask: "Deploy ${input.commit} to ${input.environment}?"
+    show: |
+      ${review.summary}
+      ${review.blockers|join:'\n'}
+    options: [deploy, stop]
+    timeout: 30m
+    default: stop
 
-  - id: notify_success
-    type: emit
-    event: "deploy.succeeded"
-    payload:
-      commit: "${input.commit}"
-      environment: "${input.environment}"
+  stopped:
+    when: approve == stop
+    return: { status: stopped, blockers: "${review.blockers}" }
 
-  - id: checkpoint_done
-    type: checkpoint
-    state:
-      commit: "${input.commit}"
-      environment: "${input.environment}"
-      deployed_at: "2026-06-22T00:00:00Z"
-    message: "Production deploy of ${input.commit} complete"
+  deploy:
+    needs: []
+    run: ${input.deploy|raw}
+    env: { COMMIT: "${input.commit}", ENVIRONMENT: "${input.environment}" }
+    timeout: 15m
+    undo:
+      back:
+        run: ${input.rollback|raw}
+        env: { COMMIT: "${input.commit}", ENVIRONMENT: "${input.environment}" }
 
-  - id: done
-    type: return
-    value:
-      status: "succeeded"
-      commit: "${input.commit}"
+  up:
+    run: ${input.health|raw}
+    repeat: { until: up.ok, every: 5s, max: 24 }
+
+  announce:
+    emit: deploy.done
+    with: { commit: "${input.commit}", environment: "${input.environment}" }
+
+output:
+  status: deployed
+  blockers: ${review.blockers}
+
+tests:
+  staging goes straight out:
+    input: { deploy: x, health: x, rollback: x }
+    mock: { change: diff, review: { blockers: [], summary: fine }, deploy: ok, up: ok }
+    expect: { status: succeeded, output: { status: deployed }, skipped: [approve, stopped] }
+  production asks, and no is no:
+    input: { environment: production, deploy: x, health: x, rollback: x }
+    mock: { change: diff, review: { blockers: [], summary: fine }, approve: stop }
+    expect: { status: succeeded, output: { status: stopped } }
+  one that does not come up is taken back:
+    input: { deploy: x, health: x, rollback: x }
+    mock: { change: diff, review: { blockers: [], summary: fine }, deploy: ok, up: { fail: "connection refused" }, back: ok }
+    expect: { status: failed, undone: [deploy] }
