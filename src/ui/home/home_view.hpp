@@ -13,6 +13,7 @@
 #include "src/core/agent.hpp"
 #include "src/core/cost.hpp"
 #include "src/ui/gfx/pixel_type.hpp"
+#include "src/ui/home/home_facts.hpp"
 #include "src/ui/home/home_layout.hpp"
 #include "src/ui/home/session_preview.hpp"
 #include "src/ui/model/dashboard_model.hpp"
@@ -174,6 +175,10 @@ struct HomeSnap {
     std::vector<int> recents;
     std::vector<std::pair<std::string, int>> kinds;
     model::WorkflowRunState wf;
+    Logo logo = Logo::Big;
+    std::vector<Panel> panels;  // the ones with something to show
+    Machine machine;
+    Repo repo;
     bool typing = false;
     std::string draft;
     int draftCursor = 0;
@@ -308,9 +313,9 @@ inline void drawNow(Surface& s, Rect r, const HomeSnap& S) {
     const int lim = th::inkRight(s, r.right(), r.y, tail, th::muted(), x + 12);
     th::inkFit(s, x, r.y, lim - x - 2, head, st);
     if (r.h >= 2) {
-        const std::string line = wfOnly ? "x stops it" : S.asked;
-        const int l2 = wfOnly ? r.right() : th::inkRight(s, r.right(), r.y + 1, "x stop", th::dim(), r.x + 20);
-        th::inkFit(s, r.x + 2, r.y + 1, l2 - r.x - 4, oneLine(line), th::dim());
+        const int at = S.wf.currentIdx;
+        const std::string line = !wfOnly ? S.asked : at >= 0 && at < static_cast<int>(S.wf.steps.size()) ? S.wf.steps[static_cast<size_t>(at)].name : "";
+        th::inkFit(s, r.x + 2, r.y + 1, r.w - 4, oneLine(line), th::dim());
     }
 }
 
@@ -329,7 +334,7 @@ inline void drawRecents(Surface& s, Rect r, const HomeSnap& S) {
     }
     const int rows = r.bottom() - y, total = static_cast<int>(S.recents.size());
     if (!total) {
-        th::inkFit(s, r.x + 1, y, r.w - 2, "Nothing yet. Press i and ask for something.", th::dim());
+        th::inkFit(s, r.x + 1, y, r.w - 2, "Nothing yet. Ask for something above.", th::dim());
         return;
     }
     const int sel = S.cursor - model::DashboardState::kHomeActionN;
@@ -521,6 +526,172 @@ inline void drawSide(Surface& s, Rect r, const HomeSnap& S) {
     if (!rel.empty() && y + 1 < r.bottom()) th::inkFit(s, r.x, y + 1, r.w, rel, th::green_soft());
 }
 
+// ── Panels ──────────────────────────────────────────────────────────────
+
+inline std::string bytes(double b) {
+    char out[24];
+    const char* unit[] = {"B", "KB", "MB", "GB", "TB"};
+    int i = 0;
+    while (b >= 1000 && i < 4) b /= 1024, ++i;
+    std::snprintf(out, sizeof out, b < 10 && i > 2 ? "%.1f %s" : "%.0f %s", b, unit[i]);
+    return out;
+}
+
+inline inkcell::Style heat(float f) { return f > .9f ? th::red() : f > .7f ? th::amber() : th::cyan_soft(); }
+
+inline void drawRepo(Surface& s, Rect r, const HomeSnap& S) {
+    const Repo& g = S.repo;
+    std::string state;
+    auto say = [&](int n, const std::string& what) { if (n) state += (state.empty() ? "" : ", ") + std::to_string(n) + " " + what; };
+    say(g.changed, "changed");
+    say(g.ahead, "to push");
+    say(g.behind, "to pull");
+    const int lim = th::inkRight(s, r.right(), r.y, state.empty() ? "clean" : state, state.empty() ? th::dim() : th::amber_soft(), r.x + 12);
+    const int x = th::inkFit(s, r.x, r.y, lim - r.x - 2, g.name, th::muted());
+    th::inkFit(s, x + 2, r.y, lim - x - 4, g.branch, th::cyan_soft());
+    int y = r.y + 1;
+    for (const auto& c : g.log) {
+        if (y >= r.bottom()) break;
+        th::ink(s, {r.x, y}, c.pushed ? "●" : "○", c.pushed ? th::dim() : th::amber_soft());
+        const int end = th::inkRight(s, r.right(), y, shortAge(c.at, S.wall), th::dim());
+        th::inkFit(s, r.x + 2, y, end - r.x - 4, c.what, y == r.y + 1 ? th::text() : th::muted());
+        ++y;
+    }
+}
+
+inline void drawMachine(Surface& s, Rect r, const HomeSnap& S) {
+    const Machine& m = S.machine;
+    const long long up = m.up;
+    const std::string since = up >= 86400 ? plural(up / 86400, "day") : up >= 3600 ? plural(up / 3600, "hour") : plural(up / 60, "minute");
+    heading(s, r, m.host.empty() ? "This machine" : m.host, up > 0 ? "up " + since : "");
+    // Processor over time, newest on the right.
+    const int ch = std::max(2, std::min(4, r.h - (m.gpu >= 0 ? 7 : 5) - 2)), n = static_cast<int>(m.cpu.size());
+    static const char* k[] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
+    auto base = th::dim();
+    base.fg = th::mix(th::panel_bg().bg, base.fg, .4f);
+    for (int i = 0; i < r.w; ++i) {
+        const int at = n - r.w + i;
+        const float f = at >= 0 ? m.cpu[static_cast<size_t>(at)] : -1.f;
+        const int lvl = f < 0 ? 0 : std::max(1, static_cast<int>(std::lround(f * static_cast<float>(ch) * 8.f)));
+        auto st = heat(f);
+        st.fg = th::mix(th::panel_bg().bg, st.fg, .45f + .5f * static_cast<float>(i) / static_cast<float>(r.w));
+        for (int row = 0; row < ch; ++row) {
+            const int cell = lvl - (ch - 1 - row) * 8;
+            if (cell > 0) th::ink(s, {r.x + i, r.y + 1 + row}, k[std::min(8, cell) - 1], st);
+            else if (row == ch - 1) th::ink(s, {r.x + i, r.y + 1 + row}, "▁", base);
+        }
+    }
+    int y = r.y + 1 + ch;
+    auto row = [&](const std::string& name, float f, const std::string& what) {
+        if (y >= r.bottom()) return;
+        th::inkFit(s, r.x, y, 11, name, th::muted());
+        const int end = th::inkRight(s, r.right(), y, what, th::text());
+        gauge(s, r.x + 11, y, end - r.x - 13, f, heat(f));
+        ++y;
+    };
+    char b[48];
+    const float cpu = n ? m.cpu.back() : 0.f;
+    std::snprintf(b, sizeof b, "%.0f%%", cpu * 100.f);
+    row("Processor", cpu, b);
+    if (m.memAll > 0) row("Memory", static_cast<float>(m.memUsed / m.memAll), bytes(m.memUsed) + " of " + bytes(m.memAll));
+    if (m.gpu >= 0) {
+        std::snprintf(b, sizeof b, "%.0f%%", m.gpu * 100.f);
+        row("Graphics", m.gpu, b);
+        if (m.vramAll > 0) row("Its memory", static_cast<float>(m.vramUsed / m.vramAll), bytes(m.vramUsed) + " of " + bytes(m.vramAll));
+    }
+    if (m.diskAll > 0) row("Disk", static_cast<float>(m.diskUsed / m.diskAll), bytes(m.diskAll - m.diskUsed) + " free");
+    if (m.cores > 0) {
+        std::snprintf(b, sizeof b, "%.1f  %.1f  %.1f", m.load[0], m.load[1], m.load[2]);
+        row("Load", std::min(1.f, m.load[0] / static_cast<float>(m.cores)), b);
+    }
+}
+
+// Turns per day as a calendar: one column a week, Monday on top, as many weeks as fit.
+inline void drawDays(Surface& s, Rect r, const HomeSnap& S) {
+    const int weeks = std::min(53, (r.w - 3) / 2);
+    std::tm today{};
+    localtime_r(&S.wall, &today);
+    today.tm_hour = 12, today.tm_min = today.tm_sec = 0;
+    const std::time_t noon = std::mktime(&today);
+    const int wd = (today.tm_wday + 6) % 7, days = (weeks - 1) * 7 + wd + 1;
+    std::vector<int> v(static_cast<size_t>(weeks * 7), 0);
+    int total = 0, active = 0, peak = 1;
+    for (const auto& se : S.d->sessions) {
+        const std::time_t t = parseIso(se.updated);
+        if (t <= 0 || se.isSubagent()) continue;
+        std::tm at{};
+        localtime_r(&t, &at);
+        at.tm_hour = 12, at.tm_min = at.tm_sec = 0;
+        const int ago = static_cast<int>(std::lround(std::difftime(noon, std::mktime(&at)) / 86400.0));
+        if (ago < 0 || ago >= days) continue;
+        v[static_cast<size_t>(days - 1 - ago)] += static_cast<int>(se.turnCount);
+        total += static_cast<int>(se.turnCount);
+    }
+    for (const int n : v) peak = std::max(peak, n), active += n > 0;
+    heading(s, r, weeks > 26 ? "The last year" : "The last " + std::to_string(weeks) + " weeks", plural(total, "turn") + " on " + plural(active, "day"));
+    int month = -1, free = r.x + 3;
+    for (int w = 0; w < weeks; ++w) {
+        const int x = r.x + 3 + w * 2;
+        for (int d = 0; d < 7; ++d) {
+            const int i = w * 7 + d;
+            if (i >= days || r.y + 2 + d >= r.bottom()) break;
+            const int n = v[static_cast<size_t>(i)];
+            auto st = th::dim();
+            st.fg = n ? th::mix(th::violet_soft().fg, th::cyan().fg, static_cast<float>(n) / static_cast<float>(peak)) : th::mix(th::panel_bg().bg, st.fg, .32f);
+            if (n) st.fg = th::mix(th::panel_bg().bg, st.fg, .5f + .5f * std::sqrt(static_cast<float>(n) / static_cast<float>(peak)));
+            if (i == days - 1) st.fg = th::mix(st.fg, th::bright().fg, .6f);
+            th::ink(s, {x, r.y + 2 + d}, "■", st);
+        }
+        const std::time_t at = noon - static_cast<std::time_t>(days - 1 - w * 7) * 86400;
+        std::tm tm{};
+        localtime_r(&at, &tm);
+        if (tm.tm_mon != month && x >= free && x + 3 <= r.right()) {
+            char m[8];
+            std::strftime(m, sizeof m, "%b", &tm);
+            if (month >= 0 || tm.tm_mday < 22) th::ink(s, {x, r.y + 1}, m, th::dim()), free = x + 4;
+            month = tm.tm_mon;
+        }
+    }
+    static const char* name[] = {"Mo", "", "We", "", "Fr", "", "Su"};
+    for (int d = 0; d < 7 && r.y + 2 + d < r.bottom(); ++d) th::ink(s, {r.x, r.y + 2 + d}, name[d], th::dim());
+}
+
+inline std::vector<std::pair<std::string, long long>> turnsByAgent(const model::DashboardState& d) {
+    std::vector<std::pair<std::string, long long>> v;
+    for (const auto& se : d.sessions) {
+        const std::string name = se.isSubagent() ? se.subName : se.agentName;
+        if (name.empty() || !se.turnCount) continue;
+        auto it = std::find_if(v.begin(), v.end(), [&](const auto& e) { return e.first == name; });
+        if (it == v.end()) v.emplace_back(name, static_cast<long long>(se.turnCount));
+        else it->second += static_cast<long long>(se.turnCount);
+    }
+    std::stable_sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    return v;
+}
+
+inline void drawAgents(Surface& s, Rect r, const HomeSnap& S) {
+    const auto v = turnsByAgent(*S.d);
+    heading(s, r, "Who does the work", v.empty() ? "" : "turns");
+    int y = r.y + 1;
+    for (const auto& [name, n] : v) {
+        if (y >= r.bottom()) break;
+        const int nw = std::min(18, r.w / 3);
+        th::inkFit(s, r.x, y, nw, name, th::muted());
+        gauge(s, r.x + nw + 1, y, r.w - nw - 8, static_cast<float>(n) / static_cast<float>(v.front().second), th::violet_soft());
+        th::inkRight(s, r.right(), y, std::to_string(n), th::text());
+        ++y;
+    }
+}
+
+inline void drawPanel(Surface& s, Rect r, Panel p, const HomeSnap& S) {
+    switch (p) {
+        case Panel::Repo: drawRepo(s, r, S); break;
+        case Panel::Machine: drawMachine(s, r, S); break;
+        case Panel::Days: drawDays(s, r, S); break;
+        case Panel::Agents: drawAgents(s, r, S); break;
+    }
+}
+
 // ── Tape ────────────────────────────────────────────────────────────────
 
 // Log axis: the last hour gets as much room as the last week.
@@ -571,7 +742,7 @@ inline void drawTape(Surface& s, const HomeLayout& L, const HomeSnap& S) {
             if (e - txt::display_width(se.agentName) - 2 > x0) th::inkRight(s, e - 2, y, se.agentName, th::dim(), x0);
         }
     }
-    if (!total) th::inkFit(s, x0, r.y, span, "Nothing on the tape yet. Press i and ask for something.", th::muted());
+    if (!total) th::inkFit(s, x0, r.y, span, "Nothing on the tape yet. Ask for something above.", th::muted());
 }
 
 // ── Page ────────────────────────────────────────────────────────────────
@@ -582,6 +753,8 @@ inline HomeNeeds needsOf(const HomeSnap& S) {
     n.sessions = static_cast<int>(S.recents.size());
     n.markW = gfx::pixelTextWidth(kMark);
     n.clockW = gfx::pixelTextWidth("00:00");
+    n.panels = static_cast<int>(S.panels.size());
+    n.logo = S.logo;
     return n;
 }
 
@@ -608,6 +781,8 @@ inline HomeLayout drawHomePage(Surface& s, Rect frame, HomeStyle style, const Ho
     if (L.week.h) drawWeek(s, L.week, S);
     if (L.side.h) drawSide(s, L.side, S);
     if (L.foot.h) drawFoot(s, L.foot, S);
+    for (size_t i = 0; i < S.panels.size(); ++i)
+        if (L.panel[i].h) drawPanel(s, L.panel[i], S.panels[i], S);
     return L;
 }
 

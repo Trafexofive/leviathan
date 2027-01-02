@@ -308,6 +308,26 @@ inline void declareSettings(P& p, ShellModel& m) {
             save(v);
         });
 
+    {
+        static const char* k[] = {"Big", "Small", "Off"};
+        p.add_enum("LOOK", "look.home_logo", "Name On Home", {k[0], k[1], k[2]}, std::string(k[std::max(0, std::min(2, uiPrefShadow().homeLogo))]))
+            .desc("Leviathan in large letters above the prompt. Off puts the clock beside the prompt and gives the rows to the rest")
+            .on_change([save](const inkcell::YamlValue& v) {
+                uiPrefShadow().homeLogo = v.as_string() == k[1] ? 1 : v.as_string() == k[2] ? 2 : 0;
+                save(v);
+            });
+        auto panel = [&](const char* key, const char* label, bool UiPrefState::*field, const char* what) {
+            p.add_bool("LOOK", key, label, uiPrefShadow().*field).desc(what).on_change([field, save](const inkcell::YamlValue& v) {
+                uiPrefShadow().*field = v.as_bool();
+                save(v);
+            });
+        };
+        panel("look.home_repo", "Repository", &UiPrefState::homeRepo, "In a large window, Home shows the branch, what is not committed or pushed, and the last commits");
+        panel("look.home_machine", "Machine", &UiPrefState::homeMachine, "In a large window, Home shows processor, memory, graphics, disk and load");
+        panel("look.home_days", "Calendar", &UiPrefState::homeDays, "In a large window, Home shows how much you did each day, up to a year back");
+        panel("look.home_agents", "Agents", &UiPrefState::homeAgents, "In a large window, Home shows which agents took the most turns");
+    }
+
     p.add_enum("LOOK", "look.idle", "Idle Screen", {"Never", "2m", "5m", "15m", "30m"},
                m.idleMinutes <= 0    ? std::string("Never")
                : m.idleMinutes <= 2  ? std::string("2m")

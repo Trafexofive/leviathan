@@ -79,6 +79,8 @@ struct UiPrefState {
     bool navPillEnabled = true;
     int dockStyle = 0;  // 0 line · 1 boxed pill
     int homeStyle = 0;  // 0 Bridge · 1 Tape · 2 Quiet
+    int homeLogo = 0;   // 0 big · 1 small · 2 off
+    bool homeRepo = true, homeMachine = true, homeDays = true, homeAgents = true;  // panels in big windows
     // How long the pill stays visible after nav activity in zen mode (ms).
     // 0 = never auto-hide (always up while enabled).
     int navPillHideMs = 3000;
@@ -390,6 +392,11 @@ inline void loadUiPrefs() {
     shad.startSection = jsonGetInt(body, "start_section", -1);
     shad.navPillEnabled = jsonGetBool(body, "nav_pill_enabled", true);
     shad.dockStyle = std::max(0, std::min(1, jsonGetInt(body, "dock_style", 0)));
+    shad.homeLogo = std::max(0, std::min(2, jsonGetInt(body, "home_logo", 0)));
+    shad.homeRepo = jsonGetBool(body, "home_repo", true);
+    shad.homeMachine = jsonGetBool(body, "home_machine", true);
+    shad.homeDays = jsonGetBool(body, "home_days", true);
+    shad.homeAgents = jsonGetBool(body, "home_agents", true);
     shad.homeStyle = std::max(0, std::min(2, jsonGetInt(body, "home_style", 0)));
     shad.navPillHideMs = jsonGetInt(body, "nav_pill_hide_ms", 3000);
     // Clamp known carousel values.
@@ -671,6 +678,11 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["nav_pill_enabled"] = s.navPillEnabled;
     root["dock_style"] = s.dockStyle;
     root["home_style"] = s.homeStyle;
+    root["home_logo"] = s.homeLogo;
+    root["home_repo"] = s.homeRepo;
+    root["home_machine"] = s.homeMachine;
+    root["home_days"] = s.homeDays;
+    root["home_agents"] = s.homeAgents;
     root["nav_pill_hide_ms"] = s.navPillHideMs;
     root["session_cwd"] = s.sessionCwd;
     root["remember_last_cwd"] = s.rememberLastCwd;
