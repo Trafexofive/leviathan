@@ -15,7 +15,8 @@
 #include "../feeds/feed_engine.hpp"
 #include "../providers/factory.hpp"
 #include "../relics/docker_dispatcher.hpp"
-#include "../workflows/workflow_engine.hpp"
+#include "../core/workflow_host.hpp"
+#include "../workflows/library.hpp"
 #include "../core/agent.hpp"
 #include "manifest_loader.hpp"
 
@@ -118,12 +119,11 @@ class ManifestAutoload {
                 agent.addSubAgent(sub);
                 report.agents.push_back(cfg.name);
             } else if (isWorkflowCandidate(p, rootDir)) {
-                auto& wf = workflows::WorkflowEngine::instance().load(p.string());
-                if (!wf.isValid() || seenWorkflows.count(wf.name()))
+                const auto wf = workflows::Library::instance().load(p.string());
+                if (!wf || !wf->valid() || !seenWorkflows.insert(wf->name).second)
                     continue;
-                seenWorkflows.insert(wf.name());
-                report.workflows.push_back(wf.name());
-                report.workflowXml += workflows::WorkflowEngine::instance().toXml(wf.manifest());
+                report.workflows.push_back(wf->name);
+                report.workflowXml += workflowCard(*wf);
             }
         }
 

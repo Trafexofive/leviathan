@@ -24,6 +24,8 @@ class Library {
     DefinitionPtr load(const std::string& path);
     // A path, or the name of a workflow loaded before. Null when there is none.
     DefinitionPtr find(const std::string& nameOrPath);
+    // Only by the name of one that was loaded: what an agent may ask for.
+    DefinitionPtr loaded(const std::string& name);
     void setFinder(FindWorkflow f);
 
    private:

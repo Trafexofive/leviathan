@@ -59,7 +59,7 @@ struct Out {
             return "[" + out + "]";
         }
         if (v.isObject()) {
-            for (const auto& k : v.getMemberNames()) out += (out.empty() ? " " : ", ") + k + ": " + flow(v[k]);
+            for (const auto& k : v.getMemberNames()) out += (out.empty() ? " " : ", ") + word(k) + ": " + flow(v[k]);
             return out.empty() ? "{}" : "{" + out + " }";
         }
         return scalar(v, true);
@@ -74,7 +74,7 @@ struct Out {
         if (!multi && f.size() + key.size() < 90) return line(in, key + ": " + f);
         line(in, key + ":");
         if (v.isObject()) {
-            for (const auto& k : v.getMemberNames()) value(in + 1, k, v[k]);
+            for (const auto& k : v.getMemberNames()) value(in + 1, word(k), v[k]);
         } else {
             for (const auto& e : v) line(in + 1, "- " + flow(e));
         }
@@ -277,6 +277,12 @@ struct Out {
 std::string writeStep(const Step& s) {
     Out o;
     o.step(0, s);
+    return o.text;
+}
+
+std::string writeYaml(const std::string& key, const Json::Value& v) {
+    Out o;
+    o.value(0, key, v);
     return o.text;
 }
 

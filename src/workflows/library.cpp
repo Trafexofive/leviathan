@@ -528,7 +528,14 @@ struct Reader {
         const auto* n = ManifestYaml::find(root, "import");
         if (!n) return;
         known(*n, kinds, "import");
-        for (const auto& c : n->children) d.imports[c.key] = texts(c);
+        for (const auto& c : n->children) {
+            Names& out = d.imports[c.key];
+            for (const auto& one : c.children) {
+                const Node item = whole(one);
+                // `{ use: watch, as: build_log, with: … }` is known as its label.
+                out.push_back(item.shape == Shape::Map ? ManifestYaml::get(item, "as", ManifestYaml::get(item, "use")) : item.value);
+            }
+        }
     }
 
     void trigger(const Node& n) {
@@ -615,7 +622,11 @@ struct Reader {
                                   s.with.isObject() ? s.with.get("query", "").asString() : "",
                                   s.with.isObject() ? s.with.get("prompt", "").asString() : "", get("prompt")})
                 if (s.text.empty()) s.text = t;
-            if (s.text.empty()) bad(s.line, s.id + ": an agent step needs `params.instruction`");
+            if (s.text.empty()) {  // it got "Execute task" and nothing else; give it what the step has
+                s.text = "Execute task";
+                for (const auto& k : s.with.isObject() ? s.with.getMemberNames() : Names{}) s.text += "\n" + k + ": " + toText(s.with[k]);
+                d.problems.push_back({s.line, false, s.id + ": an agent step without `params.instruction`"});
+            }
         } else if (type == "condition") {
             s.verb = Verb::If;
             s.text = get("condition");
@@ -1047,6 +1058,15 @@ DefinitionPtr Library::load(const std::string& given) {
     byPath_[path] = {def, stamp};
     if (!def->name.empty()) byName_[def->name] = path;
     return def;
+}
+
+DefinitionPtr Library::loaded(const std::string& name) {
+    std::string path;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        if (auto it = byName_.find(name); it != byName_.end()) path = it->second;
+    }
+    return path.empty() ? nullptr : load(path);
 }
 
 DefinitionPtr Library::find(const std::string& nameOrPath) {

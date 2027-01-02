@@ -54,6 +54,8 @@ class Stop {
 };
 using StopPtr = std::shared_ptr<Stop>;
 
+struct Event;
+
 // A step ready to be done: every reference is filled in.
 struct Call {
     const Definition* def = nullptr;
@@ -75,6 +77,7 @@ struct Call {
     int depth = 0;             // workflows inside workflows
     StopPtr stop;
     std::function<void(const std::string&)> say;  // text as it arrives
+    std::function<void(const Event&)> forward;     // what happens in a workflow inside this one
 };
 
 struct Answer {

@@ -117,6 +117,7 @@ struct Step {
     bool loops() const { return !each.isNull() || !matrix.isNull() || repeat.on; }
     // What the verb works on, for a list or a node: the tool, the command's first line, the question.
     std::string subject() const;
+    const char* kind() const;  // the word in the file: "run", "parallel"
 };
 
 struct Trigger {

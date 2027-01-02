@@ -9,5 +9,6 @@ namespace leviathan::workflows {
 
 std::string writeWorkflow(const Definition& d);
 std::string writeStep(const Step& s);
+std::string writeYaml(const std::string& key, const Json::Value& v);
 
 }  // namespace leviathan::workflows

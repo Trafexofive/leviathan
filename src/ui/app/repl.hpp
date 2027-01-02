@@ -208,7 +208,8 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                             model.pendingRunInputsJson.clear();
                         }
                         auto result = model::runWorkflowOnHub(
-                            path, model.workflowRun, &bridge, runInputs);
+                            path, model.workflowRun, &bridge, runInputs,
+                            model.agentProvider, model.agentModel);
                         if (result.success) {
                             model.dashboard.notice =
                                 "workflow ok · " + result.workflowName + " · " +

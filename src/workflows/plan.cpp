@@ -34,6 +34,11 @@ static std::string firstLine(const std::string& s) {
     return t.substr(0, t.find('\n'));
 }
 
+const char* Step::kind() const {
+    if (verb != Verb::Group) return verbName(verb);
+    return body.mode == Block::Mode::Parallel ? "parallel" : body.mode == Block::Mode::Race ? "race" : "steps";
+}
+
 std::string Step::subject() const {
     switch (verb) {
         case Verb::Run: case Verb::Llm: case Verb::Ask: case Verb::If: case Verb::Switch: case Verb::Fail:

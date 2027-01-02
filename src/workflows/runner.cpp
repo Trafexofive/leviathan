@@ -386,7 +386,7 @@ class Run {
             v["t"] = kindName(e.kind);
             v["key"] = e.key;
             v["path"] = e.path;
-            if (e.step) { v["step"] = e.step->id; v["verb"] = verbName(e.step->verb); }
+            if (e.step) { v["step"] = e.step->id; v["verb"] = e.step->kind(); }
             v["at"] = nowSeconds();
             if (e.ms > 0) v["ms"] = e.ms;
             if (!e.text.empty()) v["text"] = e.text;
@@ -1244,12 +1244,13 @@ class Run {
             if (s.limits.timeMs) stop->limitTime(s.limits.timeMs, "took longer than its limit of " + formatDuration((double)s.limits.timeMs));
             stop->limitUse(s.limits);
             std::vector<Undo> mine;
+            const auto t0 = Clock::now();
             Done d = act(s, at, key, path, stop, reuse, label, mine);
             if (d.o == Outcome::Stopped && stop->ownStop() && !up->stopped()) {
                 d.o = Outcome::Failed;
                 d.error = stop->why();
                 d.step = s.id;
-                if (!s.isGroup()) tell({Event::Kind::Fail, key, path, &s, d.error, 0, d.record});
+                if (!s.isGroup()) tell({Event::Kind::Fail, key, path, &s, d.error, std::chrono::duration<double, std::milli>(Clock::now() - t0).count(), d.record});
             }
             if (d.o != Outcome::Failed) {
                 if (isRecord(d.record) && n > 1) d.record["attempts"] = n;
@@ -1507,6 +1508,16 @@ class Run {
         c.answers = opt_.answers;
         if (auto it = childRuns_.find(key); it != childRuns_.end()) c.childRun = it->second;
         c.say = [this, key, path, &s](const std::string& t) { tell({Event::Kind::Say, key, path, &s, t, 0, {}}); };
+
+        if (opt_.onEvent)
+            c.forward = [this, key, path](const Event& inner) {
+                if (inner.kind == Event::Kind::Run) return;
+                Event e = inner;
+                e.key = key + "/" + e.key;
+                e.path = path + "/" + e.path;
+                std::lock_guard<std::mutex> g(tell_);
+                opt_.onEvent(e);
+            };
 
         if (s.verb == Verb::Ask) return ask(s, f, key, path, stop, c, end);
 
@@ -1824,7 +1835,7 @@ static void planBlock(const Block& b, const Lookup& look, const std::string& pad
             if (p.expr) for (const auto& r : p.expr->refs()) { Json::Value v; decided = decided && look(r.name, v); }
             shown += !p.expr ? p.text : decided ? toText(plain(p.expr->eval(look))) : p.source;
         }
-        out += pad + (together > 1 ? "∥ " : "· ") + s.id + std::string(wide - s.id.size() + 2, ' ') + verbName(s.verb) + "  " + shorten(shown, 90);
+        out += pad + (together > 1 ? "∥ " : "· ") + s.id + std::string(wide - s.id.size() + 2, ' ') + s.kind() + "  " + shorten(shown, 90);
         std::string how;
         if (!s.when.empty()) how += "  when " + trimmed(s.when);
         if (!s.each.isNull()) how += "  each " + shorten(toText(s.each), 40);
