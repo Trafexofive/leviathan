@@ -707,9 +707,9 @@ void test_agent_debug_cycle() {
         scene.on_key(key(inkcell::KeyCode::Character, 'k'));
         check(model->selectedRowIndex() == 1, "k goes back a step");
     }
-    for (int i = 0; i < 4; ++i) scene.on_key(key(inkcell::KeyCode::Character, 'f'));
-    check(model->stepFilter == chat::OnlyFailed, "f goes through the kinds");
-    for (int i = 0; i < 3; ++i) scene.on_key(key(inkcell::KeyCode::Character, 'f'));
+    scene.on_key(key(inkcell::KeyCode::Character, 'f'));
+    check(model->stepFilter == chat::OnlyFailed, "f starts with the failures");
+    for (int i = 0; i < 6; ++i) scene.on_key(key(inkcell::KeyCode::Character, 'f'));
     check(model->stepFilter == 0, "and back to everything");
 
     model->chatBodyMode = 3;

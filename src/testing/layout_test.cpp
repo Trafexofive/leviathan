@@ -141,6 +141,8 @@ int main() {
         for (int style = 0; style < homeui::kHomeStyleN; ++style)
             for (int live = 0; live < 2; ++live)
                 for (int sessions : {0, 1, 5, 24}) {
+                    needs.panels = (sessions + live + w) % 5;
+                    needs.logo = static_cast<homeui::Logo>((sessions + h) % 3);
                     needs.live = live;
                     needs.sessions = sessions;
                     const auto hs = static_cast<homeui::HomeStyle>(style);
@@ -150,7 +152,9 @@ int main() {
                     tiles(tag, f.content,
                           {{"mark", L.mark}, {"clock", L.clock}, {"now", L.now}, {"prompt", L.prompt},
                            {"actions", L.actions}, {"axis", L.axis}, {"recents", L.recents}, {"preview", L.preview},
-                           {"week", L.week}, {"side", L.side}, {"foot", L.foot}});
+                           {"week", L.week}, {"side", L.side}, {"foot", L.foot},
+                           {"panel 0", L.panel[0]}, {"panel 1", L.panel[1]}, {"panel 2", L.panel[2]}, {"panel 3", L.panel[3]}});
+                    for (const auto& p : L.panel) check(!p.h || (p.w >= 38 && p.h >= homeui::kPanelH), tag + " panels are whole: " + str(p));
                     check(!live || L.now.h > 0, tag + " shows the running turn");
                     if (h >= 10) check(L.prompt.h > 0, tag + " keeps the prompt");
                     if (h >= 16 && sessions >= 5) check(L.recents.h >= 3, tag + " lists sessions");

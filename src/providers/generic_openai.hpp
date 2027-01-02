@@ -346,7 +346,7 @@ class GenericOpenAIClient : public ILlmProvider {
         if (multiplier > 0.0) retryMultiplier_ = multiplier;
     }
     // Upper bound on total time spent sleeping between retries of one request.
-    void setRetryBudgetMs(int ms) { retryBudgetMs_ = std::max(0, ms); }
+    void setRetryBudgetMs(int ms) override { retryBudgetMs_ = std::max(0, ms); }
     void setPromptCacheKey(const std::string& key) override { promptCacheKey_ = key; }
     // Manifest-configurable stream stall cutoff (runtime.throttling). 0 = off.
     void setStreamStallTimeoutSec(int sec) override {

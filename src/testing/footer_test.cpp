@@ -81,6 +81,16 @@ void test_line() {
     {
         auto f = base();
         lacks(f, "other", "no other session, no count");
+        check(plainProviderError("HTTP 429 — slow down (asks to wait 2 min) (provider retries exhausted after 0ms)") ==
+                  "rate limited, asks to wait 2 min", "a limit too long to wait for says how long");
+        {
+            auto p = base();
+            p.line = false, p.othersLive = 2, p.othersAsking = 1;
+            inkcell::Surface s({140, 5});
+            s.clear(theme::base_bg());
+            chat::drawChatFooter(s, {0, 0, 140, 3}, p);
+            check(containsRow(s, "1 other asks   2 others live"), "the panel counts them too");
+        }
         f.othersLive = 2, f.othersAsking = 1;
         has(f, "1 other asks 2 others live", "others are counted");
         f.retryAttempt = 1, f.retryMax = 6, f.retryShared = true, f.retryInMs = 8000, f.retryReason = "rate limited";

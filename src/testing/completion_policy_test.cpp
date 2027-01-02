@@ -73,6 +73,79 @@ struct PaidProvider : ScriptedProvider {
         return s;
     }
 };
+// Your own price makes a cap work on a model leviathan knows nothing about.
+void test_own_price() {
+    const std::string path = "/tmp/lev-prices-" + std::to_string(getpid());
+    setenv("LEVIATHAN_PRICES", path.c_str(), 1);
+    {
+        std::ofstream f(path);
+        f << "# mine\n\nacme/* = 1 2\nacme/big-v2=10 30 1\nfreehost/* = 0 0\nbroken line\nacme/bad = x\n";
+    }
+    PriceBook::instance().set("acme", "other", {});  // reads the file again
+    const auto big = pricingFor("acme", "big-v2"), any = pricingFor("acme", "small");
+    CHECK(big.inputPerM == 10 && big.outputPerM == 30 && big.cachedPerM == 1, "an exact name beats a pattern");
+    CHECK(any.inputPerM == 1 && any.cachedPerM == 1, "a pattern matches, cached input costs like fresh");
+    CHECK(pricingKindFor("freehost", "m") == PriceKind::Free && pricingKindFor("none", "m") == PriceKind::Unknown,
+          "0 0 is free, no line is unknown");
+    PriceBook::instance().set("deepseek", "deepseek-v4-flash", {7, 8, 9});
+    CHECK(pricingFor("deepseek", "deepseek-v4-flash").inputPerM == 7, "your price wins over the shipped one");
+    PriceBook::instance().set("deepseek", "deepseek-v4-flash", {});
+    std::ifstream in(path);
+    const std::string left((std::istreambuf_iterator<char>(in)), {});
+    CHECK(pricingFor("deepseek", "deepseek-v4-flash").inputPerM == .14 && left.find("# mine") == 0 &&
+              left.find("broken line") != std::string::npos && left.find("deepseek") == std::string::npos,
+          "taking it out brings the shipped one back and leaves the other lines");
+    {
+        const std::string link = path + "-link";
+        std::filesystem::create_symlink(std::filesystem::path(path).filename(), link);
+        setenv("LEVIATHAN_PRICES", link.c_str(), 1);
+        PriceBook::instance().set("acme", "linked", {5, 6, 5});
+        std::ifstream real(path);
+        const std::string now((std::istreambuf_iterator<char>(real)), {});
+        CHECK(std::filesystem::is_symlink(link) && now.find("acme/linked = 5 6 5") != std::string::npos,
+              "saving through a link writes the file behind it and keeps the link");
+        std::filesystem::remove(link);
+        setenv("LEVIATHAN_PRICES", path.c_str(), 1);
+        PriceBook::instance().set("acme", "linked", {});
+    }
+    const auto said = [](Agent& a) {
+        int n = 0;
+        for (const auto& h : a.history()) n += h.find("Lines 6, 7 of ") != std::string::npos;
+        return n;
+    };
+    AgentConfig c = baseCfg("normal");
+    c.provider = "acme", c.model = "big-v2", c.maxCostUsd = 100;
+    Agent a(c, std::make_shared<PaidProvider>(std::deque<std::string>{"<response final=\"true\">paid</response>"}));
+    CHECK(a.prompt("go", "", true).find("spent $200.00 >= cap $100.00") != std::string::npos, "and a cap stops it");
+    CHECK(said(a) == 1, "lines it can't read are named");
+    Agent b(c, std::make_shared<PaidProvider>(std::deque<std::string>{"<response final=\"true\">paid</response>"}));
+    b.prompt("go", "", true);
+    CHECK(said(b) == 0, "once, not every time");
+    std::filesystem::remove(path);
+    unsetenv("LEVIATHAN_PRICES");
+}
+
+// Waits long only when there is no other engine.
+struct PatientProvider : ScriptedProvider {
+    using ScriptedProvider::ScriptedProvider;
+    int budgetMs = -1;
+    void setRetryBudgetMs(int ms) override { budgetMs = ms; }
+};
+void test_patience() {
+    const auto budget = [](bool fallback) {
+        AgentConfig c = baseCfg("normal");
+        if (fallback) c.fallbackTier.provider = "ollama", c.fallbackTier.model = "x";
+        auto sp = std::make_shared<PatientProvider>(std::deque<std::string>{"<response final=\"true\">ok</response>"});
+        Agent(c, sp).prompt("go", "", true);
+        return sp->budgetMs;
+    };
+    CHECK(budget(false) == 90000, "no other engine: 90 s");
+    CHECK(budget(true) == 45000, "with a fallback: 45 s");
+    retryPatienceSec() = 20;
+    CHECK(budget(false) == 20000 && budget(true) == 20000, "a shorter setting holds for both");
+    retryPatienceSec() = 90;
+}
+
 void test_shared_cap() {
     AgentConfig cfg = baseCfg("normal");
     cfg.provider = "deepseek";
@@ -971,6 +1044,8 @@ void test_history_replays_thought_markup_faithfully() {
 int main() {
     std::cout << "completion_policy_test\n";
     test_shared_cap();
+    test_own_price();
+    test_patience();
     test_bare_text_recovers_then_final();
     test_autonomous_bare_continues_nonfinal();
     test_strict_never_promotes_at_cap();

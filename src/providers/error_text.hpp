@@ -3,6 +3,7 @@
 // like an identifier or credential before it reaches logs, the TUI or lastError.
 #include <json/json.h>
 
+#include <cstdlib>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -32,6 +33,24 @@ inline std::string scrubErrorText(std::string t) {
 // OpenRouter (+ metadata.raw), Anthropic, Codex response.failed, or a Gemini
 // array wrapper [{"error":...}]. Falls back to the raw body. Scrubbed and
 // truncated to 500 bytes.
+// "retryDelay": "38s" or "1.5s" in an error body, in ms. 0 when it isn't there.
+inline long retryDelayMs(const std::string& body) {
+    const size_t at = body.find("\"retryDelay\"");
+    if (at == std::string::npos) return 0;
+    const size_t num = body.find_first_of("0123456789", at);
+    if (num == std::string::npos || num - at > 20) return 0;
+    const double sec = std::strtod(body.c_str() + num, nullptr);
+    return sec > 0 && sec < 86400 * 2 ? static_cast<long>(sec * 1000) : 0;
+}
+
+// 38000 -> "38s", 600000 -> "10 min", 5 h and more -> "5 h"
+inline std::string waitText(long ms) {
+    const long s = (ms + 999) / 1000;
+    if (s < 120) return std::to_string(s) + "s";
+    if (s < 7200) return std::to_string((s + 59) / 60) + " min";
+    return std::to_string((s + 3599) / 3600) + " h";
+}
+
 inline std::string extractProviderError(const std::string& body) {
     Json::Value root;
     Json::CharReaderBuilder rb;

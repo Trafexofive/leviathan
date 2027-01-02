@@ -584,18 +584,26 @@ int main() {
         GenericOpenAIClient p(mk(srv, "openrouter", "/ra429"));
         p.setRetryPolicy(10, 100, 100, 1.0);
         bool exhausted = false;
+        std::string said;
         auto t0 = std::chrono::steady_clock::now();
         try {
             p.generateStream({ChatMessage::user("hi")}, [](const std::string&, bool) {});
         } catch (const ProviderError& e) {
             exhausted = e.exhausted;
+            said = e.what();
         } catch (...) {
         }
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                       std::chrono::steady_clock::now() - t0).count();
         CHECK(exhausted, "Retry-After>budget: exhausted immediately");
         CHECK(srv.bodies("/ra429").size() == 1, "Retry-After>budget: no re-POST");
+        CHECK(said.find("(asks to wait 2 min)") != std::string::npos, "Retry-After>budget: says how long, got '" + said + "'");
         CHECK(ms < 1500, "Retry-After>budget: did not sleep, took " + std::to_string(ms) + "ms");
+    }
+    {   // Gemini puts the wait in the body
+        CHECK(retryDelayMs("{\"details\":[{\"retryDelay\": \"38.5s\"}]}") == 38500, "retryDelay: read from the body");
+        CHECK(retryDelayMs("{\"error\":{}}") == 0 && retryDelayMs("\"retryDelay\": {\"no number in here\": 5}") == 0, "retryDelay: absent is 0");
+        CHECK(waitText(38000) == "38s" && waitText(600000) == "10 min" && waitText(18000000) == "5 h", "waits in words");
     }
     {   // one key, one wait: the others hold back and aren't refused themselves
         auto cfg = mk(srv, "openrouter", "/shared429");

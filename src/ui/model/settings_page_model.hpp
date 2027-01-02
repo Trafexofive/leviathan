@@ -318,6 +318,26 @@ inline void declareSettings(P& p, ShellModel& m) {
             save(v);
         });
 
+    {
+        static const char* k[] = {"Big", "Small", "Off"};
+        p.add_enum("LOOK", "look.home_logo", "Name On Home", {k[0], k[1], k[2]}, std::string(k[std::max(0, std::min(2, uiPrefShadow().homeLogo))]))
+            .desc("Leviathan in large letters above the prompt. Off puts the clock beside the prompt and gives the rows to the rest")
+            .on_change([save](const inkcell::YamlValue& v) {
+                uiPrefShadow().homeLogo = v.as_string() == k[1] ? 1 : v.as_string() == k[2] ? 2 : 0;
+                save(v);
+            });
+        auto panel = [&](const char* key, const char* label, bool UiPrefState::*field, const char* what) {
+            p.add_bool("LOOK", key, label, uiPrefShadow().*field).desc(what).on_change([field, save](const inkcell::YamlValue& v) {
+                uiPrefShadow().*field = v.as_bool();
+                save(v);
+            });
+        };
+        panel("look.home_repo", "Repository", &UiPrefState::homeRepo, "In a large window, Home shows the branch, what is not committed or pushed, and the last commits");
+        panel("look.home_machine", "Machine", &UiPrefState::homeMachine, "In a large window, Home shows processor, memory, graphics, disk and load");
+        panel("look.home_days", "Calendar", &UiPrefState::homeDays, "In a large window, Home shows how much you did each day, up to a year back");
+        panel("look.home_agents", "Agents", &UiPrefState::homeAgents, "In a large window, Home shows which agents took the most turns");
+    }
+
     p.add_enum("LOOK", "look.idle", "Idle Screen", {"Never", "2m", "5m", "15m", "30m"},
                m.idleMinutes <= 0    ? std::string("Never")
                : m.idleMinutes <= 2  ? std::string("2m")
@@ -482,7 +502,7 @@ inline void declareSettings(P& p, ShellModel& m) {
             save(v);
         });
     p.add_bool("CHAT", "chat.footer_others", "Other Sessions", m.footerOthers)
-        .desc("Line: say how many other sessions are running or ask you something")
+        .desc("Say how many other sessions are running or ask you something")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             m.footerOthers = v.as_bool();
             save(v);
@@ -953,6 +973,45 @@ inline void declareSettings(P& p, ShellModel& m) {
                               (appSpend().reached() ? " · CAP HIT" : "");
                    })
             .desc("Since leviathan started, closed sessions and sub-agents included. A model without a known price counts as $0");
+        // What the running model costs. The rows write ~/.config/leviathan/prices.
+        const std::string prov = m.rootAgent ? m.rootAgent->config().provider : m.agentProvider;
+        const std::string mod = m.rootAgent ? m.rootAgent->config().model : m.agentModel;
+        p.add_info("MODEL", "model.price", "Price", [prov, mod]() {
+                       if (mod.empty()) return std::string("no agent yet");
+                       const ModelPricing now = pricingFor(prov, mod);
+                       if (now.kind == PriceKind::Free) return std::string("free");
+                       if (!now.known) return std::string("not known, counts as $0");
+                       return formatUsd(now.inputPerM) + " in, " + formatUsd(now.outputPerM) + " out";
+                   })
+            .desc("Per million tokens" + (mod.empty() ? std::string() : ", for " + prov + "/" + mod));
+        const ModelPricing was = pricingFor(prov, mod);
+        const auto row = [&](const char* key, const char* label, double v, double UserPrice::*field, const char* desc) {
+            p.add_float("MODEL", key, label, 0.0, 500.0, 0.05, v, 3)
+                .unit("usd")
+                .coarse(1.0)
+                .desc(desc)
+                .on_change([prov, mod, field](const inkcell::YamlValue& nv) {
+                    if (mod.empty()) return;
+                    const ModelPricing now = pricingFor(prov, mod);
+                    UserPrice set{now.inputPerM, now.outputPerM, now.cachedPerM};
+                    // Never given a cached price: it goes along with the input price.
+                    if (field == &UserPrice::input && (!now.known || set.cached == set.input)) set.cached = nv.as_float();
+                    set.*field = nv.as_float();
+                    PriceBook::instance().set(prov, mod, set);
+                });
+        };
+        row("model.price_in", "Price, Input", was.inputPerM, &UserPrice::input, "Dollars per million tokens the model reads. Kept in ~/.config/leviathan/prices");
+        row("model.price_out", "Price, Output", was.outputPerM, &UserPrice::output, "Dollars per million tokens it writes. Input and output at 0 forget your price");
+        row("model.price_cached", "Price, Cached", was.cachedPerM, &UserPrice::cached, "Dollars per million tokens it reads from its cache");
+        p.add_float("MODEL", "engine.retry_patience", "Patience", 0.0, 600.0, 5.0, retryPatienceSec().load(), 0)
+            .unit("s")
+            .coarse(30.0)
+            .desc("How long one request waits in all for a limited provider when no other engine is left. With a fallback at most 45 s")
+            .on_change([](const inkcell::YamlValue& v) {
+                const int sec = static_cast<int>(v.as_float() + .5);
+                retryPatienceSec() = sec;
+                writeEngineConfigKey("retry_patience", std::to_string(sec));
+            });
     }
 
     // Live model-generation knobs (agent setters; manifest/config owns
