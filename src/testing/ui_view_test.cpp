@@ -180,6 +180,42 @@ void test_chat_transcript_wraps_long_lines() {
           "chat code fences preserve code whitespace");
 }
 
+// An answer shows every letter at every width, with a scrollbar and without.
+void test_answer_keeps_its_letters() {
+    std::string words, code = "x = ";
+    for (int i = 100; i < 400; ++i) words += "w" + std::to_string(i) + " ";
+    for (int i = 100; i < 120; ++i) code += "c" + std::to_string(i) + "+";
+    const std::vector<std::string> source = {"  default  engine", "    " + words, "    ```cpp", "    " + code + "end", "    ```"};
+    bool whole = true, noDots = true, codeEnds = true;
+    for (int w = 44; w <= 180; ++w)
+        for (const int h : {12, 120}) {
+            chat::ChatSurfaceModel m;
+            m.agentName = "default";
+            m.transcript = source;
+            m.followBottom = h == 120;
+            inkcell::Surface s({w, h});
+            chat::drawTranscript(s, {0, 0, w, h}, m);
+            for (int y = 0; y < h; ++y) {
+                std::string row;
+                for (int x = 0; x < w; ++x)
+                    if (!s.cell({x, y}).continuation) row += s.cell({x, y}).glyph;
+                noDots = noDots && row.find("…") == std::string::npos;
+                for (size_t p = row.find(" w"); p != std::string::npos; p = row.find(" w", p + 1))
+                    whole = whole && p + 5 <= row.size() && std::isdigit(static_cast<unsigned char>(row[p + 4]));
+            }
+            if (h == 120) {
+                std::string all;
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x)
+                        if (const auto& g = s.cell({x, y}).glyph; g.size() == 1 && g != " ") all += g;
+                codeEnds = codeEnds && all.find("x=" + code.substr(4) + "end") != std::string::npos;
+            }
+        }
+    check(noDots, "no line of an answer is cut short");
+    check(whole, "every word of an answer is whole");
+    check(codeEnds, "a long line of code is whole");
+}
+
 void test_chat_wrap_hanging_indent() {
     std::vector<std::string> src = {
         "      3 | alpha beta gamma delta epsilon zeta eta theta iota kappa lambda",
@@ -523,7 +559,7 @@ void test_home_panels() {
     Repo r;
     facts_detail::readStatus("# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +1 -2\n1 .M N... a.cpp\n? b.cpp\n", r);
     check(r.branch == "main" && r.ahead == 1 && r.behind == 2 && r.changed == 2, "git status reads as branch, ahead, behind, changed");
-    facts_detail::readLog("aaa\t1700000000\tfirst\twith a tab\nbbb\t1690000000\tsecond\nbroken\n", r);
+    facts_detail::readLog("aaa\t1700000000\tfirst\twith a tab\nbbb\t1690000000\tsecond\nbroken\n", r, r.ahead);
     check(r.log.size() == 2 && !r.log[0].pushed && r.log[1].pushed && r.log[0].what == "first\twith a tab", "the newest commit is not pushed, the next one is");
     const auto j = facts_detail::jiffies("cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 1 1 1\n");
     check(j[0] == 150 && j[1] == 1000, "busy time leaves out idle and waiting for the disk");
@@ -726,6 +762,78 @@ void test_context_map() {
         }
 }
 
+// Effects: each does what its switch says, stops with motion off, and leaves
+// the words alone.
+bool sameColor(inkcell::Color a, inkcell::Color b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
+
+void test_effects() {
+    namespace fx = leviathan::ui::fx;
+    namespace motion = leviathan::ui::motion;
+    const int level = motion::level();
+    motion::setLevel(1);
+
+    // The ring leaves the middle, passes, and is gone at the end.
+    check(fx::ringAt(.05f, .08f) > fx::ringAt(.9f, .08f), "a ripple starts at its origin");
+    check(fx::ringAt(.9f, .5f) > .1f || fx::ringAt(1.f, .6f) > .05f, "a ripple reaches the far corner");
+    check(fx::ringAt(.3f, 1.f) == 0.f, "a ripple ends");
+
+    inkcell::Surface s({60, 12});
+    s.clear(leviathan::ui::theme::base_bg());
+    s.text({2, 3}, "the words stay", leviathan::ui::theme::text());
+    const auto words = s.cell({2, 3}).style.fg;
+    fx::ripples().clear();
+    fx::ripple(.5f, .5f, leviathan::ui::theme::green().fg);
+    fx::ripples().back().at = motion::now() - motion::ms(900) / 3;
+    fx::drawRipples(s);
+    int lit = 0;
+    for (int y = 0; y < 12; ++y)
+        for (int x = 0; x < 60; ++x) lit += !sameColor(s.cell({x, y}).style.bg, leviathan::ui::theme::base_bg().bg);
+    check(lit > 40, "a ripple shows on the background");
+    check(s.cell({2, 3}).glyph == "t" && sameColor(s.cell({2, 3}).style.fg, words), "a ripple leaves text alone");
+    fx::ripples().back().at = motion::now() - motion::ms(900) - 50;
+    fx::drawRipples(s);
+    check(fx::ripples().empty(), "a finished ripple is dropped");
+
+    // Decoding keeps the width, the spaces and every letter that has settled.
+    const std::string title = "Context map";
+    for (int t = 0; t <= 260; t += 13) {
+        const auto d = fx::decode(title, t, 240);
+        check(d.size() == title.size() && d[7] == ' ', "decoding keeps its width and spaces");
+    }
+    check(fx::decode(title, 120, 240).substr(0, 5) == "Conte", "decoding settles from the left");
+    check(fx::decode(title, 240, 240) == title, "a title ends as itself");
+    check(fx::decode("\xe2\x97\x86 é", 10, 240) == "\xe2\x97\x86 é", "only plain letters decode");
+
+    // The bar ends on the row it was asked for and never leaves the list.
+    fx::Bar bar;
+    bar.draw(s, {0, 2, 20, 1}, {0, 2, 20, 6}, .2f);
+    bar.draw(s, {0, 6, 20, 1}, {0, 2, 20, 6}, .2f);
+    check(bar.y.at() < 6.f, "the bar is on its way");
+    bar.y.jump(6.f);
+    check(bar.draw(s, {0, 6, 20, 1}, {0, 2, 20, 6}, .2f) == 6, "the bar arrives");
+    check(bar.draw(s, {5, 3, 20, 1}, {5, 2, 20, 6}, .2f) == 3, "another list: no travel");
+
+    // A page comes up from the background and ends as it was drawn.
+    motion::arrivedAt() = motion::now();
+    check(fx::arrived() < .5f, "a page starts in the background");
+    motion::arrivedAt() = motion::now() - motion::ms(200) - 5;
+    check(fx::arrived() == 1.f, "a page ends up whole");
+    motion::arrivedAt() = 0;
+
+    // Off means off: one by one, and all of them with motion.
+    for (int e = 0; e < fx::EffectCount; ++e) check(fx::on(static_cast<fx::Effect>(e)), "effects start on");
+    fx::switches()[fx::Decoding] = false;
+    check(fx::decode(title, 10, 240) == title, "decoding off: the title is there at once");
+    fx::switches()[fx::Decoding] = true;
+    motion::setLevel(0);
+    for (int e = 0; e < fx::EffectCount; ++e) check(!fx::on(static_cast<fx::Effect>(e)), "no effect with motion off");
+    fx::ripple(.5f, .5f, leviathan::ui::theme::green().fg);
+    check(fx::ripples().empty(), "no ripple with motion off");
+    motion::Glide g;
+    check(fx::scrolled(g, 9, 20) == 9, "no slide with motion off");
+    motion::setLevel(level);
+}
+
 void test_command_palette_customization() {
     auto& pp = uiPrefShadow();
     const int w0 = pp.paletteWidthPct, h0 = pp.paletteHeightPct, rows0 = pp.paletteMaxRows;
@@ -830,6 +938,7 @@ int main() {
     test_chat_transcript_wraps_long_lines();
     test_chat_wrap_cache();
     test_chat_wrap_hanging_indent();
+    test_answer_keeps_its_letters();
     test_chat_wrap_cache_incremental_tail();
     test_chat_selection_stays_visible_after_wrap();
     test_chat_prompt_cursor_position();
@@ -845,6 +954,7 @@ int main() {
     test_steps();
     test_outline_and_inspector();
     test_context_map();
+    test_effects();
     test_command_palette_customization();
     std::cout << "\n" << (failures == 0 ? "all passed" : "failures: " + std::to_string(failures)) << "\n";
     return failures == 0 ? 0 : 1;

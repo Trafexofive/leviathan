@@ -34,6 +34,19 @@ inline float since(int64_t start, int durationMs, int delayMs = 0) {
     return easeOut(static_cast<float>(now() - start - delayMs) / static_cast<float>(durationMs));
 }
 
+// When the page in view opened, and when it last changed its view. Scenes say
+// so; whoever lays the page down brings it up from the background (fx).
+inline int64_t& arrivedAt() { static int64_t at = 0; return at; }
+inline int64_t& switchedAt() { static int64_t at = 0; return at; }
+inline void arrive() {
+    arrivedAt() = now();
+    keepAlive(ms(220));
+}
+inline void switchView() {
+    switchedAt() = now();
+    keepAlive(ms(220));
+}
+
 // A number that travels to where it was last sent, from wherever it is now.
 class Glide {
    public:

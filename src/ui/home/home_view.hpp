@@ -18,6 +18,7 @@
 #include "src/ui/home/session_preview.hpp"
 #include "src/ui/model/dashboard_model.hpp"
 #include "src/ui/model/workflow_run_model.hpp"
+#include "src/ui/theme/fx.hpp"
 #include "src/ui/theme/ink.hpp"
 
 namespace leviathan::ui::homeui {
@@ -224,9 +225,10 @@ inline void heading(Surface& s, Rect r, const std::string& title, const std::str
     th::inkRight(s, r.right(), r.y, right, th::dim(), x + 2);
 }
 
-inline void selectBar(Surface& s, Rect r, float ease) {
-    th::lift(s, r, .4f + .6f * ease);
-    for (int y = r.y; y < r.bottom(); ++y) th::ink(s, {r.x, y}, "▌", th::cyan());
+// `list` is where the rows are, so the bar never leaves them on its way.
+inline void selectBar(Surface& s, Rect r, Rect list) {
+    const int y = fx::listBar().draw(s, r, list, .13f);
+    th::ink(s, {r.x, y}, "▌", th::cyan());
 }
 
 // Thin gauge, one row. The marker is where trimming starts.
@@ -346,7 +348,7 @@ inline void drawRecents(Surface& s, Rect r, const HomeSnap& S) {
         const bool on = S.focus && !S.typing && sel == i;
         const LiveRow* open = S.d->openRow(se.id);
         const LiveMark m = open ? liveMark(*open, S.now) : LiveMark{};
-        if (on) selectBar(s, {r.x, y, r.w, 1}, S.ease);
+        if (on) selectBar(s, {r.x, y, r.w, 1}, {r.x, r.y + (r.h >= 3), r.w, r.h - (r.h >= 3)});
         int rx = r.right() - 1;
         th::inkRight(s, rx, y, open ? m.word : shortAge(parseIso(se.updated), S.wall), open ? m.style : th::dim());
         rx -= 8;
@@ -569,12 +571,18 @@ inline void drawMachine(Surface& s, Rect r, const HomeSnap& S) {
     static const char* k[] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
     auto base = th::dim();
     base.fg = th::mix(th::panel_bg().bg, base.fg, .4f);
+    // A quiet machine gets a smaller scale, so its graph has a shape; the colour
+    // still says how busy it really is.
+    float peak = 0.f;
+    for (int i = std::max(0, n - r.w); i < n; ++i) peak = std::max(peak, m.cpu[static_cast<size_t>(i)]);
+    const float top = peak > .5f ? 1.f : peak > .25f ? .5f : peak > .1f ? .25f : .1f;
     for (int i = 0; i < r.w; ++i) {
         const int at = n - r.w + i;
-        const float f = at >= 0 ? m.cpu[static_cast<size_t>(at)] : -1.f;
-        const int lvl = f < 0 ? 0 : std::max(1, static_cast<int>(std::lround(f * static_cast<float>(ch) * 8.f)));
+        // Before the first reading there is nothing to know: carry it back flat.
+        const float f = n == 0 ? -1.f : m.cpu[static_cast<size_t>(std::max(0, at))];
+        const int lvl = f < 0 ? 0 : std::max(1, static_cast<int>(std::lround(std::min(1.f, f / top) * static_cast<float>(ch) * 8.f)));
         auto st = heat(f);
-        st.fg = th::mix(th::panel_bg().bg, st.fg, .45f + .5f * static_cast<float>(i) / static_cast<float>(r.w));
+        st.fg = th::mix(th::panel_bg().bg, st.fg, at < 0 ? .18f : .45f + .5f * static_cast<float>(i) / static_cast<float>(r.w));
         for (int row = 0; row < ch; ++row) {
             const int cell = lvl - (ch - 1 - row) * 8;
             if (cell > 0) th::ink(s, {r.x + i, r.y + 1 + row}, k[std::min(8, cell) - 1], st);
@@ -722,7 +730,7 @@ inline void drawTape(Surface& s, const HomeLayout& L, const HomeSnap& S) {
     for (int i = start, y = r.y; i < total && y < r.bottom(); ++i, ++y) {
         const auto& se = S.d->sessions[static_cast<size_t>(S.recents[static_cast<size_t>(i)])];
         const bool on = S.focus && !S.typing && sel == i, active = se.id == S.activeId;
-        if (on) selectBar(s, {r.x, y, r.w, 1}, S.ease);
+        if (on) selectBar(s, {r.x, y, r.w, 1}, r);
         const double age = std::difftime(S.wall, parseIso(se.updated));
         const int x = at(age);
         // Length is work done, not duration: turns against the busiest session.

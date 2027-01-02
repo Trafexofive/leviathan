@@ -145,6 +145,7 @@ class MainScene final : public BaseScene {
             // Height stays: a page must not re-solve its layout while it slides.
             if (dash.section == model::DashboardSection::Home && !model_->gitGraphOpen) {
                 drawContent(surface, c);  // inks straight onto the veil
+                fx::comeUp(surface, f.content, fx::arrived());
             } else {
                 theme::Glass glass(surface, f.content);
                 drawContent(surface, c);

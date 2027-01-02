@@ -31,7 +31,7 @@ inline float selAnimTFor(const model::DashboardState& dashIn, int key) {
         dash.selAnimKey = key;
         dash.selAnimStartMs = now;
     }
-    float t = static_cast<float>(now - dash.selAnimStartMs) / 120.f;
+    float t = static_cast<float>(now - dash.selAnimStartMs) / static_cast<float>(std::max(1, motion::ms(120)));
     return std::max(0.f, std::min(1.f, t));
 }
 
@@ -133,7 +133,8 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFr
     int x = bar.x;
     if (!mark)
         x = theme::inkFit(surface, x, bar.y, lim - x,
-                          home ? homeui::kMark : model::sectionDisplayName(dash.section), theme::bright()) + 2;
+                          fx::decode(home ? homeui::kMark : model::sectionDisplayName(dash.section),
+                                     model::DashboardState::nowMs() - dash.navAnimStartMs, motion::ms(260)), theme::bright()) + 2;
     std::string sub;
     auto st = theme::muted();
     if (dash.manifestImportMode) {
@@ -535,8 +536,7 @@ inline void MainScene::drawSessions(inkcell::Surface& surface, inkcell::Rect fra
         const bool armed = s.id == dash.armedSessionId && s.turnCount == 0;
         const bool child = s.isSubagent() || s.isFork();
         if (on)
-            homeui::selectBar(surface, {frame.x, y, listW, 1},
-                              selAnimTFor(dash, static_cast<int>(dash.section) * 1000000 + dash.sessionIndex));
+            homeui::selectBar(surface, {frame.x, y, listW, 1}, {frame.x, listTop, listW, listBottom - listTop});
 
         int x = frame.x + 2;
         if (child) {
@@ -856,6 +856,7 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
     const bool swiping = dash.cardAnimating();
     const int nudge = swiping ? components::listNudgeX(dash.cardAnimDir, cardT) : 0;
 
+    const int rowsTop = y;
     for (int ri = start; ri < static_cast<int>(rows.size()) && y < listBottom; ++ri) {
         const auto& row = rows[static_cast<size_t>(ri)];
         if (row.header) {
@@ -870,7 +871,8 @@ inline void MainScene::drawManifests(inkcell::Surface& surface, inkcell::Rect fr
 
         int rowX = frame.x + (selected ? nudge : (wasPrev ? -nudge / 2 : 0));
         int rowW = std::max(8, listW - (rowX - frame.x));
-        components::drawCardRow(surface, {rowX, y, rowW, 1}, selected, active, selAnimTFor(dash, static_cast<int>(dash.section) * 1000000 + dash.manifestIndex));
+        if (selected) homeui::selectBar(surface, {frame.x, y, listW, 1}, {frame.x, rowsTop, listW, listBottom - rowsTop});
+        else if (active) theme::ink(surface, {rowX, y}, "●", theme::green());
         // name · kind · what it is. The tree carries ownership; the kind word
         // only shows where kinds are mixed.
         const int depth = std::max(0, std::min(3, m.depth));

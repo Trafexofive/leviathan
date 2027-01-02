@@ -295,6 +295,24 @@ inline void declareSettings(P& p, ShellModel& m) {
             save(v);
         });
 
+    {
+        const auto effect = [&](const char* key, const char* label, fx::Effect e, const char* what) {
+            p.add_bool("LOOK", key, label, uiPrefShadow().effects[e])
+                .desc(what)
+                .enabled_if([]() { return motion::level() > 0; })
+                .on_change([e, save](const inkcell::YamlValue& v) {
+                    uiPrefShadow().effects[e] = fx::switches()[e] = v.as_bool();
+                    save(v);
+                });
+        };
+        effect("fx.ripples", "Ripples", fx::Ripples, "A ring runs through the background when you send, when a turn ends or fails, and when the agent asks you something");
+        effect("fx.fresh_text", "Fresh Text", fx::FreshText, "The newest words of an answer glow and cool down as it writes");
+        effect("fx.decoding", "Decoding Titles", fx::Decoding, "A title settles out of noise when a page or the key sheet opens");
+        effect("fx.gliding_bar", "Gliding Bar", fx::GlidingBar, "The selection travels from row to row instead of jumping");
+        effect("fx.fading_pages", "Fading Pages", fx::FadingPages, "A page comes up out of the background when it opens");
+        effect("fx.smooth_scroll", "Smooth Scrolling", fx::SmoothScroll, "The chat slides to where you scroll");
+    }
+
     p.add_enum("LOOK", "look.route_anim", "Opening A Page",
                {"Off", "Snappy", "Smooth"},
                m.routeAnimMs <= 0 ? std::string("Off")

@@ -20,6 +20,7 @@
 #include "inkcell/surface.hpp"
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/gfx/shaders_dedsec.hpp"
+#include "src/ui/theme/fx.hpp"
 #include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 
@@ -34,6 +35,7 @@ inline void stage(inkcell::Surface& s, bool field = true) {
     } else {
         s.clear(base_bg());
     }
+    fx::drawRipples(s);
 }
 
 class Glass {
@@ -63,6 +65,7 @@ class Glass {
             return false;
         };
         heal(isPage);
+        const float in = fx::arrived();
         size_t i = 0;
         for (int y = r_.y; y < r_.bottom(); ++y)
             for (int x = r_.x; x < r_.right(); ++x, ++i) {
@@ -79,6 +82,7 @@ class Glass {
                     st.bg = inkcell::Color::rgb(over(u.r, st.bg.r, sheet.r), over(u.g, st.bg.g, sheet.g),
                                                 over(u.b, st.bg.b, sheet.b));
                 }
+                if (in < 1.f) st.bg = mix(u, st.bg, in), st.fg = mix(u, st.fg, in);
                 s_.restyle({x, y}, st);
             }
         under_.clear();

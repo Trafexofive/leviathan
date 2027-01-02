@@ -16,6 +16,7 @@
 #include "inkcell/widgets/data/status_bar.hpp"
 #include "inkcell/command.hpp"
 #include "src/ui/chat/agent_state.hpp"
+#include "src/ui/theme/fx.hpp"
 #include "src/ui/chat/outline.hpp"
 #include "src/ui/components/help_sheet.hpp"
 #include "src/ui/chat/ask_card.hpp"
@@ -40,6 +41,20 @@ namespace leviathan::ui::chat {
 struct ChatLine {
     std::string text;
     bool selected = false;
+};
+
+// When the answer last grew: its newest words glow until they have cooled.
+struct FreshInk {
+    size_t bytes = 0;
+    int64_t at = 0;
+    float heat(size_t now) {
+        if (now != bytes) {
+            at = now > bytes ? motion::now() : 0;
+            bytes = now;
+            if (at) motion::keepAlive(motion::ms(420));
+        }
+        return at ? 1.f - motion::since(at, motion::ms(420)) : 0.f;
+    }
 };
 
 struct ChatSurfaceModel {
@@ -115,6 +130,8 @@ struct ChatSurfaceModel {
 
     // Selection nav writeback — drawTranscript snaps offset to the real › line
     // after word-wrap so j/k never loses the highlight (source≠display space).
+    motion::Glide* scrollGlide = nullptr;  // smooth scrolling keeps its place here
+    FreshInk* fresh = nullptr;
     bool* selectionNavPending = nullptr;
     int* scrollOffsetWriteback = nullptr;
     bool* stickBottomWriteback = nullptr;
@@ -1028,6 +1045,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
                 if (m.stickBottomWriteback) *m.stickBottomWriteback = false;
             }
 
+            if (m.scrollGlide) offset = std::max(0, std::min(fx::scrolled(*m.scrollGlide, offset, body.h), maxOffset));
             materializeViewport(cache, source, wrapWidth, offset, body.h, m.agentName);
             displayLinesPtr = &cache.viewportLines;
             if (m.contentHWriteback) *m.contentHWriteback = total;
@@ -1153,7 +1171,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
                 surface.text({body.x, firstY + y},
                              blockRailGlyph(kind, header, selected), rail);
                 if (kind == ChatBlockKind::Assistant && !header)
-                    paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 2), paint, reply);
+                    paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 1), paint, reply);
                 else
                     surface.text({body.x + 1, firstY + y},
                                  inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
@@ -1191,6 +1209,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
     // Preserve operator scroll; j/k snap sets offsetFromSelectionSnap above.
     if (!offsetFromSelectionSnap)
         offset = m.followBottom ? maxOffset : std::max(0, std::min(m.scrollOffset, maxOffset));
+    if (m.scrollGlide) offset = std::max(0, std::min(fx::scrolled(*m.scrollGlide, offset, body.h), maxOffset));
     if (m.contentHWriteback) *m.contentHWriteback = total;
     painted();
     int visible = std::min(body.h, total - offset);
@@ -1214,7 +1233,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
             surface.text({body.x, firstY + y},
                          blockRailGlyph(kind, header, selected), rail);
             if (kind == ChatBlockKind::Assistant && !header)
-                paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 2), paint, reply);
+                paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 1), paint, reply);
             else
                 surface.text({body.x + 1, firstY + y},
                              inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
@@ -1448,7 +1467,13 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
         drawStepsView(surface, body, m, m.bodyMode == 2);
     } else {
         drawTranscript(surface, body, m);
+        const TimelineRow* last = m.timelineRows && !m.timelineRows->empty() ? &m.timelineRows->back() : nullptr;
+        const bool words = last && (last->kind == TimelineKind::Response || last->kind == TimelineKind::Final || last->kind == TimelineKind::Thought);
+        if (m.fresh && m.running && m.followBottom && words && fx::on(fx::FreshText))
+            fx::freshTail(surface, {body.x + 1, body.y, body.w - 2, body.h},
+                          last->kind == TimelineKind::Thought ? theme::bright().fg : theme::cyan().fg, m.fresh->heat(last->body.size()));
     }
+    fx::comeUp(surface, body, fx::risen(motion::switchedAt()));
     if (menuH > 0)
         drawCompletionMenu(surface, {frame.x, menuY, frame.w, menuH}, m);
     if (!footer)
