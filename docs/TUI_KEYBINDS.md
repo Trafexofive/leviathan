@@ -326,6 +326,14 @@ When the agent asks something, the card opens where the composer sits, on any
 page. The chat above it stays readable. Answers land in the chat as
 "question → answer", with secrets hidden.
 
+A `secret` card keeps what you type from the model. The model gets
+`{{secret:ID}}`, and `exec`, `web_fetch` and relic calls fill it in while they
+run. The value stays in memory until the app closes or the chat is cleared, and
+it is taken out of whatever a tool sends back. It can't protect against a command
+that changes the value before printing it (base64, one letter at a time), a file
+a command wrote it to, other programs of the same user while the command runs,
+or a value under 4 characters, which is too short to find in a text.
+
 | Key | Does |
 |---|---|
 | `↑` `↓`, `j` `k`, `g` `G` | Move between options (in a text field, `j` and `k` are letters) |

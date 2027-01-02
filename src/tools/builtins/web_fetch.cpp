@@ -178,7 +178,11 @@ std::string web_fetch(const Json::Value& p) {
             headers.erase("Content-Type");
         }
         // A token meant for one host stays there.
-        if (hostPart(to) != hostPart(url)) headers.clear();
+        if (hostPart(to) != hostPart(url)) {
+            if (!data.empty() && p["_has_secret"].asBool())
+                return jsonErr(asked + " redirects to " + to + ". The request holds a secret, so its body was not sent on to another host");
+            headers.clear();
+        }
         url = to;
     }
 

@@ -13,7 +13,7 @@ Inkcell TUI path is **production** for coder daily-driver:
 | Arrow / j k choice | live |
 | Multi-select Space toggle | live |
 | Number min/max, type_confirm | live |
-| Secret masked input | live |
+| Secret masked input, kept from the model as `{{secret:ID}}` | live |
 | Default on empty Enter | live |
 | Worker unblock (`completeAsk`) | live |
 | Notes-only auto (`settleAsk`) | live |

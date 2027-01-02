@@ -318,7 +318,7 @@ inline AskLayout layoutAskCard(const DialogState& st, int w, int64_t leftMs) {
                                              : "Pick at least " + std::to_string(c->minSelect)) +
                (help.empty() ? "" : " · " + help);
     if (c->type == "secret" && help.empty())
-        help = "Hidden here, but the model and the session file get it as typed.";
+        help = "Kept in memory for this chat. The model gets a name for it, not the value.";
     if (!c->required && !c->hasOptions()) help = "Optional" + (help.empty() ? std::string() : " · " + help);
     if (!help.empty()) wrap(out.question, help, w, faint());
 

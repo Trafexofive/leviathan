@@ -101,8 +101,9 @@ input_schema:
               known: choice/multi_choice over free text; type_confirm for
               destructive gates (exact word); confirm for y/n; number for
               bounds-checked ints/floats; ranker to order options; key_value
-              for KEY=value lines. secret hides typing on screen, but you and
-              the session file get it as typed. note/info/section_header only
+              for KEY=value lines. secret keeps the answer from you: you get
+              {{secret:ID}}, and exec, web_fetch and relic calls fill it in
+              while they run. Use it for passwords, tokens and keys. note/info/section_header only
               show text, above the next question.
           title:
             type: string

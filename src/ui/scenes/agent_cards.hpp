@@ -93,7 +93,7 @@ inline void openJob(ShellModel& m, const std::string& id, const std::string& rec
         const size_t total = job->cut + job->text.size();
         if (total == seen->first && job->done == seen->second) return false;
         *seen = {total, job->done};
-        b.body = job->text.empty() ? std::string(job->done ? "(no output)" : "(nothing yet)") : job->text;
+        b.body = job->text.empty() ? std::string(job->done ? "(no output)" : "(nothing yet)") : job->shown();
         b.follow = false;  // from now on only while the cursor is on the last line
         return true;
     };
@@ -187,6 +187,11 @@ inline void rerun(ShellModel& m, const std::string& cmd) {
         say(m, "the agent is working. Ctrl-X stops it, then run this", true);
         return;
     }
+    if (m.rootAgent)
+        if (const std::string gone = m.rootAgent->secrets().firstIn(cmd, false); !gone.empty()) {
+            say(m, "the secret \"" + gone + "\" is gone: it was kept for the chat it was typed in", true);
+            return;
+        }
     // The prompt is his: what he was typing stays.
     const auto draft = m.composer;
     chat::runBangCommand(m, "! " + cmd, 600000);

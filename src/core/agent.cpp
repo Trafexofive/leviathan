@@ -54,6 +54,7 @@ namespace leviathan {
 Agent::Agent(AgentConfig cfg, LlmProviderPtr provider)
     : config_(std::move(cfg)), provider_(std::move(provider)) {
     runControl_.trail.store(&fileTrail_);
+    runControl_.secrets.store(&secrets_);
     provider_->setModel(config_.model);
     provider_->setTemperature(config_.temperature);
     provider_->setMaxTokens(config_.maxTokens > 0 ? config_.maxTokens
