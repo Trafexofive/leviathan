@@ -78,6 +78,19 @@ void test_line() {
     };
     auto idle = base();
     idle.running = false;
+    {
+        auto f = base();
+        lacks(f, "other", "no other session, no count");
+        f.othersLive = 2, f.othersAsking = 1;
+        has(f, "1 other asks 2 others live", "others are counted");
+        f.retryAttempt = 1, f.retryMax = 6, f.retryShared = true, f.retryInMs = 8000, f.retryReason = "rate limited";
+        has(f, "in 8s waiting along with another session", "a shared wait says so");
+        lacks(f, "attempt", "and counts no attempt, it made none");
+        f.allUsd = 4.1, f.allCapUsd = 5;
+        has(f, "all sessions $4.100 of $5.000", "the shared cap shows when it is near");
+        f.allUsd = 1;
+        lacks(f, "all sessions", "and not before");
+    }
     idle.turnElapsedMs = 12000;
     has(idle, "discovery deepseek-v4-flash", "idle says who answers");
     has(idle, "4%", "idle says how full the context is");

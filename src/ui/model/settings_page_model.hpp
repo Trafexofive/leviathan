@@ -116,6 +116,16 @@ inline std::string fmtUsd2(double usd) {
     return buf;
 }
 
+// The cap every session shares: now, and for the next start.
+inline void setSharedCap(double usd) {
+    usd = std::max(0.0, usd);
+    appSpend().capUsd = usd;
+    writeEngineConfigKey("max_cost_all", usd > 0.0 ? fmtUsd2(usd) : std::string());
+}
+inline void loadSharedCap() {
+    appSpend().capUsd = std::max(0.0, std::strtod(engineConfigGet("max_cost_all", "0").c_str(), nullptr));
+}
+
 inline std::string fmtTok(long long tok) {
     return std::to_string(tok) + " tok";
 }
@@ -489,6 +499,12 @@ inline void declareSettings(P& p, ShellModel& m) {
         .desc("Line: keep tokens, cache, limits, history and mode under it (Ctrl-F)")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             m.footerDetails = v.as_bool();
+            save(v);
+        });
+    p.add_bool("CHAT", "chat.footer_others", "Other Sessions", m.footerOthers)
+        .desc("Line: say how many other sessions are running or ask you something")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.footerOthers = v.as_bool();
             save(v);
         });
     p.add_enum("CHAT", "chat.footer_pane", "Panel Shows",
@@ -903,6 +919,12 @@ inline void declareSettings(P& p, ShellModel& m) {
                 if (m.rootAgent) m.rootAgent->setMaxCostUsd(usd);
                 writeEngineConfigKey("max_cost", usd <= 0.0 ? std::string("") : fmtUsd2(usd));
             });
+        p.add_float("MODEL", "engine.max_cost_all", "Cap, All Sessions",
+                    0.0, 200.0, 0.5, appSpend().capUsd, 2)
+            .unit("usd")
+            .coarse(5.0)
+            .desc("Every session stops here, counted together since leviathan started. 0 is no cap")
+            .on_change([](const inkcell::YamlValue& v) { setSharedCap(v.as_float()); });
         p.add_info("MODEL", "model.live_engine", "Engine", [&m]() {
                        return (m.agentProvider.empty() ? std::string("-")
                                                         : m.agentProvider) +
@@ -919,6 +941,12 @@ inline void declareSettings(P& p, ShellModel& m) {
                        return out;
                    })
             .desc("This session so far");
+        p.add_info("MODEL", "model.spend_all", "Spent, All Sessions", []() {
+                       return formatUsd(appSpend().usd) +
+                              (appSpend().capUsd > 0.0 ? " / " + formatUsd(appSpend().capUsd) : std::string()) +
+                              (appSpend().reached() ? " · CAP HIT" : "");
+                   })
+            .desc("Since leviathan started, closed sessions and sub-agents included. A model without a known price counts as $0");
     }
 
     // Live model-generation knobs (agent setters; manifest/config owns
@@ -980,6 +1008,12 @@ inline void declareSettings(P& p, ShellModel& m) {
         .on_change([&m, save](const inkcell::YamlValue& v) {
             m.globalSessions = v.as_string() == "Global";
             m.dashboard.refreshSessions(session::SessionManager(), m.globalSessions);
+            save(v);
+        });
+    p.add_bool("SESSION", "session.warn_shared_files", "Shared Files", m.warnSharedFiles)
+        .desc("Say so when two running sessions change files in the same folder")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.warnSharedFiles = v.as_bool();
             save(v);
         });
     p.add_bool("SESSION", "session.sub_agents", "Sub-Agents",
