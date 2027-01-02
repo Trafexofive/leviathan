@@ -366,7 +366,7 @@ Json::Value Agent::contextStatus() const {
     r["context_window"] = win;
     r["prompt_tokens_est"] = promptEst;
     if (win > 0) r["used_pct"] = static_cast<double>(promptEst) * 100.0 / static_cast<double>(win);
-    r["history_lines"] = static_cast<Json::UInt64>(history_.size());
+    r["history_lines"] = static_cast<Json::UInt64>(history_.count());
     r["history_cap"] = config_.effectiveHistoryCap();
     r["tail_cap"] = config_.trim.tailCap > 0 ? config_.trim.tailCap : config_.historyCap;
     r["trim_enabled"] = config_.trim.enabled;
