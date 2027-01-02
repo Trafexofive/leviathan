@@ -85,8 +85,10 @@ Json::Value Agent::handleActionExecute(
     // sandbox) Other action types (agent/relic/feed) go through the
     // dispatcher
     if (expandedAction.type == protocol::ActionType::TOOL) {
-        result = this->dispatchTool(expandedAction, ctx.streaming, [&ctx]() {
-            if (ctx.onToken) ctx.onToken("", false);
+        result = withSecrets(expandedAction, [&](const protocol::ParsedAction& ready) {
+            return this->dispatchTool(ready, ctx.streaming, [&ctx]() {
+                if (ctx.onToken) ctx.onToken("", false);
+            });
         });
     } else if (expandedAction.type == protocol::ActionType::FEED) {
         // The model uses the import's name for a feed; the engine may know it by another.
@@ -96,7 +98,7 @@ Json::Value Agent::handleActionExecute(
         feedAction.name = feedKey(label) + (dot == std::string::npos ? "" : expandedAction.name.substr(dot));
         result = dispatch::dispatchFeed(feedAction, contextStatus());
     } else {
-        result = d.dispatch(expandedAction);
+        result = withSecrets(expandedAction, [&](const protocol::ParsedAction& ready) { return d.dispatch(ready); });
     }
     auto t1 = std::chrono::steady_clock::now();
     double elapsedMs =

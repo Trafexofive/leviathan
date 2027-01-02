@@ -28,6 +28,11 @@ Card `id` keys `results`; `defaultValue` (alias `default`) pre-fills;
 `required` defaults true for text/textarea/secret. Legacy top-level aliases:
 `question`/`prompt` → title, `options` (no cards) → single choice card id
 `response`, `default` → defaultValue, `timeout` → timeout_sec.
+
+A `secret` answer comes back as `{{secret:ID}}`, never as typed. Write that in
+`exec`, `web_fetch` or a relic call and the value is filled in while it runs; in
+a shell it is the variable `$LEVIATHAN_SECRET_ID`. Other tools refuse it.
+
 Legacy stdin fallback (TTY, no TUI bridge) implements the same timeout deadline.
 
 ## Parameters

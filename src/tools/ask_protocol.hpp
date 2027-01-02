@@ -556,6 +556,9 @@ inline std::string askOutput(const std::vector<AskCard>& cards, const Json::Valu
         }
         const Json::Value& v = results[c.id];
         out += askText(v);
+        if (c.type == "secret" && !askText(v).empty())
+            out += "  (kept from you. Write it like this in exec, web_fetch or a relic call and the value is "
+                   "filled in while that runs. Don't ask for it again)";
         if (c.type == "choice" && c.findOption(askText(v)) < 0)
             out += "  (typed by the operator, not one of the options)";
     }

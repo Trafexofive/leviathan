@@ -41,6 +41,11 @@ Json::Value Agent::dispatchAskTool(const Json::Value& params) {
         if (timedOut)
             err = "Nobody answered in " + std::to_string(norm["timeout_sec"].asInt()) +
                   " s. Take the safest assumption, say which one you took, and don't ask again.";
+        // A typed secret stops here. What goes on is a handle for it.
+        for (const auto& c : cards)
+            if (c.type == "secret" && result["results"].isObject() && result["results"].isMember(c.id))
+                if (const std::string v = tools::askText(result["results"][c.id]); !v.empty())
+                    result["results"][c.id] = secrets().keep(c.id, v);
         Json::Value out = tools::askResult(success, cancelled, timedOut, result["results"], err);
         // Partial answers count too, so the model is told what it did get.
         if (success || !out["results"].empty()) {
@@ -171,11 +176,64 @@ Json::Value Agent::executeToolByName(const std::string& name, const Json::Value&
     act.type = protocol::ActionType::TOOL;
     act.name = name;
     act.params = params;
-    return dispatchTool(act);
+    return withSecrets(act, [this](const protocol::ParsedAction& ready) { return dispatchTool(ready); });
+}
+
+Json::Value Agent::withSecrets(const protocol::ParsedAction& action,
+                               const std::function<Json::Value(const protocol::ParsedAction&)>& run) {
+    SecretVault& vault = secrets();
+    const bool shell = action.type == protocol::ActionType::TOOL && action.name == "exec";
+    const bool fetch = action.type == protocol::ActionType::TOOL && action.name == "web_fetch";
+    const bool relic = action.type == protocol::ActionType::RELIC;
+    const bool can = shell || fetch || relic;
+    // To a child agent a handle is a word like any other: it has the same vault.
+    const bool talks = action.type == protocol::ActionType::AGENT || action.name == "ask_tool";
+
+    auto refuse = [](const std::string& why) {
+        Json::Value r;
+        r["success"] = false;
+        r["error"] = why;
+        return r;
+    };
+    auto find = [&](bool known) {
+        const std::string n = vault.firstIn(action.params, known);
+        return n.empty() ? vault.firstIn(action.content, known) : n;
+    };
+    const std::string used = find(true);
+    if (!can && !talks && !used.empty())
+        return refuse(action.name + " can't use " + SecretVault::handle(used) + ", so nothing was done. Only exec, "
+                      "web_fetch and relic calls are given the value, and only while they run");
+    // Sent as it stands it would be a wrong password, and a puzzle.
+    if (const std::string gone = can ? find(false) : ""; !gone.empty())
+        return refuse("there is no secret \"" + gone + "\" here, so nothing was done. Secrets are kept in memory only, "
+                      "until the app closes or the chat is cleared. Ask for it again with a secret card whose id is " + gone);
+
+    protocol::ParsedAction ready = action;
+    std::string err;
+    Json::Value env(Json::objectValue);
+    if (can && !vault.empty()) {
+        if (!ready.params.isObject()) ready.params = Json::Value(Json::objectValue);
+        // The command, and the text of the tag when that is the command.
+        auto command = [&](const std::string& s) { return vault.fillShell(s, env, err); };
+        ready.content = shell ? command(action.content) : vault.fill(action.content);
+        for (const auto& key : ready.params.getMemberNames()) {
+            Json::Value& v = ready.params[key];
+            if (shell && v.isString() && (key == "command" || key == "cmd" || key == "input")) v = command(v.asString());
+            else if (fetch && v.isString() && key == "url") v = vault.fill(v.asString(), true);
+            else vault.fill(v);
+        }
+        if (!err.empty()) return refuse(err + ". Nothing was run");
+        for (const auto& k : env.getMemberNames()) ready.params["env"][k] = env[k];
+        if (fetch) ready.params["_has_secret"] = !used.empty();  // see its redirects
+    }
+    Json::Value result = run(ready);
+    if (!vault.empty()) vault.redact(result);
+    return result;
 }
 
 void Agent::pushPartialToolResult(const std::string& id, const std::string& toolName,
-                                  const std::string& text) {
+                                  const std::string& whole) {
+    const std::string text = secrets().redact(whole, true);
     ProtocolResult pr;
     pr.id = id;
     pr.ok = true;

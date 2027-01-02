@@ -14,6 +14,7 @@ What you type says what it does. The last directive in the chat wins:
     [[ask:Deploy?]]      an ask card with two options, then says what you picked
                          ("Deploy? after 3" waits 3 s before it asks)
     [[write:5 a.txt x]]  5 steps, each writes the file with fs_write
+    [[login]]            asks for a secret, then uses it in a command that fails
     [[limited:6]]        says "429, come back in 6 s" to everybody for 6 s, once
     [[cards]]            one call of every builtin, so every kind of card shows
     [[question:ranker]]  that type of ask card (choice, multi_choice, ranker, confirm,
@@ -28,7 +29,7 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-D = re.compile(r"\[\[(slow|tool|loop|ask|quick|think|cards|question|write|limited)(?::([^\]]*))?\]\]")
+D = re.compile(r"\[\[(slow|tool|loop|ask|quick|think|cards|question|write|limited|login)(?::([^\]]*))?\]\]")
 
 
 CARDS = [
@@ -112,6 +113,10 @@ class H(BaseHTTPRequestHandler):
                     tok(f'<action type="tool" name="{name}" id="c{i + 1}">' + json.dumps(args) + "</action>")
             elif kind == "question" and not done:
                 tok(f'<action type="tool" name="ask_tool" id="{uid}">' + json.dumps(question(arg)) + "</action>")
+            elif kind == "login":
+                if done == 0: tok(f'<action type="tool" name="ask_tool" id="{uid}">' + json.dumps({"title": "Log in", "cards": [{"id": "token", "type": "secret", "title": "Your token"}]}) + "</action>")
+                elif done == 1: tok(f'<action type="tool" name="exec" id="{uid}">' + json.dumps({"command": "printf '%s' '{{secret:token}}' | wc -c; echo \"sent {{secret:token}}\"; exit 3"}) + "</action>")
+                else: tok(final("logged in"))
             elif kind in ("cards", "question"):
                 tok(final("that was all"))
             elif kind == "write":

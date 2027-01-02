@@ -20,6 +20,7 @@
 #include "../core/provider.hpp"
 #include "../economy/compaction.hpp"
 #include "file_trail.hpp"
+#include "secrets.hpp"
 #include "history_log.hpp"
 #include "protocol_log.hpp"
 #include "../core/run_control.hpp"
@@ -326,6 +327,8 @@ class Agent {
     RunControl& runControl() { return runControl_; }
     // Files this agent and its children have written; the app clears it per turn.
     FileTrail& fileTrail() { return fileTrail_; }
+    // What secret cards were answered with; a child has its parent's.
+    SecretVault& secrets() { return *runControl_.secrets.load(std::memory_order_acquire); }
     const RunControl& runControl() const { return runControl_; }
     void restorePrimaryIfFallback();
     std::vector<std::string> subAgentNames() const {
@@ -593,6 +596,10 @@ class Agent {
     void pushPartialToolResult(const std::string& id, const std::string& toolName,
                                const std::string& text);
     Json::Value dispatchAskTool(const Json::Value& params);
+    // Runs `run` with the secrets an action names filled in, and takes them out
+    // of what it returns. An action that can't use one is refused.
+    Json::Value withSecrets(const protocol::ParsedAction& action,
+                            const std::function<Json::Value(const protocol::ParsedAction&)>& run);
     Json::Value executeScriptTool(const tools::Tool& tool, const Json::Value& params);
     // Session-scoped dev dump dir (~/.leviathan/dev/<id>/). Creates parents.
     std::string devDumpDirectory() const;
@@ -650,6 +657,7 @@ class Agent {
     std::atomic<int> liveIteration_{0};  // 1..cap while runLoop; 0 idle
     std::atomic<int> lastLiveIteration_{0};
     FileTrail fileTrail_;
+    SecretVault secrets_;
     RunControl runControl_;
     std::string thoughtOutput_;      // thought content (hidden in FULL)
     std::string lastPrompt_;         // last built prompt for /prompts

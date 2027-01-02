@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -22,6 +23,8 @@ class BackgroundExec {
     struct Session {
         std::string id;
         std::string label;
+        // Takes the operator's secrets out of what it printed (core/secrets.hpp).
+        std::function<std::string(std::string, bool)> clean;
         std::chrono::steady_clock::time_point started;
         std::atomic<bool> stop{false};
         std::thread worker;
@@ -36,6 +39,7 @@ class BackgroundExec {
         long long elapsedMs = 0;
 
         long long ageMs() const;
+        std::string shown() const { return clean(text, !done); }  // lock held
     };
 
     static BackgroundExec& instance();

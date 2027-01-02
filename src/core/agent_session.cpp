@@ -679,6 +679,7 @@ void Agent::saveStateCheckpoint(const std::string& sessionId) const {
 
 void Agent::clearHistory() {
     history_.clear();
+    secrets_.clear();  // its own: a child's belong to the agent that started it
     executedActions_.clear();
     actionResults_.clear();
     contextFeeds_.clear();

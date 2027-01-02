@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "common.hpp"
+#include "src/core/secrets.hpp"
 
 namespace leviathan::tools::builtins {
 
@@ -56,6 +57,10 @@ Json::Value BackgroundExec::start(const process::Spec& baseSpec) {
         st->label.clear();
         for (const auto& a : baseSpec.argv) st->label += (st->label.empty() ? "" : " ") + a;
     }
+    SecretVault none;
+    SecretVault* vault = tlsRunControl ? tlsRunControl->secrets.load(std::memory_order_acquire) : nullptr;
+    st->clean = (vault ? vault : &none)->cleaner();
+    st->label = st->clean(st->label, false);
     st->started = std::chrono::steady_clock::now();
     process::Spec spec = baseSpec;
     spec.onOutput = [st](const char* data, size_t size, bool stderrStream) {
@@ -98,7 +103,7 @@ Json::Value BackgroundExec::start(const process::Spec& baseSpec) {
     fillState(r, *st);
     r["success"] = !st->done || st->exitCode == 0;
     r["output"] = st->id + " " + stateLine(*st) + "\n" +
-                  (st->done ? st->text
+                  (st->done ? st->shown()
                             : "exec_output {\"session_id\": \"" + st->id + "\"} reads it, exec_kill stops it");
     if (st->done && st->exitCode != 0) r["error"] = "it ended right away: " + stateLine(*st);
     return r;
@@ -128,7 +133,7 @@ std::string execOutput(const Json::Value& p) {
 
     std::lock_guard<std::mutex> lk(st->mu);
     std::vector<std::string> lines;
-    std::istringstream ss(st->text);
+    std::istringstream ss(st->shown());
     for (std::string line; std::getline(ss, line);)
         if (pattern.empty() || line.find(pattern) != std::string::npos) lines.push_back(line);
     const size_t from = tail > 0 && lines.size() > static_cast<size_t>(tail) ? lines.size() - static_cast<size_t>(tail) : 0;

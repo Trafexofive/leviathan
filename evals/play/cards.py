@@ -112,6 +112,46 @@ def a_turn_keeps_to_itself(t: s.Tui) -> None:
 
 
 @s.case
+def a_secret_stays_here(t: s.Tui) -> None:
+    """Typed once, used by a command and by running it again, and found in no file."""
+    t.send("[[login]]")
+    t.wait("Your token", 5)
+    t.send("s3cr3t'$x")
+    t.wait("logged in", 6)
+    time.sleep(.5)
+    text = t.text()
+    s.check("sent {{secret:token}}" in text and "s3cr3t" not in text, "the card shows the value, or not the handle")
+    s.check(re.search(r"│ +9$", text, re.M), "the command didn't get all 9 characters")
+    click(t, r"✗ +exec")
+    t.keys("r")
+    t.wait(lambda text: re.search(r"▎ +!\s", text) and text.count("sent {{secret:token}}") > 2, 5)
+    s.check("s3cr3t" not in t.text(), "running it again shows the value")
+    time.sleep(.5)
+    hits = [p.name for p in t.dir.rglob("*") if p.is_file() and b"s3cr3t" in p.read_bytes()]
+    s.check(not hits, f"the value is in {hits}")
+    t.keys("C-c", "C-c")
+    time.sleep(1)
+    t.start()
+    t.page("s", "Sessions")
+    t.pick("[[login]]")
+    t.wait("logged in", 4)
+    s.check("s3cr3t" not in t.text(), "a resumed session shows it")
+    click(t, r"✗ +exec")
+    t.keys("r")
+    t.wait("is gone", 3)
+
+
+@s.case
+def try_it_opens(t: s.Tui) -> None:
+    """`make play-cards ONLY=--try`, for a person to use."""
+    s.tmux("kill-session", "-t", t.name)
+    s.tmux("new-session", "-d", "-s", t.name, "-x", "100", "-y", "30", f"{sys.executable} {Path(__file__).resolve()} --try")
+    t.wait("Ask player", 8)
+    t.keys("C-c", "C-c")
+    time.sleep(.5)
+
+
+@s.case
 def cards_act_in_every_view(t: s.Tui) -> None:
     """Outline and Inspector list the same cards: a click and Enter do the same there."""
     cards(t)
@@ -206,7 +246,7 @@ def try_it() -> int:
     model = SlowModel()
     threading.Thread(target=model.serve_forever, daemon=True).start()
     s.Tui.start = lambda self, *args: None
-    t = s.Tui("try", model.server_port)
+    t = s.Tui("try", model)
     env = {k: str(v) for k, v in t.env.items()} | {"TERM": os.environ.get("TERM", "xterm-256color"), "COLORTERM": "truecolor"}
     for k in ("EDITOR", "VISUAL", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "LD_LIBRARY_PATH"):
         if k in os.environ:

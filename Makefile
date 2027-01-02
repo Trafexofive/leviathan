@@ -719,6 +719,13 @@ $(BUILTINS_TEST_BIN): src/testing/builtins_test.cpp $(OBJS)
 test-builtins: $(BUILTINS_TEST_BIN)
 	@./$(BUILTINS_TEST_BIN)
 
+# a typed secret: the model gets a handle, nothing on disk or on a card has the value
+SECRETS_TEST_BIN := $(BUILD_DIR)/secrets-test
+$(SECRETS_TEST_BIN): src/testing/secrets_test.cpp src/core/secrets.hpp $(OBJS)
+	$(CXX) $(CXXFLAGS) $< $(filter-out $(BUILD_DIR)/main.o,$(OBJS)) -o $@ $(LDFLAGS)
+test-secrets: $(SECRETS_TEST_BIN)
+	@./$(SECRETS_TEST_BIN)
+
 # native squeezer builtin — FAIL if bare name is unknown
 SQUEEZER_TEST_SRC = src/testing/squeezer_test.cpp
 SQUEEZER_TEST_BIN = $(BUILD_DIR)/squeezer-test

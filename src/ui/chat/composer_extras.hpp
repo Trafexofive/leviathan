@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,18 @@ inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string
         model.dashboard.flashNotice("shell · busy: !" + model.shellBusyCmd);
         return true;
     }
+    // A command the agent ran can name a secret: filled in here as it was there.
+    Json::Value env(Json::objectValue);
+    std::string err, ready = cmd;
+    std::function<std::string(std::string, bool)> clean = [](std::string s, bool) { return s; };
+    if (model.rootAgent) {
+        ready = model.rootAgent->secrets().fillShell(cmd, env, err);
+        clean = model.rootAgent->secrets().cleaner();
+    }
+    if (!err.empty()) {
+        model.dashboard.flashNotice("shell · " + err);
+        return true;
+    }
     model.shellBusyCmd = cmd;
     model.shellInsertMode = insert;
     // Consume the bang input immediately so the composer never keeps the
@@ -55,10 +68,11 @@ inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string
     auto job = model.shellJob = std::make_shared<SideJob>();
     job->cmd = cmd;
     std::error_code cwdError;
-    std::thread([job, cmd, timeoutMs, wake = model.wakeHook, cwd = std::filesystem::current_path(cwdError).string()]() {
+    std::thread([job, ready, env, clean, timeoutMs, wake = model.wakeHook, cwd = std::filesystem::current_path(cwdError).string()]() {
         process::Spec spec;
         spec.shell = true;
-        spec.command = cmd;
+        spec.command = ready;
+        for (const auto& k : env.getMemberNames()) spec.env[k] = env[k].asString();
         spec.cwd = cwd;
         spec.timeoutMs = timeoutMs;
         spec.maxStdout = 256 * 1024;
@@ -73,7 +87,7 @@ inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string
             if (!out.empty() && out.back() != '\n') out += '\n';
             out += "[timed out " + std::to_string(timeoutMs / 1000) + "s]";
         }
-        job->text = std::move(out);
+        job->text = clean(std::move(out), false);
         job->ok = pr.success();
         job->ready.store(true, std::memory_order_release);
         if (wake) wake();
