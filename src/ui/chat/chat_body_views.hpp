@@ -210,6 +210,12 @@ inline void drawTranscriptCompact(inkcell::Surface& surface, inkcell::Rect body,
     auto badSt = theme::red();
     auto cyan = theme::cyan();
 
+    if (m.transcriptCache) {
+        auto& c = *m.transcriptCache;
+        c.paintX = body.x, c.paintY = y0, c.paintW = body.w, c.paintH = vis;
+        for (int y = 0; y < vis && dataOff + y < n; ++y)
+            c.paintRows.push_back(rows[static_cast<size_t>(dataOff + y)].a);
+    }
     for (int y = 0; y < vis && dataOff + y < n; ++y) {
         const auto& L = rows[static_cast<size_t>(dataOff + y)];
         const auto& r = (*m.timelineRows)[static_cast<size_t>(L.a)];

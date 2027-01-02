@@ -33,6 +33,15 @@ struct TranscriptWrapCache {
     // Sum of sourceLineSpans — total virtual display height for scroll math.
     int totalDisplayLines = 0;
 
+    // Where the transcript was last painted, so a click finds its card.
+    int paintX = 0, paintY = 0, paintW = 0, paintH = 0;
+    int paintOffset = 0;            // display line on the first row
+    std::vector<int> paintRows;     // compact view: timeline row on each row
+    void unpaint() {
+        paintW = paintH = 0;
+        paintRows.clear();
+    }
+
     // Last painted viewport window (virtualized path only).
     int viewportOffset = -1;
     int viewportH = -1;

@@ -1,17 +1,12 @@
 #pragma once
-// Full-block reader overlay — Enter on a timeline text block opens this.
-// Lightweight markdown-aware paint + vim-ish cursor / visual selection.
-//   j/k ↑↓     move cursor (scroll follows)
-//   v          visual (char-wise within lines, multi-line as line-span)
-//   V          visual-line
-//   y          yank selection (or current line / whole body)
-//   /          search forward (type query, Enter)
-//   n / N      next / prev match
-//   Esc        exit visual/search, or close reader
-//   Backspace  close reader
+// Full-page reader: a block of the chat, a file at its lines, a diff, the live
+// output of a job. Vim-ish cursor, visual selection, search and yank; Enter on
+// a line that names a file goes there, Esc comes back. "?" lists the keys.
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -19,6 +14,7 @@
 #include "inkcell/text.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 #include "src/ui/chat/markdown_spans.hpp"
+#include "src/ui/model/card_actions.hpp"
 
 namespace leviathan::ui::chat {
 
@@ -50,6 +46,20 @@ struct BlockReaderState {
     int wrapW = -1;
     std::vector<std::string> lines;
     std::vector<uint8_t> lineKind;  // 0 normal, 1 header, 2 code, 3 bullet, 4 dim
+    std::vector<int> lineSource;    // the body line each display line is part of
+    // What is being read, when it isn't prose.
+    bool plain = false;             // never markdown
+    std::string path;               // the file on show
+    bool diff = false;              // color added and removed lines
+    int markFrom = 0, markTo = 0;   // body lines (from 1) to point out
+    std::vector<std::string> source;  // body lines, for links
+    cards::Lines links;
+    std::function<bool(BlockReaderState&)> refresh;  // new body while it is open
+    bool follow = false;            // stay at the end as it grows
+    bool help = false;              // "?"
+    bool quiet = false;             // a preview: no cursor
+    std::shared_ptr<BlockReaderState> back;  // what Esc returns to
+    inkcell::Rect body_rect{};      // written by draw, read by clicks
 };
 
 inline void readerEnsureCursorVisible(BlockReaderState& r, int viewH);  // fwd
@@ -107,7 +117,47 @@ inline void openBlockReader(BlockReaderState& r, std::string title, std::string 
     r.markdown = looksLikeMarkdown(r.body);
 }
 
+// Open on top of what is being read; Esc comes back to it.
+inline BlockReaderState& pushBlockReader(BlockReaderState& r, std::string title, std::string body,
+                                         int backend = 0) {
+    std::shared_ptr<BlockReaderState> below;
+    if (r.open) {
+        below = std::make_shared<BlockReaderState>(std::move(r));
+        below->help = false;
+    }
+    openBlockReader(r, std::move(title), std::move(body), backend);
+    r.back = below;
+    return r;
+}
+
 inline void closeBlockReader(BlockReaderState& r) { r = BlockReaderState{}; }
+
+inline void popBlockReader(BlockReaderState& r) {
+    auto below = r.back;
+    if (below) r = std::move(*below);
+    else r = BlockReaderState{};
+}
+
+// Put the cursor on a body line (from 1), a few lines of context above it.
+inline void readerGoTo(BlockReaderState& r, int line) {
+    r.markFrom = line;
+    if (r.markTo < line) r.markTo = line;
+    r.wrapW = -1;  // the jump happens once the lines are laid out
+    r.cursor = -line;
+}
+
+inline cards::Target readerTarget(const BlockReaderState& r) {
+    if (r.cursor < 0 || r.cursor >= static_cast<int>(r.lineSource.size()) || r.markdown) return {};
+    const auto line = static_cast<size_t>(r.lineSource[static_cast<size_t>(r.cursor)]);
+    const int n = r.diff && line < r.source.size() ? cards::numbered(r.source[line], "+-") : 0;
+    if (n && !r.path.empty()) {
+        cards::Target t;
+        t.kind = cards::Target::File;
+        t.place = {r.path, n, n};
+        return t;
+    }
+    return cards::targetOf(r.source, line, r.links);
+}
 
 inline void rebuildBlockReaderLines(BlockReaderState& r, int width) {
     width = std::max(20, width);
@@ -118,7 +168,27 @@ inline void rebuildBlockReaderLines(BlockReaderState& r, int width) {
     r.parsedBackend = r.markdownBackend;
     r.parsedWrap = r.wrap;
     r.lineSpans.clear();
-    if (r.markdownBackend != 0) {
+    r.lineSource.clear();
+    r.source.clear();
+    for (size_t at = 0; at <= r.body.size();) {
+        const size_t end = std::min(r.body.size(), r.body.find('\n', at));
+        r.source.push_back(r.body.substr(at, end - at));
+        at = end + 1;
+    }
+    if (r.source.size() > 1 && r.source.back().empty()) r.source.pop_back();
+    if (r.plain) r.markdown = false;
+    const int jump = r.cursor < 0 ? -r.cursor : 0;
+    if (jump) r.cursor = 0;
+    auto land = [&] {
+        for (size_t i = 0; jump && i < r.lineSource.size(); ++i)
+            if (r.lineSource[i] + 1 >= jump) {
+                r.cursor = static_cast<int>(i);
+                r.scroll = std::max(0, r.cursor - 4);
+                break;
+            }
+        r.cursor = std::max(0, std::min(r.cursor, static_cast<int>(r.lines.size()) - 1));
+    };
+    if (r.markdownBackend != 0 && !r.plain) {
         // Span backend (Md4c/Plain): wrap span glyphs, preserving styles.
         const auto& parsed = parseMarkdownCached(
             r.body, r.markdownBackend == 2 ? MarkdownBackend::Plain
@@ -176,7 +246,9 @@ inline void rebuildBlockReaderLines(BlockReaderState& r, int width) {
             r.lineSpans.push_back({});
         }
         r.wrapW = width;
-        r.cursor = std::max(0, std::min(r.cursor, static_cast<int>(r.lines.size()) - 1));
+        r.lineSource.assign(r.lines.size(), 0);
+        for (size_t i = 0; i < r.lines.size(); ++i) r.lineSource[i] = static_cast<int>(i);
+        land();
         return;
     }
     r.wrapW = width;
@@ -187,7 +259,20 @@ inline void rebuildBlockReaderLines(BlockReaderState& r, int width) {
     bool inFence = false;
     size_t start = 0;
     const std::string& body = r.body;
-    auto pushWrapped = [&](const std::string& raw, uint8_t kind) {
+    int sourceLine = -1;
+    auto pushWrapped = [&](const std::string& tabbed, uint8_t kind) {
+        ++sourceLine;
+        // A tab is no column wide to the surface; give it its four.
+        std::string raw;
+        for (char c : tabbed) {
+            if (c == '\t') raw.append(4, ' ');
+            else if (c != '\r') raw += c;
+        }
+        struct Fill {  // whatever this pushes came from this body line
+            BlockReaderState& r;
+            int line;
+            ~Fill() { r.lineSource.resize(r.lines.size(), line); }
+        } fill{r, sourceLine};
         if (raw.empty()) {
             r.lines.push_back("");
             r.lineKind.push_back(kind);
@@ -253,13 +338,14 @@ inline void rebuildBlockReaderLines(BlockReaderState& r, int width) {
         }
         if (end == body.size()) break;
         start = end + 1;
+        if (start == body.size()) break;  // the last line's own newline
     }
-    if (r.lines.empty()) {
-        r.lines.push_back("(empty)");
-        r.lineKind.push_back(4);
+    if (r.lines.empty() || (r.lines.size() == 1 && r.lines[0].empty())) {
+        r.lines = {"(empty)"};
+        r.lineKind = {4};
+        r.lineSource = {0};
     }
-    // Clamp cursor after rebuild.
-    r.cursor = std::max(0, std::min(r.cursor, static_cast<int>(r.lines.size()) - 1));
+    land();
 }
 
 inline void readerEnsureCursorVisible(BlockReaderState& r, int viewH) {
@@ -540,33 +626,43 @@ inline void drawBlockReader(inkcell::Surface& surface, inkcell::Rect page,
     else if (!r.lastSearch.empty() && r.searchHit >= 0) modeTag = "  ·  n:" + r.lastSearch;
     else if (r.visual == ReaderVisual::Char) modeTag = "  ·  VISUAL";
     else if (r.visual == ReaderVisual::Line) modeTag = "  ·  V-LINE";
-    std::string head = "▌ " + (r.title.empty() ? std::string("block") : r.title);
-    if (r.markdown) head += "  ·  md";
-    head += modeTag;
-    surface.text({frame.x, frame.y},
-                 inkcell::text::truncate(head, frame.w - 1), titleSt);
-
-    int footY = frame.bottom() - 1;
-    surface.fill({frame.x, footY, frame.w, 1}, " ", theme::panel_3());
-    surface.text(
-        {frame.x + 1, footY},
-        inkcell::text::truncate(
-            "hjkl  w/b/e word  ·  v/V visual  ·  y yank  ·  i numbers  ·  ` wrap  ·  Esc back  ·  BS close",
-            frame.w - 2),
-        theme::italic_dim());
+    std::string head = "▌ " + (r.title.empty() ? std::string("block") : r.title) + modeTag;
 
     inkcell::Rect body{frame.x + 1, frame.y + 1, std::max(1, frame.w - 2),
-                       std::max(1, frame.h - 2)};
-    rebuildBlockReaderLines(r, body.w);
+                       std::max(1, frame.h - 1)};
+    if (r.refresh) {
+        const bool atEnd = r.follow || r.cursor >= static_cast<int>(r.lines.size()) - 1;
+        if (r.refresh(r)) {
+            r.wrapW = -1;
+            if (atEnd && r.visual == ReaderVisual::None) r.cursor = 1 << 30;
+        }
+    }
+    const int digits = static_cast<int>(std::to_string(std::max<size_t>(1, r.source.size())).size());
+    const int gutterW = r.showLineNumbers ? std::max(3, digits) + 3 : 1;
+    rebuildBlockReaderLines(r, body.w - gutterW - 1);
     readerEnsureCursorVisible(r, body.h);
+    r.body_rect = body;
 
-    const int gutterW = r.showLineNumbers ? 5 : 1;
+    // Title, and where Enter would go from this line.
+    {
+        const auto to = readerTarget(r);
+        std::string right = to.kind == cards::Target::File ? "→ " + to.place.text()
+                            : to.kind != cards::Target::None ? "→ " + to.name
+                            : std::to_string(r.cursor + 1) + "/" + std::to_string(r.lines.size());
+        if (r.quiet) right.clear();
+        right = inkcell::text::truncate(right, std::max(0, frame.w / 2));
+        const int rw = inkcell::text::display_width(right);
+        surface.text({frame.x, frame.y}, inkcell::text::truncate(head, std::max(1, frame.w - rw - 3)), titleSt);
+        surface.text({frame.right() - rw - 1, frame.y}, right,
+                     (to.kind == cards::Target::None ? theme::dim() : theme::cyan()).with_bg(theme::panel_3().bg));
+    }
+
     int visible = std::min(body.h, static_cast<int>(r.lines.size()) - r.scroll);
     for (int y = 0; y < visible; ++y) {
         int lineIdx = r.scroll + y;
         size_t idx = static_cast<size_t>(lineIdx);
         uint8_t kind = idx < r.lineKind.size() ? r.lineKind[idx] : 0;
-        const bool onCursor = (lineIdx == r.cursor);
+        const bool onCursor = (lineIdx == r.cursor) && !r.quiet;
         const bool inSel = readerLineSelected(r, lineIdx);
 
         inkcell::Style st = theme::text();
@@ -584,6 +680,22 @@ inline void drawBlockReader(inkcell::Surface& surface, inkcell::Rect page,
         } else if (kind == 4) {
             st = theme::italic_dim();
             st.bg = theme::panel_2().bg;
+        }
+
+        const int src = idx < r.lineSource.size() ? r.lineSource[idx] : lineIdx;
+        const std::string& whole = src < static_cast<int>(r.source.size()) ? r.source[static_cast<size_t>(src)] : r.lines[idx];
+        if (r.diff) {
+            const char mark = cards::numbered(whole, "+") ? '+' : cards::numbered(whole, "-") ? '-'
+                              : whole.rfind("+++", 0) == 0 || whole.rfind("---", 0) == 0 || whole.empty() ? ' ' : whole[0];
+            if (mark == '+' || mark == '-') {
+                st.fg = (mark == '+' ? theme::green() : theme::red()).fg;
+                st.bg = theme::color(mark == '+' ? inkcell::Color::rgb(24, 44, 32) : inkcell::Color::rgb(52, 28, 30),
+                                     mark == '+' ? inkcell::Color::rgb(8, 48, 30) : inkcell::Color::rgb(58, 16, 28));
+            } else if (whole.rfind("***", 0) == 0 || whole.rfind("@@", 0) == 0) {
+                st = theme::cyan().with_bg(st.bg);
+            }
+        } else if (r.markFrom && src + 1 >= r.markFrom && src + 1 <= r.markTo) {
+            st.bg = theme::panel_3().bg;
         }
 
         if (inSel) {
@@ -606,9 +718,11 @@ inline void drawBlockReader(inkcell::Surface& surface, inkcell::Rect page,
             surface.text({body.x, body.y + y}, " ", st);
         }
         if (r.showLineNumbers) {
-            char num[16];
-            std::snprintf(num, sizeof(num), "%4d", lineIdx + 1);
-            surface.text({body.x + 1, body.y + y}, num, theme::dim().with_bg(st.bg));
+            // The file's own numbers: a folded line has one.
+            const bool first = idx == 0 || idx >= r.lineSource.size() || r.lineSource[idx - 1] != src;
+            const std::string n = first ? std::to_string(src + 1) : "";
+            surface.text({body.x + gutterW - 2 - static_cast<int>(n.size()), body.y + y}, n,
+                         theme::dim().with_bg(st.bg));
         }
         if (idx < r.lineSpans.size() && !r.lineSpans[idx].empty()) {
             int cx = body.x + gutterW;
@@ -665,7 +779,7 @@ inline void drawBlockReader(inkcell::Surface& surface, inkcell::Rect page,
                 bi += len;
             }
             if (bi >= ln.size()) g = " ";
-            surface.text({body.x + 1 + col, body.y + y}, g, caret);
+            surface.text({body.x + gutterW + col, body.y + y}, g, caret);
         }
     }
 

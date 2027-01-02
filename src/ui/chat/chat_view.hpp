@@ -759,12 +759,15 @@ inline void buildBlockMetadata(const std::vector<std::string>& lines,
                                std::vector<uint8_t>& kinds,
                                std::vector<bool>& headers,
                                std::vector<bool>& selected,
-                               const std::string& agentName = {}) {
+                               const std::string& agentName = {},
+                               const std::string& above = {}) {
     kinds.assign(lines.size(), static_cast<uint8_t>(ChatBlockKind::None));
     headers.assign(lines.size(), false);
     selected.assign(lines.size(), false);
-    ChatBlockKind currentKind = ChatBlockKind::None;
-    bool currentSelected = false;
+    // `above` is the header of the block the first line is inside of: without
+    // it a card taller than the window lost its color once the header scrolled off.
+    ChatBlockKind currentKind = above.empty() ? ChatBlockKind::None : classifyChatBlock(above, agentName);
+    bool currentSelected = above.rfind("› ", 0) == 0 || above.rfind("▌ ", 0) == 0;
     for (size_t i = 0; i < lines.size(); ++i) {
         const auto& line = lines[i];
         // Empty separator lines inherit the current block's kind so the block
@@ -946,8 +949,15 @@ inline void materializeViewport(TranscriptWrapCache& cache, const std::vector<st
     if (static_cast<int>(cache.viewportLines.size()) > height)
         cache.viewportLines.resize(static_cast<size_t>(height));
 
+    int ignored = 0;
+    size_t first = std::min(sourceIndexAtDisplayOffset(cache.sourceLineSpans, displayOffset, ignored), source.size());
+    std::string above;
+    while (first > 0 && above.empty()) {
+        --first;
+        if (!source[first].empty() && source[first].rfind("    ", 0) != 0) above = source[first];
+    }
     buildBlockMetadata(cache.viewportLines, cache.viewportKinds, cache.viewportHeaders,
-                       cache.viewportSelected, agentName);
+                       cache.viewportSelected, agentName, above);
     cache.viewportOffset = displayOffset;
     cache.viewportH = height;
 }
@@ -1085,6 +1095,12 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
         return;
     }
 
+    auto painted = [&] {
+        if (!m.transcriptCache) return;
+        auto& c = *m.transcriptCache;
+        c.paintX = body.x, c.paintY = body.y, c.paintW = body.w, c.paintH = body.h;
+        c.paintOffset = offset;
+    };
     const auto& displayLines = *displayLinesPtr;
     std::vector<uint8_t> localKinds;
     std::vector<bool> localHeaders;
@@ -1098,6 +1114,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
         blockHeaders = &m.transcriptCache->viewportHeaders;
         blockSelected = &m.transcriptCache->viewportSelected;
         // displayLines already IS the viewport window starting at `offset`.
+        painted();
         int visible = std::min(body.h, static_cast<int>(displayLines.size()));
         int firstY = body.y;
         int blockWidth = std::max(1, body.w - (total > body.h ? 1 : 0));
@@ -1163,6 +1180,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
     if (!offsetFromSelectionSnap)
         offset = m.followBottom ? maxOffset : std::max(0, std::min(m.scrollOffset, maxOffset));
     if (m.contentHWriteback) *m.contentHWriteback = total;
+    painted();
     int visible = std::min(body.h, total - offset);
     int firstY = body.y;
     ReplyState reply;
@@ -1244,7 +1262,8 @@ inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
     const int sheetW = style == 2 ? page.w
                                  : (style == 1 ? std::min(page.w - 8, 76)
                                                : std::min(page.w - 4, 68));
-    const int wantH = static_cast<int>(viewRows.size()) + 4;
+    const int foot = globals.empty() ? 1 : 3;
+    const int wantH = static_cast<int>(viewRows.size()) + 2 + foot;
     const int fullH = style == 2 ? page.h : std::min(page.h - 2, wantH);
     const int curH = style == 2
                          ? fullH
@@ -1274,7 +1293,7 @@ inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
 
     int sy = py + 2;
     for (const auto& cmd : viewRows) {
-        if (sy >= sheet.bottom() - 3) break;
+        if (sy >= sheet.bottom() - foot) break;
         std::string k = cmd.key.empty() ? "\u00b7" : cmd.key;
         surface.text({px + 3, sy}, inkcell::text::truncate(k, 14),
                      theme::cyan().with_bg(theme::panel_2().bg));
@@ -2010,6 +2029,7 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
     const int statusY = promptY - legacyStatusH;
     const int bodyBottom = (footer && footerH > 0) ? promptY : std::min(menuY, statusY);
     inkcell::Rect body{frame.x, frame.y, frame.w, std::max(1, bodyBottom - frame.y)};
+    if (m.transcriptCache) m.transcriptCache->unpaint();
     if (m.bodyMode == 3) {
         drawAgentDebugView(surface, body, m);
     } else if (m.bodyMode == 2) {

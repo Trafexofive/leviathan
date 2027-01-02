@@ -226,7 +226,9 @@ inline std::string xmlTrimCopy(std::string s) {
 // Tolerant XML parameter extraction: accepts <parameter>, <param>, and
 // generic <command>/<cmd>/<cwd> tags, including a still-streaming last value.
 inline bool xmlParamsToJsonLoose(const std::string& body, Json::Value& out, bool allowPartial) {
-    if (body.find('<') == std::string::npos) return false;
+    // Prose that only quotes a tag ("write <action ...>") is no parameter list.
+    const size_t first = body.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos || body[first] != '<') return false;
     return protocol::parseXmlParams(body, out, allowPartial);
 }
 

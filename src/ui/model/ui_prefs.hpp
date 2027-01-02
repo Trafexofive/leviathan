@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <initializer_list>
+#include <map>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -15,6 +16,7 @@
 #include "src/ui/chat/chat_footer.hpp"
 #include "src/ui/chat/prompt_history.hpp"
 #include "src/ui/gfx/field_raster.hpp"
+#include "src/ui/model/card_actions.hpp"
 #include "src/ui/model/timeline_codec.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 
@@ -136,6 +138,8 @@ struct UiPrefState {
     bool paletteHighlight = true;     // highlight matched chars in labels
     bool paletteCaseSensitive = false;
     int paletteBackdrop = 0;          // 0 plasma · 1 dark · 2 minimal
+    std::map<std::string, std::string> cardChoices;  // Settings > CARDS, only what he changed
+    int cardClick = 0;
     std::string paletteGroup;         // "" = all; NAV/ACTION/CHAT/PROMPT/SLASH/SYSTEM
 };
 
@@ -323,6 +327,11 @@ inline void loadUiPrefs() {
     shad.showThoughts = jsonGetBool(body, "show_thoughts", true);
     shad.truncateBodies = jsonGetBool(body, "truncate_bodies", false);
     shad.showRaw = jsonGetBool(body, "show_raw", false);
+    shad.cardClick = std::max(0, std::min(2, jsonGetInt(body, "card_click", 0)));
+    for (const auto& t : cards::types()) {
+        const std::string id = jsonGetString(body, std::string("card_") + t.id);
+        if (std::find(t.choices.begin(), t.choices.end(), id) != t.choices.end()) shad.cardChoices[t.id] = id;
+    }
     {
         std::string in = jsonGetString(body, "input_body_fmt");
         if (in.empty()) in = jsonGetString(body, "action_body_mode");
@@ -478,6 +487,8 @@ template <typename Model>
 inline void applyUiPrefsToModel(Model& model) {
     const auto& s = uiPrefShadow();
     model.showThoughts = s.showThoughts;
+    model.cardChoices = s.cardChoices;
+    model.cardClick = s.cardClick;
     model.truncateBodies = s.truncateBodies;
     model.showRaw = s.showRaw;
     model.actionBodyMode = bodyRenderModeFromName(s.inputBodyFmt);
@@ -543,6 +554,8 @@ template <typename Model>
 inline void captureUiPrefsFromModel(const Model& model) {
     auto& s = uiPrefShadow();
     s.showThoughts = model.showThoughts;
+    s.cardChoices = model.cardChoices;
+    s.cardClick = model.cardClick;
     s.truncateBodies = model.truncateBodies;
     s.showRaw = model.showRaw;
     s.inputBodyFmt = bodyRenderModeName(model.actionBodyMode);
@@ -620,6 +633,8 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["show_thoughts"] = s.showThoughts;
     root["truncate_bodies"] = s.truncateBodies;
     root["show_raw"] = s.showRaw;
+    root["card_click"] = s.cardClick;
+    for (const auto& [type, id] : s.cardChoices) root["card_" + type] = id;
     root["input_body_fmt"] = s.inputBodyFmt;
     root["output_body_fmt"] = s.outputBodyFmt;
     root["chat_footer_pane"] = s.chatFooterPane;

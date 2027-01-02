@@ -64,7 +64,8 @@ Samples: `commands/plan`, `commands/review`, `commands/commit-msg`. Add to `mani
 | `/thoughts`, `/truncate`, `/raw`, `/theme [graphite\|neon]` | existing toggles |
 | `/clear`, `/stop`, `/continue`, `/replay`, `/quit` | existing lifecycle |
 | `/cp-all` | copy transcript to file |
-| `/artifacts [args]` | launch fullscreen artifact manager (`~/.pi/agent/bin/art`) |
+| `/artifacts` | artifact page: every key, version and a preview (same as `Ctrl-A`) |
+| `/artifacts <args>` | hand the arguments to your own manager (`~/.pi/agent/bin/art`) |
 | `/manifests`, `/sessions` | surface inspection / recent sessions |
 | `/voice`, `/server` | documented TODO stubs (honest not-implemented notice) |
 

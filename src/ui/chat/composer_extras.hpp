@@ -21,7 +21,8 @@ inline std::string trimTrailingWs(std::string s) {
 
 inline std::string trimSubmit(std::string s) { return trimTrailingWs(std::move(s)); }
 
-inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string& raw) {
+inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string& raw,
+                           int timeoutMs = 30000) {
     std::string text = trimSubmit(raw);
     if (text.empty() || text[0] != '!') return false;
     bool insert = text.size() >= 2 && text[1] == '!';
@@ -47,15 +48,15 @@ inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string
     model.clearTabCompletion();
     // Keep the tick loop live while the worker runs (notice TTL marks idle
     // skip); drain clears it when the Log row lands.
-    model.dashboard.flashNotice("shell · running " + cmd, 32000);
+    model.dashboard.flashNotice("shell · running " + cmd, timeoutMs + 2000);
 
-    // Async: process::run on a worker thread (30s cap). Drain() lands the
+    // Async: process::run on a worker thread (30s cap, 10 min when a card runs it again). Drain() lands the
     // Log row (+ composer insert for !!) without freezing the TUI.
-    std::thread([&model, cmd, insert]() {
+    std::thread([&model, cmd, insert, timeoutMs]() {
         process::Spec spec;
         spec.shell = true;
         spec.command = cmd;
-        spec.timeoutMs = 30000;
+        spec.timeoutMs = timeoutMs;
         spec.maxStdout = 256 * 1024;
         spec.maxStderr = 64 * 1024;
         process::Result pr = process::run(spec);
@@ -66,7 +67,7 @@ inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string
         }
         if (pr.timedOut) {
             if (!out.empty() && out.back() != '\n') out += '\n';
-            out += "[timed out 30s]";
+            out += "[timed out " + std::to_string(timeoutMs / 1000) + "s]";
         }
         model.shellResultCmd = cmd;
         model.shellResultText = std::move(out);

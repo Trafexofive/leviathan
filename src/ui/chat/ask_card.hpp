@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "inkcell/command.hpp"
 #include "inkcell/surface.hpp"
 #include "src/ui/chat/ask_dialog_model.hpp"
 #include "src/ui/chat/chat_blocks.hpp"
@@ -19,6 +20,7 @@ namespace leviathan::ui::chat {
 struct AskSpan {
     std::string text;
     inkcell::Style style;
+    int hit = -1;  // a button: what a click on it means
 };
 struct AskRow {
     std::vector<AskSpan> spans;
@@ -26,6 +28,7 @@ struct AskRow {
     bool field = false;    // full-width input wash
     bool focus = false;    // keep this row in view
     int cursorCol = -1;    // draw the text cursor at this column
+    int option = -1;       // the option a click here means
 };
 
 struct AskLayout {
@@ -78,21 +81,6 @@ inline std::string clock(int64_t ms) {
     return std::to_string(s / 60) + ":" + (sec.size() < 2 ? "0" + sec : sec);
 }
 
-// "key word" pairs that fit, most useful first.
-inline AskRow hints(const std::vector<std::pair<std::string, std::string>>& keys, int w) {
-    AskRow row;
-    int used = 0;
-    for (const auto& [k, what] : keys) {
-        const int need = (used ? 3 : 0) + width(k) + 1 + width(what);
-        if (used + need > w) break;
-        if (used) row.spans.push_back({"   ", faint()});
-        row.spans.push_back({k, text()});
-        row.spans.push_back({" " + what, faint()});
-        used += need;
-    }
-    return row;
-}
-
 inline void optionRows(const DialogState& st, int w, AskLayout& out) {
     const DialogCard& c = *st.current();
     const AskDraft& d = st.draft();
@@ -123,6 +111,7 @@ inline void optionRows(const DialogState& st, int w, AskLayout& out) {
         AskRow row;
         row.lit = here;
         row.focus = here;
+        row.option = i;
         row.spans.push_back({here ? "› " : "  ", accent()});
         if (i == typed) {
             row.spans.push_back({multi ? (tools::askTrim(d.text.value).empty() ? "[ ] " : "[x] ")
@@ -139,7 +128,7 @@ inline void optionRows(const DialogState& st, int w, AskLayout& out) {
                 st.inputWidth = room;
                 for (size_t k = 0; k < rows.size(); ++k) {
                     AskRow r = k ? AskRow{} : row;
-                    if (k) r.lit = r.focus = here, r.spans.push_back({std::string(static_cast<size_t>(lead), ' '), faint()});
+                    if (k) r.lit = r.focus = here, r.option = i, r.spans.push_back({std::string(static_cast<size_t>(lead), ' '), faint()});
                     const std::string part = d.text.value.substr(
                         static_cast<size_t>(rows[k].start), static_cast<size_t>(rows[k].end - rows[k].start));
                     if (d.text.value.empty())
@@ -186,6 +175,7 @@ inline void optionRows(const DialogState& st, int w, AskLayout& out) {
             AskRow line = first ? row : AskRow{};
             if (!first) {
                 line.lit = line.focus = here;
+                line.option = i;
                 line.spans.push_back({std::string(static_cast<size_t>(lead), ' '), faint()});
             }
             line.spans.push_back({o.label.substr(static_cast<size_t>(r.start),
@@ -196,7 +186,10 @@ inline void optionRows(const DialogState& st, int w, AskLayout& out) {
         if (!desc.empty()) {
             const size_t from = out.body.size();
             wrap(out.body, desc, w, faint(), std::string(static_cast<size_t>(lead), ' '), faint());
-            for (size_t k = from; k < out.body.size(); ++k) out.body[k].lit = out.body[k].focus = here;
+            for (size_t k = from; k < out.body.size(); ++k) {
+                out.body[k].lit = out.body[k].focus = here;
+                out.body[k].option = i;
+            }
         }
     }
     if (seen.empty()) out.body.push_back({{{"Nothing matches. Esc clears the filter.", faint()}}});
@@ -341,7 +334,7 @@ inline AskLayout layoutAskCard(const DialogState& st, int w, int64_t leftMs) {
             } else {
                 s = s.with_bg(theme::panel_3().bg);
             }
-            r.spans.push_back({"  " + label + "  ", s});
+            r.spans.push_back({"  " + label + "  ", s, key == "y" ? 1 : 0});
             r.spans.push_back({" " + key + "     ", faint()});
         };
         chip("y", c->yesLabel, d.confirm == 1);
@@ -362,30 +355,51 @@ inline AskLayout layoutAskCard(const DialogState& st, int w, int64_t leftMs) {
         out.foot.spans.push_back({st.error, bg(theme::red())});
         return out;
     }
-    std::vector<std::pair<std::string, std::string>> keys;
-    const bool last = st.questionNumber() == total;
-    const std::string go = last ? "send" : "next";
-    if (d.filtering) keys = {{"Enter", c->type == "multi_choice" ? "done" : go}, {"↑↓", "move"}, {"Esc", "clear"}};
-    else if (c->type == "choice") keys = {{"↑↓", "move"}, {"Enter", go}};
-    else if (c->type == "multi_choice") keys = {{"↑↓", "move"}, {"Space", "pick"}, {"Enter", go}};
-    else if (c->type == "ranker")
-        keys = d.grabbed ? decltype(keys){{"↑↓", "carry it"}, {"Space", "drop"}}
-                         : decltype(keys){{"↑↓", "move"}, {"Space", "pick up"}, {"Enter", go}};
-    else if (c->type == "confirm") keys = {{"y/n", "answer"}};
-    else if (c->isMultiline()) keys = {{"Enter", go}, {"Ctrl-J", "new line"}};
-    else if ((c->type == "text" || c->type == "number") && d.text.value.empty() &&
-             !c->defaultText().empty())
-        keys = {{"Enter", "accept"}, {"Tab", "edit"}};
-    else keys = {{"Enter", go}};
-    if (c->type == "number") keys.push_back({"↑↓", "step"});
-    if (!d.filtering) {
-        keys.push_back({"Esc", "cancel"});
-        if (st.questionNumber() > 1) keys.push_back({"Shift-Tab", "back"});
-        if ((c->type == "choice" || c->type == "multi_choice") && c->options.size() > 8)
-            keys.push_back({"/", "filter"});
-    }
-    out.foot = hints(keys, w);
     return out;
+}
+
+// What "?" shows for the question on the card: only keys that do something now.
+inline inkcell::CommandRegistry askHelp(const DialogState& st) {
+    inkcell::CommandRegistry reg;
+    const DialogCard* c = st.current();
+    if (!c) return reg;
+    auto add = [&](const char* key, const std::string& title, const std::string& what = "") {
+        inkcell::Command cmd;
+        cmd.id = std::string("ask.") + key;
+        cmd.category = "THIS VIEW";
+        cmd.default_key = key;
+        cmd.title = title;
+        cmd.description = what;
+        reg.add(cmd);
+    };
+    const AskDraft& d = st.draft();
+    const std::string go = st.questionNumber() == st.questionCount() ? "Send the answer" : "Next question";
+    if (c->type == "confirm") {
+        add("y / n", "Answer", c->yesLabel + " / " + c->noLabel);
+        add("←/→", "Move", "Enter takes it");
+    } else if (c->hasOptions()) {
+        add("j/k ↑/↓", d.grabbed ? "Carry the option" : "Move");
+        add("g/G", "Ends", "first and last option");
+        if (c->type == "ranker") {
+            add("Space", d.grabbed ? "Put it down" : "Pick it up");
+            add("J/K", "Carry", "move this option without picking it up");
+        } else {
+            add("1-9", "Go to an option");
+            add("/", "Filter", "type part of an option");
+        }
+        if (c->type == "multi_choice") add("Space", "Pick or drop");
+        add("Enter", go);
+    } else {
+        add("Enter", go);
+        if (c->isMultiline()) add("Ctrl-J", "New line", "Shift-Enter too");
+        if (!c->defaultText().empty()) add("Tab", "Edit the suggested answer", "Enter alone accepts it");
+        if (c->type == "number") add("↑/↓", "Step", "Shift steps by ten");
+        add("Ctrl-U", "Clear the line");
+    }
+    if (st.questionNumber() > 1) add("Shift-Tab", "Back", "the question before, answer kept");
+    if (st.contextMax > 0) add("PgUp/PgDn", "Scroll the message");
+    add("Esc", "Cancel", "the agent is told you didn't answer");
+    return reg;
 }
 
 constexpr int kAskRail = 2;  // rail and its gap
@@ -400,8 +414,8 @@ inline int askCardHeight(const DialogState& st, int frameW, int maxH) {
     if (!st.current()) return 0;
     const AskLayout l = layoutAskCard(st, askInnerWidth(frameW), 0);
     const int parts = static_cast<int>(l.context.size() + l.question.size() + l.body.size());
-    const int gaps = 4 + (l.context.empty() ? 0 : 1) + (l.question.empty() ? 0 : 1);
-    return std::max(1, std::min(parts + 2 + gaps, maxH));
+    const int gaps = 3 + (l.context.empty() ? 0 : 1) + (l.question.empty() ? 0 : 1);
+    return std::max(1, std::min(parts + 1 + (l.foot.spans.empty() ? 0 : 2) + gaps, maxH));
 }
 
 inline void drawAskCard(inkcell::Surface& surface, inkcell::Rect frame, const DialogState& st,
@@ -414,11 +428,13 @@ inline void drawAskCard(inkcell::Surface& surface, inkcell::Rect frame, const Di
     const AskLayout l = layoutAskCard(st, w, leftMs);
     surface.fill(frame, " ", theme::panel_2());
     for (int y = 0; y < frame.h; ++y) surface.text({frame.x, frame.y + y}, "▌", accent());
+    st.hits.clear();
 
     auto draw = [&](int y, const AskRow& row) {
         if (y < frame.y || y >= frame.bottom()) return;
         int x = frame.x + kAskRail;
         const int right = x + w;
+        if (row.option >= 0) st.hits.push_back({y, x - 1, right + 1, row.option});
         const auto wash = theme::panel_3().bg;
         const bool washed = row.lit || row.field;
         if (washed) surface.fill({x - 1, y, w + 2, 1}, " ", theme::panel_3());
@@ -427,6 +443,7 @@ inline void drawAskCard(inkcell::Surface& surface, inkcell::Rect frame, const Di
             const std::string t = inkcell::text::truncate(s.text, right - x + 1);
             // Chips bring their own background; the rest takes the row's.
             const auto base = theme::panel_2().bg;
+            if (s.hit >= 0) st.hits.push_back({y, x, x + width(t), s.hit});
             const bool own = s.style.bg.r != base.r || s.style.bg.g != base.g || s.style.bg.b != base.b;
             surface.text({x, y}, t, washed && !own ? s.style.with_bg(wash) : s.style);
             x += width(t);
@@ -450,9 +467,10 @@ inline void drawAskCard(inkcell::Surface& surface, inkcell::Rect frame, const Di
     const int nc = static_cast<int>(l.context.size());
     const int nq = static_cast<int>(l.question.size());
     const int nb = static_cast<int>(l.body.size());
-    // Header and keys always show. Then the question, a few rows to answer in,
+    // The header always shows, and the line that says what is wrong. Then the question, a few rows to answer in,
     // and the reason, which scrolls when it doesn't fit. Blank lines come last.
-    int room = std::max(1, frame.h - 2);
+    const int foot = l.foot.spans.empty() ? 0 : 1;
+    int room = std::max(1, frame.h - 1 - foot);
     const int q = nq ? std::min(nq, std::max(1, room - std::min(nb, 3))) : 0;
     room = std::max(1, room - q);
     int body = std::min(nb, room - std::min(nc, 3));
@@ -462,7 +480,7 @@ inline void drawAskCard(inkcell::Surface& surface, inkcell::Rect frame, const Di
     auto gap = [&](bool wanted) { return wanted && spare > 0 ? (--spare, 1) : 0; };
     const int beforeQuestion = gap(nq > 0);
     const int beforeBody = gap(true);
-    const int beforeFoot = gap(true);
+    const int beforeFoot = gap(foot > 0);
     const int beforeContext = gap(ctx > 0);
     const int top = gap(true);
     const int bottom = gap(true);
@@ -507,7 +525,7 @@ inline void drawAskCard(inkcell::Surface& surface, inkcell::Rect frame, const Di
         if (from > 0) tag(y, " ↑ " + std::to_string(from));
         if (from + body < nb) tag(y + body - 1, " ↓ " + std::to_string(nb - body - from));
     }
-    draw(frame.bottom() - 1 - bottom, l.foot);
+    if (foot) draw(frame.bottom() - 1 - bottom, l.foot);
 }
 
 }  // namespace leviathan::ui::chat

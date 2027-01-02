@@ -512,7 +512,7 @@ void test_ask_dialog_overlay() {
     chat::drawAskCard(s, {2, 2, 96, 26}, state, 90000);
     check(containsRow(s, "Select worker"), "ask card renders the title");
     check(containsRow(s, "› 1  reader"), "ask card marks the selected choice");
-    check(containsRow(s, "Enter send"), "ask card says what Enter does");
+    check(!containsRow(s, "Enter send"), "ask card keeps its keys behind ?, not in a legend");
     check(containsRow(s, "1:30"), "ask card shows the time left");
 }
 }  // namespace
