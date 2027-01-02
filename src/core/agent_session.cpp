@@ -357,6 +357,8 @@ void Agent::saveSession(const std::string& id) {
     // persistSessionMetadata() main.cpp gate to prevent file creation
     // from bare launches.
     if (id.empty()) return;
+    // Held from load to save: the UI writes its timeline to the same file.
+    std::lock_guard<std::recursive_mutex> io(session::ioMutex());
 
     Session session;
     if (sessionMgr_.exists(id)) {
@@ -642,8 +644,13 @@ void Agent::loadStateCheckpoint(const std::string& sessionId) {
         Json::Value root;
         Json::CharReaderBuilder reader;
         std::string errs;
-        if (Json::parseFromStream(reader, f, &root, &errs))
+        if (Json::parseFromStream(reader, f, &root, &errs)) {
+            // The checkpoint is written when a turn ends. After a crash the
+            // session file knows more, and the older memory must not win.
+            auto newer = history_;
             loadStateCheckpointJson(root);
+            if (newer.size() > history_.size()) history_ = std::move(newer);
+        }
     } catch (...) {
     }
 }
