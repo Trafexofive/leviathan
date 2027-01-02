@@ -1,4 +1,12 @@
-# IDLE Screen — design plan (NOT implemented yet; operator said plan only)
+# IDLE Screen — design plan
+
+> **Built smaller than this plan (Jan 2027).** `solveIdle` + `drawIdle` in
+> `src/ui/home/`: a clock lit by the field, the date, and one status row (running
+> turn, else the last session). It comes up after 5 minutes without a key on the
+> hub (Settings · LOOK · Idle Screen) or from the palette. The meters and rails
+> below were left out: Home already has them, and an idle screen is read from
+> across the room.
+
 
 Goal: a visually rich idle state that still keeps the full-bleed field alive and
 shows useful information; not a static card. Same graphite/neon design language
@@ -45,4 +53,3 @@ height and aspect; tiers:
    `Idle` in hub nav (key e.g. `i` from Home or auto after N idle minutes).
 4. Verify at 140×42, 80×24, 60×40, 200×22, 100×30; frame-profile `<8ms` draw.
 
-Status: **plan only** (do not implement until operator gives go).

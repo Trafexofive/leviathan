@@ -263,14 +263,6 @@ inline ManifestDebugInfo buildManifestDebug(
         }
     }
 
-    section("ACTIONS");
-    add("  Enter  open dedicated " + std::string(m.kind.empty() ? "manifest" : m.kind) + " page");
-    add("  e      export module");
-    add("  d,d    archive module → .trash (recoverable)");
-    add("  v      toggle tree view");
-    add("  y      yank this manifest path");
-    add("  Esc    close debug (or I)");
-
     add("");
     add("checks: " + std::to_string(d.errors) + " errors · " +
         std::to_string(d.warnings) + " warnings");

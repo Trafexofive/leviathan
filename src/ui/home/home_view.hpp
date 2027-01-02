@@ -29,7 +29,6 @@ namespace txt = inkcell::text;
 
 inline constexpr const char* kMark = "LEVIATHAN";
 inline constexpr const char* kHomeActions[] = {"Open chat", "New session", "All sessions", "Manifests"};
-inline constexpr const char* kHomeActionKeys[] = {"c", "n", "s", "m"};
 
 // ── Time ────────────────────────────────────────────────────────────────
 
@@ -211,8 +210,7 @@ inline void drawPrompt(Surface& s, Rect r, const HomeSnap& S) {
     th::ink(s, {x, y}, "›", S.typing ? th::green() : th::cyan_soft());
     const int tx = x + 2, tw = w - 2;
     if (S.typing || !S.draft.empty()) {
-        const std::string right = S.typing ? "↵ send  esc keep" : "i  keep typing";
-        const int lim = th::inkRight(s, r.right() - 2, y, right, th::dim(), tx + 12);
+        const int lim = S.typing ? r.right() - 2 : th::inkRight(s, r.right() - 2, y, "draft", th::dim(), tx + 12);
         // Show the part around the cursor: the line the cursor is on, from its end.
         const int c = std::max(0, std::min(S.draftCursor, static_cast<int>(S.draft.size())));
         std::string left = oneLine(S.draft.substr(0, static_cast<size_t>(c)), 4000);
@@ -236,24 +234,22 @@ inline void drawPrompt(Surface& s, Rect r, const HomeSnap& S) {
     }
     const std::string ask = S.live ? "Steer the running turn" : "Ask " + S.agent + " something";
     const int end = th::inkFit(s, tx, y, tw, ask, th::muted());
-    th::inkRight(s, r.right() - 2, y, "i to type", th::dim(), end + 2);
 }
 
 inline void drawActions(Surface& s, Rect r, const HomeSnap& S) {
     if (r.w < 12 || r.h < 1) return;
     int full = 0;
-    for (const char* a : kHomeActions) full += txt::display_width(a) + 6;
+    for (const char* a : kHomeActions) full += txt::display_width(a) + 4;
     const bool labels = full - 2 <= r.w;
     int x = r.x;
     for (int i = 0; i < 4; ++i) {
         const bool on = S.focus && !S.typing && S.cursor == i;
         std::string label = kHomeActions[i];
         if (!labels) label = label.substr(0, label.find(' '));
-        const int w = txt::display_width(label) + 4;
+        const int w = txt::display_width(label) + 2;
         if (x + w > r.right() + 1) break;
         if (on) th::lift(s, {x, r.y, w, 1}, .4f + .6f * S.ease, .2f);
-        const int kx = th::ink(s, {x + 1, r.y}, kHomeActionKeys[i], on ? th::cyan() : th::cyan_soft());
-        th::ink(s, {kx + 1, r.y}, label, on ? th::bright() : th::muted());
+        th::ink(s, {x + 1, r.y}, label, on ? th::bright() : th::muted());
         x += w + (labels ? 2 : 1);
     }
 }
@@ -578,6 +574,31 @@ inline HomeLayout drawHomePage(Surface& s, Rect frame, HomeStyle style, const Ho
     if (L.side.h) drawSide(s, L.side, S);
     if (L.foot.h) drawFoot(s, L.foot, S);
     return L;
+}
+
+// ── Idle ────────────────────────────────────────────────────────────────
+
+// Drawn over the whole terminal. The status row says the one thing worth
+// walking back for: a running turn, or what was open last.
+inline void drawIdle(Surface& s, const HomeSnap& S) {
+    const Rect b = s.bounds();
+    const IdleLayout L = solveIdle(b.w, b.h, gfx::pixelTextWidth("00:00"));
+    const std::string t = clockText(S.wall);
+    if (L.clock.h) {
+        const int w = gfx::pixelTextWidth(t, L.scale);
+        gfx::drawPixelText(s, L.clock.x + (L.clock.w - w) / 2, L.clock.y, t, L.scale, S.seconds, S.live);
+    }
+    auto centre = [&](Rect r, const std::string& str, inkcell::Style st) {
+        const std::string line = txt::truncate(str, std::max(1, r.w - 4));
+        th::ink(s, {r.x + (r.w - txt::display_width(line)) / 2, r.y}, line, st);
+    };
+    if (L.date.h) centre(L.date, (L.clock.h ? "" : t + "   ") + dateText(S.wall), th::muted());
+    if (!L.status.h) return;
+    if (S.stalled) centre(L.status, "▲ No tokens for " + fmtSpan(S.quietMs), th::amber());
+    else if (S.live) centre(L.status, std::string(spin(S.now)) + " " + S.agent + " is working   " + fmtSpan(S.turnMs), th::green());
+    else if (S.wf.live) centre(L.status, std::string(spin(S.now)) + " " + S.wf.name + " is running", th::green());
+    else if (const SessionInfo* se = S.selected())
+        centre(L.status, sessionTitle(*se) + "   " + shortAge(parseIso(se->updated), S.wall), th::dim());
 }
 
 }  // namespace leviathan::ui::homeui

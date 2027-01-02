@@ -21,6 +21,7 @@
 #include "../core/provider.hpp"
 #include "../economy/compaction.hpp"
 #include "../manifest/manifest_check.hpp"
+#include "history_log.hpp"
 #include "protocol_log.hpp"
 #include "../core/run_control.hpp"
 #include "../core/types.hpp"
@@ -175,7 +176,11 @@ class Agent {
     }
     // Full multi-prompt transcript for this agent instance (User/Parent/Agent/System).
     // Survives across prompt() calls so sub-agent continuity is inspectable.
-    const std::vector<std::string>& history() const { return history_; }
+    // Same-thread reads only: prompt() may be growing it on another thread.
+    const std::vector<std::string>& history() const { return history_.lines(); }
+    // What the UI and the server read, safe while a turn runs.
+    std::shared_ptr<const std::vector<std::string>> historySnapshot() const { return history_.snapshot(); }
+    size_t historyCount() const { return history_.count(); }
     // Block-operator history editing (undo/redo snapshots, delete/move).
     void replaceHistory(std::vector<std::string> h) { history_ = std::move(h); }
     // Exact messages[] the provider would receive for ctx (no side effects
@@ -375,7 +380,7 @@ class Agent {
         lastCompactUiPending_.clear();
         return s;
     }
-    const std::string& lastEconomyCode() const { return lastEconomyCode_; }
+    std::string lastEconomyCode() const { return lastEconomyCode_.load(std::memory_order_relaxed); }
     // Public so parent can fold child history after delegate return.
     void compactHistoryInPlaceIfConfigured();
     // 0-LLM trim then compaction. Persists truncates into history_ (not just drops).
@@ -616,7 +621,7 @@ class Agent {
     LlmProviderPtr provider_;
     session::SessionManager sessionMgr_;
     // mutable: trim/compact at user-turn boundaries (prompt / runLoop exit).
-    mutable std::vector<std::string> history_;
+    mutable HistoryLog history_;
     mutable std::mutex steerMu_;
     std::string pendingSteer_;
     std::string systemPrompt_;
@@ -705,7 +710,7 @@ class Agent {
     mutable std::string lastCompactArchive_;  // optional cold body from last compact
     // One-shot UI badge after a compact fires (prompt still keeps lastCompactNote_).
     mutable std::string lastCompactUiPending_;
-    mutable std::string lastEconomyCode_;  // TRIM | COMPACT | TAIL
+    mutable std::atomic<const char*> lastEconomyCode_{""};  // TRIM | COMPACT | TAIL
     // One cognitive_engine.fallback attempt per top-level prompt().
     // Spend tracking (hybrid: metered $ + token counts for flat/free quotas).
     double sessionCostUsd_ = 0.0;

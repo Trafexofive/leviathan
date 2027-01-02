@@ -214,6 +214,21 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
                 app.engine().request_full_frame();
             animWasActive = animActive;
         }
+        {
+            const int64_t now = model::DashboardState::nowMs();
+            if (model->lastKeyMs == 0 || model->activePage != "Dashboard") model->lastKeyMs = now;
+            if (!model->idleShown && model->idleMinutes > 0 && !model->cmdPalette.active() && !model->helpVisible &&
+                !model->dashboard.homePrompt && now - model->lastKeyMs > int64_t{60000} * model->idleMinutes) {
+                model->idleShown = true;
+                live = true;
+            }
+            // With the field off nothing else repaints the clock.
+            static int64_t lastClock = 0;
+            if (model->activePage == "Dashboard" && now / 1000 / 5 != lastClock) {
+                lastClock = now / 1000 / 5;
+                live = true;
+            }
+        }
         // Help sheet open animation is time-driven; without a mark the
         // idle-skip parks it at the first frame (openFrac stuck at 0.24).
         if (model->helpVisible && model->helpOpenedAtMs > 0 &&

@@ -41,6 +41,8 @@ struct UiPrefState {
     std::string outputBodyFmt = "json";
     // 0=live 1=session 2=engine
     int chatFooterPane = 0;
+    int footerStyle = 0;
+    bool footerDetails = false;
     int footerDensity = 0;  // 0 auto · 1 compact · 2 expanded
     int markdownBackend = 0;  // 0 legacy · 1 md4c · 2 plain
     int streamingMode = 1;    // 0 classic · 1 progressive streaming (default)
@@ -59,10 +61,12 @@ struct UiPrefState {
     bool autoFollowLive = true;
     // Hub chrome: zen hides the floating nav pill until nav keys are used.
     bool zenMode = false;
+    int idleMinutes = 0;  // 0 = never
     bool showHeader = true;
     int startSection = -1;
     // Master switch — off removes the pill entirely (stage fills the bottom).
     bool navPillEnabled = true;
+    int dockStyle = 0;  // 0 line · 1 boxed pill
     int homeStyle = 0;  // 0 Bridge · 1 Tape · 2 Quiet
     // How long the pill stays visible after nav activity in zen mode (ms).
     // 0 = never auto-hide (always up while enabled).
@@ -330,6 +334,8 @@ inline void loadUiPrefs() {
         std::string out = jsonGetString(body, "output_body_fmt");
         if (!out.empty()) shad.outputBodyFmt = out;
         shad.chatFooterPane = jsonGetInt(body, "chat_footer_pane", 0);
+        shad.footerStyle = std::max(0, std::min(1, jsonGetInt(body, "footer_style", 0)));
+        shad.footerDetails = jsonGetInt(body, "footer_details", 0) != 0;
         shad.footerDensity = std::max(0, std::min(2, jsonGetInt(body, "footer_density", 0)));
     shad.markdownBackend = std::max(0, std::min(2, jsonGetInt(body, "markdown_backend", 0)));
         shad.streamingMode = std::max(0, std::min(1, jsonGetInt(body, "streaming_mode", 1)));
@@ -368,9 +374,11 @@ inline void loadUiPrefs() {
     shad.routeAnimMs = std::max(0, std::min(1000, jsonGetInt(body, "route_anim_ms", 160)));
     shad.autoFollowLive = jsonGetBool(body, "auto_follow_live", true);
     shad.zenMode = jsonGetBool(body, "zen_mode", false);
+    shad.idleMinutes = std::max(0, std::min(120, jsonGetInt(body, "idle_minutes", 0)));
     shad.showHeader = jsonGetBool(body, "show_header", true);
     shad.startSection = jsonGetInt(body, "start_section", -1);
     shad.navPillEnabled = jsonGetBool(body, "nav_pill_enabled", true);
+    shad.dockStyle = std::max(0, std::min(1, jsonGetInt(body, "dock_style", 0)));
     shad.homeStyle = std::max(0, std::min(2, jsonGetInt(body, "home_style", 0)));
     shad.navPillHideMs = jsonGetInt(body, "nav_pill_hide_ms", 3000);
     // Clamp known carousel values.
@@ -487,6 +495,8 @@ inline void applyUiPrefsToModel(Model& model) {
         if (p < 0) p = 0;
         if (p > 2) p = 2;
         model.chatFooterPane = static_cast<chat::ChatFooterPane>(p);
+    model.footerStyle = s.footerStyle;
+    model.footerDetails = s.footerDetails;
     model.footerDensity = s.footerDensity;
     model.markdownBackend = s.markdownBackend;
     model.streamingMode = s.streamingMode;
@@ -511,9 +521,11 @@ inline void applyUiPrefsToModel(Model& model) {
     model.routeAnimMs = s.routeAnimMs;
     model.autoFollowLive = s.autoFollowLive;
     model.zenMode = s.zenMode;
+    model.idleMinutes = s.idleMinutes;
     model.headerVisible = s.showHeader;
     model.startSectionPref = s.startSection;
     model.navPillEnabled = s.navPillEnabled;
+    model.dockStyle = s.dockStyle;
     model.dashboard.homeStyle = s.homeStyle;
     model.navPillHideMs = s.navPillHideMs;
     model.sessionCwd = s.sessionCwd;
@@ -548,6 +560,8 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.inputBodyFmt = bodyRenderModeName(model.actionBodyMode);
     s.outputBodyFmt = bodyRenderModeName(model.resultBodyMode);
     s.chatFooterPane = static_cast<int>(model.chatFooterPane);
+    s.footerStyle = model.footerStyle;
+    s.footerDetails = model.footerDetails;
     s.footerDensity = model.footerDensity;
     s.markdownBackend = model.markdownBackend;
     s.streamingMode = model.streamingMode;
@@ -561,9 +575,11 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.routeAnimMs = model.routeAnimMs;
     s.autoFollowLive = model.autoFollowLive;
     s.zenMode = model.zenMode;
+    s.idleMinutes = model.idleMinutes;
     s.showHeader = model.headerVisible;
     s.startSection = model.startSectionPref;
     s.navPillEnabled = model.navPillEnabled;
+    s.dockStyle = model.dockStyle;
     s.homeStyle = model.dashboard.homeStyle;
     s.navPillHideMs = model.navPillHideMs;
     s.sessionCwd = model.sessionCwd;
@@ -623,6 +639,8 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["input_body_fmt"] = s.inputBodyFmt;
     root["output_body_fmt"] = s.outputBodyFmt;
     root["chat_footer_pane"] = s.chatFooterPane;
+    root["footer_style"] = s.footerStyle;
+    root["footer_details"] = s.footerDetails ? 1 : 0;
     root["footer_density"] = s.footerDensity;
     root["markdown_backend"] = s.markdownBackend;
     root["streaming_mode"] = s.streamingMode;
@@ -636,9 +654,11 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["route_anim_ms"] = s.routeAnimMs;
     root["auto_follow_live"] = s.autoFollowLive;
     root["zen_mode"] = s.zenMode;
+    root["idle_minutes"] = s.idleMinutes;
     root["show_header"] = s.showHeader;
     root["start_section"] = s.startSection;
     root["nav_pill_enabled"] = s.navPillEnabled;
+    root["dock_style"] = s.dockStyle;
     root["home_style"] = s.homeStyle;
     root["nav_pill_hide_ms"] = s.navPillHideMs;
     root["session_cwd"] = s.sessionCwd;

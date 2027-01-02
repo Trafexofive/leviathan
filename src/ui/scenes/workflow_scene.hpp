@@ -62,6 +62,7 @@ class WorkflowScene final : public BaseScene {
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
         if (askKey(event)) return true;
+        if (helpFirst(event)) return true;
         if (!model_->pageKindList && !model_->cmdPalette.open && editKey(event, model_->activeWorkflowManifestPath)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {
@@ -296,7 +297,7 @@ class WorkflowScene final : public BaseScene {
                 glass.finish();
                 chat::drawHelpOverlay(surface, p,
                     model::manifestSceneHelpRegistry("workflow", false),
-                    "HELP  ·  WORKFLOWS", model::helpOpenElapsed(model_->helpOpenedAtMs));
+                    "Workflows", model::helpOpenElapsed(model_->helpOpenedAtMs));
             }
             return;
         }
@@ -321,7 +322,7 @@ class WorkflowScene final : public BaseScene {
             components::PageChrome pc;
             pc.kind = "WORKFLOW";
             pc.name = m.name.empty() ? "workflow" : m.name;
-            pc.sub = model_->dashboard.notice.empty() ? "canvas · ↵ run · i inputs · +/- zoom"
+            pc.sub = model_->dashboard.notice.empty() ? std::string()
                                                       : model_->dashboard.notice;
             if (model_->workflowRun.isLive()) {
                 pc.status = "● running";
@@ -366,7 +367,7 @@ class WorkflowScene final : public BaseScene {
             glass.finish();
             chat::drawHelpOverlay(surface, p,
                 model::manifestSceneHelpRegistry("workflow", true),
-                "HELP  ·  WORKFLOW", model::helpOpenElapsed(model_->helpOpenedAtMs));
+                "Workflow", model::helpOpenElapsed(model_->helpOpenedAtMs));
         }
 
     }

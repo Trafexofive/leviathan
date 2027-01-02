@@ -259,9 +259,7 @@ inline void drawWorkflowDetail(inkcell::Surface& surface, inkcell::Rect frame,
     // Reserved status row (bottom) — masked so node overflow can't bleed in.
     int sy = frame.bottom() - 1;
     fillRect(surface, {frame.x, sy, frame.w, 1}, theme::panel_bg());
-    std::string status = dashMut.wfCanvasFocus
-                             ? "hjkl pan · [] node · . frame · +/- zoom · ↵ run · r reload · Esc stop"
-                             : "tab canvas · ↵ run";
+    std::string status;
     if (liveHere && !run.lastError.empty() &&
         (run.status == model::RunStatus::Failed ||
          run.status == model::RunStatus::Cancelled))

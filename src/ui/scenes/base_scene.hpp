@@ -8,6 +8,7 @@
 #include "inkcell/scene.hpp"
 #include "manifest_edit_action.hpp"
 #include "src/manifest/manifest_check.hpp"
+#include "src/ui/components/help_sheet.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
 #include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/glass.hpp"
@@ -52,6 +53,22 @@ class BaseScene : public inkcell::Scene {
     InkcellAppConfig cfg_;
     AgentBridge& bridge_;
     std::shared_ptr<ShellModel> model_;
+
+    // ── "?": while the sheet is up it reads every key first ──
+    bool helpFirst(const inkcell::KeyEvent& event) {
+        if (!model_->helpVisible) return false;
+        const auto act = components::helpKey(event);
+        if (act == components::HelpKey::Scrolled) return true;
+        model_->helpVisible = false;
+        model_->closeModalFocus("help");
+        return act == components::HelpKey::Close;
+    }
+    void showHelp() {
+        model_->helpVisible = true;
+        model_->helpOpenedAtMs = model::DashboardState::nowMs();
+        components::helpState() = {};
+        model_->openModalFocus("help");
+    }
 
     // ── ask card: any scene can show one, a question doesn't wait for a page ──
     bool askKey(const inkcell::KeyEvent& event) {

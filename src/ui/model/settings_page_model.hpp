@@ -287,6 +287,19 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             save(v);
         });
 
+    p.add_enum("LOOK", "look.idle", "Idle Screen", {"Never", "2m", "5m", "15m", "30m"},
+               m.idleMinutes <= 0    ? std::string("Never")
+               : m.idleMinutes <= 2  ? std::string("2m")
+               : m.idleMinutes <= 5  ? std::string("5m")
+               : m.idleMinutes <= 15 ? std::string("15m")
+                                     : std::string("30m"))
+        .desc("The hub turns into a clock after this long without a key. Any key brings it back")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            const std::string s = v.as_string();
+            m.idleMinutes = s == "Never" ? 0 : std::atoi(s.c_str());
+            save(v);
+        });
+
     // Hub chrome lives with the rest of the product surface (was CHROME).
     p.add_bool("LOOK", "look.zen", "Zen Mode", m.zenMode)
         .bind(&m.zenMode)
@@ -302,6 +315,12 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
         .desc("Show the app bar (title + section context) at the top")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             m.headerVisible = v.as_bool();
+            save(v);
+        });
+    p.add_enum("LOOK", "look.dock_style", "Dock Style", {"Line", "Pill"}, std::string(m.dockStyle == 1 ? "Pill" : "Line"))
+        .desc("Line: one row with a lit chip. Pill: the boxed dock with the sliding thumb")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.dockStyle = v.as_string() == "Pill" ? 1 : 0;
             save(v);
         });
     p.add_bool("LOOK", "look.nav_pill", "Nav Pill", m.navPillEnabled)
@@ -423,12 +442,25 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                              : v.as_string() == "Agent Debug" ? 3 : 0;
             save(v);
         });
-    p.add_enum("CHAT", "chat.footer_pane", "Footer Pane",
+    p.add_enum("CHAT", "chat.footer_style", "Footer", {"Line", "Panel"},
+               m.footerStyle == 1 ? std::string("Panel") : std::string("Line"))
+        .desc("Line: one line that changes with the state, the context gauge on the prompt's edge. Panel: the three rows from before")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.footerStyle = v.as_string() == "Panel" ? 1 : 0;
+            save(v);
+        });
+    p.add_bool("CHAT", "chat.footer_details", "Footer Details", m.footerDetails)
+        .desc("Line: keep tokens, cache, limits, history and mode under it (Ctrl-F)")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.footerDetails = v.as_bool();
+            save(v);
+        });
+    p.add_enum("CHAT", "chat.footer_pane", "Panel Shows",
                {"Live", "Session", "Engine"},
                m.chatFooterPane == chat::ChatFooterPane::Session ? std::string("Session")
                : m.chatFooterPane == chat::ChatFooterPane::Engine ? std::string("Engine")
                                                                  : std::string("Live"))
-        .desc("Which pane the chat footer shows by default (Ctrl-F cycles)")
+        .desc("Panel footer: which page it opens on (Ctrl-F cycles)")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             const std::string s = v.as_string();
             m.chatFooterPane = s == "Session" ? chat::ChatFooterPane::Session
@@ -437,13 +469,13 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
             save(v);
         });
     // Index-aligned with the stored encoding (0/1/2) — bindable.
-    p.add_enum("CHAT", "chat.footer_density", "Footer Density",
+    p.add_enum("CHAT", "chat.footer_density", "Panel Height",
                {"Auto", "Compact", "Expanded"},
                m.footerDensity == 1 ? std::string("Compact")
                : m.footerDensity == 2 ? std::string("Expanded")
                                       : std::string("Auto"))
         .bind(&m.footerDensity)
-        .desc("Auto: idle 3 rows, live 4, detail panes 5 · Compact: always 3 · Expanded: always 5")
+        .desc("Panel footer: Auto 3 rows, Compact 2, Expanded 5")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             const std::string s = v.as_string();
             m.footerDensity = s == "Compact" ? 1 : s == "Expanded" ? 2 : 0;
@@ -1115,7 +1147,7 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                [] { return std::string("Enter send/run · Shift+Enter newline · Tab complete (LCP) · ↑/↓ history/menu · Ctrl-C/X stop"); })
         .desc("Prompt box editing, completion and turn control");
     p.add_info("KEYS", "keys.toggles", "Chat toggles",
-               [] { return std::string("Ctrl-O view (stream/compact/alt) · Ctrl-T thoughts · Ctrl-R raw · Ctrl-F footer pane · Ctrl-Z pop exchange"); })
+               [] { return std::string("Ctrl-O view (stream/compact/alt) · Ctrl-T thoughts · Ctrl-R raw · Ctrl-F footer details · Ctrl-Z pop exchange"); })
         .desc("Per-chat presentation and history knobs");
     p.add_info("KEYS", "keys.blocks", "Block selection",
                [] { return std::string("j/k select · Enter read/drill · z collapse · y yank · p pipe · a ask · Space pick · v pick-mode · V range · P pin · e peek"); })
