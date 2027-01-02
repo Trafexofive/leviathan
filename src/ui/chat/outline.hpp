@@ -29,13 +29,14 @@ struct Step {
     enum Kind : uint8_t { You, Thought, Tool, Answer, Note, Bad } kind = Note;
     int row = -1, result = -1;  // timeline rows: the block, and what answered it
     std::string name, about, took, size;
+    std::string more;  // a second line, for when there is room
     int ms = -1;
     bool ok = true, live = false, agent = false;
 };
 
-enum StepFilter { AllSteps, OnlyYou, OnlyThoughts, OnlyTools, OnlyFailed, OnlyAnswers, OnlyNotes, StepFilterCount };
+enum StepFilter { AllSteps, OnlyFailed, OnlyTools, OnlyYou, OnlyAnswers, OnlyThoughts, OnlyNotes, StepFilterCount };
 inline const char* stepFilterName(int f) {
-    static const char* k[] = {"everything", "prompts", "thoughts", "tools", "failures", "answers", "notes"};
+    static const char* k[] = {"everything", "failures", "tools", "prompts", "answers", "thoughts", "notes"};
     return k[std::max(0, std::min(static_cast<int>(StepFilterCount) - 1, f))];
 }
 
@@ -59,6 +60,11 @@ inline bool isMeta(const std::string& line) {
     const size_t unit = line.find("ms");
     return unit != std::string::npos && unit > 0 && unit < 10 && line.size() < 80 &&
            std::all_of(line.begin(), line.begin() + static_cast<long>(unit), [](unsigned char c) { return std::isdigit(c) || c == '.'; });
+}
+// What follows the first line.
+inline std::string rest(const std::string& s) {
+    const size_t a = s.find_first_not_of(" \n\r\t"), nl = a == std::string::npos ? a : s.find('\n', a);
+    return nl == std::string::npos ? "" : s.substr(nl, 2000);
 }
 inline std::string metaOf(const TimelineRow& r) {
     const std::string first = firstLine(r.body);
@@ -119,7 +125,11 @@ inline std::vector<Step> steps(const std::deque<TimelineRow>& rows, bool thought
                 s.about = r.body;
                 break;
             case TimelineKind::Response:
-            case TimelineKind::Final: s.kind = Step::Answer; s.about = plain(r.body); break;
+            case TimelineKind::Final:
+                s.kind = Step::Answer;
+                s.about = plain(r.body);
+                s.more = plain(rest(r.body));
+                break;
             case TimelineKind::Error: s.kind = Step::Bad; s.ok = false; s.about = firstLine(r.body.empty() ? r.title : r.body); break;
             case TimelineKind::Action:
                 s.kind = Step::Tool;
@@ -153,9 +163,11 @@ inline std::vector<Step> steps(const std::deque<TimelineRow>& rows, bool thought
                     if (to.ms < 0 && isMeta(m)) to.ms = std::atoi(m.c_str()), to.took = shownTime(to.ms);
                     else if (!m.empty() && m.back() == 'B') to.size = m;
                 }
-                if (!r.ok) {  // what went wrong is the news of a failed step
-                    std::string why = firstLine(payloadOf(r));
-                    if (!why.empty()) to.about = why;
+                const std::string got = firstLine(payloadOf(r));
+                if (call) to.more = got;
+                if (!r.ok && !got.empty()) {  // what went wrong is the news of a failed step
+                    if (call) to.more = to.about;
+                    to.about = got;
                 }
                 if (call) continue;
                 break;
@@ -273,15 +285,21 @@ inline void drawSteps(inkcell::Surface& s, inkcell::Rect r, const std::vector<St
         return;
     }
     // A prompt opens a stretch of its own.
-    std::vector<int> line;
+    struct Row { int step; bool more; };
+    std::vector<Row> line;
+    int all = 0;
+    for (const auto& st : v) all += 1 + !st.more.empty() + (st.kind == Step::You);
+    const bool roomy = full && all <= r.h;  // what came back, under each step
     for (int i = 0; i < static_cast<int>(v.size()); ++i) {
-        if (i && v[static_cast<size_t>(i)].kind == Step::You) line.push_back(-1);
-        line.push_back(i);
+        const Step& st = v[static_cast<size_t>(i)];
+        if (i && st.kind == Step::You) line.push_back({-1, false});
+        line.push_back({i, false});
+        if (roomy && !st.more.empty()) line.push_back({i, true});
     }
     const int n = static_cast<int>(line.size());
     int at = n - 1;
-    for (int i = 0; i < n; ++i)
-        if (line[static_cast<size_t>(i)] == sel) at = i;
+    for (int i = n; i-- > 0;)
+        if (line[static_cast<size_t>(i)].step == sel) at = i;
     const int margin = std::min(2, r.h / 4);
     view.scroll = std::max(at + margin - r.h + 1, std::min(view.scroll, at - margin));
     view.scroll = std::max(0, std::min(view.scroll, n - r.h));
@@ -304,9 +322,14 @@ inline void drawSteps(inkcell::Surface& s, inkcell::Rect r, const std::vector<St
     const bool columns = full && r.w >= 72;
     const int timeW = columns ? 20 : 0;
     for (int i = 0; i < r.h && i + view.scroll < n; ++i) {
-        const int k = line[static_cast<size_t>(i + view.scroll)];
+        const int k = line[static_cast<size_t>(i + view.scroll)].step;
         if (k < 0) continue;
         const Step& st = v[static_cast<size_t>(k)];
+        if (line[static_cast<size_t>(i + view.scroll)].more) {
+            const int x = r.x + 4 + (st.kind == Step::Tool ? nameW + 2 : 0);
+            theme::inkFit(s, x, r.y + i, r.right() - 1 - timeW - x, st.more, theme::dim());
+            continue;
+        }
         const int y = r.y + i;
         const bool on = k == sel;
         const int in = st.kind == Step::You ? 0 : 2;

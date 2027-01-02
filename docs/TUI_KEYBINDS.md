@@ -255,10 +255,11 @@ Settings · PALETTE (persisted to `ui.json`, applied live):
 `Ctrl-O` goes Stream, Outline, Inspector, Agent. Settings, Chat, View picks the one a chat opens in.
 
 - **Outline**: one line per step. A call and its result are one step, with how long it took as a number and a
-  bar. A failed step says why. `j`/`k` one step, `[`/`]` four, `PgUp`/`PgDn` ten.
+  bar. A failed step says why. With rows to
+  spare, what came back stands under each step. `j`/`k` one step, `[`/`]` four, `PgUp`/`PgDn` ten.
 - **Inspector**: the same list, and the selected step in full beside it (under it below 84 columns): what was
   asked and what came back, or the answer as the Stream draws it. `Up`/`Down` and `PgUp`/`PgDn` scroll the text.
-- `f` in both: everything, prompts, thoughts, tools, failures, answers, notes.
+- `f` in both: everything, failures, tools, prompts, answers, thoughts, notes.
 - While you type, both follow the newest step. `Enter`, `y`, `p`, `a`, `z`, `v` and the rest work as in the Stream.
 - **Agent**: state, spending, context gauge with the point where compaction starts, engines in the order they are
   tried, last steps, tools, files. `j`/`k`, `PgUp`/`PgDn`, `g`/`G` scroll.
