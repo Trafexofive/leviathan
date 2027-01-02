@@ -2008,7 +2008,10 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
     }
     const int legacyStatusH = footer ? 0 : 1;
     const int statusY = promptY - legacyStatusH;
-    const int bodyBottom = (footer && footerH > 0) ? promptY : std::min(menuY, statusY);
+    // A notice has a row of its own above the composer. (The status line, which
+    // used to carry it, is only drawn without a footer.)
+    const int noticeH = footer && !m.ask && m.notifications ? notificationReserveRows(*m.notifications) : 0;
+    const int bodyBottom = ((footer && footerH > 0) ? promptY : std::min(menuY, statusY)) - noticeH;
     inkcell::Rect body{frame.x, frame.y, frame.w, std::max(1, bodyBottom - frame.y)};
     if (m.bodyMode == 3) {
         drawAgentDebugView(surface, body, m);
@@ -2019,6 +2022,8 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
     } else {
         drawTranscript(surface, body, m);
     }
+    if (noticeH > 0)
+        drawNotificationStrip(surface, {frame.x + 2, bodyBottom, frame.w - 4, 1}, *m.notifications);
     if (menuH > 0)
         drawCompletionMenu(surface, {frame.x, menuY, frame.w, menuH}, m);
     if (!footer)

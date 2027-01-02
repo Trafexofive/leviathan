@@ -15,9 +15,11 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -225,6 +227,52 @@ class AgentBridge {
         return askPending_ && !askComplete_ && !askCancelled_;
     }
 
+    // Put a change in place where the interface does not see half of it: on its
+    // own thread, between two frames. Called from worker threads; false when the
+    // interface did not get to it, and nothing was done then. With the interface
+    // away (an editor has the terminal, or the app is closing) nobody reads, so
+    // it happens right here.
+    bool runOnUi(const std::function<void()>& fn) {
+        std::lock_guard<std::mutex> one(jobCallMu_);
+        std::unique_lock<std::mutex> lock(jobMu_);
+        if (uiAway_ || uiThread_ == std::thread::id{} || uiThread_ == std::this_thread::get_id()) {
+            fn();
+            return true;
+        }
+        job_ = &fn;
+        jobDone_ = false;
+        lock.unlock();
+        wake();
+        lock.lock();
+        jobCv_.wait_for(lock, std::chrono::seconds(2), [&] { return jobDone_ || uiAway_; });
+        if (jobDone_) return true;
+        job_ = nullptr;
+        if (!uiAway_) return false;
+        fn();
+        return true;
+    }
+
+    // Called by the interface's thread once per tick.
+    void runJobs() {
+        {
+            std::lock_guard<std::mutex> lock(jobMu_);
+            uiThread_ = std::this_thread::get_id();
+            if (!job_) return;
+            (*job_)();
+            job_ = nullptr;
+            jobDone_ = true;
+        }
+        jobCv_.notify_all();
+    }
+
+    void setUiAway(bool away) {
+        {
+            std::lock_guard<std::mutex> lock(jobMu_);
+            uiAway_ = away;
+        }
+        jobCv_.notify_all();
+    }
+
     void clear() {
         std::lock_guard<std::mutex> lock(mu_);
         queue_.clear();
@@ -237,6 +285,13 @@ class AgentBridge {
     mutable std::mutex mu_;
     std::deque<UiEvent> queue_;
     UiSnapshot snapshot_;
+
+    std::mutex jobCallMu_, jobMu_;
+    std::condition_variable jobCv_;
+    const std::function<void()>* job_ = nullptr;
+    bool jobDone_ = false, uiAway_ = false;
+    std::thread::id uiThread_{};
+
     template <typename Fn>
     void settleAsk(uint64_t ask, Fn&& fn) {
         {

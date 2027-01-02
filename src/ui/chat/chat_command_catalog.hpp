@@ -430,6 +430,7 @@ inline const std::map<std::string, std::string>& builtinChatCommandDescriptions(
         {"/manifests", "inspect active harness surface"},
         {"/sessions", "list recent sessions"},
         {"/cp-all", "copy transcript"},
+        {"/edit", "this agent's manifest in $EDITOR, or one it imports (/edit name)"},
         {"/artifacts", "fullscreen artifact manager"},
         {"/model", "show or switch model (provider/model)"},
         {"/models", "list providers/models (optional provider arg)"},
@@ -491,7 +492,7 @@ inline std::vector<ChatCompletionItem> completeChatCommandItems(const std::strin
     static const std::vector<std::string> builtins = {
         "/help", "/clear", "/new", "/stats", "/doctor", "/undo", "/redo", "/expand",
         "/thoughts", "/truncate", "/raw", "/theme",
-        "/manifests", "/sessions", "/cp-all", "/artifacts", "/model", "/models",
+        "/manifests", "/sessions", "/cp-all", "/edit", "/artifacts", "/model", "/models",
         "/continue", "/replay", "/explain", "/stop", "/quit", "/debug",
         "/rename", "/describe", "/fork", "/session", "/tree", "/context",
         "/compact", "/trim", "/pin", "/unpin", "/peek", "/refs", "/cost",

@@ -15,6 +15,7 @@
 #include "inkcell/style.hpp"
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
+#include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 
 namespace leviathan::ui::chat {
@@ -117,30 +118,15 @@ inline int notificationReserveRows(const NotificationStack& stack) {
     return stack.empty() ? 0 : 1;
 }
 
-// One-line elevated strip — same language as the chat footer, not a card.
-// Place immediately above the status line.
+// One line of ink above the composer.
 inline void drawNotificationStrip(inkcell::Surface& surface, inkcell::Rect row,
                                   const NotificationStack& stack) {
     if (stack.empty() || row.w < 8 || row.h < 1) return;
     const Notification* n = stack.top();
     if (!n) return;
 
-    auto bg = theme::footer_bg();
-    surface.fill(row, " ", bg);
-
-    inkcell::Style accent = theme::footer_accent_idle();
-    inkcell::Style textSt = theme::footer_bright();
-    if (n->severity == "error") {
-        accent = theme::red().with_bg(bg.bg);
-        accent.bold = true;
-        textSt = theme::red().with_bg(bg.bg);
-    } else if (n->severity == "warn") {
-        accent = theme::footer_warn();
-        accent.bold = true;
-        textSt = theme::footer_warn();
-        textSt.bold = true;
-    }
-    surface.text({row.x, row.y}, "▌", accent);
+    const auto textSt = n->severity == "error" ? theme::red() : n->severity == "warn" ? theme::amber() : theme::text();
+    theme::inkFit(surface, row.x, row.y, 1, "▌", textSt);
 
     // source · title  a/m  +N
     std::string body;
@@ -161,8 +147,7 @@ inline void drawNotificationStrip(inkcell::Surface& surface, inkcell::Rect row,
         body += std::to_string(static_cast<int>(stack.size()) - 1);
     }
 
-    surface.text({row.x + 2, row.y},
-                 inkcell::text::truncate(body, std::max(1, row.w - 3)), textSt);
+    theme::inkFit(surface, row.x + 2, row.y, std::max(1, row.w - 3), body, textSt);
 }
 
 // Back-compat name used by agent_scene (single strip, ignore popT / multi-card).

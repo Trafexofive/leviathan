@@ -38,12 +38,13 @@ class FeedScene final : public BaseScene {
 
     void on_tick(inkcell::Tick t) override {
         BaseScene::on_tick(t);
-        if (!model_->pageKindList && path_ != model_->activeFeedManifestPath) reload();
+        if (!model_->pageKindList && fileMoved(model_->activeFeedManifestPath)) reload();
     }
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
         if (askKey(event)) return true;
+        if (!model_->pageKindList && !model_->cmdPalette.open && editKey(event, model_->activeFeedManifestPath)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {
             if (openManifestDebugForPath(model_.get(), model_->activeFeedManifestPath, "feed")) return true;
@@ -180,6 +181,7 @@ class FeedScene final : public BaseScene {
                 pc.statusSt = theme::dim();
             }
             components::drawPageChrome(surface, p, *model_, pc);
+            drawFileIssue(surface, p);
         }
         int y = p.y + 3;
 

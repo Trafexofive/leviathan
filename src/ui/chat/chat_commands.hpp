@@ -46,6 +46,8 @@ struct ChatCommandResult {
     bool dumpPrompts = false;
     bool exportChat = false;
     bool exportDump = false;
+    bool editManifest = false;  // /edit [name]
+    std::string editName;
     bool openArtifacts = false;
     std::string artifactsArgs;
     bool switchModel = false;
@@ -257,6 +259,13 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
             "  dump-prompt   write captured prompts to /tmp",
             "  copy-raw      copy raw model output (file fallback)",
         };
+        return out;
+    }
+    // /edit [name]: the agent's own manifest, or one that it imports, in $EDITOR.
+    if (command == "/edit" || command.rfind("/edit ", 0) == 0) {
+        out.editManifest = true;
+        out.editName = command.size() > 6 ? trimCommandText(command.substr(6)) : std::string();
+        out.title = "edit";
         return out;
     }
     // /artifacts [args] — fullscreen artifact manager (reuses ~/.pi/agent/bin/art).

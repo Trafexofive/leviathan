@@ -205,6 +205,8 @@ struct ShellModel : TimelineStore {
     std::string pendingSteerBuffer;
 
     // Fullscreen child TUI (art / $EDITOR). Wired from repl → Engine.
+    std::map<std::string, uint64_t> manifestNewsSeen;  // agent → what was told (manifest_live.hpp)
+    int64_t manifestLookedAtMs = 0;
     std::function<void()> suspendTui;
     std::function<void()> resumeTui;
     PendingRoute pendingRoute = PendingRoute::None;

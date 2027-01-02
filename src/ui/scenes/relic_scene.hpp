@@ -41,12 +41,13 @@ class RelicScene final : public BaseScene {
 
     void on_tick(inkcell::Tick t) override {
         BaseScene::on_tick(t);
-        if (path_ != model_->activeRelicManifestPath) reload();
+        if (fileMoved(model_->activeRelicManifestPath)) reload();
     }
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
         if (askKey(event)) return true;
+        if (!model_->pageKindList && !model_->cmdPalette.open && editKey(event, model_->activeRelicManifestPath)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {
             if (openManifestDebugForPath(model_.get(), model_->activeRelicManifestPath, "relic")) return true;
@@ -204,6 +205,7 @@ class RelicScene final : public BaseScene {
                 pc.statusSt = theme::amber();
             }
             components::drawPageChrome(surface, p, *model_, pc);
+            drawFileIssue(surface, p);
         }
         int y = p.y + 3;
 

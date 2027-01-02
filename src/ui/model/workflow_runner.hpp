@@ -70,7 +70,7 @@ inline workflows::WorkflowResult runWorkflowOnHub(const std::string& path, Workf
         return r;
     }
 
-    const auto& mf = loaded.manifest();
+    const auto mf = loaded.manifest();  // its own copy: the file may be edited while it runs
     hub.prepare(mf, path);
 
     workflows::WorkflowRuntime rt;

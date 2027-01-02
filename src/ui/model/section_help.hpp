@@ -197,6 +197,7 @@ inline inkcell::CommandRegistry manifestSceneHelpRegistry(const std::string& kin
             add(".", "Frame", "fit canvas to selection");
             add("[ / ]", "Node", "previous / next canvas node");
             add("I", "Debug", "manifest debug overlay (validation/module/ownership/VCS)");
+            add("E", "Edit", "the file in $EDITOR; a saved change goes live");
             add("Esc/m", "Back", "kind list / hub");
             add("Ctrl-J/K", "Page", "cycle manifest pages");
         }
@@ -212,6 +213,7 @@ inline inkcell::CommandRegistry manifestSceneHelpRegistry(const std::string& kin
             add("P", "Probe all", "probe all endpoints");
             add("Enter/r", "Refresh", "reload endpoints/health");
             add("I", "Debug", "manifest debug overlay (validation/module/ownership/VCS)");
+            add("E", "Edit", "the file in $EDITOR; a saved change goes live");
             add("Esc/Backspace/m", "Back", "kind list / hub");
             add("Ctrl-J/K", "Page", "cycle manifest pages");
         }
@@ -224,6 +226,7 @@ inline inkcell::CommandRegistry manifestSceneHelpRegistry(const std::string& kin
         } else {
             add("Enter/r", "Refresh", "poll and cache latest sample");
             add("I", "Debug", "manifest debug overlay (validation/module/ownership/VCS)");
+            add("E", "Edit", "the file in $EDITOR; a saved change goes live");
             add("Esc/Backspace/m", "Back", "kind list / hub");
             add("Ctrl-J/K", "Page", "cycle manifest pages");
         }
@@ -245,6 +248,7 @@ inline inkcell::CommandRegistry manifestSceneHelpRegistry(const std::string& kin
             add("c", "Copy", "copy viewed output");
             add("d", "Desc", "toggle full description");
             add("I", "Debug", "manifest debug overlay (validation/module/ownership/VCS)");
+            add("E", "Edit", "the file in $EDITOR; a saved change goes live");
             add("Esc/m", "Back", "kind list / hub");
             add("Ctrl-J/K", "Page", "cycle manifest pages");
         }

@@ -51,6 +51,16 @@ class ToolScene final : public BaseScene {
         BaseScene::on_tick(t);
         // Page cycling can land on Tool while already on Tool (same-scene
         // route): on_enter does not refire, so reload here on path change.
+        const bool moved = fileMoved(model_->activeToolManifestPath);
+        if (moved && loadedPath_ == model_->activeToolManifestPath) {
+            // Edited while it is open: the form follows, what was typed stays.
+            auto fresh = ManifestLoader::loadToolManifest(loadedPath_);
+            if (!fresh.name.empty() && fileIssues_.empty()) {
+                tool_ = std::move(fresh);
+                model_->activeToolName = tool_.name;
+                formFocus_ = 0;
+            }
+        }
         if (!model_->activeToolManifestPath.empty() &&
             loadedPath_ != model_->activeToolManifestPath) {
             tool_ = ManifestLoader::loadToolManifest(model_->activeToolManifestPath);
@@ -106,6 +116,7 @@ class ToolScene final : public BaseScene {
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
         if (askKey(event)) return true;
+        if (!model_->pageKindList && !model_->cmdPalette.open && editKey(event, model_->activeToolManifestPath)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {
             if (openManifestDebugForPath(model_.get(), model_->activeToolManifestPath, "tool")) return true;
@@ -381,6 +392,7 @@ class ToolScene final : public BaseScene {
         pc.status = pill.first;
         pc.statusSt = pill.second;
         components::drawPageChrome(surface, page, *model_, pc);
+        drawFileIssue(surface, page);
         int y = page.y + 3;  // shared chrome = 2 rows + one gap row
 
         // meta row: kind chip + runtime·entry, path right-aligned

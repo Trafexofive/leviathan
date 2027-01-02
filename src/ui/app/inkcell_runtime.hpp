@@ -144,6 +144,17 @@ class SessionFlushGuard {
 
 // ── Engine tick / wake (COOKBOOK: coalesce on tick, not on wake) ─────────────
 
+// While this stands, a change to the running agent is put in place by the
+// interface's own thread.
+struct UiSafePoint {
+    explicit UiSafePoint(AgentBridge& bridge) {
+        Agent::setSafePoint([&bridge](const std::function<void()>& f) { return bridge.runOnUi(f); });
+    }
+    ~UiSafePoint() { Agent::setSafePoint(nullptr); }
+    UiSafePoint(const UiSafePoint&) = delete;
+    UiSafePoint& operator=(const UiSafePoint&) = delete;
+};
+
 // Extra tick work after drain + pendingRoute handling (one-shot exit, REPL workers).
 using TickHook = std::function<void(inkcell::App&, ShellModel&, AgentBridge&)>;
 
@@ -174,6 +185,7 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
     // used to freeze after the first present (one key → one frame → still).
     app.engine().skip_idle_draw(true);
     app.engine().on_tick([model, &bridge, &app, extra = std::move(extra)](inkcell::Tick t) {
+        bridge.runJobs();
         model->drain(bridge);
         if (model->fullFrameRequested) {
             app.engine().request_full_frame();

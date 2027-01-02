@@ -52,13 +52,17 @@ class WorkflowScene final : public BaseScene {
             wfEditing_ = false;
             return;
         }
-        if (wfFieldsPath_ != model_->activeWorkflowManifestPath)
+        const bool moved = fileMoved(model_->activeWorkflowManifestPath);
+        if (moved && fileIssues_.empty())
+            workflows::WorkflowEngine::instance().reload(model_->activeWorkflowManifestPath);
+        if (moved || wfFieldsPath_ != model_->activeWorkflowManifestPath)
             buildInputFields();
     }
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
         if (askKey(event)) return true;
+        if (!model_->pageKindList && !model_->cmdPalette.open && editKey(event, model_->activeWorkflowManifestPath)) return true;
         if (!model_->pageKindList && event.code == KeyCode::Character && !event.ctrl() &&
             event.ch == 'I') {
             if (openManifestDebugForPath(model_.get(), model_->activeWorkflowManifestPath, "workflow")) return true;
@@ -327,6 +331,7 @@ class WorkflowScene final : public BaseScene {
                 pc.statusSt = theme::dim();
             }
             components::drawPageChrome(surface, p, *model_, pc);
+            drawFileIssue(surface, p);
         }
         int y = p.y + 3;
         inkcell::Rect stage{p.x, y, p.w, std::max(6, p.bottom() - y)};

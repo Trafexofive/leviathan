@@ -240,6 +240,15 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
         }
         return true;
     }
+    if (event.code == KeyCode::Character && !event.ctrl() && event.ch == 'E' &&
+        (dash.section == model::DashboardSection::Manifests ||
+         dash.section == model::DashboardSection::Tools ||
+         dash.section == model::DashboardSection::Relics ||
+         dash.section == model::DashboardSection::Feeds ||
+         dash.section == model::DashboardSection::Workflows)) {
+        const auto* sel = dash.selectedManifest();
+        return openInEditor(*model_, sel ? sel->path : std::string());
+    }
     if (event.code == KeyCode::Character && !event.ctrl() && event.ch == 'I' &&
         (dash.section == model::DashboardSection::Manifests ||
          dash.section == model::DashboardSection::Tools ||
