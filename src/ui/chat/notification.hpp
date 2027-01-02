@@ -32,6 +32,7 @@ struct Notification {
     int maxAttempts = 0;
     int64_t lifetimeMs = kDefaultToastLifetimeMs;  // 0 = sticky until Esc
     int64_t createdMs = 0;
+    bool own = false;  // gets a row of its own, whatever the footer is busy with
 };
 
 class NotificationStack {
@@ -72,10 +73,12 @@ class NotificationStack {
     void tick() { pruneExpired(); }
 
     // The one to show: the newest, and an error before anything else.
-    const Notification* top() const {
+    // `own`: only of those that need a row of their own.
+    const Notification* top(bool own = false) const {
         const Notification* best = nullptr;
         for (const auto& n : items_)
-            if (!best || n.severity == "error" || best->severity != "error") best = &n;
+            if (own && !n.own) continue;
+            else if (!best || n.severity == "error" || best->severity != "error") best = &n;
         return best;
     }
 
@@ -126,10 +129,9 @@ inline int notificationReserveRows(const NotificationStack& stack) {
 
 // One line of ink above the composer.
 inline void drawNotificationStrip(inkcell::Surface& surface, inkcell::Rect row,
-                                  const NotificationStack& stack) {
-    if (stack.empty() || row.w < 8 || row.h < 1) return;
-    const Notification* n = stack.top();
-    if (!n) return;
+                                  const NotificationStack& stack, const Notification* n = nullptr) {
+    if (!n) n = stack.top();
+    if (!n || row.w < 8 || row.h < 1) return;
 
     const auto textSt = n->severity == "error" ? theme::red() : n->severity == "warn" ? theme::amber() : theme::text();
     theme::inkFit(surface, row.x, row.y, 1, "▌", textSt);
