@@ -17,6 +17,7 @@
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/model/timeline_codec.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
+#include "src/ui/theme/motion.hpp"
 
 namespace leviathan::ui {
 
@@ -31,10 +32,18 @@ struct WfCamPref {
     int focus = 0;
 };
 
+// One number for how much of the background comes through, and for how light
+// quiet text has to be to stay readable on it.
+inline void setSeeThrough(int pct) {
+    pct = std::max(0, std::min(100, pct));
+    gfx::setFieldOverlayAlphaPct(100 - pct);
+    theme::airFlag() = std::max(0.f, static_cast<float>(pct - 20) / 80.f);
+}
+
 struct UiPrefState {
     bool showThoughts = true;
     // Default OFF — short cards opt-in (Settings · SHORT CARDS).
-    bool truncateBodies = false;
+    bool truncateBodies = true;  // what a first start has always shown
     bool showRaw = false;
     // Action/result body paint: "json" | "yaml" | "raw"
     std::string inputBodyFmt = "json";
@@ -56,6 +65,8 @@ struct UiPrefState {
     int fieldIntervalMs = 100;
     int fieldIntensityPct = 100;
     int fieldSpeedPermille = 1000;
+    int seeThroughPct = 20;       // how much of the field shows through the page
+    int motionLevel = 1;          // 0 off · 1 snappy · 2 fluid (theme/motion.hpp)
     int routeAnimMs = 160;  // scene-switch entry animation (0 = off)
     // Stick transcript to live edge while the agent streams.
     bool autoFollowLive = true;
@@ -117,6 +128,7 @@ struct UiPrefState {
     int promptHistoryScope = 0;
     // Settings page presentation styles (Settings · STYLE) — applied every
     // draw via SettingsPage::style_mut().
+    bool settingsClassic = false;  // inkcell's own page instead of ui/settings
     int settingsLayout = 0;   // 0 Auto · 1 Sidebar · 2 Stacked · 3 Compact · 4 Arcade
     int settingsToggle = 0;   // 0 Dot · 1 Pill · 2 Switch
     int settingsCycle = 0;    // 0 Chevrons · 1 Angle · 2 Triangles · 3 Brackets
@@ -324,7 +336,7 @@ inline void loadUiPrefs() {
 
     auto& shad = uiPrefShadow();
     shad.showThoughts = jsonGetBool(body, "show_thoughts", true);
-    shad.truncateBodies = jsonGetBool(body, "truncate_bodies", false);
+    shad.truncateBodies = jsonGetBool(body, "truncate_bodies", true);
     shad.showRaw = jsonGetBool(body, "show_raw", false);
     {
         std::string in = jsonGetString(body, "input_body_fmt");
@@ -421,6 +433,11 @@ inline void loadUiPrefs() {
     shad.promptHistoryScope =
         jsonGetInt(body, "prompt_history_scope", 0) == 1 ? 1 : 0;
     chat::setPromptHistoryScope(shad.promptHistoryScope);
+    shad.settingsClassic = jsonGetBool(body, "settings_classic", false);
+    shad.seeThroughPct = std::max(0, std::min(100, jsonGetInt(body, "see_through_pct", 20)));
+    setSeeThrough(shad.seeThroughPct);
+    shad.motionLevel = std::max(0, std::min(2, jsonGetInt(body, "motion_level", 1)));
+    motion::setLevel(shad.motionLevel);
     shad.settingsLayout = std::max(0, std::min(4, jsonGetInt(body, "settings_layout", 0)));
     shad.settingsToggle = std::max(0, std::min(2, jsonGetInt(body, "settings_toggle_style", 0)));
     shad.settingsCycle = std::max(0, std::min(3, jsonGetInt(body, "settings_cycle_style", 0)));
@@ -674,6 +691,9 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["chat_pad_x"] = s.chatPadX;
     root["chat_pad_y"] = s.chatPadY;
     root["prompt_history_scope"] = s.promptHistoryScope;
+    root["settings_classic"] = s.settingsClassic;
+    root["see_through_pct"] = s.seeThroughPct;
+    root["motion_level"] = s.motionLevel;
     root["settings_layout"] = s.settingsLayout;
     root["settings_toggle_style"] = s.settingsToggle;
     root["settings_cycle_style"] = s.settingsCycle;

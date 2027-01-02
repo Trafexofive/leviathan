@@ -187,7 +187,7 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
             live = true;
         if (model->cmdPalette.active()) live = true;
         if (model->dashboard.noticeExpireAtMs > 0) live = true;
-        if (model->dashboard.navAnimating()) live = true;
+        if (model->dashboard.navAnimating() || motion::alive()) live = true;
         if (model->dashboard.rowAnimActive()) live = true;
         // Slide/entry animations move whole rows; diff spans at span edges
         // can miss tail cells of moved text (ghost fragments). Heal with ONE
@@ -221,7 +221,7 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
         // idle-skip parks it at the first frame (openFrac stuck at 0.24).
         if (model->helpVisible && model->helpOpenedAtMs > 0 &&
             model::DashboardState::nowMs() - model->helpOpenedAtMs <
-                std::max<int64_t>(300, ui::uiPrefShadow().overlayAnimMs))
+                std::max<int64_t>(300, motion::ms(ui::uiPrefShadow().overlayAnimMs)))
             live = true;
         if (gfx::fieldEnabled() && gfx::fieldAnimated()) {
             // Every page sits on the field now; only a chat with its underlay

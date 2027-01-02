@@ -101,7 +101,10 @@ inline std::string MainScene::pageFacts() const {
         case S::Evals:
             return homeui::plural(static_cast<long long>(d.evals.size()), "eval") + gap +
                    (d.evalRoot.empty() ? std::string("no evals folder") : chat::shortHomePath(d.evalRoot));
-        case S::Settings: return "settings.yml";
+        case S::Settings: {
+            const int n = model_->settingsPageReady ? model_->settingsPage.changedIn("") : 0;
+            return n ? std::to_string(n) + " changed from a fresh install" : "";
+        }
         default: return "";
     }
 }
@@ -1253,15 +1256,14 @@ inline void MainScene::drawEvals(inkcell::Surface& surface, inkcell::Rect frame)
 }
 
 inline void MainScene::drawSettings(inkcell::Surface& surface, inkcell::Rect frame) const {
-    // Settings surface is the inkcell SettingsPage widget, as in the calendar
-    // daily-driver: sections, search, inline edit, confirm modals and YAML
-    // round-trip all live in the widget. Leviathan only supplies the bindings
-    // (see src/ui/model/settings_page_model.hpp).
-    auto& page = model_->settingsPage;
-    if (!model_->settingsPageReady) {
-        model::initSettingsPage(page, *model_);
-        model_->settingsPageReady = true;
+    model::openSettings(*model_);
+    const auto& prefs = uiPrefShadow();
+    if (!prefs.settingsClassic) {
+        settings::draw(surface, frame, model_->settingsPage, model_->settingsView,
+                       {prefs.settingsShowInspector, prefs.settingsShowYaml, prefs.settingsShowDefaults});
+        return;
     }
+    auto& page = model_->settingsClassicPage;
     {
         const auto& up = uiPrefShadow();
         auto& st = page.style_mut();

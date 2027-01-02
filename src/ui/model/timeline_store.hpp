@@ -78,6 +78,7 @@ struct TimelineStore {
     // Returns true if a row was appended.
     bool appendRoot(TimelineRow row) {
         clampAndSanitize(row);
+        signAnswer(row);
         rootRows.push_back(std::move(row));
         timelineState = PageState::Populated;
         markProjDirty(rootRows.size() - 1);
@@ -87,6 +88,8 @@ struct TimelineStore {
     void upsertProtocol(size_t index, TimelineRow row) {
         // Same body policy as appendRoot (cap + symbol-dump collapse).
         clampAndSanitize(row);
+        noteEngine(row);
+        signAnswer(row);
         if (activeProtocolRows.size() <= index) activeProtocolRows.resize(index + 1, -1);
         int& mapped = activeProtocolRows[index];
         const uint64_t now = static_cast<uint64_t>(
@@ -130,6 +133,18 @@ struct TimelineStore {
         timelineState = PageState::Populated;
     }
 
+    // Answers carry the engine that wrote them: the session may be opened later
+    // under another one. `engine` is the one answering now; a failover moves it.
+    std::string engine;
+    void signAnswer(TimelineRow& row) const {
+        if (row.engine.empty() && (row.kind == TimelineKind::Response || row.kind == TimelineKind::Final)) row.engine = engine;
+    }
+    void noteEngine(const TimelineRow& row) {
+        if (!isRecoveryNote(row)) return;
+        const std::string to = recoveryEngine(row.body);
+        if (!to.empty()) engine = to;
+    }
+
     static constexpr const char* kRecovery = "recovering";
     static bool isRecoveryNote(const TimelineRow& r) {
         if (r.kind != TimelineKind::Status) return false;
@@ -149,6 +164,15 @@ struct TimelineStore {
         }
         return n;
     }
+    static std::string recoveryEngine(const std::string& line) {
+        for (const char* said : {"switched engine to ", "rotated to "}) {
+            const size_t to = line.find(said);
+            if (to == std::string::npos) continue;
+            const size_t from = to + std::string(said).size();
+            return line.substr(from, line.find_first_of(" \n", from) - from);
+        }
+        return "";
+    }
     // "No usable answer, 5 tries. HTTP 401, Invalid API key"
     static std::string recoverySummary(const std::string& steps) {
         const int tries = recoveryTries(steps);
@@ -161,12 +185,8 @@ struct TimelineStore {
             const size_t curl = line.find("CURL error: ");
             if (http != std::string::npos) cause = line.substr(http);
             else if (curl != std::string::npos) cause = line.substr(curl + 12);
-            for (const char* said : {"switched engine to ", "rotated to "}) {
-                const size_t to = line.find(said);
-                if (to == std::string::npos) continue;
-                const size_t from = to + std::string(said).size();
-                engine = line.substr(from, line.find(' ', from) - from);
-            }
+            const std::string to = recoveryEngine(line);
+            if (!to.empty()) engine = to;
         }
         const size_t dash = cause.find(" — ");
         if (dash != std::string::npos) cause.replace(dash, std::string(" — ").size(), ", ");

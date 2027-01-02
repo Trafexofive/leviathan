@@ -129,6 +129,10 @@ inline void ShellModel::settleAsk(AgentBridge& bridge) {
 }
 
 inline void ShellModel::drain(AgentBridge& bridge) {
+    // Between turns the next answer comes from the configured engine; during one
+    // only a failover changes who is answering (TimelineStore::noteEngine).
+    if (!running || engine.empty())
+        engine = agentProvider + (agentProvider.empty() || agentModel.empty() ? "" : "/") + agentModel;
     // Shell escape landing (!!): Log row always; !! inserts output into
     // the composer for editing+submit (existing bang semantics).
     if (shellJob && shellJob->ready.load(std::memory_order_acquire)) {
