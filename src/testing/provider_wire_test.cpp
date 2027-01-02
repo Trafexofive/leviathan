@@ -325,6 +325,11 @@ int main() {
             c.send("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n" +
                    std::string(p == "/ra429" ? "Retry-After: 120\r\n" : "") +
                    "Content-Length: " + std::to_string(e.size()) + "\r\nConnection: close\r\n\r\n" + e);
+        } else if (p == "/shared429" && c.attempt == 1) {
+            c.send("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        } else if (p == "/shared429") {
+            c.send(kSseHdr);
+            c.send(delta("ok", "stop") + "data: [DONE]\n\n");
         } else if (p == "/gem503") {
             std::string e = "[{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing "
                             "high demand.\",\"status\":\"UNAVAILABLE\"}}]";
@@ -591,6 +596,38 @@ int main() {
         CHECK(exhausted, "Retry-After>budget: exhausted immediately");
         CHECK(srv.bodies("/ra429").size() == 1, "Retry-After>budget: no re-POST");
         CHECK(ms < 1500, "Retry-After>budget: did not sleep, took " + std::to_string(ms) + "ms");
+    }
+    {   // one key, one wait: the others hold back and aren't refused themselves
+        auto cfg = mk(srv, "openrouter", "/shared429");
+        cfg.defaultModel = "shared";
+        std::mutex mu;
+        std::vector<double> came;
+        int waits = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        auto ask = [&](const std::string& model) {
+            GenericOpenAIClient p(cfg);
+            p.setModel(model);
+            p.setRetryPolicy(3, 100, 100, 1.0);
+            p.setRetryCallback([&](const RetrySignal& rs) { std::lock_guard<std::mutex> l(mu); waits += rs.shared; });
+            p.generateStream({ChatMessage::user("hi")}, [](const std::string&, bool) {});
+            std::lock_guard<std::mutex> l(mu);
+            came.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        };
+        std::vector<std::thread> sessions;
+        sessions.emplace_back(ask, "shared");
+        while (srv.bodies("/shared429").empty()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        ask("another");  // its own limit, so it goes straight through
+        const double other = came[0];
+        came.clear();
+        for (int i = 0; i < 3; ++i) sessions.emplace_back(ask, "shared");
+        for (auto& s : sessions) s.join();
+        std::sort(came.begin(), came.end());
+        CHECK(other < .6, "shared 429: another model on the key isn't held back");
+        CHECK(srv.bodies("/shared429").size() == 6, "shared 429: one refusal, not one each, got " +
+                                                        std::to_string(srv.bodies("/shared429").size()) + " requests");
+        CHECK(came.size() == 4 && came[0] > .95 && came[3] - came[0] > .5, "shared 429: then one after another");
+        CHECK(waits <= 3, "shared 429: waiting along is announced as such");
     }
     {   // headless: no callback, not quiet -> a greppable stderr line
         std::ostringstream cap;

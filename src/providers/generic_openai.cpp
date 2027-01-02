@@ -16,6 +16,7 @@
 #include <atomic>
 
 #include "error_text.hpp"
+#include "rate_gate.hpp"
 #include "../core/run_control.hpp"  // runIsActive / g_running
 
 namespace leviathan::providers {
@@ -521,7 +522,7 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
         return std::max(w, 100);
     };
     auto announceRetry = [&](RetrySignal::Kind kind, long status, int attempt, int waitMs,
-                             const std::string& reason) {
+                             const std::string& reason, bool shared = false) {
         if (retryCb_) {
             RetrySignal rs;
             rs.kind = kind;
@@ -531,6 +532,7 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             rs.curlError = kind == RetrySignal::Kind::Network ? reason : std::string();
             rs.backoffMs = waitMs;
             rs.reason = reason;
+            rs.shared = shared;
             retryCb_(rs);
         } else if (!quietLogs_) {
             // Headless: nobody installed a callback, so say it on stderr.
@@ -542,7 +544,25 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
         }
     };
 
+    // Another session on this key may have been refused a moment ago. Wait along
+    // with it rather than collect a refusal of our own; that costs no retry, but
+    // it does count against the same budget.
+    const std::string route = providers::RateGate::route(config_.baseUrl, model_, apiKey_);
+    auto waitMyTurn = [&] {
+        for (;;) {
+            const auto slot = providers::RateGate::instance().slot(
+                route, std::chrono::milliseconds(std::max(0, retryBudgetMs_ - waitedMs)));
+            const int ms = static_cast<int>(slot.wait.count());
+            if (ms <= 0) return;
+            if (ms >= 1000) announceRetry(RetrySignal::Kind::Http, 429, 0, ms, "rate limited in another session", true);
+            if (!sleepInterruptible(slot.wait)) throw std::runtime_error("cancelled during retry backoff");
+            waitedMs += ms;
+            if (!providers::RateGate::instance().stale(route, slot)) return;
+        }
+    };
+
     for (int retry = 0; retry <= maxRetries_; retry++) {
+        waitMyTurn();
         CURL* curl = curl_easy_init();
         if (!curl)
             throw std::runtime_error("Failed to initialize CURL");
@@ -729,6 +749,8 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             bool httpExhausted = false;
             if (isRetryable && !delivered) {
                 int waitMs = nextWaitMs(retry, ctx.retryAfterMs);
+                if (httpCode == 429 || httpCode == 413)
+                    providers::RateGate::instance().refused(route, std::chrono::milliseconds(waitMs));
                 if (retry < maxRetries_ && waitedMs + waitMs <= retryBudgetMs_) {
                     announceRetry(RetrySignal::Kind::Http, httpCode, retry + 1, waitMs, errMsg);
                     if (!sleepInterruptible(std::chrono::milliseconds(waitMs)))
