@@ -1439,7 +1439,7 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
         const bool words = last && (last->kind == TimelineKind::Response || last->kind == TimelineKind::Final || last->kind == TimelineKind::Thought);
         if (m.fresh && m.running && m.followBottom && words && fx::on(fx::FreshText))
             fx::freshTail(surface, {body.x + 1, body.y, body.w - 2, body.h},
-                          last->kind == TimelineKind::Thought ? theme::violet().fg : theme::cyan().fg, m.fresh->heat(last->body.size()));
+                          last->kind == TimelineKind::Thought ? theme::bright().fg : theme::cyan().fg, m.fresh->heat(last->body.size()));
     }
     fx::comeUp(surface, body, fx::risen(motion::switchedAt()));
     if (menuH > 0)
