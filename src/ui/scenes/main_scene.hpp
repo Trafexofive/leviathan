@@ -18,6 +18,7 @@
 
 #include "base_scene.hpp"
 #include "inkcell/runtime/engine.hpp"
+#include "src/ui/scenes/chat_sample.hpp"
 #include "src/ui/model/settings_table.hpp"
 #include "src/core/agent.hpp"
 #include "src/session/controller.hpp"
@@ -234,6 +235,7 @@ class MainScene final : public BaseScene {
         pill_.select(dash.navigationIndex);  // clear() keeps the slide that just began
     }
     mutable std::string pillTaken_;
+    mutable ChatSample chatSample_;  // Settings shows what its chat rows do
 
    public:
     components::HelpSheet helpSheet() const;

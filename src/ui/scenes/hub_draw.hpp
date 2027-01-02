@@ -1260,7 +1260,11 @@ inline void MainScene::drawSettings(inkcell::Surface& surface, inkcell::Rect fra
     const auto& prefs = uiPrefShadow();
     if (!prefs.settingsClassic) {
         settings::draw(surface, frame, model_->settingsPage, model_->settingsView,
-                       {prefs.settingsShowInspector, prefs.settingsShowYaml, prefs.settingsShowDefaults});
+                       {prefs.settingsShowInspector, prefs.settingsShowYaml, prefs.settingsShowDefaults,
+                        [this](inkcell::Surface& s, inkcell::Rect r, const settings::Item& it) {
+                            const bool seen = it.key == "look.theme" || (it.key.rfind("chat.", 0) == 0 && it.key != "chat.prompt_history_scope" && it.key != "chat.field_bg");
+                            return seen ? chatSample_.draw(s, r, *model_) : 0;
+                        }});
         return;
     }
     auto& page = model_->settingsClassicPage;

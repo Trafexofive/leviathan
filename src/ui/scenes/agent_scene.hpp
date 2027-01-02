@@ -21,6 +21,7 @@
 #include "src/ui/manifest_yaml_edit.hpp"
 #include "src/ui/chat/chat_io.hpp"
 #include "src/ui/chat/chat_view.hpp"
+#include "src/ui/scenes/agent_facts.hpp"
 #include "src/ui/scenes/chat_metrics.hpp"
 #include "src/ui/chat/composer_extras.hpp"
 #include "src/ui/components/cmd_palette.hpp"
@@ -252,45 +253,18 @@ class AgentScene final : public BaseScene {
         // Context canvas overlay owns keys while open.
         if (model_->contextCanvas.open) {
             auto& cv = model_->contextCanvas;
-            const int cols = std::max(1, cv.lastCols);
-            auto clampCursor = [&]() {
-                if (cv.cursor < 0) cv.cursor = 0;
-                if (!cv.rows.empty() && cv.cursor >= (int)cv.rows.size())
-                    cv.cursor = (int)cv.rows.size() - 1;
-            };
-            auto followCursor = [&]() {
-                const int gx = cols > 0 ? cv.cursor / cols : 0;
-                const int gy = cols > 0 ? cv.cursor % cols : 0;
-                (void)gx;
-                if (cv.cursor / cols < cv.panY) cv.panY = cv.cursor / cols;
-                if (gy < cv.panX) cv.panX = gy;
-                if (cv.cursor / cols >= cv.panY + 8) cv.panY = cv.cursor / cols - 7;
-                if (gy >= cv.panX + cols) cv.panX = gy - cols + 1;
-                if (cv.panX < 0) cv.panX = 0;
-                if (cv.panY < 0) cv.panY = 0;
-            };
+            const int last = static_cast<int>(cv.rows.size()) - 1;
             if (event.code == KeyCode::Escape ||
                 (event.code == KeyCode::Character && event.ch == 'q' && !event.ctrl())) {
-                // Sync canvas cursor back into the shared selection currency
-                // (blockRowIndex domain) so Stream/Compact/Alt resume on the
-                // same block the operator landed on in the canvas.
-                for (int i = 0; i < static_cast<int>(model_->blockRowIndex.size()); ++i) {
-                    if (model_->blockRowIndex[static_cast<size_t>(i)] == cv.cursor) {
-                        model_->selectedBlock = i;
-                        break;
-                    }
-                }
+                // The chat stays on the block you were looking at.
+                model_->selectRow(cv.cursor);
                 cv.open = false;
                 model_->rebuildViews();
                 return true;
             }
             if (event.code == KeyCode::Character && event.ch == 'r' && !event.ctrl()) {
-                const int prevCursorRow = cv.cursor;
                 cv.rows.assign(model_->activeRows().begin(), model_->activeRows().end());
-                cv.cursor = std::max(0, std::min(prevCursorRow, (int)cv.rows.size() - 1));
-                if (!cv.rows.empty() && cv.cursor < 0) cv.cursor = 0;
-                followCursor();
-                model_->dashboard.flashNotice("canvas refreshed");
+                cv.cursor = std::max(0, std::min(cv.cursor, static_cast<int>(cv.rows.size()) - 1));
                 return true;
             }
             if (event.code == KeyCode::Character && !event.ctrl()) {
@@ -298,15 +272,18 @@ class AgentScene final : public BaseScene {
                 switch (event.ch) {
                     case 'h': cv.cursor -= 1; break;
                     case 'l': cv.cursor += 1; break;
-                    case 'j': cv.cursor += cols; break;
-                    case 'k': cv.cursor -= cols; break;
+                    case 'j': cv.cursor = chat::mapStep(cv, 1); break;
+                    case 'k': cv.cursor = chat::mapStep(cv, -1); break;
                     case 'g': cv.cursor = 0; break;
                     case 'G': cv.cursor = (int)cv.rows.size() - 1; break;
                     case '+': case '=': cv.zoom = std::min(3, cv.zoom + 1); break;
                     case '-': cv.zoom = std::max(1, cv.zoom - 1); break;
                     default: handled = false; break;
                 }
-                if (handled) { clampCursor(); followCursor(); return true; }
+                if (handled) {
+                    cv.cursor = std::max(0, std::min(cv.cursor, last));
+                    return true;
+                }
             }
             if (event.code == KeyCode::Enter) {
                 if (cv.cursor >= 0 && cv.cursor < (int)cv.rows.size()) {
@@ -767,7 +744,6 @@ class AgentScene final : public BaseScene {
                 } else {
                     { const auto& ar = model_->activeRows(); cv.rows.assign(ar.begin(), ar.end()); }
                     cv.open = true;
-                    cv.panX = 0; cv.panY = 0;
                     cv.cursor = 0;
                     if (model_->selectedBlock >= 0 &&
                         model_->selectedBlock < (int)model_->blockRowIndex.size()) {
@@ -784,7 +760,7 @@ class AgentScene final : public BaseScene {
                     chat::openArtifactBrowser(model_->artifactBrowser);
                 return true;
             }
-            // Ctrl-O: cycle stream → compact.
+            // Ctrl-O: the next view.
             // Ctrl-Shift-O: truncate bodies.
             if (event.ch == 'o' || event.ch == 'O') {
                 if (event.shift()) {
@@ -794,10 +770,8 @@ class AgentScene final : public BaseScene {
                                                : "bodies · full");
                 } else {
                     model_->chatBodyMode = (model_->chatBodyMode + 1) % 4;
-                    static const char* kNames[] = {"stream", "compact", "alt", "agent debug"};
-                    model_->dashboard.flashNotice(
-                        std::string("view · ") +
-                        kNames[model_->chatBodyMode % 4] + "  (ctrl-o)");
+                    model_->factsScroll = model_->inspectScroll = 0;
+                    model_->dashboard.flashNotice(std::string(chat::viewName(model_->chatBodyMode)) + " view");
                 }
                 persistUiPrefs(*model_);
                 return true;
@@ -836,117 +810,7 @@ class AgentScene final : public BaseScene {
             }
         }
 
-        // Agent debug page scroll (bodyMode 3). Handled before timeline nav so
-        // j/k/PgUp/PgDn move the debug window, not hidden block selection.
-        // Alt view kind filter + filtered j/k navigation (bodyMode 2).
-        if (model_->chatBodyMode == 2 && !model_->composer.focused) {
-            auto visibleBlocks = [&]() {
-                std::vector<int> out;
-                const auto& rows = model_->activeRows();
-                for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-                    const auto& r = rows[static_cast<size_t>(i)];
-                    if (r.kind == TimelineKind::Thought && !model_->showThoughts) continue;
-                    if (r.kind == TimelineKind::Stream && !model_->showRaw) continue;
-                    if (r.kind == TimelineKind::Log && r.body.empty() && r.title.empty()) continue;
-                    if (chat::altRowMatchesFilter(r, model_->altBlockFilter)) out.push_back(i);
-                }
-                if (out.empty() && model_->altBlockFilter != 0) {
-                    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-                        const auto& r = rows[static_cast<size_t>(i)];
-                        if (r.kind == TimelineKind::Thought && !model_->showThoughts) continue;
-                        if (r.kind == TimelineKind::Stream && !model_->showRaw) continue;
-                        out.push_back(i);
-                    }
-                }
-                return out;
-            };
-            if (event.code == KeyCode::Character && !event.ctrl() &&
-                (event.ch == 'f' || event.ch == 'F')) {
-                model_->altBlockFilter = (model_->altBlockFilter + 1) % 7;
-                model_->altInspectorScroll = 0;
-                auto vis = visibleBlocks();
-                if (!vis.empty()) model_->selectedBlock = vis.front();
-                model_->markProjFull();
-                model_->rebuildViews();
-                model_->dashboard.flashNotice(
-                    std::string("alt blocks · filter ") +
-                    chat::altBlockFilterName(model_->altBlockFilter));
-                return true;
-            }
-            if (event.code == KeyCode::Character && !event.ctrl() &&
-                (event.ch == 'j' || event.ch == 'J' || event.ch == 'k' || event.ch == 'K')) {
-                auto vis = visibleBlocks();
-                if (!vis.empty()) {
-                    int cur = 0;
-                    for (int i = 0; i < static_cast<int>(vis.size()); ++i)
-                        if (vis[static_cast<size_t>(i)] == model_->selectedBlock) { cur = i; break; }
-                    const int next = (event.ch == 'j' || event.ch == 'J')
-                                         ? std::min(static_cast<int>(vis.size()) - 1, cur + 1)
-                                         : std::max(0, cur - 1);
-                    model_->selectedBlock = vis[static_cast<size_t>(next)];
-                    model_->altInspectorScroll = 0;
-                    model_->markProjFull();
-                    model_->rebuildViews();
-                }
-                return true;
-            }
-        }
-        // Alt view inspector scroll (bodyMode 2): PgUp/PgDn only (j/k selects).
-        if (model_->chatBodyMode == 2 && !model_->composer.focused &&
-            (event.code == KeyCode::PageUp || event.code == KeyCode::PageDown)) {
-            const int step = 8;
-            if (event.code == KeyCode::PageUp)
-                model_->altInspectorScroll = std::max(0, model_->altInspectorScroll - step);
-            else
-                model_->altInspectorScroll =
-                    std::min(model_->altInspectorMaxScroll, model_->altInspectorScroll + step);
-            model_->dashboard.bumpNavActivity();
-            return true;
-        }
-        if (model_->chatBodyMode == 3 &&
-            (model_->timelineFocus || !model_->composer.focused)) {
-            auto scrollDebug = [&](int delta) {
-                (void)delta;
-                return true;
-            };
-            (void)scrollDebug;
-            if (event.code == KeyCode::PageUp) {
-                model_->agentDebugScroll = std::max(0, model_->agentDebugScroll - 8);
-                model_->dashboard.bumpNavActivity();
-                return true;
-            }
-            if (event.code == KeyCode::PageDown) {
-                model_->agentDebugScroll =
-                    std::min(model_->agentDebugMaxScroll, model_->agentDebugScroll + 8);
-                model_->dashboard.bumpNavActivity();
-                return true;
-            }
-            if (event.code == KeyCode::Character && !event.ctrl() &&
-                (event.ch == 'g')) {
-                model_->agentDebugScroll = 0;
-                model_->dashboard.bumpNavActivity();
-                return true;
-            }
-            if (event.code == KeyCode::Character && !event.ctrl() &&
-                (event.ch == 'G')) {
-                model_->agentDebugScroll = model_->agentDebugMaxScroll;
-                model_->dashboard.bumpNavActivity();
-                return true;
-            }
-            if (event.code == KeyCode::Character && !event.ctrl() &&
-                (event.ch == 'k' || event.ch == 'K')) {
-                model_->agentDebugScroll = std::max(0, model_->agentDebugScroll - 1);
-                model_->dashboard.bumpNavActivity();
-                return true;
-            }
-            if (event.code == KeyCode::Character && !event.ctrl() &&
-                (event.ch == 'j' || event.ch == 'J')) {
-                model_->agentDebugScroll =
-                    std::min(model_->agentDebugMaxScroll, model_->agentDebugScroll + 1);
-                model_->dashboard.bumpNavActivity();
-                return true;
-            }
-        }
+        if (onViewKey(event)) return true;
         if (model_->timelineFocus || !model_->composer.focused) {
             // Leader-leader only when composer doesn't own space
             if (event.code == KeyCode::Character && !event.ctrl() && event.ch == ' ') {
@@ -1470,146 +1334,30 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         vm.historyFocused = model_->timelineFocus || !model_->composer.focused;
         vm.showThoughts = model_->showThoughts;
         vm.bodyMode = model_->chatBodyMode;
-        vm.agentDebugScroll = model_->agentDebugScroll;
-        vm.agentDebugScrollWriteback = &model_->agentDebugScroll;
-        vm.agentDebugMaxScrollWriteback = &model_->agentDebugMaxScroll;
-        vm.altInspectorScroll = model_->altInspectorScroll;
-        vm.altInspectorScrollWriteback = &model_->altInspectorScroll;
-        vm.altInspectorMaxScrollWriteback = &model_->altInspectorMaxScroll;
-        vm.altBlockFilter = model_->altBlockFilter;
-        vm.agentDebugLines.clear();
-        if (Agent* ag = model_->rootAgent) {
-            const AgentConfig& c = ag->config();
-            Json::Value cs = ag->contextStatus();
-            auto sec = [&](const std::string& s) { vm.agentDebugLines.push_back("§ " + s); };
-            auto line = [&](const std::string& s) { vm.agentDebugLines.push_back(s); };
-            auto jval = [](const Json::Value& v) -> std::string {
-                if (v.isString()) return v.asString();
-                if (v.isBool()) return v.asBool() ? "true" : "false";
-                if (v.isInt64() || v.isUInt64() || v.isInt() || v.isUInt())
-                    return std::to_string(v.asInt64());
-                if (v.isNumeric()) {
-                    char buf[32];
-                    std::snprintf(buf, sizeof(buf), "%.4g", v.asDouble());
-                    return buf;
-                }
-                return "?";
-            };
-            sec("IDENTITY");
-            line("name: " + c.name + " · agent: " + model_->agentName +
-                 (model_->atRoot() ? "" : " (in child scope: " + model_->agentPath.back() + ")"));
-            line("provider/model: " + c.provider + "/" + c.model +
-                 " · require_thought=" + (c.requireThought ? std::string("on") : std::string("off")) +
-                 (c.thinkingLevel.empty() ? "" : " level=" + c.thinkingLevel));
-            line("sampling: temperature=" + std::to_string(c.temperature) +
-                 " max_tokens=" + std::to_string(c.maxTokens) +
-                 " action_timeout=" + std::to_string(c.actionTimeoutSec) + "s");
-            sec("RUNTIME / AUTONOMY");
-            line("mode: " + c.runtimeMode + " · completion_policy: " +
-                 (c.completionPolicy.empty() ? std::string("(derived)") : c.completionPolicy) +
-                 " · state: " + (model_->running ? "running" : "idle"));
-            line("iteration: " + std::to_string(ag->liveIteration() > 0 ? ag->liveIteration()
-                                                                        : ag->lastIteration()) +
-                 "/" + std::to_string(c.iterationCap) +
-                 " · stall_timeout=" + std::to_string(c.streamStallTimeoutSec) + "s" +
-                 " · max_cost_usd=" + (c.maxCostUsd > 0 ? std::to_string(c.maxCostUsd)
-                                                         : std::string("unlimited")));
-            line("session: " + (model_->activeSessionId.empty() ? std::string("(none)")
-                                                               : model_->activeSessionId) +
-                 " · cost=$" + std::to_string(ag->sessionCostUsd()) +
-                 " · tokens=" + std::to_string(ag->sessionTotalTokens()));
-            sec("PROVIDER FAILOVER RING");
-            line("primary: " + c.provider + "/" + c.model + " · retries=" +
-                 std::to_string(c.providerMaxRetries) +
-                 " · ring: primary → alt → primary revisit → sticky alt → fallback");
-            line("alt: " + (c.altTier.provider.empty() ? std::string("(none)")
-                                                       : c.altTier.provider + "/" + c.altTier.model) +
-                 " · fallback: " +
-                 (c.fallbackTier.provider.empty() ? std::string("(none)")
-                                                  : c.fallbackTier.provider + "/" +
-                                                        c.fallbackTier.model));
-            sec("CONTEXT / ECONOMY");
-            line("window: " + jval(cs.get("context_window", 0)) +
-                 " · prompt~" + jval(cs.get("prompt_tokens_est", 0)) +
-                 " · used% " + jval(cs.get("used_pct", 0)));
-            line("history=" + jval(cs.get("history_lines", 0)) + "/" +
-                 jval(cs.get("history_cap", 0)) +
-                 " · tail_cap=" + jval(cs.get("tail_cap", 0)) +
-                 " · pins=" + jval(cs.get("pins", 0)) +
-                 " · peeks=" + jval(cs.get("peeks", 0)) +
-                 " · protocol_events=" + jval(cs.get("protocol_events", 0)));
-            line("trim=" + std::string(cs.get("trim_enabled", false).asBool() ? "on" : "off") +
-                 " · compaction=" + std::string(cs.get("compaction_enabled", false).asBool() ? "on" : "off") +
-                 " profile=" + cs.get("compaction_profile", "").asString() +
-                 " · compact_arm~" + jval(cs.get("compact_arm_tokens", 0)));
-            sec("RECENT EVENTS (protocol trace)");
-            {
-                auto evs = ag->protocolEvents();
-                const int total = static_cast<int>(evs.size());
-                const int from = std::max(0, total - 10);
-                for (int i = from; i < total; ++i) {
-                    const auto& ev = evs[static_cast<size_t>(i)];
-                    std::string row = "#" + std::to_string(i + 1) + " ";
-                    if (ev.kind == ProtocolEventKind::ACTION) {
-                        row += "action " + ev.action.type + ":" + ev.action.name;
-                        if (!ev.action.id.empty()) row += " #" + ev.action.id;
-                    } else if (ev.kind == ProtocolEventKind::RESULT) {
-                        row += std::string(ev.result.ok ? "result ok " : "result ERR ") +
-                               ev.result.toolName;
-                        if (!ev.result.id.empty()) row += " #" + ev.result.id;
-                    } else if (ev.kind == ProtocolEventKind::THOUGHT) {
-                        row += "thought";
-                    } else if (ev.kind == ProtocolEventKind::STATUS) {
-                        row += "status " + ev.text;
-                    } else if (ev.kind == ProtocolEventKind::RESPONSE) {
-                        row += "response";
-                    } else {
-                        row += "event";
-                    }
-                    if (row.size() > 110) row = row.substr(0, 108) + "…";
-                    line(row);
-                }
-                if (total == 0) line("(no protocol events yet)");
-                else if (total > 10) line("… " + std::to_string(total - 10) + " earlier omitted");
-            }
-            sec("TOOLS / IMPORTS (active manifest)");
-            auto tools = ag->toolNames();
-            std::string toolList;
-            for (const auto& n : tools) {
-                if (!toolList.empty()) toolList += ", ";
-                toolList += n;
-            }
-            line("count=" + std::to_string(tools.size()) + ": " + toolList);
-            auto subs = ag->subAgentNames();
-            std::string subList;
-            for (const auto& n : subs) {
-                if (!subList.empty()) subList += ", ";
-                subList += n;
-            }
-            line("subagents(" + std::to_string(subs.size()) + "): " +
-                 (subList.empty() ? std::string("(none)") : subList));
-            sec("MANIFEST / PROMPTS");
-            line("manifest: " + (c.manifestPath.empty() ? std::string("(none)") : c.manifestPath));
-            line("harness: " + (c.harnessPath.empty() ? std::string("(default)") : c.harnessPath));
-            line("system: " + (c.systemPromptPath.empty() ? std::string("(inline/default)") : c.systemPromptPath));
-            line("persona: " + (c.personaPath.empty() ? std::string("(default)") : c.personaPath));
-            line("sandbox: " + (c.sandboxConfigured ? c.sandboxMode : std::string("off")) +
-                 (c.sandboxImage.empty() ? "" : " image=" + c.sandboxImage));
-            if (!model_->manifestPages.empty()) {
-                std::string pages;
-                for (const auto& pg : model_->manifestPages) {
-                    if (!pages.empty()) pages += " → ";
-                    pages += pg.name.empty() ? pg.kind : pg.name;
-                }
-                line("cycle pages (Ctrl-J/K): " + pages);
-            }
-        }
+        vm.factsScroll = model_->factsScroll;
+        vm.factsScrollWriteback = &model_->factsScroll;
+        vm.factsMaxScrollWriteback = &model_->factsMaxScroll;
+        vm.outline = &model_->outline;
+        vm.inspectScroll = model_->inspectScroll;
+        vm.inspectScrollWriteback = &model_->inspectScroll;
+        vm.inspectMaxScrollWriteback = &model_->inspectMaxScroll;
+        vm.stepFilter = model_->stepFilter;
+        vm.actionBody = model_->actionBodyMode;
+        vm.resultBody = model_->resultBodyMode;
+        if (vm.bodyMode == 1 || vm.bodyMode == 2)
+            for (const int b : model_->selectedBlocks)
+                if (b >= 0 && b < static_cast<int>(model_->blockRowIndex.size())) vm.pickedRows.push_back(model_->blockRowIndex[static_cast<size_t>(b)]);
+        facts_.clear();
+        if (factsOf_ != model_->rootAgent) factsOf_ = model_->rootAgent, factsKept_ = Json::Value();  // another session came in front
+        if (vm.bodyMode == 3 && model_->rootAgent) facts_ = agentFacts(*model_->rootAgent, *model_, factsKept_, model_->running,
+                                providers::providerKnownContextWindow(nonempty(model_->agentProvider, cfg_.provider), nonempty(model_->agentModel, cfg_.model)));
+        vm.facts = &facts_;
         vm.markdownBackend = model_->markdownBackend;
         vm.fieldEnabled = model_->chatFieldEnabled && gfx::fieldEnabled();
         vm.fieldVariant = gfx::themeVariantIndex();
         vm.fieldSeconds = vm.fieldEnabled ? gfx::nowSeconds() : 0.f;
         vm.timelineRows = &model_->activeRows();
-        vm.selectedRow = model_->selectedBlock;
+        vm.selectedRow = model_->selectedRowIndex();
         vm.showRaw = model_->showRaw;
         vm.pendingOps = model_->pendingOps;
         vm.queuedSteer = 0;
@@ -2110,8 +1858,11 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             chat::drawBlockReader(surface, p, model_->blockReader);
         if (model_->artifactBrowser.open)
             chat::drawArtifactBrowser(surface, p, model_->artifactBrowser);
-        if (model_->contextCanvas.open)
+        if (model_->contextCanvas.open) {
+            theme::stage(surface, vm.fieldEnabled);
+            theme::Glass glass(surface, surface.bounds());
             chat::drawContextCanvas(surface, p, model_->contextCanvas);
+        }
         if (model_->helpVisible && !model_->askActive)
             chat::drawHelpOverlay(surface, p, helpSheet(), model::helpOpenElapsed(model_->helpOpenedAtMs));
     }
@@ -3852,6 +3603,51 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         if (model_->tabMatchIndex < 0) model_->tabMatchIndex = 0;
     }
 
+    // Outline and Inspector move by steps, Agent scrolls. Handled before the
+    // stream's own j and k, which would move through blocks nobody can see.
+    bool onViewKey(const inkcell::KeyEvent& event) {
+        using inkcell::KeyCode;
+        const int mode = model_->chatBodyMode;
+        if (mode == 0) return false;
+        const bool paged = event.code == KeyCode::PageUp || event.code == KeyCode::PageDown;
+        const int page = event.code == KeyCode::PageUp ? -1 : 1;
+        const bool typing = model_->composer.focused;
+        const bool plain = event.code == KeyCode::Character && !event.ctrl() && !typing;
+        auto scroll = [&](int& at, int most, int by) { at = std::max(0, std::min(most, at + by)); return true; };
+        if (mode == 3) {
+            int& at = model_->factsScroll;
+            const int most = model_->factsMaxScroll;
+            if (paged) return scroll(at, most, page * 8);
+            if (typing) return false;
+            if (event.code == KeyCode::ArrowUp || (plain && event.ch == 'k')) return scroll(at, most, -1);
+            if (event.code == KeyCode::ArrowDown || (plain && event.ch == 'j')) return scroll(at, most, 1);
+            if (plain && event.ch == 'g') return scroll(at, most, -most);
+            if (plain && event.ch == 'G') return scroll(at, most, most);
+            return false;
+        }
+        if (paged && mode == 2) return scroll(model_->inspectScroll, model_->inspectMaxScroll, page * 8);
+        if (typing) return false;
+        if (mode == 2 && event.code == KeyCode::ArrowUp) return scroll(model_->inspectScroll, model_->inspectMaxScroll, -1);
+        if (mode == 2 && event.code == KeyCode::ArrowDown) return scroll(model_->inspectScroll, model_->inspectMaxScroll, 1);
+
+        if (plain && event.ch == 'f') {
+            model_->stepFilter = (model_->stepFilter + 1) % chat::StepFilterCount;
+            model_->stepTo(0);
+            return true;
+        }
+        // While blocks are being picked, every block counts: the stream's own moves.
+        if (model_->blockVisualMode != ShellModel::BlockVisualMode::None) return false;
+        int by = 0;
+        if (paged) by = page * 10;
+        else if (event.code == KeyCode::ArrowUp || (plain && event.ch == 'k')) by = -1;
+        else if (event.code == KeyCode::ArrowDown || (plain && event.ch == 'j')) by = 1;
+        else if (plain && (event.ch == '[' || event.ch == '{')) by = -4;
+        else if (plain && (event.ch == ']' || event.ch == '}')) by = 4;
+        if (by == 0) return false;
+        model_->stepTo(by);
+        return true;
+    }
+
    public:
     // What "?" says in the chat: the view on top, or the highlighted block, or
     // the prompt; then what works in the chat whatever has focus. Keys are
@@ -3880,7 +3676,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         }
         if (model_->contextCanvas.open) {
             h.title = "Context map";
-            h.about = "every block, one tile each";
+            h.about = "every block, as big as it is";
             return h.key("h j k l", "Move").key("g / G", "First, last").key("Enter", "Read the block").key("+ / -", "Zoom")
                 .key("r", "Read again").key("Esc / q", "Close", "the chat stays on this block");
         }
@@ -3904,12 +3700,12 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 .key("a", "Ask about it").key("A", "Ask by reference").key("x", "Remove").key("J / K", "Move down, up")
                 .key("u / U", "Undo, redo", "removing and moving");
             h.group("Blocks").key("j / k", "Move").key("g g / G", "First, last").key("[ / ]", "Jump four")
-                .key("Space", "Pick several").key("v / V", "Pick while moving, a range").key("Up / Down", "Scroll")
-                .key("PgUp / PgDn", "Scroll half a page");
-            if (model_->chatBodyMode == 2) h.key("f", "Filter by kind");
+                .key("Space", "Pick several").key("v / V", "Pick while moving, a range");
+            viewMoves(h);
         } else {
             h.title = "Blocks";
-            h.key("j / k", "Move").key("Up / Down", "Scroll");
+            h.key("j / k", "Move");
+            viewMoves(h);
         }
         if (!model_->composer.focused) {
             h.key("i / Esc", "Write").key("F", "Fork the session");
@@ -3917,7 +3713,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         }
         h.group("Chat");
         if (model_->running) h.key("Ctrl-X / C", "Stop the agent");
-        h.key("Ctrl-O", "Next view", "stream, compact, inspector, agent state").key("Ctrl-Shift-O", model_->truncateBodies ? "Whole blocks" : "Short blocks")
+        h.key("Ctrl-O", "Next view", "stream, outline, inspector, agent").key("Ctrl-Shift-O", model_->truncateBodies ? "Whole blocks" : "Short blocks")
             .key("Ctrl-T", model_->showThoughts ? "Hide thoughts" : "Show thoughts").key("Ctrl-R", model_->showRaw ? "Hide raw output" : "Show raw output")
             .key("Ctrl-F", "Footer details").key("Ctrl-G", "Context map");
         if (!model_->composer.focused)
@@ -3930,6 +3726,13 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         if (!model_->running) h.key("Ctrl-C", "Quit");
         helpOpenSessions(h);
         return h;
+    }
+    void viewMoves(components::HelpSheet& h) const {
+        switch (model_->chatBodyMode) {
+            case 1: h.key("PgUp / PgDn", "Jump ten").key("f", "Show one kind", "prompts, thoughts, tools, failures, answers, notes"); break;
+            case 2: h.key("PgUp / PgDn", "Scroll the text", "or Up / Down by a line").key("f", "Show one kind", "prompts, thoughts, tools, failures, answers, notes"); break;
+            default: h.key("Up / Down", "Scroll").key("PgUp / PgDn", "Scroll half a page");
+        }
     }
     static const char* blockWord(TimelineKind k) {
         switch (k) {
@@ -3949,6 +3752,9 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
     }
 
    private:
+    mutable std::vector<chat::FactGroup> facts_;
+    mutable Json::Value factsKept_;
+    mutable const void* factsOf_ = nullptr;
     void handle(const inkcell::Action& action) override {
         if (action.is("shell.focus_composer")) model_->focusComposer();
         else if (action.is("shell.focus_timeline")) model_->focusTimeline();
