@@ -27,7 +27,7 @@ namespace fs = std::filesystem;
 static const char* VERSION = "3.1.0";
 // CLI state
 // ═══════════════════════════════════════════════════════════════════════
-void printHelpGeneral() {
+static void printHelpGeneral() {
     std::cout << R"(Usage: leviathan [global-flags] <command> [command-flags]
 
 Global flags:
@@ -84,6 +84,7 @@ Commands:
   completions <shell>  Generate shell completions (bash, zsh, fish)
   sessions [cmd]       list|show|rename|describe|fork|tree|rm|export|compactions
   manifest [cmd]       list|validate|import|export|fork|disable|enable|archive
+  workflow [cmd]       list|check|plan|run|test|runs|show|diff|resume|answer
   voice [cmd]          status|transcribe <audio>|speak <text> [--out file]
   version              Show version
   help [command]       Show help for a command
@@ -99,7 +100,7 @@ Examples:
 )";
 }
 
-void printHelpRun() {
+static void printHelpRun() {
     std::cout << R"(Usage: leviathan run [flags]
 
 Flags:
@@ -125,7 +126,7 @@ Flags:
 )";
 }
 
-void printHelpServe() {
+static void printHelpServe() {
     std::cout << R"(Usage: leviathan serve [flags]
 
 Flags:
@@ -137,12 +138,12 @@ Flags:
 )";
 }
 
-void printHelpList() {
+static void printHelpList() {
     std::cout << "Usage: leviathan list [flags]\n\nFlags:\n";
     std::cout << scopeHelpText(ScopeList);
 }
 
-void printHelpConfig() {
+static void printHelpConfig() {
     std::cout << R"(Usage: leviathan config [show|init|set <key> <value>]
 
 The same as flags:

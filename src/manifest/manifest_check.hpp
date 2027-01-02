@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "../workflows/library.hpp"
 #include "mini_yaml.hpp"
 
 namespace leviathan {
@@ -63,6 +64,10 @@ class ManifestCheck {
             return c.issues_;
         }
         const std::string k = lower(kind->value);
+        if (k == "workflow") {  // a language of its own, with its own checker
+            for (const auto& p : workflows::readWorkflow(yaml, path).problems) c.add(p.line, p.text, p.fatal);
+            return c.issues_;
+        }
         const auto* name = ManifestYaml::find(root, "name");
         if (!name || name->value.empty())
             c.add(name ? name->line : 1, "`name:` is missing");
@@ -71,11 +76,6 @@ class ManifestCheck {
         c.values(root, k);
         if (k == "tool" || k == "feed") c.script(root, k);
         if (k == "relic") c.relic(root);
-        if (k == "workflow") {
-            const auto* steps = ManifestYaml::find(root, "steps");
-            if (!steps || steps->children.empty())
-                c.add(steps ? steps->line : 1, "a workflow needs `steps:`");
-        }
         std::stable_sort(c.issues_.begin(), c.issues_.end(),
                          [](const auto& a, const auto& b) { return a.line < b.line; });
         return c.issues_;
@@ -175,7 +175,6 @@ class ManifestCheck {
             {"tool", {"implementation", "input_schema", "output_schema", "examples", "runtime", "entrypoint", "build"}},
             {"feed", {"runtime", "entrypoint", "build", "input_schema", "output_schema", "interval_secs", "allow_empty", "tools"}},
             {"relic", {"mode", "endpoints", "base_url", "headers", "port", "health_path", "compose_file", "env_file", "project_name", "start_timeout"}},
-            {"workflow", {"steps", "import", "input_schema", "output_schema"}},
         };
         static const std::set<std::string> none;
         const auto it = all.find(kind);

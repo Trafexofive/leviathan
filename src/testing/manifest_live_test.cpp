@@ -124,8 +124,8 @@ input_schema:
     put("feeds/beat/bad.sh", "echo no luck >&2; exit 3\n");
     put("relics/store/relic.yml", "kind: Relic\nname: store_live_test\nmode: remote\nsummary: a store\n"
                                   "base_url: http://127.0.0.1:9\nendpoints:\n  read: { method: GET, path: /read }\n");
-    put("flow.yml", "kind: Workflow\nname: flow_live_test\nsummary: flows one way\nsteps:\n  - id: a\n"
-                    "    action: { type: tool, name: shout, params: { text: hi } }\n");
+    put("flow.yml", "kind: Workflow\nname: flow_live_test\nsummary: flows one way\nsteps:\n"
+                    "  a: { run: \"echo hi\" }\n");
 }
 
 static std::string agentPath() { return (dir / "agents/main/agent.yml").string(); }
@@ -197,6 +197,15 @@ static void applies() {
 
     edit("flow.yml", "flows one way", "flows the other way");
     CHECK(poll(*a) == Poll::Applied && has(a->renderSystemPrompt(), "flows the other way"), "a workflow");
+    {
+        const auto good = get("flow.yml");
+        put("flow.yml", good + "  b: { run: \"echo ${nowhere.out}\" }\n");
+        CHECK(poll(*a) == Poll::Refused && has(a->manifestNews().line(), "flow.yml:"), "a broken workflow is named: " + a->manifestNews().line());
+        const auto runs = workflows::Library::instance().loaded("flow_live_test");
+        CHECK(runs && runs->valid() && runs->summary == "flows the other way", "and the last good one is what runs");
+        put("flow.yml", good);
+        poll(*a);
+    }
 
     edit("feeds/beat/feed.yml", "a.sh", "b.sh");
     CHECK(poll(*a) == Poll::Applied, "a feed");
@@ -229,7 +238,7 @@ static void refuses() {
     put("agents/main/agent.yml", good + "    - ../../later.yml\n");
     CHECK(poll(*a) == Poll::Refused && has(a->manifestNews().line(), "agent.yml:29  no workflow called"),
           "an import that is not there: " + a->manifestNews().line());
-    put("later.yml", "kind: Workflow\nname: later\nsteps:\n  - id: a\n    action: { type: tool, name: shout }\n");
+    put("later.yml", "kind: Workflow\nname: later\nsteps:\n  a: { run: ls }\n");
     std::this_thread::sleep_for(std::chrono::milliseconds(1050));
     CHECK(poll(*a) == Poll::Applied, "until it is");
 

@@ -503,11 +503,9 @@ std::string Agent::runLoop(AgentContext &ctx) {
             };
 
 
-        // Wire workflow execution — creates a WorkflowRuntime with tool + agent
-        // callbacks
         d.workflowDelegate =
             [this, &ctx](const std::string &workflowName,
-                         const Json::Value &params) -> workflows::WorkflowResult {
+                         const Json::Value &params) -> Json::Value {
                 return handleWorkflowDelegate(ctx, workflowName, params);
             };
 

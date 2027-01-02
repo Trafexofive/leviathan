@@ -402,8 +402,6 @@ std::vector<ManifestIssue> Agent::applyManifest() {
                 if (f == followed_.end() || f->second.text == files[m.path].text) continue;
                 if (m.kind == "relic")
                     relics::Reliquary::instance().reloadDockerRelic(std::filesystem::path(m.path).parent_path().string());
-                else if (m.kind == "workflow")
-                    workflows::WorkflowEngine::instance().reload(m.path);
             }
             config_ = next;
             systemPrompt_ = system;

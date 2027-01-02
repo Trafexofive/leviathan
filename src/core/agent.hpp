@@ -32,7 +32,6 @@
 #include "../sandbox/policy.hpp"
 #include "../session/manager.hpp"
 #include "../tools/registry.hpp"
-#include "../workflows/workflow.hpp"  // WorkflowResult (handleWorkflowDelegate)
 
 namespace leviathan {
 
@@ -598,8 +597,8 @@ class Agent {
    private:
     // Core loop
     std::string runLoop(AgentContext& ctx);
-    workflows::WorkflowResult handleWorkflowDelegate(
-        AgentContext& ctx, const std::string& workflowName, const Json::Value& params);
+    Json::Value handleWorkflowDelegate(AgentContext& ctx, const std::string& workflowName,
+                                       const Json::Value& params);
     Json::Value handleActionExecute(AgentContext& ctx, dispatch::ActionDispatcher& d,
                                     std::string& iterationRuntimeOutput,
                                     bool finalizationTurn,

@@ -455,7 +455,7 @@ def a_manifest_reaches_every_session(t: Tui) -> None:
     tool = "kind: Tool\nname: greet\ndescription: says HELLO-ONE\nimplementation:\n  runtime: bash\n  entrypoint: ./greet.sh\n  timeout: 9\n"
     (m / "tools/greet/tool.yml").write_text(tool)
     (m / "workflows").mkdir()
-    flow = "kind: Workflow\nname: two-steps\nsummary: FLOW-ONE\nsteps:\n  - id: a\n    action: { type: tool, name: exec, params: { command: ls } }\n"
+    flow = "kind: Workflow\nname: two-steps\nsummary: FLOW-ONE\nsteps:\n  a: { run: ls }\n"
     (m / "workflows/two-steps.yml").write_text(flow)
     was = agent.read_text()
     agent.write_text(was.replace("context:\n", "context:\n  system: ./system.md\n").replace("import:\n  tools:\n", "import:\n  workflows:\n    - ../../workflows/two-steps.yml\n  tools:\n    - ../../tools/greet/tool.yml\n"))
