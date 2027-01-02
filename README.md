@@ -60,9 +60,8 @@ not its architecture or identity.
   nested sub-agent tree, per-CWD or global prompt history, ui_prefs, exports.
 - **Terminal interface** — full-bleed inkcell hub (Home/Sessions/Manifests/
   Tools/Relics/Feeds/Workflows/Evals/Settings) + chat instrument (progressive/
-  classic snapshot streaming modes; **Alt Session Observatory** with block
-  timeline, rich tool INPUT/OUTPUT inspector + scrolling, live context/cost/
-  activity telemetry; Agent Debug page; customizable command palette
+  classic snapshot streaming modes; **Outline**, **Inspector** and **Agent** views
+  and a context map beside the stream; customizable command palette
   (Settings·PALETTE: width/height/rows/density/match/backdrop/hints/animation);
   block operators; stacked slash/arg completion; animated contextual help).
   Evals page browses cases/scenarios/results/scripts/docs with kind filters,
@@ -368,7 +367,7 @@ summarized. The protocol authority is [`docs/protocol/CANON.md`](docs/protocol/C
 - **inkcell TUI (`src/ui/`)** — hub (home / sessions / manifests / tools /
   relics / settings) + chat instrument with live footer (context pressure bar,
   turn/iter/tool/stream/history counters, cost/token state), Ctrl-O body views
-  (stream → compact → canvas), contextual help and settings pages.
+  (stream, outline, inspector, agent), contextual help and settings pages.
 - **XML containment protocol** — model emits `<thought>`, `<action>`,
   `<response final="true">`; runtime injects `<result>`; model never forges
   results. Session history on disk stays full-body; UI truncation is paint-only.

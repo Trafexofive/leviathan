@@ -450,17 +450,12 @@ inline void declareSettings(P& p, ShellModel& m) {
         });
     // Options are index-aligned with the stored encoding (0/1/2) — bindable.
     p.add_enum("CHAT", "chat.body_view", "View",
-               {"Stream", "Compact", "Alt", "Agent Debug"},
-               m.chatBodyMode == 1 ? std::string("Compact")
-               : m.chatBodyMode == 2 ? std::string("Alt")
-               : m.chatBodyMode == 3 ? std::string("Agent Debug")
-                                    : std::string("Stream"))
+               {"Stream", "Outline", "Inspector", "Agent"}, chat::viewName(m.chatBodyMode))
         .bind(&m.chatBodyMode)
-        .desc("Stream is the normal chat. Compact is one line per step. Alt and Agent Debug are for looking inside")
+        .desc("Stream is the normal chat. Outline is one line per step. Inspector shows a step in full beside the list. Agent is what is running and with what")
         .on_change([&m, save](const inkcell::YamlValue& v) {
-            m.chatBodyMode = v.as_string() == "Compact" ? 1
-                             : v.as_string() == "Alt" ? 2
-                             : v.as_string() == "Agent Debug" ? 3 : 0;
+            for (int i = 0; i < 4; ++i)
+                if (v.as_string() == chat::viewName(i)) m.chatBodyMode = i;
             save(v);
         });
     p.add_enum("CHAT", "chat.footer_style", "Footer", {"Line", "Panel"},
