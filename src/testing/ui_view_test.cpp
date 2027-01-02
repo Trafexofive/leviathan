@@ -7,6 +7,7 @@
 
 #include "inkcell/surface.hpp"
 #include "src/ui/chat/chat_view.hpp"
+#include "src/ui/chat/context_canvas.hpp"
 #include "src/ui/views/timeline_view.hpp"
 
 using namespace leviathan::ui;
@@ -516,129 +517,165 @@ void test_ask_dialog_overlay() {
 }
 }  // namespace
 
-void test_agent_debug_view_scroll_and_lines() {
-    chat::ChatSurfaceModel model;
-    model.agentName = "default";
-    for (int i = 0; i < 40; ++i)
-        model.agentDebugLines.push_back("§ SECTION " + std::to_string(i) + "\nline " + std::to_string(i));
-    // Section lines have no embedded newline in real builder; make clean lines.
-    model.agentDebugLines.clear();
-    for (int i = 0; i < 12; ++i) {
-        model.agentDebugLines.push_back("§ SECTION " + std::to_string(i));
-        model.agentDebugLines.push_back("line " + std::to_string(i));
-    }
+void test_agent_view() {
+    std::vector<chat::FactGroup> facts;
+    for (int i = 0; i < 12; ++i) facts.push_back({"Group " + std::to_string(i), {{"Name", "value " + std::to_string(i)}}, i ? -1.f : .5f, {.7f}});
+    chat::ChatSurfaceModel m;
+    m.facts = &facts;
+    int at = -1, most = -1;
+    m.factsScrollWriteback = &at;
+    m.factsMaxScrollWriteback = &most;
     inkcell::Surface s({60, 10});
-    model.agentDebugScroll = 0;
-    int scrollOut = -1, maxOut = -1;
-    model.agentDebugScrollWriteback = &scrollOut;
-    model.agentDebugMaxScrollWriteback = &maxOut;
-    chat::drawAgentDebugView(s, {0, 0, 60, 10}, model);
-    check(containsRow(s, "AGENT DEBUG") && containsRow(s, "[1–8/"),
-          "agent debug header shows position window");
-    check(containsRow(s, "SECTION 0"), "agent debug first window shows top section");
-    model.agentDebugScroll = 100;
-    chat::drawAgentDebugView(s, {0, 0, 60, 10}, model);
-    check(maxOut > 0 && scrollOut == maxOut, "agent debug scroll clamps to max and writes back");
-    check(!containsRow(s, "SECTION 0"), "agent debug scrolled window hides top section");
-    check(containsRow(s, "SECTION 11"), "agent debug scrolled window reaches bottom section");
+    chat::drawAgentView(s, {0, 0, 60, 10}, m);
+    check(containsRow(s, "Group 0") && containsRow(s, "value 0"), "agent view shows the first group");
+    check(containsRow(s, "━"), "agent view draws the gauge");
+    m.factsScroll = 999;
+    inkcell::Surface e({60, 10});
+    chat::drawAgentView(e, {0, 0, 60, 10}, m);
+    check(most > 0 && at == most, "agent view clamps its scroll and writes it back");
+    check(!containsRow(e, "Group 0") && containsRow(e, "value 11"), "agent view reaches the last group");
+    inkcell::Surface w({170, 20});
+    m.factsScroll = 0;
+    chat::drawAgentView(w, {0, 0, 170, 20}, m);
+    check(most == 0 && containsRow(w, "value 11"), "a wide window lays every group out in columns");
+    m.facts = nullptr;
+    inkcell::Surface n({60, 10});
+    chat::drawAgentView(n, {0, 0, 60, 10}, m);
+    check(containsRow(n, "No agent is loaded"), "agent view says when there is no agent");
 }
 
-void test_alt_chat_observatory() {
+std::deque<TimelineRow> stepRows() {
     std::deque<TimelineRow> rows;
-    TimelineRow user{TimelineKind::User, "YOU", "please inspect the web fetch tool", true};
-    TimelineRow act{TimelineKind::Action, "exec  #e1  sync", "{\"command\":\"ls -R web_fetch\",\"timeout_ms\":30000}",
-                    true};
-    act.actionType = "tool"; act.actionName = "exec"; act.actionId = "e1"; act.actionMode = "sync";
-    act.actionMeta = "30000ms";
-    TimelineRow res{TimelineKind::Result, "✓  exec  #e1", "run.sh\ntool.yml\nweb_fetch text",
-                    true};
-    res.actionType = "tool"; res.actionName = "exec"; res.actionId = "e1"; res.actionMeta = "9ms · 862B";
-    TimelineRow reply{TimelineKind::Response, "LEVIATHAN", "done", true};
-    rows.push_back(user); rows.push_back(act); rows.push_back(res); rows.push_back(reply);
+    auto add = [&](TimelineKind k, const std::string& body) -> TimelineRow& {
+        rows.push_back(TimelineRow{k, "", body, true});
+        return rows.back();
+    };
+    auto tool = [&](TimelineKind k, const std::string& id, const std::string& name, const std::string& body, bool ok = true) {
+        auto& r = add(k, body);
+        r.actionType = "tool", r.actionName = name, r.actionId = id, r.ok = ok;
+    };
+    add(TimelineKind::User, "look at the web fetch tool");
+    add(TimelineKind::Thought, "List it first.");
+    tool(TimelineKind::Action, "a", "exec", "{\"command\":\"ls -R web_fetch\",\"timeout_ms\":30000}");
+    tool(TimelineKind::Action, "b", "grep", "{\"pattern\":\"curl\",\"path\":\"src\"}");
+    tool(TimelineKind::Result, "a", "exec", "1840ms · 862B\nrun.sh\ntool.yml");  // side by side: b is between a and its result
+    tool(TimelineKind::Result, "b", "grep", "4ms · 12B · exit 2\nno such directory", false);
+    add(TimelineKind::Response, "## **Done**, see `run.sh`\n\nMore.").engine = "x/y";
+    add(TimelineKind::User, "thanks");
+    return rows;
+}
+
+void test_steps() {
+    const auto rows = stepRows();
+    auto v = chat::steps(rows, true, false);
+    check(v.size() == 6, "a call and its result are one step: " + std::to_string(v.size()));
+    check(v[2].name == "exec" && v[2].about == "ls -R web_fetch" && v[2].result == 4, "a call says what it is about, and finds its result past another call");
+    check(v[2].took == "1.8s" && v[2].size == "862B" && v[2].ok, "a call says how long it took and how much came back");
+    check(!v[3].ok && v[3].about == "no such directory", "a failed call says why");
+    check(v[4].about == "Done, see run.sh", "an answer is its first line, without markdown: " + v[4].about);
+    check(chat::stepOf(v, 4) == 2 && chat::stepOf(v, 7) == 5, "a row finds its step");
+    check(chat::steps(rows, false, false).size() == 5, "hidden thoughts are no steps");
+    check(chat::steps(rows, true, false, chat::OnlyFailed).size() == 1, "only the failures");
+    check(chat::steps(rows, true, false, chat::OnlyTools).size() == 2, "only the tools");
+    check(chat::stepOf({}, 3) == -1, "no steps, no selection");
+    // Time as it reads.
+    check(chat::outline_detail::shownTime(0) == "<1ms" && chat::outline_detail::shownTime(61500) == "1m01", "times read as people say them");
+}
+
+void test_outline_and_inspector() {
+    const auto rows = stepRows();
     chat::ChatSurfaceModel m;
     m.timelineRows = &rows;
-    m.selectedRow = 2;  // result selected -> inspector must show linked tool INPUT too
-    m.bodyMode = 2;
+    m.historyFocused = true;
+    m.selectedRow = 4;  // the result of the first call
     m.agentName = "default";
-    m.provider = "subq";
-    m.model = "subq-savant-1.4";
-    m.actionCount = 1;
-    m.resultCount = 1;
-    m.tokenBytes = 2048;
     chat::ChatFooterModel foot;
-    foot.ctxMaxTokens = 100000;
-    foot.ctxUsedTokens = 25000;
-    foot.iterCurrent = 3;
-    foot.iterMax = 100;
-    foot.costUsd = 0.0123;
-    inkcell::Surface s({130, 34});
-    chat::drawChatSurface(s, {0, 0, 130, 34}, m, &foot);
-    const std::string txt = allRowsText(s);
-    check(txt.find("BLOCKS") != std::string::npos, "alt view renders block list zone");
-    check(txt.find("INSPECTOR") != std::string::npos, "alt view renders inspector zone");
-    check(txt.find("SESSION TELEMETRY") != std::string::npos,
-          "alt view renders telemetry zone");
-    check(txt.find("INPUT") != std::string::npos &&
-              txt.find("ls -R web_fetch") != std::string::npos,
-          "alt inspector shows tool INPUT for selected result");
-    check(txt.find("OUTPUT") != std::string::npos &&
-              txt.find("tool.yml") != std::string::npos,
-          "alt inspector shows result OUTPUT");
-    check(txt.find("ctx ") != std::string::npos &&
-              txt.find("actions 1") != std::string::npos,
-          "alt telemetry shows context gauge + action counts");
-    // Inspector scrolling for long output (writeback max + clamp).
+    foot.line = true;
+    auto shown = [&](int w, int h) {
+        inkcell::Surface s({w, h});
+        chat::drawChatSurface(s, {0, 0, w, h}, m, &foot);
+        return allRowsText(s);
+    };
+    m.bodyMode = 1;
+    std::string t = shown(130, 30);
+    check(t.find("ls -R web_fetch") != std::string::npos && t.find("1.8s") != std::string::npos, "outline shows the call and its time");
+    check(t.find("tool.yml") == std::string::npos && t.find("**") == std::string::npos, "outline is one line a step, no output and no markdown");
+    m.bodyMode = 2;
+    t = shown(130, 30);
+    check(t.find("Asked") != std::string::npos && t.find("$ ls -R web_fetch") != std::string::npos, "inspector shows what was asked");
+    check(t.find("Came back") != std::string::npos && t.find("tool.yml") != std::string::npos, "inspector shows what came back");
+    check(t.find("no such directory") != std::string::npos, "inspector keeps the list beside it");
+    m.selectedRow = 5;
+    check(shown(130, 30).find("Failed") != std::string::npos, "inspector says that it failed");
+    m.selectedRow = 6;
+    t = shown(130, 30);
+    check(t.find("x/y") != std::string::npos && t.find("More.") != std::string::npos, "an answer is headed with its engine");
+    m.stepFilter = chat::OnlyNotes;
+    check(shown(130, 30).find("none here") != std::string::npos, "a filter with nothing in it says so");
+    m.stepFilter = 0;
+    m.historyFocused = false;  // typing: the newest step
+    check(shown(130, 30).find("5 of 5") != std::string::npos, "while you type it follows the newest step");
+    m.historyFocused = true;
+
+    // Long output scrolls, and ends at the end.
+    auto longRows = rows;
+    longRows[4].body = "12ms\n";
+    for (int i = 0; i < 60; ++i) longRows[4].body += "out-" + std::to_string(i) + "-\n";
+    m.timelineRows = &longRows;
+    m.selectedRow = 4;
+    int at = -1, most = -1;
+    m.inspectScrollWriteback = &at;
+    m.inspectMaxScrollWriteback = &most;
+    check(shown(120, 24).find("out-0-") != std::string::npos && at == 0 && most > 0, "long output starts at the top");
+    m.inspectScroll = 9999;
+    t = shown(120, 24);
+    check(t.find("out-59-") != std::string::npos && at == most, "long output scrolls to its last line");
+
+    // Another session in the same place, with as many rows and the same version.
     {
-        std::deque<TimelineRow> rows2 = rows;
-        std::string longOut;
-        for (int i = 0; i < 60; ++i) longOut += "out-line-" + std::to_string(i) + "\n";
-        rows2[2].body = longOut;
-        chat::ChatSurfaceModel lm = m;
-        lm.timelineRows = &rows2;
-        lm.selectedRow = 2;
-        lm.altInspectorScroll = 0;
-        int scrollOut = -1, maxOut = -1;
-        lm.altInspectorScrollWriteback = &scrollOut;
-        lm.altInspectorMaxScrollWriteback = &maxOut;
-        chat::ChatSurfaceModel lm2 = lm;
-        // drawAltChatView is called via drawChatSurface; capture small body height
-        inkcell::Surface sl({120, 24});
-        chat::drawChatSurface(sl, {0, 0, 120, 24}, lm, &foot);
-        check(maxOut > 0 && scrollOut == 0, "alt inspector reports scrollable long output");
-        lm.altInspectorScroll = 9999;
-        inkcell::Surface sl2({120, 24});
-        chat::drawChatSurface(sl2, {0, 0, 120, 24}, lm, &foot);
-        check(scrollOut == maxOut && maxOut > 0,
-              "alt inspector scroll clamps to max via writeback");
-        check(allRowsText(sl2).find("out-line-5") != std::string::npos,
-              "alt inspector scrolled window shows deeper output lines");
+        chat::OutlineView view;
+        std::deque<TimelineRow> one = rows, two = rows;
+        two[0].body = "the other session";
+        const auto first = view.list(one, 1, true, false, 0)[0].about;
+        one.swap(two);
+        check(view.list(one, 1, true, false, 0)[0].about == "the other session" && first != "the other session", "opening another session changes the list");
     }
-    // Kind filter: action filter shows only the action block + inspector input/output.
-    {
-        chat::ChatSurfaceModel fm = m;
-        fm.altBlockFilter = 3;
-        fm.selectedRow = 1;
-        inkcell::Surface sf({130, 34});
-        chat::drawChatSurface(sf, {0, 0, 130, 34}, fm, &foot);
-        const std::string ftxt = allRowsText(sf);
-        check(ftxt.find("filter action (1/4)") != std::string::npos,
-              "alt blocks filter header shows action count");
-        check(ftxt.find("INPUT") != std::string::npos &&
-                  ftxt.find("ls -R web_fetch") != std::string::npos,
-              "alt action filter keeps inspector tool INPUT");
-        fm.altBlockFilter = 4;
-        inkcell::Surface sf2({130, 34});
-        chat::drawChatSurface(sf2, {0, 0, 130, 34}, fm, &foot);
-        check(allRowsText(sf2).find("filter result (1/4)") != std::string::npos,
-              "alt blocks filter cycles to result");
-    }
-    // Narrow fallback still renders inspector input/output.
-    inkcell::Surface sn({60, 24});
-    chat::drawChatSurface(sn, {0, 0, 60, 24}, m, &foot);
-    const std::string ntxt = allRowsText(sn);
-    check(ntxt.find("INSPECTOR") != std::string::npos &&
-              ntxt.find("ls -R web_fetch") != std::string::npos,
-          "alt narrow layout keeps inspector + tool INPUT visible");
+
+    // No size breaks it.
+    m.timelineRows = &rows;
+    m.inspectScroll = 0;
+    for (int w = 1; w <= 200; w += 7)
+        for (int h = 1; h <= 60; h += 3)
+            for (int mode = 1; mode <= 3; ++mode) m.bodyMode = mode, shown(w, h);
+    for (int w = 1; w <= 220; ++w)
+        for (int h = 1; h <= 60; ++h) {
+            const auto L = chat::solveInspector({0, 0, w, h});
+            const bool in = L.list.right() <= w && L.list.bottom() <= h && L.text.right() <= w && L.text.bottom() <= h && L.title.bottom() <= h;
+            const bool apart = L.list.h == 0 || L.text.h == 0 || L.list.right() <= L.text.x || L.list.bottom() <= L.title.y;
+            if (!in || !apart) check(false, "inspector layout at " + std::to_string(w) + "x" + std::to_string(h));
+        }
+}
+
+void test_context_map() {
+    chat::ContextCanvasState c;
+    const auto rows = stepRows();
+    c.rows.assign(rows.begin(), rows.end());
+    c.rows[4].body = std::string(4000, 'x');
+    const auto share = chat::shareTiles(c.rows, 400);
+    int sum = 0;
+    for (const int n : share) sum += n, check(n >= 1, "every block has a tile");
+    check(sum <= 400 && share[4] > 300, "a block is as big as it is: " + std::to_string(share[4]));
+    check(chat::shareTiles(c.rows, 3).size() == c.rows.size(), "fewer tiles than blocks still gives each one");
+    inkcell::Surface s({100, 30});
+    c.cursor = 4;
+    chat::drawContextCanvas(s, {0, 0, 100, 30}, c);
+    check(containsRow(s, "Context map") && containsRow(s, "exec") && containsRow(s, "block 5 of 8"), "context map names the selected block");
+    check(chat::mapStep(c, 1) > 4 && chat::mapStep(c, -1) < 4, "down and up leave the block");
+    for (int w = 1; w <= 200; w += 9)
+        for (int h = 1; h <= 60; h += 5) {
+            inkcell::Surface any({w, h});
+            chat::drawContextCanvas(any, {0, 0, w, h}, c);
+        }
 }
 
 void test_command_palette_customization() {
@@ -755,8 +792,10 @@ int main() {
     test_chat_subagent_scope_chrome();
     test_chat_help_and_theme();
     test_ask_dialog_overlay();
-    test_agent_debug_view_scroll_and_lines();
-    test_alt_chat_observatory();
+    test_agent_view();
+    test_steps();
+    test_outline_and_inspector();
+    test_context_map();
     test_command_palette_customization();
     std::cout << "\n" << (failures == 0 ? "all passed" : "failures: " + std::to_string(failures)) << "\n";
     return failures == 0 ? 0 : 1;

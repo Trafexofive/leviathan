@@ -114,6 +114,12 @@ inline FootLine footerLine(const ChatFooterModel& f) {
     const bool nearArm = armTok > 0 && static_cast<float>(f.ctxUsedTokens) >= .8f * armTok;
     const bool nearCap = f.maxCostUsd > 0 && f.costUsd >= .8 * f.maxCostUsd;
     auto pressing = [&] {
+        if (f.othersAsking > 0)
+            right(std::to_string(f.othersAsking) + (f.othersAsking == 1 ? " other asks" : " others ask"), FootTone::Warn, 76);
+        if (f.othersLive > 0)
+            right(std::to_string(f.othersLive) + (f.othersLive == 1 ? " other live" : " others live"), FootTone::Live, 62);
+        if (f.allCapUsd > 0 && f.allUsd >= .8 * f.allCapUsd)
+            right("all sessions " + formatUsd(f.allUsd) + " of " + formatUsd(f.allCapUsd), f.allUsd >= f.allCapUsd ? FootTone::Bad : FootTone::Warn, 74);
         if (nearCap)
             right(formatUsd(f.costUsd) + " of " + formatUsd(f.maxCostUsd), f.costUsd >= f.maxCostUsd ? FootTone::Bad : FootTone::Warn, 75);
         if (f.compactedRecently && !f.lastEconomyCode.empty())
@@ -138,7 +144,8 @@ inline FootLine footerLine(const ChatFooterModel& f) {
             why[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(why[0])));
             left(why, FootTone::Warn, 100);
             left("trying again on " + who + (f.retryInMs >= 1000 ? " in " + std::to_string((f.retryInMs + 999) / 1000) + "s" : ""), FootTone::Text, 80);
-            left("attempt " + std::to_string(f.retryAttempt) + (f.retryMax > 0 ? " of " + std::to_string(f.retryMax) : ""), FootTone::Muted, 70);
+            if (f.retryShared) left("waiting along with another session", FootTone::Muted, 70);
+            else left("attempt " + std::to_string(f.retryAttempt) + (f.retryMax > 0 ? " of " + std::to_string(f.retryMax) : ""), FootTone::Muted, 70);
         } else if (footerStalled(f)) {
             left("▲", FootTone::Warn, 99);
             left("Nothing from " + who + " for " + std::to_string(f.silentSec) + "s", FootTone::Warn, 100);
@@ -182,7 +189,7 @@ inline FootLine footerLine(const ChatFooterModel& f) {
         const std::string& m = f.model.empty() ? f.provider : f.model;
         if (!m.empty()) left(m, FootTone::Muted, 85);
         if (f.bodyMode > 0)
-            left(f.bodyMode == 1 ? "compact view" : f.bodyMode == 2 ? "alt view" : "agent debug", FootTone::Dim, 50);
+            left(std::string(viewName(f.bodyMode)) + " view", FootTone::Dim, 50);
     }
     if (f.note.empty() && f.phaseKey != "ask") {
         if (!f.runtimeMode.empty() && f.runtimeMode != "normal") left(f.runtimeMode, FootTone::Dim, 35);
@@ -268,6 +275,7 @@ inline std::vector<FootFact> footerFacts(const ChatFooterModel& f) {
     add("tokens", f.totalTokens > 0 ? formatTokensShort(f.totalTokens) : "0");
     add("cached", f.promptTokens > 0 ? std::to_string(f.cachedTokens * 100 / f.promptTokens) + "%" : "");
     add("spent", f.priceKind == 1 ? "free" : formatUsd(f.costUsd) + (f.maxCostUsd > 0 ? " of " + formatUsd(f.maxCostUsd) : "") + (f.priceKind == 0 ? ", price unknown" : ""));
+    add("all sessions", f.allUsd > 0 || f.allCapUsd > 0 ? formatUsd(f.allUsd) + (f.allCapUsd > 0 ? " of " + formatUsd(f.allCapUsd) : "") : "");
     add("trims at", f.trimArmTokens > 0 ? at(f.trimArmTokens) : "off");
     add("compacts at", f.compactArmTokens > 0 ? at(f.compactArmTokens) + (f.compactProfile.empty() ? "" : " " + f.compactProfile) : "off");
     add("history", std::to_string(f.historyUsed) + (f.historyMax > 0 ? " of " + std::to_string(f.historyMax) : ""));

@@ -54,10 +54,12 @@ struct UiPrefState {
     int chatFooterPane = 0;
     int footerStyle = 0;
     bool footerDetails = false;
+    bool footerOthers = true;
+    bool warnSharedFiles = true;
     int footerDensity = 0;  // 0 auto · 1 compact · 2 expanded
     int markdownBackend = 0;  // 0 legacy · 1 md4c · 2 plain
     int streamingMode = 1;    // 0 classic · 1 progressive streaming (default)
-    int chatBodyMode = 0;  // 0 stream 1 compact
+    int chatBodyMode = 0;  // 0 stream 1 outline 2 inspector 3 agent
     // Chat-side field underlay. Inherits shared gfx::activeFieldIndex; this
     // is the on/off gate for the chat surface specifically.
     bool chatFieldEnabled = true;
@@ -356,6 +358,8 @@ inline void loadUiPrefs() {
         shad.chatFooterPane = jsonGetInt(body, "chat_footer_pane", 0);
         shad.footerStyle = std::max(0, std::min(1, jsonGetInt(body, "footer_style", 0)));
         shad.footerDetails = jsonGetInt(body, "footer_details", 0) != 0;
+        shad.footerOthers = jsonGetBool(body, "footer_others", true);
+        shad.warnSharedFiles = jsonGetBool(body, "warn_shared_files", true);
         shad.footerDensity = std::max(0, std::min(2, jsonGetInt(body, "footer_density", 0)));
     shad.markdownBackend = std::max(0, std::min(2, jsonGetInt(body, "markdown_backend", 0)));
         shad.streamingMode = std::max(0, std::min(1, jsonGetInt(body, "streaming_mode", 1)));
@@ -523,14 +527,14 @@ inline void applyUiPrefsToModel(Model& model) {
         model.chatFooterPane = static_cast<chat::ChatFooterPane>(p);
     model.footerStyle = s.footerStyle;
     model.footerDetails = s.footerDetails;
+    model.footerOthers = s.footerOthers;
+    model.warnSharedFiles = s.warnSharedFiles;
     model.footerDensity = s.footerDensity;
     model.markdownBackend = s.markdownBackend;
     model.streamingMode = s.streamingMode;
     }
     {
-        int b = s.chatBodyMode;
-        if (b != 1) b = 0;  // 0 stream · 1 compact; retired canvas → stream
-        model.chatBodyMode = b;
+        model.chatBodyMode = std::max(0, std::min(3, s.chatBodyMode));
     }
     model.chatFieldEnabled = s.chatFieldEnabled;
     model.fieldResolution = s.fieldResolution;
@@ -589,6 +593,8 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.chatFooterPane = static_cast<int>(model.chatFooterPane);
     s.footerStyle = model.footerStyle;
     s.footerDetails = model.footerDetails;
+    s.footerOthers = model.footerOthers;
+    s.warnSharedFiles = model.warnSharedFiles;
     s.footerDensity = model.footerDensity;
     s.markdownBackend = model.markdownBackend;
     s.streamingMode = model.streamingMode;
@@ -669,6 +675,8 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["chat_footer_pane"] = s.chatFooterPane;
     root["footer_style"] = s.footerStyle;
     root["footer_details"] = s.footerDetails ? 1 : 0;
+    root["footer_others"] = s.footerOthers;
+    root["warn_shared_files"] = s.warnSharedFiles;
     root["footer_density"] = s.footerDensity;
     root["markdown_backend"] = s.markdownBackend;
     root["streaming_mode"] = s.streamingMode;

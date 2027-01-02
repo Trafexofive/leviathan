@@ -13,6 +13,8 @@ What you type says what it does. The last directive in the chat wins:
     [[loop:5 sleep 1]]   5 steps, each runs the command (%i is the step)
     [[ask:Deploy?]]      an ask card with two options, then says what you picked
                          ("Deploy? after 3" waits 3 s before it asks)
+    [[write:5 a.txt x]]  5 steps, each writes the file with fs_write
+    [[limited:6]]        says "429, come back in 6 s" to everybody for 6 s, once
     [[cards]]            one call of every builtin, so every kind of card shows
     [[question:ranker]]  that type of ask card (choice, multi_choice, ranker, confirm,
                          type_confirm, text, textarea, number, kv, secret; "chain" is five)
@@ -26,7 +28,7 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-D = re.compile(r"\[\[(slow|tool|loop|ask|quick|think|cards|question)(?::([^\]]*))?\]\]")
+D = re.compile(r"\[\[(slow|tool|loop|ask|quick|think|cards|question|write|limited)(?::([^\]]*))?\]\]")
 
 
 CARDS = [
@@ -73,7 +75,15 @@ class H(BaseHTTPRequestHandler):
         ms = list(D.finditer(text))
         kind, arg, after = ("quick", "", "") if not ms else (ms[-1][1], ms[-1][2] or "", text[ms[-1].end():])
         done = len(set(re.findall(r'<result id="(\w+)"', after)))
-        self.server.asked.append((kind, arg))
+        self.server.asked.append((kind, arg, time.time()))
+        if kind == "limited" and arg not in self.server.limits:
+            self.server.limits.add(arg); self.server.closed_until = time.time() + float(arg.split()[0])
+        left = self.server.closed_until - time.time()
+        if left > 0:
+            self.server.refused.append((kind, arg, time.time()))
+            d = json.dumps({"error": {"message": "slow down"}}).encode()
+            self.send_response(429); self.send_header("Retry-After", str(int(left) + 1)); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
+            return
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
         def tok(s):
             self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {"content": s}}]}) + "\n\n").encode()); self.wfile.flush()
@@ -104,6 +114,11 @@ class H(BaseHTTPRequestHandler):
                 tok(f'<action type="tool" name="ask_tool" id="{uid}">' + json.dumps(question(arg)) + "</action>")
             elif kind in ("cards", "question"):
                 tok(final("that was all"))
+            elif kind == "write":
+                n, _, rest = arg.partition(" "); name, _, what = rest.partition(" ")
+                time.sleep(.4)
+                if done < int(n): tok(f'<action type="tool" name="fs_write" id="{uid}">' + json.dumps({"path": name, "content": f"{what} {done}"}) + "</action>")
+                else: tok(final(f"wrote {name}"))
             elif kind == "ask" and not done:
                 arg, _, wait = arg.partition(" after ")
                 time.sleep(float(wait or 0))
@@ -126,6 +141,9 @@ class SlowModel(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), H)
         self.asked: list = []
         self.hung_up: list = []
+        self.refused: list = []
+        self.limits: set = set()
+        self.closed_until = 0.0
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@
 
 #include "common.hpp"
 #include "line_diff.hpp"
+#include "src/core/file_trail.hpp"
 
 namespace fs = std::filesystem;
 
@@ -86,7 +87,10 @@ std::string replaceFile(const fs::path& target, const std::string& text) {
         ::chmod(tmp.c_str(), was.st_mode & 07777);
     }
     fs::rename(tmp, target, ec);
-    if (!ec) return {};
+    if (!ec) {
+        noteFileWritten(target.string());
+        return {};
+    }
     std::error_code ignored;
     fs::remove(tmp, ignored);
     return "can't replace " + target.string() + ": " + ec.message();

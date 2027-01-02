@@ -680,21 +680,42 @@ void test_agent_debug_cycle() {
         check(model->chatBodyMode == e,
               "Ctrl-O cycles body view to mode " + std::to_string(e));
     }
-    // Alt view inspector scroll keys (bodyMode 2, composer unfocused)
+    // Inspector: the pages scroll the text, j and k go from step to step.
     model->chatBodyMode = 2;
-    model->composer.focused = false;
-    model->altInspectorScroll = 0;
-    model->altInspectorMaxScroll = 40;
+    model->inspectScroll = 0;
+    model->inspectMaxScroll = 40;
     scene.on_key(key(inkcell::KeyCode::PageDown));
-    check(model->altInspectorScroll == 8, "Alt view PageDown scrolls inspector +8");
+    check(model->inspectScroll == 8, "PageDown scrolls the inspector's text");
     scene.on_key(key(inkcell::KeyCode::PageUp));
-    check(model->altInspectorScroll == 0, "Alt view PageUp scrolls inspector -8");
+    check(model->inspectScroll == 0, "PageUp scrolls it back");
+    for (const auto k : {TimelineKind::User, TimelineKind::Action, TimelineKind::Result, TimelineKind::Response}) {
+        TimelineRow row;
+        row.kind = k;
+        row.body = k == TimelineKind::Action ? "{\"command\":\"ls\"}" : "text";
+        if (k == TimelineKind::Action || k == TimelineKind::Result) row.actionType = "tool", row.actionName = "exec", row.actionId = "e";
+        model->rootRows.push_back(row);
+    }
+    model->markProjFull();
+    model->rebuildViews();
+    model->focusTimeline();
+    for (const int view : {1, 2}) {
+        model->chatBodyMode = view;
+        model->selectedBlock = 0;
+        std::vector<int> path;
+        for (int i = 0; i < 3; ++i) scene.on_key(key(inkcell::KeyCode::Character, 'j')), path.push_back(model->selectedRowIndex());
+        check(path == std::vector<int>({1, 3, 3}), "j takes a call and its result as one step, view " + std::to_string(view));
+        scene.on_key(key(inkcell::KeyCode::Character, 'k'));
+        check(model->selectedRowIndex() == 1, "k goes back a step");
+    }
+    for (int i = 0; i < 4; ++i) scene.on_key(key(inkcell::KeyCode::Character, 'f'));
+    check(model->stepFilter == chat::OnlyFailed, "f goes through the kinds");
+    for (int i = 0; i < 3; ++i) scene.on_key(key(inkcell::KeyCode::Character, 'f'));
+    check(model->stepFilter == 0, "and back to everything");
+
     model->chatBodyMode = 3;
     inkcell::Surface s({120, 34});
     scene.draw(s);
-    const std::string txt = surfaceText(s);
-    check(txt.find("AGENT DEBUG") != std::string::npos,
-          "agent debug page renders header");
+    check(surfaceText(s).find("No agent is loaded") != std::string::npos, "the agent view draws without an agent");
 }
 
 int main() {

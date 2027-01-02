@@ -17,6 +17,12 @@
 
 namespace leviathan::ui::chat {
 
+// The ways to look at a chat, Ctrl-O.
+inline const char* viewName(int mode) {
+    static const char* k[] = {"Stream", "Outline", "Inspector", "Agent"};
+    return k[std::max(0, std::min(3, mode))];
+}
+
 inline std::string footerFmtBytes(int bytes) {
     if (bytes < 0) bytes = 0;
     if (bytes < 1024) return std::to_string(bytes) + "B";
@@ -180,6 +186,11 @@ struct ChatFooterModel {
     int retryAttempt = 0;
     int retryMax = 0;
     int64_t retryInMs = 0;
+    bool retryShared = false;  // waits along with another session
+    int othersLive = 0;        // other sessions with a turn running
+    int othersAsking = 0;      // other sessions with a question for you
+    double allUsd = 0.0;       // every session together, since the app started
+    double allCapUsd = 0.0;    // the cap they share (0 = off)
     std::string note;          // a passing remark ("compacted 40 lines")
 };
 
@@ -305,7 +316,7 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
             putL(2, x0, m, text, inner);
         }
         if (box.h >= 4) {
-            std::string m = f.bodyFmt.empty() ? ((f.bodyMode == 1) ? "compact" : "stream")
+            std::string m = f.bodyFmt.empty() ? ((f.bodyMode == 1) ? "outline" : "stream")
                                               : f.bodyFmt;
             m += "   ";
             m += paneHint;
@@ -477,9 +488,7 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
                 if (!tags.empty()) tags.push_back({"   ", dim});
                 tags.push_back({s, st});
             };
-            if (f.bodyMode == 1) addTag("compact view", amberSoft);
-            else if (f.bodyMode == 2) addTag("alt view", amberSoft);
-            else if (f.bodyMode == 3) addTag("agent debug", amberSoft);
+            if (f.bodyMode > 0) addTag(std::string(viewName(f.bodyMode)) + " view", amberSoft);
             if (f.compactedRecently && !f.lastEconomyCode.empty()) {
                 std::string lbl = f.lastEconomyCode == "TRIM"   ? "trimmed"
                                  : f.lastEconomyCode == "TAIL"  ? "tailed"

@@ -60,6 +60,14 @@ inline void runAgentTurn(AgentBridge &bridge, Agent &agent,
                     rs.kind == RetrySignal::Kind::Http
                         ? std::string("HTTP ") + std::to_string(rs.httpStatus)
                         : rs.curlError;
+                AgentBridge::RetryWait wait;
+                wait.attempt = rs.attempt;
+                wait.max = rs.maxAttempts;
+                wait.shared = rs.shared;
+                wait.reason = detail;
+                wait.until = std::chrono::steady_clock::now() + std::chrono::milliseconds(rs.backoffMs);
+                bridge.setRetryWait(std::move(wait));
+                if (rs.shared) return;  // the footer says it; no card for a refusal it never got
                 std::string title = source + " retry · " + detail;
                 std::string fmt = std::string("attempt ") +
                                   std::to_string(rs.attempt) + "/" +

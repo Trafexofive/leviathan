@@ -112,6 +112,30 @@ def a_turn_keeps_to_itself(t: s.Tui) -> None:
 
 
 @s.case
+def cards_act_in_every_view(t: s.Tui) -> None:
+    """Outline and Inspector list the same cards: a click and Enter do the same there."""
+    cards(t)
+    for view in ("Outline", "Inspector"):
+        t.keys("C-o")
+        t.wait(f"{view} view", 3)
+        for line, want in ((r"fs_read.*app\.py", "def main"), (r"exec.*bad indent", "Run it again")):
+            for _ in range(20):
+                rows = [i + 1 for i, text in enumerate(t.text().splitlines()) if re.search(line, text[:60])]
+                if rows:
+                    break
+                mouse(t, 14, 6, 64)
+            mouse(t, 14, rows[0])
+            t.wait(want, 3)
+            t.keys("Escape")
+            t.wait("Ask player", 3)
+            t.keys("Enter")
+            t.wait(want, 3)
+            t.keys("Escape")
+            t.wait("Ask player", 3)
+            t.keys("G")
+
+
+@s.case
 def cards_stay_with_their_session(t: s.Tui) -> None:
     """An open menu waits in its session, and a card acts in that session's directory."""
     other = t.dir / "elsewhere"

@@ -32,6 +32,7 @@ Samples: `commands/plan`, `commands/review`, `commands/commit-msg`. Add to `mani
 | `/temperature <0..2>` | live AgentConfig.temperature + provider |
 | `/cost` | spent/cap/tokens (prompt, completion, cached) + engine |
 | `/budget [usd]` | live money cap + persists `max_cost` to config tier; 0 = off |
+| `/budget all [usd]` | one cap for every session together, counted since leviathan started (config `max_cost_all`); 0 = off |
 | `/context` | window/prompt estimate/history cap/trim/compact/spend summary |
 | `/compact [light\|balanced\|aggressive\|off]` | set profile + run economy pass now (idle only) |
 | `/trim [on\|off\|filter on\|off\|tokens <n>]` | configure tail/trim filter and run pass |

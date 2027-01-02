@@ -36,7 +36,7 @@ struct TranscriptWrapCache {
     // Where the transcript was last painted, so a click finds its card.
     int paintX = 0, paintY = 0, paintW = 0, paintH = 0;
     int paintOffset = 0;            // display line on the first row
-    std::vector<int> paintRows;     // compact view: timeline row on each row
+    std::vector<int> paintRows;     // step views: timeline row on each line
     void unpaint() {
         paintW = paintH = 0;
         paintRows.clear();
