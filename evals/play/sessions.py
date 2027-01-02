@@ -98,11 +98,11 @@ class Tui:
     def page(self, key: str, title: str) -> None:
         """Open a hub page, from the chat or from another page."""
         for _ in range(5):
-            if "t Tools" in self.text():
+            if "w Workflows" in self.text():
                 break
             self.keys("BSpace")
             time.sleep(.3)
-            if "t Tools" in self.text():
+            if "w Workflows" in self.text():
                 break
             self.keys("Escape")
             time.sleep(.4)
@@ -191,7 +191,7 @@ def launch_another_agent(t: Tui) -> None:
     t.send("second")
     time.sleep(.3)
     t.keys("Enter")
-    t.wait(lambda s: "second" in s and "t Tools" not in s, 8)
+    t.wait(lambda s: "second" in s and "w Workflows" not in s, 8)
     time.sleep(.5)
     t.send("second agent here")
     t.wait("quick answer")
@@ -212,7 +212,7 @@ def launch_waits_for_a_running_turn(t: Tui) -> None:
     t.keys("Enter")
     t.wait("before launching", 2)
     time.sleep(5.5)
-    check("t Tools" in t.text(), "it jumped to the other agent when the turn ended")
+    check("w Workflows" in t.text(), "it jumped to the other agent when the turn ended")
     check("thought about tea" in t.file("busy here"), "the turn did not finish in its own session")
 
 

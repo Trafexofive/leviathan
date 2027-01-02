@@ -78,7 +78,7 @@ class NotificationStack {
     const Notification* answer() const {
         const Notification* best = nullptr;
         for (const auto& n : items_)
-            for (const char* id : {"card", "yank", "blockop", "pipe", "paste", "pop"})
+            for (const char* id : {"card", "yank", "blockop", "pipe", "paste", "pop", "select"})
                 if (n.id == id && (!best || n.createdMs >= best->createdMs)) best = &n;
         return best;
     }

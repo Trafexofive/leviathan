@@ -1,6 +1,7 @@
 // src/tools/builtins/net_policy.hpp — which hosts web_fetch may talk to.
 //
-// Checked for the URL the model chose and again for every redirect. Addresses
+// Checked for the URL the model chose and again for every redirect, like the
+// allowed_hosts of a sandboxed agent. Addresses
 // are checked on the socket about to be opened, so a name that resolves to one
 // address for the check and another for the connection gains nothing.
 //
@@ -31,6 +32,8 @@ struct Policy {
 
 // Why this URL is refused, or "".
 std::string refuseUrl(const std::string& url, const Policy& policy);
+// Is the URL's host one of these, or below one? "*" is any host.
+bool hostIn(const std::string& url, const std::vector<std::string>& hosts);
 // Why this address is refused, or "".
 std::string refuseAddress(const sockaddr* addr, const Policy& policy);
 

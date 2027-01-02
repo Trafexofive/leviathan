@@ -17,6 +17,24 @@
 
 namespace leviathan::ui {
 
+// What the chat says when a turn ends without an answer; empty when the turn
+// stopped for a reason the transcript already shows.
+inline std::string turnFailureText(const std::string &failure) {
+    const size_t colon = failure.find(": ");
+    if (colon == std::string::npos) return "";
+    const std::string origin = failure.substr(0, colon), detail = failure.substr(colon + 2);
+    static const std::pair<const char *, const char *> kSaid[] = {
+        {"provider_error", "The provider did not answer."},
+        {"timeout", "The turn ran out of time."},
+        {"budget_cap", "The turn reached its spending limit."},
+        {"empty_response", "The model sent back nothing."},
+        {"thought_stall", "The model kept thinking and never acted."},
+    };
+    for (const auto &[key, said] : kSaid)
+        if (origin == key) return std::string(said) + "\n" + detail;
+    return "";
+}
+
 inline void runAgentTurn(AgentBridge &bridge, Agent &agent,
                          const std::string &prompt,
                          const std::string &sessionId, bool ephemeral,
@@ -130,6 +148,10 @@ inline void runAgentTurn(AgentBridge &bridge, Agent &agent,
             end.text = "[cancelled]";
         else
             end.text = result;
+        // A turn that died in the provider used to end as a plain "ready".
+        if (const std::string why = turnFailureText(agent.lastTurnFailure());
+            !why.empty() && end.text != "[cancelled]")
+            bridge.publish(UiEvent::error(why));
         bridge.publish(std::move(end));
     } catch (const std::exception &e) {
         const std::string msg = e.what() ? e.what() : "";

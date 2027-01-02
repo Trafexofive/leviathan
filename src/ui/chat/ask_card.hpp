@@ -359,47 +359,35 @@ inline AskLayout layoutAskCard(const DialogState& st, int w, int64_t leftMs) {
 }
 
 // What "?" shows for the question on the card: only keys that do something now.
-inline inkcell::CommandRegistry askHelp(const DialogState& st) {
-    inkcell::CommandRegistry reg;
+inline components::HelpSheet askHelp(const DialogState& st) {
+    components::HelpSheet h;
     const DialogCard* c = st.current();
-    if (!c) return reg;
-    auto add = [&](const char* key, const std::string& title, const std::string& what = "") {
-        inkcell::Command cmd;
-        cmd.id = std::string("ask.") + key;
-        cmd.category = "THIS VIEW";
-        cmd.default_key = key;
-        cmd.title = title;
-        cmd.description = what;
-        reg.add(cmd);
-    };
+    if (!c) return h;
+    h.title = c->title.empty() ? "Question" : c->title;
+    h.about = st.questionCount() > 1 ? std::to_string(st.questionNumber()) + " of " + std::to_string(st.questionCount()) : "";
     const AskDraft& d = st.draft();
     const std::string go = st.questionNumber() == st.questionCount() ? "Send the answer" : "Next question";
     if (c->type == "confirm") {
-        add("y / n", "Answer", c->yesLabel + " / " + c->noLabel);
-        add("←/→", "Move", "Enter takes it");
+        h.key("y", c->yesLabel).key("n", c->noLabel).key("Left / Right", "Move").key("Enter", go);
     } else if (c->hasOptions()) {
-        add("j/k ↑/↓", d.grabbed ? "Carry the option" : "Move");
-        add("g/G", "Ends", "first and last option");
+        h.key("Enter", go).key("j / k", d.grabbed ? "Carry the option" : "Move").key("g / G", "First, last");
         if (c->type == "ranker") {
-            add("Space", d.grabbed ? "Put it down" : "Pick it up");
-            add("J/K", "Carry", "move this option without picking it up");
+            h.key("Space", d.grabbed ? "Put it down" : "Pick it up").key("J / K", "Carry", "without picking it up");
         } else {
-            add("1-9", "Go to an option");
-            add("/", "Filter", "type part of an option");
+            h.key("1-9", "Go to an option").key("/", "Filter", "type part of an option");
         }
-        if (c->type == "multi_choice") add("Space", "Pick or drop");
-        add("Enter", go);
+        if (c->type == "multi_choice") h.key("Space", "Pick or drop");
     } else {
-        add("Enter", go);
-        if (c->isMultiline()) add("Ctrl-J", "New line", "Shift-Enter too");
-        if (!c->defaultText().empty()) add("Tab", "Edit the suggested answer", "Enter alone accepts it");
-        if (c->type == "number") add("↑/↓", "Step", "Shift steps by ten");
-        add("Ctrl-U", "Clear the line");
+        h.key("Enter", go);
+        if (c->isMultiline()) h.key("Ctrl-J", "New line", "Shift+Enter too");
+        if (!c->defaultText().empty()) h.key("Tab", "Edit the suggested answer", "Enter alone accepts it");
+        if (c->type == "number") h.key("Up / Down", "Step", "Shift steps by ten");
+        h.key("Ctrl-U", "Clear the line");
     }
-    if (st.questionNumber() > 1) add("Shift-Tab", "Back", "the question before, answer kept");
-    if (st.contextMax > 0) add("PgUp/PgDn", "Scroll the message");
-    add("Esc", "Cancel", "the agent is told you didn't answer");
-    return reg;
+    if (st.questionNumber() > 1) h.key("Shift+Tab", "Back", "the question before, answer kept");
+    if (st.contextMax > 0) h.key("PgUp / PgDn", "Scroll the message");
+    h.key("Esc", "Cancel", "the agent is told you didn't answer");
+    return h;
 }
 
 constexpr int kAskRail = 2;  // rail and its gap

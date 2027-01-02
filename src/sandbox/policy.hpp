@@ -523,6 +523,9 @@ struct SandboxPolicy {
         if (scheme == std::string::npos)
             return "";
         size_t start = scheme + 3;
+        // "http://good.com:x@evil.com/" goes to evil.com.
+        const size_t at = url.substr(0, std::min(url.find_first_of("/?#\\", start), url.size())).rfind('@');
+        if (at != std::string::npos && at >= start) start = at + 1;
         if (start >= url.size())
             return "";
         if (url[start] == '[') {

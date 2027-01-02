@@ -14,11 +14,11 @@
 #include <string>
 #include <vector>
 
-#include "inkcell/command.hpp"
 #include "inkcell/key.hpp"
 #include "inkcell/surface.hpp"
 #include "src/tools/ask_protocol.hpp"
 #include "src/ui/chat/block_reader.hpp"
+#include "src/ui/components/help_sheet.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 
 namespace leviathan::ui::chat {
@@ -40,7 +40,6 @@ struct ArtifactEntry {
 
 struct ArtifactBrowserState {
     bool open = false;
-    bool help = false;
     std::vector<ArtifactEntry> items;
     std::vector<int> seen;  // items that pass the filter
     int cursor = 0;         // into seen
@@ -57,6 +56,7 @@ struct ArtifactBrowserState {
         if (cursor < 0 || cursor >= static_cast<int>(seen.size())) return nullptr;
         return &items[static_cast<size_t>(seen[static_cast<size_t>(cursor)])];
     }
+    const ArtifactEntry* current() const { return const_cast<ArtifactBrowserState*>(this)->current(); }
 };
 
 inline int64_t unixTime(const std::filesystem::path& p) {
@@ -213,10 +213,6 @@ inline ArtifactKey handleArtifactKey(ArtifactBrowserState& b, const inkcell::Key
     const char ch = plain ? ev.ch : 0;
     const bool sure = b.confirmDelete;
     b.confirmDelete = false;
-    if (b.help) {
-        b.help = false;
-        if (ev.code == KeyCode::Escape || ch == '?') return ArtifactKey::Handled;
-    }
     const int n = static_cast<int>(b.seen.size());
     auto move = [&](int by) {
         b.cursor = std::max(0, std::min(n - 1, b.cursor + by));
@@ -260,7 +256,6 @@ inline ArtifactKey handleArtifactKey(ArtifactBrowserState& b, const inkcell::Key
         case 'k': return move(-1);
         case 'g': return move(-n);
         case 'G': return move(n);
-        case '?': b.help = true; return ArtifactKey::Handled;
         case '/': b.filtering = true; return ArtifactKey::Handled;
         case 'r': scanArtifacts(b); return ArtifactKey::Handled;
         case 'y': return e ? ArtifactKey::YankPath : ArtifactKey::Handled;
@@ -286,7 +281,6 @@ inline ArtifactKey handleArtifactMouse(ArtifactBrowserState& b, const inkcell::K
         return ArtifactKey::Handled;
     }
     if (!ev.mouse_press || ev.mouse_button != inkcell::MouseButton::Left) return ArtifactKey::Handled;
-    b.help = false;
     if (!b.list.contains({ev.mouse_x, ev.mouse_y}))
         return b.current() && ev.mouse_x >= b.list.right() ? ArtifactKey::Open : ArtifactKey::Handled;
     const int i = b.scroll + ev.mouse_y - b.list.y;
@@ -295,35 +289,25 @@ inline ArtifactKey handleArtifactMouse(ArtifactBrowserState& b, const inkcell::K
     return ArtifactKey::Open;
 }
 
-inline inkcell::CommandRegistry artifactHelp(ArtifactBrowserState& b) {
-    inkcell::CommandRegistry reg;
-    auto add = [&](const char* key, const char* title, const std::string& what = "") {
-        inkcell::Command c;
-        c.id = std::string("artifacts.") + key;
-        c.category = "THIS VIEW";
-        c.default_key = key;
-        c.title = title;
-        c.description = what;
-        reg.add(c);
-    };
+inline components::HelpSheet artifactHelp(const ArtifactBrowserState& b) {
+    components::HelpSheet h;
     const ArtifactEntry* e = b.current();
+    h.title = e ? e->name : "Artifacts";
+    if (b.filtering) {
+        h.about = "filter";
+        return h.key("Enter", "Open it").key("Esc", "Show all again");
+    }
     if (e) {
-        add("Enter", "Open", "read, search and copy from it");
+        h.about = e->kind == ArtifactEntry::Archive ? "compacted chat" : "artifact";
+        h.key("Enter", "Read it");
         if (e->versions.size() > 1)
-            add("←/→", "Version", std::to_string(e->versions.size()) + " of them, newest on show");
+            h.key("h / l", "Older, newer version", std::to_string(e->versions.size()) + " of them");
+        h.key("e", "Open in $EDITOR").key("p", "Put in the prompt").key("y", "Copy its path").key("Y", "Copy its text");
+        if (e->kind == ArtifactEntry::Stored) h.key("x", "Delete", "asks once more");
     }
-    add("j/k", "Move");
-    add("g/G", "Ends");
-    add("/", "Filter", "by name or tag");
-    if (e) {
-        add("e", "Open in $EDITOR");
-        add("p", "Put it in the prompt");
-        add("y/Y", "Copy", "its path / its text");
-        if (e->kind == ArtifactEntry::Stored) add("x", "Delete", "asks once more");
-    }
-    add("r", "Look again", "files that changed since");
-    add("Esc", "Back to the chat");
-    return reg;
+    h.group("All").key("j / k", "Move").key("g / G", "First, last").key("/", "Filter", "by name or tag")
+        .key("r", "Look again").key("Esc / q", "Back");
+    return h;
 }
 
 inline std::string artifactDate(int64_t when) {

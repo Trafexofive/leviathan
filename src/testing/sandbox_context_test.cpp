@@ -170,6 +170,9 @@ void test_sandbox_aliases_relative_argv_symlink() {
     CHECK(!p.validate("simple_fs_write", (std::string(R"({"path":")") +
                   (g_outside / "x.txt").string() + R"("})")).empty(),
           "simple_fs_write alias must be sandboxed");
+    p.allowedHosts = {"good.com"};
+    CHECK(p.validate("web_fetch", R"({"url":"https://api.good.com/x"})").empty(), "an allowed host");
+    CHECK(!p.validate("web_fetch", R"({"url":"http://good.com:x@evil.com/"})").empty(), "a name before the @ is no host");
     // Every name a builtin takes for a path or a command is checked.
     CHECK(!p.validate("fs_write", R"({"file_path":"/etc/x","content":"y"})").empty(), "file_path is a path");
     CHECK(!p.validate("fs_read", R"({"path":null,"file_path":"/etc/shadow"})").empty(), "a null path hides nothing");

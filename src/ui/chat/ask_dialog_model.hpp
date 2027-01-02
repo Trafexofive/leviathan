@@ -11,6 +11,7 @@
 #include "inkcell/key.hpp"
 #include "inkcell/widgets/textinput/textarea.hpp"
 #include "src/tools/ask_protocol.hpp"
+#include "src/ui/components/help_sheet.hpp"
 
 namespace leviathan::ui::chat {
 
@@ -302,11 +303,13 @@ inline AskKey handleAskCardKey(DialogState& state, const inkcell::KeyEvent& ev) 
         return AskKey::Ignored;
     AskDraft& d = state.draft();
     if (state.help) {
-        state.help = false;
-        if (ev.code == KeyCode::Escape || (ev.code == KeyCode::Character && ev.ch == '?')) return AskKey::Handled;
+        const auto did = components::helpKey(ev);
+        if (did != components::HelpKey::Scrolled) state.help = false;
+        if (did != components::HelpKey::CloseAndAct) return AskKey::Handled;
     } else if (ev.code == KeyCode::Character && ev.ch == '?' && !ev.ctrl() && !d.filtering &&
                ((c->hasOptions() && !state.onOtherRow()) || c->type == "confirm" || d.text.value.empty())) {
         state.help = true;
+        components::helpState() = {};
         return AskKey::Handled;
     }
     const bool was = state.confirmCancel;

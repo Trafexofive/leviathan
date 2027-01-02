@@ -97,6 +97,18 @@ const Policy& Policy::global() {
     return p;
 }
 
+bool hostIn(const std::string& url, const std::vector<std::string>& hosts) {
+    const std::string host = hostOf(url);
+    if (host.empty()) return false;
+    for (const auto& h : hosts) {
+        if (h == "*") return true;
+        // An entry may be written as a URL or with a port.
+        const std::string name = hostOf(h.find("://") == std::string::npos ? "http://" + h : h);
+        if (!name.empty() && under(host, name)) return true;
+    }
+    return false;
+}
+
 std::string refuseUrl(const std::string& url, const Policy& policy) {
     if (!policy.broken.empty()) return policy.broken;
     if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0)

@@ -46,6 +46,7 @@ class ManifestConfigScene final : public BaseScene {
 
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (helpFirst(event)) return true;
         if (model_->cmdPalette.open && !model_->cmdPalette.closing) {
             std::string action;
             if (components::handleCmdPaletteKey(model_->cmdPalette, event, &action)) {
@@ -157,8 +158,8 @@ class ManifestConfigScene final : public BaseScene {
         surface.text({p.x + 9, p.y},
                      inkcell::text::truncate(sec, std::max(1, p.w - 9)),
                      onBar(theme::italic_accent()));
-        std::string sub = preview_ ? "save preview · Enter write · Esc cancel"
-                          : editing_ ? "editing · Enter commit · Esc cancel"
+        std::string sub = preview_ ? "save preview"
+                          : editing_ ? "editing"
                           : model_->dashboard.notice;
         surface.text({p.x, p.y + 1}, inkcell::text::truncate(sub, p.w), onBar(theme::dim()));
 
@@ -203,7 +204,7 @@ class ManifestConfigScene final : public BaseScene {
             surface.fill({p.x, footY, p.w, p.bottom() - footY}, " ", theme::panel_2());
             int py = footY;
             surface.text({p.x + 1, py++},
-                         inkcell::text::truncate("SAVE PREVIEW · Enter write · Esc cancel", p.w - 2),
+                         inkcell::text::truncate("What saving writes", p.w - 2),
                          theme::amber().with_bg(theme::panel_2().bg));
             for (const auto& l : previewLines()) {
                 if (py >= p.bottom()) break;
@@ -224,7 +225,12 @@ class ManifestConfigScene final : public BaseScene {
         }
         if (model_->helpVisible) {
             glass.finish();
-            chat::drawHelpOverlay(surface, p);
+            chat::drawHelpOverlay(surface, p,
+                components::HelpSheet{"Agent settings", "", {}}
+                    .key("j / k", "Move").key("Home / End", "First, last").key("Enter / e", "Change it")
+                    .key("Space", "Switch").key("s", "Save").key("Ctrl-J / K", "Previous, next page")
+                    .key("Ctrl-P", "Commands").key("Esc / m", "Back"),
+                model::helpOpenElapsed(model_->helpOpenedAtMs));
         }
     }
 

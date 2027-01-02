@@ -67,7 +67,7 @@ void test_dashboard_scene() {
                   std::to_string(size.h));
         // The four primary actions, and the prompt above them.
         check(rendered.find("Open") != std::string::npos && rendered.find("New") != std::string::npos &&
-                  rendered.find("Manifests") != std::string::npos && rendered.find("i to type") != std::string::npos,
+                  rendered.find("Manifests") != std::string::npos && rendered.find("Ask ") != std::string::npos,
               "home surfaces its prompt and actions at " + std::to_string(size.w) + "x" + std::to_string(size.h));
     }
 
@@ -124,6 +124,194 @@ void test_turn_stays_live_on_the_hub() {
     bridge.setTurnActive(false);
     scene.on_enter();
     check(!model->running, "a turn whose worker is gone does not");
+}
+
+// "?" is the only place keys are named, so it has to open everywhere, say what
+// it is about, and let the next key through.
+void test_key_sheet() {
+    InkcellAppConfig cfg;
+    AgentBridge bridge;
+    auto model = std::make_shared<ShellModel>();
+    scenes::MainScene scene(cfg, bridge, model);
+    scene.on_enter();
+    auto& dash = model->dashboard;
+    using S = model::DashboardSection;
+    const inkcell::Size size{160, 50};
+    auto screen = [&] {
+        inkcell::Surface surface(size);
+        model->helpOpenedAtMs = 0;  // settled, no entrance
+        scene.draw(surface);
+        return surfaceText(surface);
+    };
+    for (const S at : {S::Home, S::Sessions, S::Manifests, S::Tools, S::Relics, S::Feeds, S::Workflows, S::Evals, S::Settings}) {
+        dash.select(at);
+        const std::string name = model::sectionDisplayName(at);
+        const std::string page = screen();
+        check(page.find("? keys") == std::string::npos && page.find("Anywhere") == std::string::npos, name + " page has no key legend");
+        scene.on_key(key(inkcell::KeyCode::Character, '?'));
+        check(model->helpVisible && screen().find("Anywhere") != std::string::npos, "? opens on " + name);
+        scene.on_key(key(inkcell::KeyCode::Character, 'j'));
+        check(model->helpVisible, "j scrolls the sheet on " + name);
+        scene.on_key(key(inkcell::KeyCode::Escape));
+        check(!model->helpVisible, "Esc closes it on " + name);
+    }
+    // One key, one promise: no sheet may list a key twice for two things.
+    auto single = [&](const components::HelpSheet& sheet, const std::string& at) {
+        for (const auto& bad : components::helpClashes(sheet)) check(false, at + " sheet, " + bad);
+        check(!sheet.groups.empty(), at + " sheet has keys");
+    };
+    check(components::helpClashes(components::HelpSheet{}.key("e", "Export").key("a / e", "Evals")).size() == 1, "a clash is found");
+    session::SessionManager::SessionInfo row;
+    row.id = "leviathan-1";
+    row.title = "one";
+    dash.sessions = {row};
+    dash.sessionIndex = 0;
+    for (const S at : {S::Home, S::Sessions, S::Workflows, S::Evals, S::Settings}) {
+        dash.section = at;
+        single(scene.helpSheet(), model::sectionDisplayName(at));
+    }
+    for (const S at : {S::Manifests, S::Tools, S::Relics, S::Feeds, S::Workflows})
+        for (const char* kind : {"agent", "tool", "relic", "feed", "workflow", "skill"}) {
+            dash.section = at;
+            catalog::ManifestEntry m;
+            m.name = "one";
+            m.kind = kind;
+            m.launchable = true;
+            dash.manifests = {m};
+            dash.manifestIndex = 0;
+            single(scene.helpSheet(), std::string(model::sectionDisplayName(at)) + ", " + kind);
+        }
+    // The dock must not offer a letter the page has taken.
+    dash.section = S::Sessions;
+    dash.navigationIndex = 5;
+    check(screen().find("e Evals") == std::string::npos && screen().find("w Workflows") != std::string::npos,
+          "the dock drops letters Sessions uses itself");
+    dash.notice = "delete failed: read-only";
+    check(screen().find("delete failed: read-only") != std::string::npos, "a message shows in the bar");
+    dash.notice.clear();
+    check(screen().find("1 session ") != std::string::npos && screen().find("sub-agents") != std::string::npos,
+          "the Sessions bar counts and says where sub-agents are");
+    dash.refreshAll();
+
+    dash.select(S::Home);
+    scene.on_key(key(inkcell::KeyCode::Character, '?'));
+    scene.on_key(key(inkcell::KeyCode::Character, 's'));
+    check(!model->helpVisible && dash.section == S::Sessions, "a listed key closes the sheet and acts");
+
+    dash.select(S::Home);
+    model->composer.value.clear();
+    scene.on_key(key(inkcell::KeyCode::Character, 'i'));
+    scene.on_key(key(inkcell::KeyCode::Character, '?'));
+    check(!model->helpVisible && model->composer.value == "?", "? is a letter in the prompt");
+    inkcell::KeyEvent f1;
+    f1.code = inkcell::KeyCode::Function;
+    f1.function = 1;
+    scene.on_key(f1);
+    check(model->helpVisible && screen().find("Send") != std::string::npos, "F1 opens the prompt's sheet while typing");
+    scene.on_key(f1);
+    scene.on_key(key(inkcell::KeyCode::Escape));
+    model->composer.value.clear();
+
+    model->manifestDebugOpen = true;
+    scene.on_key(key(inkcell::KeyCode::Character, '?'));
+    check(model->helpVisible && screen().find("Manifest check") != std::string::npos, "? opens over a sub view");
+    scene.on_key(key(inkcell::KeyCode::Escape));
+    check(model->manifestDebugOpen, "closing the sheet leaves the sub view open");
+}
+
+void test_chat_key_sheets() {
+    AgentBridge bridge;
+    auto model = std::make_shared<ShellModel>();
+    scenes::AgentScene scene({}, bridge, model);
+    scene.on_enter();
+    auto single = [&](const std::string& at) {
+        for (const auto& bad : components::helpClashes(scene.helpSheet())) check(false, at + " sheet, " + bad);
+        check(!scene.helpSheet().groups.empty(), at + " sheet has keys");
+    };
+    for (const bool running : {false, true}) {
+        model->running = running;
+        model->focusComposer();
+        single("prompt");
+        model->focusTimeline();
+        for (int view = 0; view < 4; ++view) {
+            model->chatBodyMode = view;
+            single("view " + std::to_string(view));
+        }
+        model->chatBodyMode = 0;
+    }
+    model->running = false;
+    for (const auto kind : {TimelineKind::User, TimelineKind::Action, TimelineKind::Result, TimelineKind::Response}) {
+        TimelineRow row;
+        row.kind = kind;
+        row.body = "x";
+        model->rootRows = {row};
+        model->markProjFull();
+        model->rebuildViews();
+        model->selectedBlock = 0;
+        model->focusTimeline();
+        single("block");
+    }
+    // Every kind of card, worked and failed: its own actions on top, no key twice.
+    const std::pair<const char*, const char*> calls[] = {
+        {"exec", R"({"command":"make"})"}, {"exec", R"({"command":"x","background":true})"},
+        {"fs_read", R"({"path":"Makefile","offset":2,"limit":1})"}, {"fs_write", R"({"path":"Makefile","old_text":"a","new_text":"b"})"},
+        {"grep", R"({"pattern":"x"})"}, {"tree", "{}"}, {"web_fetch", R"({"url":"https://example.com"})"},
+        {"artifact", R"({"key":"plan"})"}, {"ask_tool", R"({"title":"Go?"})"}, {"other", "{}"}};
+    for (const auto& [tool, args] : calls)
+        for (const bool ok : {true, false}) {
+            TimelineRow call, result;
+            call.kind = TimelineKind::Action;
+            result.kind = TimelineKind::Result;
+            call.actionName = result.actionName = tool;
+            call.actionType = result.actionType = "tool";
+            call.actionId = result.actionId = "1";
+            call.body = args;
+            result.body = "1ms · 2B\nok";
+            result.ok = ok;
+            model->rootRows = {call, result};
+            model->markProjFull();
+            model->rebuildViews();
+            model->selectedBlock = 1;
+            model->focusTimeline();
+            const std::string at = std::string(tool) + (ok ? "" : ", failed");
+            single(at);
+            const auto sheet = scene.helpSheet();
+            check(sheet.title == tool && sheet.groups[0].rows.size() > 1 && sheet.groups[0].rows[0].key == "Enter",
+                  at + " sheet starts with what the card does");
+        }
+    model->selectedBlock = 0;
+    scene.on_key(key(inkcell::KeyCode::Character, ' '));
+    check(model->selectedBlocks.size() == 1, "Space picks the block");
+    scene.on_key(key(inkcell::KeyCode::Character, 'j'));
+    scene.on_key(key(inkcell::KeyCode::Character, ' '));
+    check(model->selectedBlocks.size() == 2, "Space picks another one");
+    scene.on_key(key(inkcell::KeyCode::Character, ' '));
+    check(model->cmdPalette.open && model->selectedBlocks.size() == 1, "Space twice is the palette and takes the pick back");
+    model->cmdPalette.requestClose();
+    model->cmdPalette = {};
+    for (const char* type : {"choice", "multi_choice", "ranker", "confirm", "type_confirm", "text", "textarea", "number", "kv", "secret"}) {
+        Json::Value p, c;
+        c["id"] = "q";
+        c["type"] = type;
+        c["title"] = "Which?";
+        c["confirmWord"] = "GO";
+        c["defaultValue"] = std::string(type) == "number" ? "4" : "one";
+        for (const char* o : {"one", "two"}) c["options"].append(o);
+        p["cards"].append(c);
+        p["cards"].append(c);
+        p["cards"][1]["id"] = "q2";
+        const auto sheet = chat::askHelp(chat::parseDialogState(p));
+        for (const auto& bad : components::helpClashes(sheet)) check(false, std::string(type) + " question sheet, " + bad);
+        check(!sheet.groups.empty(), std::string(type) + " question sheet has keys");
+    }
+    model->blockReader.open = true;
+    single("reader");
+    model->blockReader.open = false;
+    model->artifactBrowser.open = true;
+    single("artifacts");
+    model->artifactBrowser.open = false;
+    model->contextCanvas.open = true;
+    single("context map");
 }
 
 void test_ask_choice_roundtrip() {
@@ -358,6 +546,8 @@ int main() {
     std::cout << "Chat/dashboard scene integration tests\n";
     test_dashboard_scene();
     test_turn_stays_live_on_the_hub();
+    test_key_sheet();
+    test_chat_key_sheets();
     test_ask_choice_roundtrip();
     test_ask_notes_only_auto_completes();
     test_slash_and_completion();

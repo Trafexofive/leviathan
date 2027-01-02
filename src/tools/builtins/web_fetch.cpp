@@ -129,6 +129,9 @@ std::string web_fetch(const Json::Value& p) {
     for (int hop = 0;; ++hop) {
         const std::string no = net::refuseUrl(url, policy);
         if (!no.empty()) return jsonErr(hop ? asked + " redirects, and " + no : no);
+        // Set by the dispatcher for a sandboxed agent, never by the model.
+        if (p.isMember("_allowed_hosts") && !net::hostIn(url, argList(p, {"_allowed_hosts"})))
+            return jsonErr((hop ? asked + " redirects to " : "") + url + ", and that host isn't in this agent's allowed_hosts");
         t.body.clear();
         t.cut = false;
         t.viaProxy = proxySet(url);

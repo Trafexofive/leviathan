@@ -1,5 +1,8 @@
 // The builtin tools, called the way models call them: good input, near misses
 // and bad input. An error has to say what to send instead.
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include <chrono>
@@ -8,6 +11,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #include "src/tools/builtins/artifact.hpp"
 #include "src/tools/builtins/common.hpp"
@@ -148,6 +152,58 @@ void web() {
                                          "<p>a &amp; b</p><ul><li>one</li></ul></body></html>", "");
     check(has(t, "Head") && has(t, "a & b") && has(t, "one") && !has(t, "no()"), "a page comes back as text", t);
 }
+
+// Every request to it is answered with a redirect to the same port on "localhost".
+void redirects() {
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof(a);
+    if (fd < 0 || bind(fd, reinterpret_cast<sockaddr*>(&a), len) || listen(fd, 4) ||
+        getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len)) {
+        check(false, "a local server starts");
+        return;
+    }
+    const std::string port = std::to_string(ntohs(a.sin_port));
+    std::thread server([&] {
+        for (int c; (c = accept(fd, nullptr, nullptr)) >= 0; close(c)) {
+            char buf[2048];
+            const ssize_t n = read(c, buf, sizeof(buf));
+            const bool end = n > 0 && has(std::string(buf, static_cast<size_t>(n)), "GET /end");
+            const std::string r = end ? "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\narrived"
+                                      : "HTTP/1.1 302 Found\r\nLocation: http://localhost:" + port +
+                                            "/end\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            if (write(c, r.data(), r.size()) < 0) continue;
+        }
+    });
+    const std::string url = "http://127.0.0.1:" + port + "/";
+    auto args = [&](const std::string& hosts) { return "{\"url\":\"" + url + "\"" + hosts + "}"; };
+    setenv("no_proxy", "127.0.0.1,localhost", 1);
+    setenv("NO_PROXY", "127.0.0.1,localhost", 1);
+    run("a redirect is followed", bi::web_fetch, args(""), "arrived");
+    run("both hosts allowed", bi::web_fetch, args(R"(,"_allowed_hosts":["127.0.0.1","localhost"])"), "arrived");
+    run("a redirect to a host that isn't allowed stops", bi::web_fetch, args(R"(,"_allowed_hosts":["127.0.0.1"])"), "localhost", false);
+    run("an empty list allows none", bi::web_fetch, args(R"(,"_allowed_hosts":[])"), "allowed_hosts", false);
+    shutdown(fd, SHUT_RDWR);
+    close(fd);
+    server.join();
+
+    check(!bi::net::hostIn("http://good.com:x@evil.com/", {"good.com"}), "a name before the @ is no host");
+    check(bi::net::hostIn("https://api.good.com/x", {"good.com"}) && !bi::net::hostIn("https://notgood.com", {"good.com"}),
+          "a host covers what is below it");
+    sockaddr_in lan{}, meta{};
+    lan.sin_family = meta.sin_family = AF_INET;
+    inet_pton(AF_INET, "192.168.1.5", &lan.sin_addr);
+    inet_pton(AF_INET, "169.254.169.254", &meta.sin_addr);
+    bi::net::Policy open, tight;
+    tight.block_private_ranges = true;
+    auto no = [](const sockaddr_in& at, const bi::net::Policy& p) {
+        return !bi::net::refuseAddress(reinterpret_cast<const sockaddr*>(&at), p).empty();
+    };
+    check(!no(lan, open) && no(lan, tight), "the home network is open unless the policy file closes it");
+    check(no(meta, open), "the cloud credentials address is always closed");
+}
 }  // namespace
 
 int main() {
@@ -158,6 +214,7 @@ int main() {
     data();
     commands();
     web();
+    redirects();
     fs::current_path(was);
     fs::remove_all(dir);
     std::cout << "builtins: " << passed << "/" << (passed + failures) << " passed\n";
