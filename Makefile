@@ -950,11 +950,22 @@ race: $(LOCAL_MODELS_DIR)/$(LOCAL_MODEL)
 	$(LOCAL_COMPOSE) --profile race build race
 	$(LOCAL_COMPOSE) --profile race run --rm race run $(RACE_ARGS)
 
+# Any OpenAI-compatible API. The key is taken from the environment, never an argument.
+race-cloud: export RELAY_URL   ?= https://integrate.api.nvidia.com/v1
+race-cloud: export RELAY_MODEL ?= nvidia/nemotron-3.5-lightning-30b-a3b
+race-cloud: export RELAY_KEY   ?= $(NVIDIA_API_KEY)
+race-cloud: export RELAY_EXTRA ?= {"chat_template_kwargs":{"enable_thinking":false}}
+race-cloud:
+	@mkdir -p runs
+	$(LOCAL_COMPOSE) --profile race build race
+	$(LOCAL_COMPOSE) --profile race-cloud run --rm race-cloud run $(RACE_ARGS); s=$$?; \
+	$(LOCAL_COMPOSE) --profile race-cloud rm -sf race-relay; exit $$s
+
 race-clean: local-down
 	docker image rm -f leviathan-race
 	@echo "Weights stay in $(LOCAL_MODELS_DIR), results in runs/local-race"
 
-.PHONY: local-up local-down race race-clean
+.PHONY: local-up local-down race race-cloud race-clean
 
 # ── Self-evolving agent loop ──
 EVOLVE_ARGS ?=

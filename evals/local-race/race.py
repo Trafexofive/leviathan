@@ -8,6 +8,10 @@ server's own timings, so neither mode reports on itself.
 The rule, fixed before the first run: rewrite wins if it solves at least as many
 runs as append and spends less wall time over all paired runs.
 
+Behind a cloud API (relay.py) there is no local time or cache to measure. There,
+also fixed before the first run, the only verdict is whether rewrite solves at
+least as many runs as append; tokens and re-read text are reported beside it.
+
     race.py run [--repeats 5] [--tasks bugs,spec] [--out runs/local-race/NAME]
     race.py report runs/local-race/NAME
 
@@ -48,6 +52,8 @@ class Recorder(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.upstream = urllib.parse.urlsplit(upstream)
         self.seed = 0
+        self.cloud = False
+        self.last_text = ""
         self.calls: list[dict] = []
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -79,8 +85,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def forward(self, body):
         t0 = time.monotonic()
-        call = {"status": 0, "chars": sum(len(m.get("content") or "") for m in (body or {}).get("messages", []))}
+        call = {"status": 0}
         if body is not None:
+            text = "".join(f"\0{m['role']}\0{m.get('content') or ''}" for m in body.get("messages", []))
+            # What a local server could not reuse from the prompt before this one.
+            call |= {"chars": len(text), "new_chars": len(text) - len(os.path.commonprefix([text, self.server.last_text]))}
+            self.server.last_text = text
             self.server.calls.append(call)
         conn = self.server.connect()
         try:
@@ -92,8 +102,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", r.getheader("Content-Type", "application/json"))
             self.end_headers()
             for line in r:
-                self.wfile.write(line)
-                self.wfile.flush()
+                if not call.get("error"):
+                    try:
+                        self.wfile.write(line)
+                        self.wfile.flush()
+                    except OSError as e:  # leviathan hung up: it stops a reply after an action
+                        call["error"] = repr(e)
+                        if not self.server.cloud:
+                            break  # a cloud API reports usage only in its last line
                 if b'"timings"' in line:
                     try:
                         call.update(json.loads(line.removeprefix(b"data: "))["timings"])
@@ -101,7 +117,7 @@ class Handler(BaseHTTPRequestHandler):
                         pass
                 elif r.status >= 400:
                     call["error"] = line.decode(errors="replace")[:300]
-        except OSError as e:  # leviathan hung up (stop after an action) or the server died
+        except OSError as e:
             call["error"] = repr(e)
         finally:
             conn.close()
@@ -117,7 +133,7 @@ def one_run(rec: Recorder, binary: Path, task: str, mode: str, seed: int, keep: 
         home.mkdir()
         build(work)
         rec.ask("POST", "/slots/0?action=erase")  # both modes start with a cold cache
-        rec.seed, rec.calls = seed, []
+        rec.seed, rec.calls, rec.last_text = seed, [], ""
         env = {**os.environ, "HOME": str(home), "LLAMACPP_BASE_URL": f"http://127.0.0.1:{rec.server_port}/v1",
                "LEVIATHAN_HOME": str(ROOT), "LEVIATHAN_PROMPT_DUMP_DIR": str(keep / "prompts"), "PYTHONDONTWRITEBYTECODE": "1"}
         env.pop("XDG_DATA_HOME", None)
@@ -127,7 +143,7 @@ def one_run(rec: Recorder, binary: Path, task: str, mode: str, seed: int, keep: 
                 rc = subprocess.run([binary, "run", f"--manifest={ROOT}/manifests/agents/local/agent.yml", "--context-mode", mode,
                                      "--headless", "--no-ansi", "-p", prompt],
                                     cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                    timeout=RUN_TIMEOUT).returncode
+                                    timeout=RUN_TIMEOUT * (4 if rec.cloud else 1)).returncode
             except subprocess.TimeoutExpired:
                 rc = 124
         wall = time.monotonic() - t0
@@ -140,6 +156,7 @@ def one_run(rec: Recorder, binary: Path, task: str, mode: str, seed: int, keep: 
             "prefill_s": round(total("prompt_ms") / 1000, 2),
             "generated_tokens": total("predicted_n"), "generate_s": round(total("predicted_ms") / 1000, 2),
             "largest_prompt": max((c.get("prompt_n", 0) + c.get("cache_n", 0) for c in calls), default=0),
+            "chars": total("chars"), "new_chars": total("new_chars"),
             "errors": [c["error"] for c in calls if c.get("status", 0) >= 400]}
 
 
@@ -149,17 +166,21 @@ def run(a) -> None:
     rec = Recorder(a.server)
     for _ in range(180):
         try:
-            if rec.ask("GET", "/health")[0] == 200:
+            status, health = rec.ask("GET", "/health")
+            if status == 200:
                 break
+            if status == 500:
+                sys.exit(f"the relay cannot use the API: {health['error']}")
         except OSError:
             pass
         time.sleep(1)
     else:
         sys.exit(f"no llama-server at {a.server}")
     props = rec.ask("GET", "/props")[1]
+    rec.cloud = str(props.get("build_info", "")).startswith("cloud")
     (out / "setup.json").write_text(json.dumps({
         "model": props.get("model_path"), "server_build": props.get("build_info"),
-        "n_ctx": props.get("default_generation_settings", {}).get("n_ctx"),
+        "cloud": rec.cloud, "n_ctx": props.get("default_generation_settings", {}).get("n_ctx"),
         "commit": os.environ.get("RACE_COMMIT", "?"),
     }, indent=1))
     results = out / "results.jsonl"
@@ -177,6 +198,8 @@ def run(a) -> None:
         r = one_run(rec, Path(a.binary).resolve(), t, m, seed, out / "runs" / f"{t}-{seed}-{m}")
         if not r["steps"]:
             sys.exit(f"{t} {m}: no request reached the model, see {out}/runs")
+        if rec.cloud and r["errors"]:  # the API's fault, so it is nobody's loss; the same command continues
+            sys.exit(f"{t} {m}: the API refused, this run is not counted: {r['errors'][0]}\nContinue with --out {os.path.relpath(out, ROOT)}")
         with open(results, "a") as f:
             f.write(json.dumps(r) + "\n")
         print(f"[{n}/{len(todo)}] {t:<10} {m:<8} {'ok  ' if r['solved'] else 'FAIL'} {r['wall_s']:6.1f}s "
@@ -205,7 +228,9 @@ def report(out: Path) -> None:
         sys.exit("no finished pairs yet")
     setup = json.loads((out / "setup.json").read_text())
     side = {"append": [p[0] for p in pairs], "rewrite": [p[1] for p in pairs]}
-    lines = [f"{Path(setup['model'] or '?').name}, {setup['n_ctx']} tokens of context, {len(pairs)} runs per mode "
+    cloud = setup.get("cloud", False)
+    where = setup["server_build"] if cloud else f"{setup['n_ctx']} tokens of context"
+    lines = [f"{Path(setup['model'] or '?').name}, {where}, {len(pairs)} runs per mode "
              f"({len({p[0]['task'] for p in pairs})} tasks), leviathan {setup['commit']}.", "",
              "| | append | rewrite | rewrite / append (95%) |", "|---|---|---|---|",
              "| Runs solved | " + " | ".join(f"{sum(r['solved'] for r in side[m])}/{len(pairs)}" for m in MODES) + " | |"]
@@ -214,22 +239,29 @@ def report(out: Path) -> None:
                             ("Prompt tokens processed", "prefilled_tokens", lambda v: f"{v:,}"),
                             ("Prefill time, min", "prefill_s", lambda v: f"{v / 60:.1f}"),
                             ("Tokens generated", "generated_tokens", lambda v: f"{v:,}"),
-                            ("Generation time, min", "generate_s", lambda v: f"{v / 60:.1f}")):
+                            ("Generation time, min", "generate_s", lambda v: f"{v / 60:.1f}"),
+                            ("Prompt text, characters", "chars", lambda v: f"{v:,}"),
+                            ("of it not reusable from the prompt before", "new_chars", lambda v: f"{v:,}")):
+        if cloud and (key.endswith("_s") or key == "prefilled_tokens"):
+            continue
         a, b = (sum(r[key] for r in side[m]) for m in MODES)
         lo, hi = interval([(x[key], y[key]) for x, y in pairs])
         lines.append(f"| {label} | {fmt(a)} | {fmt(b)} | {b / max(a, 1e-9):.2f} ({lo:.2f} to {hi:.2f}) |")
     lines.append("| Largest prompt | " + " | ".join(f"{max(r['largest_prompt'] for r in side[m]):,}" for m in MODES) + " | |")
-    lines += ["", "| Task | solved, append | solved, rewrite | median s, append | median s, rewrite |", "|---|---|---|---|---|"]
+    unit, each = ("steps", "steps") if cloud else ("s", "wall_s")
+    lines += ["", f"| Task | solved, append | solved, rewrite | median {unit}, append | median {unit}, rewrite |", "|---|---|---|---|---|"]
     for t in tasks.TASKS:
         s = {m: [r for r in side[m] if r["task"] == t] for m in MODES}
         if s["append"]:
             lines.append(f"| {t} | " + " | ".join(f"{sum(r['solved'] for r in s[m])}/{len(s[m])}" for m in MODES) + " | "
-                         + " | ".join(f"{statistics.median(r['wall_s'] for r in s[m]):.0f}" for m in MODES) + " |")
+                         + " | ".join(f"{statistics.median(r[each] for r in s[m]):.0f}" for m in MODES) + " |")
     solved = [sum(r["solved"] for r in side[m]) for m in MODES]
     wall = [sum(r["wall_s"] for r in side[m]) for m in MODES]
     won = solved[1] >= solved[0] and wall[1] < wall[0]
     only = [sum(p[i]["solved"] and not p[1 - i]["solved"] for p in pairs) for i in (0, 1)]
-    lines += ["", f"By the rule set before the run, rewrite {'wins' if won else 'does not win'}. "
+    verdict = (f"rewrite {'solves at least as many' if solved[1] >= solved[0] else 'solves fewer'}. This says nothing about local speed"
+               if cloud else f"rewrite {'wins' if won else 'does not win'}")
+    lines += ["", f"By the rule set before the run, {verdict}. "
               f"Pairs only append solved: {only[0]}. Pairs only rewrite solved: {only[1]}."]
     text = "\n".join(lines) + "\n"
     (out / "report.md").write_text(text)
