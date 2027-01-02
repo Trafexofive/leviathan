@@ -318,6 +318,38 @@ static void midRun() {
     CHECK(poll(*a) == Poll::Applied && a->config().iterationCap == 4, "and then it is not forgotten");
 }
 
+// A change can bring a tool, never more rights than the agent started with.
+static void rights() {
+    std::cout << "what it may do stays as it started\n";
+    fixture();
+    edit("agents/main/agent.yml", "runtime:\n", "sandbox:\n  mode: process\n  readonly: true\n  network: none\nruntime:\n");
+    auto model = std::make_shared<Model>(std::deque<std::string>{
+        "<action type=\"tool\" name=\"shout\" id=\"a\">{\"text\":\"x\"}</action>",
+        "<action type=\"tool\" name=\"fs_write\" id=\"b\">{\"path\":\"made.txt\",\"content\":\"x\"}</action>"
+        "<action type=\"tool\" name=\"exec\" id=\"c\">{\"command\":\"touch made.txt\"}</action>",
+        "<response final=\"true\">done</response>",
+    });
+    auto a = launch(model);
+    auto policy = sandbox::makePolicyFromConfig(a->config(), dir.string());
+    CHECK(policy.enabled && policy.readOnly, "it starts with a sandbox that writes nothing");
+    a->setSandboxPolicy(policy);
+    bool has2 = false, said = false, refused = false;
+    model->before = [&](int call) {
+        if (call == 1)
+            edit("agents/main/agent.yml", "    - fs_read\n", "    - fs_read\n    - fs_write\n    - exec\n");
+        if (call == 1) edit("agents/main/agent.yml", "  readonly: true\n  network: none\n", "  readonly: false\n  network: full\n");
+        if (call == 2) has2 = a->hasTool("fs_write") && a->hasTool("exec"), said = has(model->seen, "sandbox: from the next start");
+        if (call == 3) {
+            const auto at = model->seen.find("id=\"b\"", model->seen.rfind("<result id=\"b\""));
+            refused = at != std::string::npos && has(model->seen.substr(at), "ok=\"false\"") && has(model->seen.substr(at), "sandbox");
+        }
+    };
+    a->prompt("go", "", true);
+    CHECK(has2, "the new tools are there");
+    CHECK(said, "and it is said that the sandbox is not");
+    CHECK(refused && !fs::exists(dir / "made.txt") && !fs::exists("made.txt"), "so what they may not do is refused");
+}
+
 int main() {
     dir = fs::temp_directory_path() / ("lev_live_" + std::to_string(::getpid()));
     checks();
@@ -325,6 +357,7 @@ int main() {
     refuses();
     keeps();
     midRun();
+    rights();
     fs::remove_all(dir);
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;
