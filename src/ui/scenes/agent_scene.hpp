@@ -152,15 +152,6 @@ class AgentScene final : public BaseScene {
         carddesk::perform(*model_, card, cards::defaultFor(card, model_->cardChoices));
     }
 
-    void openArtifact() {
-        const auto* e = model_->artifactBrowser.current();
-        if (!e) return;
-        const std::string path = e->shown().path;
-        auto& r = carddesk::read(*model_, e->name + (e->versions.size() > 1 ? "  v" + std::to_string(e->shown().n) : ""),
-                                 chat::readArtifact(path), e->type != "application/json");
-        r.path = path;
-    }
-
     void artifactDo(chat::ArtifactKey k) {
         auto& b = model_->artifactBrowser;
         const auto* e = b.current();
@@ -170,7 +161,7 @@ class AgentScene final : public BaseScene {
             const auto c = chat::copyText(text, "/tmp/leviathan-yank.txt");
             carddesk::say(*model_, c.copied ? "copied " + what : "no clipboard, wrote " + c.destination, !c.copied);
         };
-        if (k == chat::ArtifactKey::Open) openArtifact();
+        if (k == chat::ArtifactKey::Open) carddesk::readShownArtifact(*model_);
         else if (k == chat::ArtifactKey::Editor) {
             carddesk::openEditor(*model_, {path, 0, 0});
             b.peekPath.clear();
@@ -269,6 +260,16 @@ class AgentScene final : public BaseScene {
         }
         if (model_->contextCanvas.open) chat::drawContextCanvas(surface, p, model_->contextCanvas);
         if (model_->cardMenu.open) chat::drawCardMenu(surface, p, model_->cardMenu, cardRow());
+        // These were pushed and never drawn: a yank or a failed open said nothing.
+        if (const auto* n = model_->notificationStack.answer()) {
+            const auto& c = model_->transcriptWrapCache;
+            const bool page = model_->blockReader.open || model_->artifactBrowser.open || c.paintH < 1;
+            chat::NotificationStack one;
+            one.push(*n);
+            chat::drawNotificationStrip(
+                surface, page ? inkcell::Rect{p.x + 2, p.bottom() - 1, p.w - 4, 1}
+                              : inkcell::Rect{c.paintX, c.paintY + c.paintH - 1, c.paintW, 1}, one);
+        }
     }
 
     // The screen row of the selected card's first visible line.

@@ -40,7 +40,7 @@ leviathan run --ephemeral -p "…"           # headless one-shot
 | `/` | Search/filter on Home/Sessions/Manifests |
 | `Esc` | Clear active filter/search/input (back out) |
 | `Ctrl-P` | Command palette |
-| `Ctrl-A` | Artifacts fullscreen manager (Esc/Ctrl-A/q closes) |
+| `Ctrl-A` | Artifact page (also `/artifacts`): list, versions with `←/→`, preview; `Esc`/`q` closes |
 | `n` | New session (Home/Sessions) |
 | `q` | Quit |
 
@@ -143,7 +143,8 @@ type and operators only.
 | Key | Action |
 |---|---|
 | `j/k`, `gg/G`, `Shift-[`/`]` | Move block selection |
-| `Enter` | Read/inspect block (or drill into sub-agent history) |
+| `Enter`, click | What this card is for (table below); `?` names it for the card under the cursor |
+| `o`, right click | Menu of everything the card can do |
 | `z` | Collapse/expand block body |
 | `Space` | Toggle block in multi-selection |
 | `v` | Visual pick (toggle as cursor moves; Esc ends) |
@@ -162,6 +163,30 @@ type and operators only.
 | `Esc` | Return focus to composer |
 | `?` | Contextual block help |
 
+### What a card does on Enter and click
+
+The first column is the default. Settings · CARDS changes it per kind of card
+(also "Ask Me", the menu), and what a click does.
+
+| Card | Enter | Also in the menu (`o`) |
+|---|---|---|
+| exec | output | run again, change it then run, what was sent |
+| exec, failed | menu | change it then run, run again, output |
+| exec in the background, exec_output | live output, follows until you move up | run again, change it |
+| fs_read | the file, at the lines that were read | `$EDITOR` at that line, the text |
+| fs_write, apply_patch | the diff | the file, `$EDITOR`, the text |
+| grep | its lines; one match goes straight there | the text |
+| list, tree, squeezer | its lines | the text |
+| web_fetch | the text | the web browser |
+| artifact | the artifact page, on that version | the text |
+| ask_tool | the question and what you answered | the text |
+| sub-agent | its page | the text |
+| workflow, relic, feed | its page | the text |
+
+In a text that names files (`src/a.cpp:12`), `Enter` or a click on the line opens
+the file there and `Esc` comes back. "Run again" runs the command as your own
+`!command`, in the folder it ran in, and keeps the draft you were writing.
+
 `/ask --refs <question>` combines selection/yanked refs; `/refs` lists stable
 refs including selected blocks.
 
@@ -177,7 +202,7 @@ refs including selected blocks.
 
 | Key | Action |
 |---|---|
-| `j/k` | Move sections (`LOOK CHAT CONTEXT MODEL SESSION OVERLAYS VOICE STYLE KEYS DEV ACTIONS`) |
+| `j/k` | Move sections (`LOOK CHAT CARDS CONTEXT MODEL SESSION OVERLAYS VOICE STYLE KEYS DEV ACTIONS`) |
 | `l/Enter` | Enter value rows |
 | `h` | Back to section list |
 | `Enter` / `Space` | Toggle bool / advance enum / open path edit |

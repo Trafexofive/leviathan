@@ -346,9 +346,11 @@ inline std::string artifactSize(uint64_t n) {
 inline void drawArtifactBrowser(inkcell::Surface& s, inkcell::Rect page, ArtifactBrowserState& b) {
     if (page.w < 12 || page.h < 5) return;
     s.fill(page, " ", theme::panel_bg());
-    const bool wide = page.w >= 90;
+    // The preview sits beside the list, or under it where the page is tall.
+    const bool wide = page.w >= 90, tall = !wide && page.h >= 30;
     const int lw = wide ? std::max(38, std::min(56, page.w * 2 / 5)) : page.w - 2;
-    const inkcell::Rect left{page.x + 1, page.y, lw, page.h};
+    const int lh = tall ? std::max(4, std::min(static_cast<int>(b.seen.size()) + 2, page.h / 3)) : page.h;
+    const inkcell::Rect left{page.x + 1, page.y, lw, lh};
     const auto strip = theme::panel_3().bg;
     s.fill(left, " ", theme::panel_2());
     s.fill({left.x, left.y, left.w, 1}, " ", theme::panel_3());
@@ -406,9 +408,10 @@ inline void drawArtifactBrowser(inkcell::Surface& s, inkcell::Rect page, Artifac
                    theme::violet_soft().with_bg(bg));
         s.text({left.right() - mw - 1, b.list.y + y}, meta, theme::dim().with_bg(bg));
     }
-    if (!wide) return;
+    if (!wide && !tall) return;
 
-    const inkcell::Rect side{left.right(), page.y, page.right() - left.right(), page.h};
+    const inkcell::Rect side = wide ? inkcell::Rect{left.right(), page.y, page.right() - left.right(), page.h}
+                                    : inkcell::Rect{page.x, left.bottom(), page.w, page.bottom() - left.bottom()};
     if (!cur) {
         s.fill({side.x + 1, side.y, side.w - 2, side.h}, " ", theme::panel_2());
         return;

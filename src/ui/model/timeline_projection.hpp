@@ -207,7 +207,7 @@ inline void appendChildWell(std::vector<std::string>& lines, Agent* child,
             lines.push_back(std::move(t));
             ++used;
         }
-        lines.push_back("    └ ↳  enter · live");
+        lines.push_back("    └ live");
         return;
     }
 
@@ -239,13 +239,13 @@ inline void appendChildWell(std::vector<std::string>& lines, Agent* child,
         }
         if (total > shown)
             lines.push_back("    │  … " + std::to_string(total - shown) +
-                            " more · enter to read");
-        lines.push_back("    └ ↳  enter");
+                            (total - shown == 1 ? " more line" : " more lines"));
+        lines.push_back("    └");
         return;
     }
 
     lines.push_back("    │  (no reply yet)");
-    lines.push_back(live ? "    └ ↳  enter · live" : "    └ ↳  enter");
+    lines.push_back(live ? "    └ live" : "    └");
 }
 
 // Emit one root/nested row into transcriptView.lines (+ optional block index).

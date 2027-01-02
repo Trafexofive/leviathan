@@ -20,7 +20,6 @@ namespace leviathan::ui::scenes::carddesk {
 inline void say(ShellModel& m, const std::string& text, bool warn = false) {
     chat::Notification n;
     n.id = "card";
-    n.source = "chat";
     n.severity = warn ? "warn" : "info";
     n.lifetimeMs = metrics::kNoticeMediumMs;
     n.title = text;
@@ -194,6 +193,15 @@ inline void rerun(ShellModel& m, const std::string& cmd) {
     m.composer = draft;
 }
 
+inline void readShownArtifact(ShellModel& m) {
+    const auto* e = m.artifactBrowser.current();
+    if (!e) return;
+    const std::string path = e->shown().path;
+    auto& r = read(m, e->name + (e->versions.size() > 1 ? "  v" + std::to_string(e->shown().n) : ""),
+                   chat::readArtifact(path), e->type != "application/json");
+    r.path = path;
+}
+
 inline void openPage(ShellModel& m, const cards::Card& c) {
     if (c.type == "agent") {
         m.enterSubAgent(c.tool);
@@ -202,7 +210,10 @@ inline void openPage(ShellModel& m, const cards::Card& c) {
     const std::string kind = c.call ? c.call->actionType : c.row->actionType;
     const auto& items = m.kindPageItems(kind);
     for (size_t i = 0; i < items.size(); ++i) {
-        const std::string& n = items[i].name;
+        // An import by path goes by its path; the file names it.
+        const std::filesystem::path file(items[i].path);
+        const std::string stem = file.stem().string(), folder = file.parent_path().filename().string();
+        const std::string& n = stem == c.tool || (folder == c.tool && stem == kind) ? c.tool : items[i].name;
         if (n != c.tool && c.tool.rfind(n + ".", 0) != 0 && c.tool.rfind(n + ":", 0) != 0) continue;
         m.openKindItem(kind, static_cast<int>(i));
         m.requestRoute(kind == "workflow" ? PendingRoute::Workflow
@@ -309,9 +320,12 @@ inline void perform(ShellModel& m, const cards::Card& c, const std::string& id) 
         int version = 0;
         if (c.args["version"].isInt()) version = c.args["version"].asInt();
         if (!chat::openArtifactBrowser(m.artifactBrowser, name, version)) say(m, name + " was deleted since", true);
+        // No room for the preview: go straight to the text, the list is one Esc away.
+        else if (const auto& c = m.transcriptWrapCache; c.paintW < 84 && c.paintH < 28) readShownArtifact(m);
     } else if (id == "browser") {
         const std::string url = tools::askText(c.args["url"]);
-        if (std::system(("xdg-open " + shellQuote(url) + " >/dev/null 2>&1 &").c_str()) == 0) say(m, "opening " + url);
+        if (std::system("command -v xdg-open >/dev/null 2>&1") != 0) say(m, "xdg-open isn't installed", true);
+        else if (std::system(("xdg-open " + shellQuote(url) + " >/dev/null 2>&1 &").c_str()) == 0) say(m, "opening " + url);
     } else if (id == "args") {
         std::string body = c.call ? c.call->body : std::string();
         if (!c.args.empty()) {
