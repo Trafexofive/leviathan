@@ -7,6 +7,7 @@
 
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
+#include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 
 namespace leviathan::ui::components {
@@ -53,6 +54,33 @@ inline int drawChipStrip(inkcell::Surface& s, inkcell::Rect frame, const std::ve
     }
     if (outEndY) *outEndY = y + 1;
     return rows;
+}
+
+// One row of filters: key, name, count. Names drop before entries do, and an
+// entry with nothing in it stays quiet.
+inline void drawFilterRow(inkcell::Surface& s, inkcell::Rect r, const std::vector<Chip>& chips) {
+    auto width = [&](bool labels) {
+        int w = 0;
+        for (const auto& c : chips)
+            w += inkcell::text::display_width(c.id) + 1 + (labels || c.active ? inkcell::text::display_width(c.label) + 1 : 0) +
+                 static_cast<int>(std::to_string(std::max(0, c.count)).size()) + 3;
+        return w;
+    };
+    const bool labels = width(true) <= r.w;
+    int x = r.x;
+    for (const auto& c : chips) {
+        const bool lab = labels || c.active;
+        const std::string n = c.count >= 0 ? std::to_string(c.count) : "";
+        const int w = 2 + inkcell::text::display_width(c.id) + (c.id.empty() ? 0 : 1) +
+                      (lab ? inkcell::text::display_width(c.label) + 1 : 0) + static_cast<int>(n.size());
+        if (x + w > r.right()) break;
+        if (c.active) theme::lift(s, {x, r.y, w, 1}, 1.f, .17f);
+        int cx = x + 1;
+        if (!c.id.empty()) cx = theme::ink(s, {cx, r.y}, c.id, c.active ? theme::cyan() : theme::cyan_soft()) + 1;
+        if (lab) cx = theme::ink(s, {cx, r.y}, c.label, c.active ? theme::bright() : c.count ? theme::muted() : theme::dim()) + 1;
+        theme::ink(s, {cx, r.y}, n, theme::dim());
+        x += w + 1;
+    }
 }
 
 inline void drawTagChips(inkcell::Surface& s, int x, int y, int maxW,

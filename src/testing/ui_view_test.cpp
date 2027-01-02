@@ -509,10 +509,11 @@ void test_ask_dialog_overlay() {
     card["options"].append("tester");
     params["cards"].append(card);
     auto state = chat::parseDialogState(params);
-    chat::drawAskDialog(s, {2, 2, 96, 26}, state, "", {});
-    check(containsRow(s, "Select worker"), "ask overlay renders chain title");
-    check(containsRow(s, "> reader"), "ask overlay renders selected choice");
-    check(containsRow(s, "Enter choose"), "ask overlay renders interaction hint");
+    chat::drawAskCard(s, {2, 2, 96, 26}, state, 90000);
+    check(containsRow(s, "Select worker"), "ask card renders the title");
+    check(containsRow(s, "› 1  reader"), "ask card marks the selected choice");
+    check(containsRow(s, "Enter send"), "ask card says what Enter does");
+    check(containsRow(s, "1:30"), "ask card shows the time left");
 }
 }  // namespace
 
@@ -666,7 +667,7 @@ void test_command_palette_customization() {
     const std::string txt = allRowsText(s);
     check(txt.find("COMMANDS") != std::string::npos && txt.find("Home") != std::string::npos,
           "command palette renders commands with custom options");
-    check(txt.find("operator overview") != std::string::npos,
+    check(txt.find("recent sessions") != std::string::npos,
           "palette keys-off shows description hints");
     check(txt.find("NAV") == std::string::npos,
           "palette group headers toggle hides NAV group header");

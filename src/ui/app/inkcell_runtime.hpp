@@ -209,12 +209,11 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
                 std::max<int64_t>(300, ui::uiPrefShadow().overlayAnimMs))
             live = true;
         if (gfx::fieldEnabled() && gfx::fieldAnimated()) {
-            // Wallpaper tax only where a field is actually painted: hub main,
-            // open palette, or chat with its field underlay on. Match the
-            // configured bucket interval (speed-adjusted).
-            const bool fieldVisible =
-                model->cmdPalette.active() || model->activePage == "Dashboard" ||
-                (model->activePage == "Chat" && model->chatFieldEnabled);
+            // Every page sits on the field now; only a chat with its underlay
+            // switched off has nothing to animate. Match the configured bucket
+            // interval (speed-adjusted).
+            const bool fieldVisible = model->cmdPalette.active() || model->activePage != "Chat" ||
+                                      model->chatFieldEnabled;
             if (fieldVisible) {
                 static uint64_t lastFieldMark = 0;
                 const uint64_t interval = static_cast<uint64_t>(std::max(16, gfx::fieldAnimIntervalMs()));

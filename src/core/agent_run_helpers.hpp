@@ -376,7 +376,7 @@ inline std::string buildResultTag(const std::string &id,
     const bool structured = result.isObject() && result["_structured"].asBool();
     if (result.isObject() && (body.empty() || structured)) {
         static const std::set<std::string> runtimeKeys = {
-            "success", "exit_code", "ms", "_elapsed_ms", "_structured",
+            "success", "exit_code", "ms", "_elapsed_ms", "_structured", "_card",
             "stdout_truncated", "stderr", "error"};
         static const std::set<std::string> nativeKeys = {
             "exit", "signal", "timed_out", "stderr_truncated", "stdout", "truncated"};
@@ -394,6 +394,7 @@ inline std::string buildResultTag(const std::string &id,
                 body += (body.back() == '\n' ? "" : "\n") + compactJson(slim);
         }
     }
+    if (!ok && (body == "{}" || body == "[]")) body.clear();
     if (!ok && result.isMember("error") && result["error"].isString() &&
         !result["error"].asString().empty() &&
         body.find(result["error"].asString()) == std::string::npos)

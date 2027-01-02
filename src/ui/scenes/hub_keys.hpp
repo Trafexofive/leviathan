@@ -12,6 +12,7 @@ namespace leviathan::ui::scenes {
 
 inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     using inkcell::KeyCode;
+    if (askKey(event)) return true;
     auto& dash = model_->dashboard;
 
     // Settings is a widget-owned surface. Dispatch here, before the global
@@ -262,6 +263,31 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     }
 
     // ── Sessions rename / describe edit modes (r / i on Sessions) ──
+    // ── Home prompt: the chat composer, one key earlier ───────────
+    // Same buffer as the chat, so a half-written draft follows you there.
+    if (dash.homePrompt) {
+        if (event.code == KeyCode::Escape) {
+            dash.homePrompt = false;
+            return true;
+        }
+        if (event.code == KeyCode::Enter && !event.shift() && !event.ctrl()) {
+            dash.homePrompt = false;
+            submitHomePrompt();
+            return true;
+        }
+        if (event.code == KeyCode::Character && event.ctrl() && event.ch == 'u') {
+            model_->composer.value.clear();
+            model_->composer.cursor = 0;
+            return true;
+        }
+        if (event.code == KeyCode::Character && event.ctrl() && event.ch == 'c') {
+            dash.homePrompt = false;
+            return true;
+        }
+        model_->composer.handle_key(event);
+        return true;
+    }
+
     if (!dash.renameSessionId.empty() || !dash.describeSessionId.empty()) {
         const bool isDesc = dash.renameSessionId.empty();
         std::string& target = isDesc ? dash.describeSessionId : dash.renameSessionId;
@@ -1005,7 +1031,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                         resumeLastWorkflow();
                         return true;
                     }
-                    const auto rec = homeui::recentIdx(dash, model_->activeSessionId, 6);
+                    const auto rec = homeui::recentIdx(dash, model_->activeSessionId);
                     if (!rec.empty()) {
                         int pick = rec[0];
                         if (!model_->activeSessionId.empty()) {
@@ -1029,7 +1055,27 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     return true;
                 }
                 break;
+            case ',':
+                dash.select(model::DashboardSection::Settings);
+                model_->launchError.clear();
+                bumpNotice();
+                return true;
+            case 'H':
+                if (dash.section == model::DashboardSection::Home) {
+                    dash.homeStyle = (dash.homeStyle + 1) % homeui::kHomeStyleN;
+                    dash.flashNotice(std::string("layout: ") +
+                                     homeui::homeStyleName(static_cast<homeui::HomeStyle>(dash.homeStyle)));
+                    persistUiPrefs(*model_);
+                    return true;
+                }
+                break;
             case 'i':
+                if (dash.section == model::DashboardSection::Home) {
+                    dash.homePrompt = true;
+                    dash.focus = model::DashboardFocus::Content;
+                    model_->composer.cursor = static_cast<int>(model_->composer.value.size());
+                    return true;
+                }
                 if (dash.section == model::DashboardSection::Sessions) {
                     if (const auto* sel = dash.selectedSession()) {
                         dash.describeSessionId = sel->id;

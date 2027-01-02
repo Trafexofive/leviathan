@@ -1,6 +1,7 @@
 #pragma once
 // Chat footer — 3 rows idle, 4th only while a turn is live.
-// Type hierarchy: name bright, meta dim, one ctx meter. No spinner, no rainbow.
+// Type hierarchy: name bright, meta quiet, one context gauge. State lives in the
+// composer's bar and top row, so nothing here repeats it.
 
 #include <algorithm>
 #include <cstdio>
@@ -234,19 +235,9 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
     auto bg = theme::footer_bg();
     components::fillRect(surface, box, bg);
 
-    // Left state rail — one bar, state colour (green live · red failed ·
-    // cyan while composing · slate idle).
-    auto accent = theme::footer_accent_idle().with_bg(bg.bg);
-    if (live) accent = theme::footer_accent_live().with_bg(bg.bg);
-    else if (f.failed) accent = theme::footer_warn().with_bg(bg.bg);
-    else if (f.inputFocused) accent = theme::footer_accent_focus().with_bg(bg.bg);
-    for (int r = 0; r < box.h; ++r)
-        surface.put({box.x, box.y + r}, "▌", accent);
-
     // Style ramp bound to this plate's bg.
-    auto dim = theme::footer_dim().with_bg(bg.bg);
-    dim.dim = false;
-    auto muted = theme::footer_chip().with_bg(bg.bg);
+    auto dim = theme::dim().with_bg(bg.bg);
+    auto muted = theme::muted().with_bg(bg.bg);
     auto text = theme::footer_text().with_bg(bg.bg);
     auto bright = theme::footer_bright().with_bg(bg.bg);
     auto liveSt = theme::footer_live().with_bg(bg.bg);
@@ -260,7 +251,7 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
                                inkcell::Color::rgb(30, 44, 64));
 
     const int y0 = box.y;
-    const int x0 = box.x + 2;  // one gutter after the rail (breathing room)
+    const int x0 = box.x + 2;  // lines up with the composer text
     const int inner = std::max(1, box.w - 4);
     const int right = box.right() - 2;
     const bool narrow = inner < 64;
@@ -300,14 +291,14 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
         if (box.h >= 2) putL(1, x0, shortHomePath(f.path.empty() ? "." : f.path), dim, inner);
         if (box.h >= 3) {
             std::string m = std::to_string(f.turnCount) + (f.turnCount == 1 ? " turn" : " turns");
-            if (!f.manifestStem.empty()) m += "  ·  " + f.manifestStem;
-            if (!f.agentName.empty()) m += "  ·  " + f.agentName;
+            if (!f.manifestStem.empty()) m += "   " + f.manifestStem;
+            if (!f.agentName.empty()) m += "   " + f.agentName;
             putL(2, x0, m, text, inner);
         }
         if (box.h >= 4) {
             std::string m = f.bodyFmt.empty() ? ((f.bodyMode == 1) ? "compact" : "stream")
                                               : f.bodyFmt;
-            m += "  ·  ";
+            m += "   ";
             m += paneHint;
             putL(3, x0, m, dim, inner);
         }
@@ -393,11 +384,11 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
                 rsegs.push_back({"  " + footerFmtElapsed(f.turnElapsedMs), dim});
         } else if (live) {
             // State/elapsed live in the composer rule; show run position here.
-            rsegs.push_back({"i " + std::to_string(std::max(0, f.iterCurrent)) + "/" +
+            rsegs.push_back({"step " + std::to_string(std::max(0, f.iterCurrent)) + " of " +
                                  std::to_string(std::max(0, f.iterMax)),
                              f.iterCurrent > 0 ? liveSt : muted});
-            if (f.childPending > 0) rsegs.push_back({"  ·  child " + std::to_string(f.childPending), cyan});
-            if (f.queuedSteer > 0) rsegs.push_back({"  ·  steer " + std::to_string(f.queuedSteer), amber});
+            if (f.childPending > 0) rsegs.push_back({"   child " + std::to_string(f.childPending), cyan});
+            if (f.queuedSteer > 0) rsegs.push_back({"   steer " + std::to_string(f.queuedSteer), amber});
         }
         const int rw = putRSegs(0, rsegs);
 
@@ -406,7 +397,7 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
         lx += static_cast<int>(inkcell::text::display_width(name));
         int avail = right - rw - lx;
         if (avail > 3 && (!f.provider.empty() || !f.model.empty())) {
-            const std::string sep = "  ·  ";
+            const std::string sep = "   ";
             const int sepW = static_cast<int>(inkcell::text::display_width(sep));
             if (avail > sepW + 2) {
                 surface.text({lx, y0}, sep, dim);
@@ -474,25 +465,29 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
         if (!narrow) {
             std::vector<Seg> tags;
             auto addTag = [&](const std::string& s, inkcell::Style st) {
-                if (!tags.empty()) tags.push_back({"  ·  ", dim});
+                if (!tags.empty()) tags.push_back({"   ", dim});
                 tags.push_back({s, st});
             };
-            if (f.bodyMode == 1) addTag("view compact", amberSoft);
-            else if (f.bodyMode == 2) addTag("view alt", amberSoft);
-            else if (f.bodyMode == 3) addTag("view agent debug", amberSoft);
+            if (f.bodyMode == 1) addTag("compact view", amberSoft);
+            else if (f.bodyMode == 2) addTag("alt view", amberSoft);
+            else if (f.bodyMode == 3) addTag("agent debug", amberSoft);
             if (f.compactedRecently && !f.lastEconomyCode.empty()) {
                 std::string lbl = f.lastEconomyCode == "TRIM"   ? "trimmed"
                                  : f.lastEconomyCode == "TAIL"  ? "tailed"
                                                                 : "compacted";
                 addTag(lbl, amberSoft);
             } else {
-                if (trimArmed)
-                    addTag("trim " + pctLabel(trimArmPctF), trimPassed ? warn : muted);
-                else if (f.trimFilter)
-                    addTag("trim on", text);
-                else if (f.trimEnabled && f.tailCap > 0)
+                // The marker on the gauge shows where trimming starts. Words
+                // join it once the window is two thirds of the way there.
+                const bool full = f.footerDensity == 2;
+                if (trimArmed && (full || pct * 100.f >= trimArmPctF * .66f))
+                    addTag("trims at " + pctLabel(trimArmPctF), trimPassed ? warn : muted);
+                else if (full && f.trimEnabled && f.tailCap > 0)
                     addTag("tail " + std::to_string(f.tailCap), muted);
-                if (f.compactEnabled) {
+                if (f.compactEnabled && compactArmed && !full) {
+                    if (pct * 100.f >= armPctF * .66f)
+                        addTag("compacts at " + pctLabel(armPctF), compactPassed ? warn : muted);
+                } else if (f.compactEnabled && full) {
                     std::string c = "compact";
                     if (!f.compactProfile.empty()) c += " " + f.compactProfile;
                     if (compactArmed) c += " " + pctLabel(armPctF);
@@ -503,10 +498,9 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
             }
             // Usage strip: cache hit · tokens · cost ("free" on flat routes).
             if (f.promptTokens > 0 && f.cachedTokens >= 0)
-                addTag("cache " + std::to_string(static_cast<int>(
-                           f.cachedTokens * 100 / std::max(1LL, f.promptTokens))) + "%",
-                       f.cachedTokens * 2 >= f.promptTokens ? liveSt : muted);
-            if (f.totalTokens > 0) addTag(formatTokensShort(f.totalTokens) + " tok", muted);
+                addTag(std::to_string(static_cast<int>(
+                           f.cachedTokens * 100 / std::max(1LL, f.promptTokens))) + "% cached", muted);
+            if (f.totalTokens > 0) addTag(formatTokensShort(f.totalTokens) + " tokens", muted);
             std::string money;
             if (f.priceKind == 1) money = "free";
             else {
@@ -529,16 +523,14 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
         const int lmax = std::max(8, right - x0 - rw);
 
         int x = x0;
-        surface.text({x, y0 + row}, "ctx", muted);
-        x += 4;
-        std::string nums = fmtTok(used) + "/" + fmtTok(win);
+        std::string nums = fmtTok(used) + " of " + fmtTok(win);
         if (x + static_cast<int>(inkcell::text::display_width(nums)) + 1 < x0 + lmax) {
-            surface.text({x, y0 + row}, nums, text);
+            surface.text({x, y0 + row}, nums, muted);
             x += static_cast<int>(inkcell::text::display_width(nums));
         }
         // Meter: solid fill cells; empty cells quiet until the user limit,
         // then painted in the "beyond budget" tone. Fill warms with pressure.
-        int barW = inner >= 110 ? 18 : (inner >= 72 ? 12 : 8);
+        int barW = inner >= 110 ? 24 : (inner >= 72 ? 14 : 8);
         const int pctW = 4;  // "100%"
         if (x + 2 + barW + 1 + pctW > x0 + lmax) barW = 6;
         int filled = static_cast<int>(pct * static_cast<float>(barW));
@@ -554,14 +546,15 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
         const bool hasLimit = limitFrac > 0.f && limitFrac < 1.f;
         const int barX = x + 1;
         if (barX + barW <= x0 + lmax + 2) {
+            bool zoneMarked = false;
             for (int i = 0; i < barW; ++i) {
                 const bool zone =
                     hasLimit &&
                     (static_cast<float>(i) / static_cast<float>(barW) >= limitFrac - 1e-4f);
                 if (i < filled)
-                    surface.put({barX + i, y0 + row}, "█", zone ? beyondSt : on);
+                    surface.put({barX + i, y0 + row}, "━", zone ? beyondSt : on);
                 else
-                    surface.put({barX + i, y0 + row}, "░", zone ? zoneSt : barEmpty);
+                    surface.put({barX + i, y0 + row}, zone && !zoneMarked ? "╋" : "━", zone ? zoneSt : barEmpty), zoneMarked = zoneMarked || zone;
             }
             x = barX + barW + 1;
         }
@@ -641,34 +634,33 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
                 if (f.pendingOps > 0)
                     rsegs.push_back({"open " + std::to_string(f.pendingOps), liveSt});
             } else {
-                rsegs.push_back({"turn " + std::to_string(std::max(0, f.iterCurrent)) + "/" +
+                rsegs.push_back({"step " + std::to_string(std::max(0, f.iterCurrent)) + " of " +
                                      std::to_string(std::max(0, f.iterMax)),
                                  f.iterCurrent > 0 ? liveSt : muted});
                 if (f.childPending > 0) {
-                    rsegs.push_back({"  ·  ", dim});
+                    rsegs.push_back({"   ", dim});
                     rsegs.push_back({"child " + std::to_string(f.childPending), cyan});
                 }
                 if (f.queuedSteer > 0) {
-                    rsegs.push_back({"  ·  ", dim});
+                    rsegs.push_back({"   ", dim});
                     rsegs.push_back({"steer " + std::to_string(f.queuedSteer), amber});
                 }
             }
         } else if (!live && !f.failed) {
             auto addR = [&](const std::string& s, inkcell::Style st) {
                 if (s.empty()) return;
-                if (!rsegs.empty()) rsegs.push_back({"  ·  ", dim});
+                if (!rsegs.empty()) rsegs.push_back({"   ", dim});
                 rsegs.push_back({s, st});
             };
             // "i a/b" already says how far the last turn got; turn count and
             // default mode/think are noise, shown only when non-default.
             if (f.iterCurrent > 0 || f.iterMax > 0)
-                addR("i " + std::to_string(std::max(0, f.iterCurrent)) + "/" +
-                         std::to_string(std::max(0, f.iterMax)), text);
+                addR("step " + std::to_string(std::max(0, f.iterCurrent)) + " of " +
+                         std::to_string(std::max(0, f.iterMax)), muted);
             if (!f.runtimeMode.empty() && f.runtimeMode != "normal")
-                addR(f.runtimeMode, f.runtimeMode == "autonomous" ? cyanSoft : muted);
+                addR(f.runtimeMode, muted);
             if (!f.thinkingLevel.empty() && f.thinkingLevel != "off")
-                addR("think " + f.thinkingLevel, muted);
-            if (!f.sessionId.empty()) addR("sess " + suffix8(f.sessionId), muted);
+                addR("thinking " + f.thinkingLevel, muted);
             if (f.turnElapsedMs > 0)
                 addR("last " + footerFmtElapsed(f.turnElapsedMs), dim);
         }
@@ -744,7 +736,7 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
         if (!f.path.empty() && f.path != f.agentName)
             left = shortHomePath(f.path);
         if (!f.manifestStem.empty() && f.manifestStem != f.agentName) {
-            if (!left.empty()) left += "  ·  ";
+            if (!left.empty()) left += "   ";
             left += f.manifestStem;
         }
         if (left.empty()) left = shortHomePath(f.path.empty() ? "." : f.path);

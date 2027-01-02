@@ -247,8 +247,15 @@ inline inkcell::Color blockBackground(ChatBlockKind kind, bool selected = false,
                                    std::min(255, wash.g + lift + 2),
                                    std::min(255, wash.b + lift + 4));
     }
-    if (kind == ChatBlockKind::None) return theme::panel_bg().bg;
-    return wash;
+    const auto page = theme::panel_bg().bg;
+    if (kind == ChatBlockKind::None) return page;
+    // The answer is the page: no slab. Everything else is a tint of it, strong
+    // enough to group a card's rows and weak enough to read past.
+    auto soften = [&](uint8_t v, uint8_t base, float t) {
+        return static_cast<uint8_t>(std::lround(base + (static_cast<float>(v) - base) * t));
+    };
+    const float t = selected ? .8f : kind == ChatBlockKind::Assistant ? 0.f : header ? .7f : .45f;
+    return inkcell::Color::rgb(soften(wash.r, page.r, t), soften(wash.g, page.g, t), soften(wash.b, page.b, t));
 }
 
 // Kind-colored gutter. Headers get full rail; body gets a quieter tick.
@@ -343,6 +350,22 @@ inline inkcell::Style blockLineStyle(ChatBlockKind kind, bool header, const std:
         st.dim = false;
         return st;
     };
+
+    // Tool cards: the command, answers, and diff lines ("12 + text").
+    if (t.rfind("$ ", 0) == 0) {
+        st.bold = true;
+        return st;
+    }
+    if (kind == ChatBlockKind::ResultOk || kind == ChatBlockKind::ResultError) {
+        if (t.find("  →  ") != std::string::npos)
+            return withFg(theme::text().fg, theme::text().fg);
+        size_t d = 0;
+        while (d < t.size() && t[d] >= '0' && t[d] <= '9') ++d;
+        if (d && d + 1 < t.size() && t[d] == ' ') {
+            if (t[d + 1] == '+') return withFg(theme::green().fg, theme::green().fg);
+            if (t[d + 1] == '-') return withFg(theme::red().fg, theme::red().fg);
+        }
+    }
 
     // Errors / fail
     if (t.rfind("error", 0) == 0 || t.rfind("Error", 0) == 0 ||

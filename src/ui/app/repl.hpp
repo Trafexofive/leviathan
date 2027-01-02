@@ -100,6 +100,7 @@ inline int runInkcellOneShot(const InkcellAppConfig &cfg, Agent &agent,
 
     if (!done.load(std::memory_order_acquire))
         requestRunStop(RunStopKind::Operator);
+    bridge.cancelAllAsks();  // a worker waiting on an answer would never join
     if (worker.joinable())
         worker.join();
     clearRunStop();
@@ -408,7 +409,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
 
     int rc = app.run(startAtDashboard ? "main" : "agent");
     g_running = false;
-    bridge.cancelAsk();
+    bridge.cancelAllAsks();
     model->workflowRun.requestCancel();
     joinWorker();
     joinWfWorker();
