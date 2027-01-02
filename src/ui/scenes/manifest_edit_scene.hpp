@@ -79,6 +79,7 @@ class ManifestEditScene final : public BaseScene {
         if (askKey(e)) return true;
         if (typing_) return typingKey(e);
         if (adding_) return addingKey(e);
+        if (!doc_.held() && jumpKey(e)) return true;
         if (helpFirst(e)) return true;
         const bool plain = e.code == KeyCode::Character && !e.ctrl() && !e.alt();
         const char c = plain ? e.ch : 0;
@@ -474,14 +475,21 @@ class ManifestEditScene final : public BaseScene {
         pc.sub = shortPath(doc_.path());
         for (auto it = model_->manifestEdit.trail.rbegin(); it != model_->manifestEdit.trail.rend(); ++it)
             pc.sub = std::filesystem::path(it->path).parent_path().filename().string() + " › " + pc.sub;
-        std::string text;
+        // Of the open sessions: how many use this file, and run what it says now.
+        int use = 0, live = 0;
+        const auto open = model_->live ? model_->live->agents() : std::vector<OpenAgent>{{model_->rootAgent, nullptr, true}};
+        for (const auto& o : open) {
+            std::string text;
+            if (!o.agent || !o.agent->manifestGood(doc_.path(), text)) continue;
+            ++use;
+            live += text == doc_.saved();
+        }
         if (doc_.held()) {
             pc.status = doc_.broken() ? "not saved" : "not saved yet";
             pc.statusSt = theme::red();
-        } else if (model_->rootAgent && model_->rootAgent->manifestGood(doc_.path(), text)) {
-            const bool live = text == doc_.saved();
-            pc.status = live ? "● live" : model_->running ? "live at the next step" : "○ saved";
-            pc.statusSt = live ? theme::green() : theme::amber();
+        } else if (use) {
+            pc.status = live == use ? (use > 1 ? "● live in " + std::to_string(use) + " sessions" : "● live") : live ? "live in " + std::to_string(live) + " of " + std::to_string(use) + " sessions" : "live at the next step";
+            pc.statusSt = live == use ? theme::green() : theme::amber();
         } else {
             pc.status = "saved";
             pc.statusSt = theme::dim();

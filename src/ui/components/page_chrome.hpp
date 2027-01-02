@@ -1,6 +1,6 @@
 #pragma once
 // page_chrome.hpp — shared identity strip for dedicated manifest pages
-// (Tool / Relic / Feed / Workflow / ManifestConfig).
+// (Tool / Relic / Feed / Workflow).
 //
 // One 2-row bar so every manifest page reads the same:
 //   name  kind                                     2 of 4  ^J ^K   status
