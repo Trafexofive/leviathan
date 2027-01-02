@@ -982,9 +982,8 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                     bumpNotice();
                 }
                 return true;
-            case 'k':  // alias — lowercase k for quick kill on Sessions
             case 'K':
-                if (dash.section == model::DashboardSection::Sessions) killLiveSession();
+                if (dash.section == model::DashboardSection::Sessions) stopSelectedTurn();
                 return true;
             case 'y':
             case 'Y':
@@ -1104,10 +1103,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 break;
             case 'x':
                 if (dash.section == model::DashboardSection::Sessions) {
-                    // 'x' shortcut — kill live session, mirroring
-                    // Ctrl-X semantics. Doesn't conflict with workflow
-                    // cancel because we're on the Sessions page.
-                    killLiveSession();
+                    stopSelectedTurn();
                     return true;
                 }
                 if (dash.section == model::DashboardSection::Home && model_->running) {
@@ -1126,9 +1122,8 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
                 }
                 break;
             case 'X':
-                if (dash.section == model::DashboardSection::Sessions) killLiveSession();
+                if (dash.section == model::DashboardSection::Sessions) stopSelectedTurn();
                 return true;
-                break;
             case 'v':
                 if (dash.section == model::DashboardSection::Sessions) {
                     dash.showArchivedSessions = !dash.showArchivedSessions;

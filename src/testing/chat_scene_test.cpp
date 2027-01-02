@@ -110,6 +110,22 @@ void test_dashboard_scene() {
     check(model->pendingRoute == PendingRoute::Quit, "dashboard quit shortcut requests app exit");
 }
 
+// Leaving the chat before the first token used to drop "live": the hub believed
+// no turn was running, so another session could take the agent mid-turn.
+void test_turn_stays_live_on_the_hub() {
+    InkcellAppConfig cfg;
+    AgentBridge bridge;
+    auto model = std::make_shared<ShellModel>();
+    scenes::MainScene scene(cfg, bridge, model);
+    model->running = true;
+    bridge.setTurnActive(true);
+    scene.on_enter();
+    check(model->running, "a turn with no token yet stays live on the hub");
+    bridge.setTurnActive(false);
+    scene.on_enter();
+    check(!model->running, "a turn whose worker is gone does not");
+}
+
 void test_ask_choice_roundtrip() {
     InkcellAppConfig cfg;
     AgentBridge bridge;
@@ -341,6 +357,7 @@ void test_agent_debug_cycle() {
 int main() {
     std::cout << "Chat/dashboard scene integration tests\n";
     test_dashboard_scene();
+    test_turn_stays_live_on_the_hub();
     test_ask_choice_roundtrip();
     test_ask_notes_only_auto_completes();
     test_slash_and_completion();
