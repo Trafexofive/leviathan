@@ -742,11 +742,13 @@ $(LIST_TEST_BIN): $(LIST_TEST_SRC) $(OBJS)
 test-list: $(LIST_TEST_BIN)
 	@./$(LIST_TEST_BIN)
 
+AUTH_OBJS = $(BUILD_DIR)/src/auth/auth_http.o $(BUILD_DIR)/src/auth/auth_store.o $(BUILD_DIR)/src/auth/auth_login.o
+
 # Provider model metadata tests
 PROVIDER_MODEL_INFO_TEST_SRC = src/testing/provider_model_info_test.cpp
 PROVIDER_MODEL_INFO_TEST_BIN = $(BUILD_DIR)/provider-model-info-test
-$(PROVIDER_MODEL_INFO_TEST_BIN): $(PROVIDER_MODEL_INFO_TEST_SRC) $(BUILD_DIR)/src/providers/generic_openai.o
-	$(CXX) $(CXXFLAGS) $(PROVIDER_MODEL_INFO_TEST_SRC) $(BUILD_DIR)/src/providers/generic_openai.o -o $@ $(LDFLAGS)
+$(PROVIDER_MODEL_INFO_TEST_BIN): $(PROVIDER_MODEL_INFO_TEST_SRC) $(BUILD_DIR)/src/providers/generic_openai.o $(AUTH_OBJS)
+	$(CXX) $(CXXFLAGS) $(PROVIDER_MODEL_INFO_TEST_SRC) $(BUILD_DIR)/src/providers/generic_openai.o $(AUTH_OBJS) -o $@ $(LDFLAGS)
 
 test-provider-model-info: $(PROVIDER_MODEL_INFO_TEST_BIN)
 	@./$(PROVIDER_MODEL_INFO_TEST_BIN)
@@ -754,11 +756,20 @@ test-provider-model-info: $(PROVIDER_MODEL_INFO_TEST_BIN)
 # Provider wire tests: GenericOpenAIClient vs in-process fake SSE server
 PROVIDER_WIRE_TEST_SRC = src/testing/provider_wire_test.cpp
 PROVIDER_WIRE_TEST_BIN = $(BUILD_DIR)/provider-wire-test
-$(PROVIDER_WIRE_TEST_BIN): $(PROVIDER_WIRE_TEST_SRC) $(BUILD_DIR)/src/providers/generic_openai.o src/providers/generic_openai.hpp src/core/provider.hpp
-	$(CXX) $(CXXFLAGS) $(PROVIDER_WIRE_TEST_SRC) $(BUILD_DIR)/src/providers/generic_openai.o -o $@ $(LDFLAGS)
+$(PROVIDER_WIRE_TEST_BIN): $(PROVIDER_WIRE_TEST_SRC) src/testing/fake_http_server.hpp $(BUILD_DIR)/src/providers/generic_openai.o $(AUTH_OBJS) src/providers/generic_openai.hpp src/core/provider.hpp
+	$(CXX) $(CXXFLAGS) $(PROVIDER_WIRE_TEST_SRC) $(BUILD_DIR)/src/providers/generic_openai.o $(AUTH_OBJS) -o $@ $(LDFLAGS)
 
 test-provider-wire: $(PROVIDER_WIRE_TEST_BIN)
 	@./$(PROVIDER_WIRE_TEST_BIN)
+
+# Signing in, renewing and signing out, against a fake sign-in server
+LOGIN_TEST_SRC = src/testing/login_test.cpp
+LOGIN_TEST_BIN = $(BUILD_DIR)/login-test
+$(LOGIN_TEST_BIN): $(LOGIN_TEST_SRC) src/testing/fake_http_server.hpp $(BUILD_DIR)/src/providers/generic_openai.o $(AUTH_OBJS)
+	$(CXX) $(CXXFLAGS) $(LOGIN_TEST_SRC) $(BUILD_DIR)/src/providers/generic_openai.o $(AUTH_OBJS) -o $@ $(LDFLAGS)
+
+test-login: $(LOGIN_TEST_BIN)
+	@./$(LOGIN_TEST_BIN)
 
 # ── ScriptedProvider — test-only queue-driven ILlmProvider fake ──────────────
 # Enabler for the sub-agent test phase: lets a test script the exact protocol
@@ -882,14 +893,17 @@ smoke: $(BIN_CLI)
 # make play-up / play-down  PostgreSQL and Redis for the database tools
 # make play-sessions        sessions in the real TUI, in tmux, with a slow model
 # make play-cards           every card of the chat, by key and by mouse; ONLY=--try to use it yourself
+# make play-login           /login in the real TUI, against a fake xAI; ONLY=--serve to try it yourself
 # make play-relics          start the shipped relics in Docker and use them
-.PHONY: play play-sessions play-cards play-up play-down play-relics
+.PHONY: play play-sessions play-cards play-login play-up play-down play-relics
 play: $(BIN_CLI)
 	python3 evals/play/play.py $(ONLY)
 play-sessions: $(BIN_CLI)
 	python3 evals/play/sessions.py $(ONLY)
 play-cards: $(BIN_CLI)
 	python3 evals/play/cards.py $(ONLY)
+play-login: $(BIN_CLI)
+	python3 evals/play/login.py $(ONLY)
 play-up:
 	docker compose -f evals/play/compose.yml up -d --wait
 play-down:
@@ -907,7 +921,7 @@ dev: clean all
 	@$(MAKE) -s test-protocol 2>/dev/null | tail -3
 	@echo "✓ dev build complete"
 
-all-tests: test-completion-policy test-yaml test-manifest-classifier test-autoload test-context test-session test-parser test-protocol test-workflows test-feeds test-policy test-provider-wire ui-smoke
+all-tests: test-completion-policy test-yaml test-manifest-classifier test-autoload test-context test-session test-parser test-protocol test-workflows test-feeds test-policy test-provider-wire test-login ui-smoke
 	@echo "✓ all tests passed"
 
 # ── Multi-turn compliance + latency benchmark ──

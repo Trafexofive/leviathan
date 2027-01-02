@@ -85,6 +85,8 @@ Commands:
   sessions [cmd]       list|show|rename|describe|fork|tree|rm|export|compactions
   manifest [cmd]       list|validate|import|export|fork|disable|enable|archive
   workflow [cmd]       list|check|plan|run|test|runs|show|diff|resume|answer
+  login [provider]     Sign in with your account (grok), or show who is signed in
+  logout <provider>    Sign out again
   voice [cmd]          status|transcribe <audio>|speak <text> [--out file]
   version              Show version
   help [command]       Show help for a command

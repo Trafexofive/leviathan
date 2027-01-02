@@ -156,7 +156,7 @@ that runs. Open ones come first in the list, with their number and one word:
 ### Slash command surface (highlights)
 
 `/help`, `/clear`, `/context`, `/compact [light|balanced|aggressive]`, `/trim`,
-`/pin`, `/unpin`, `/peek`, `/refs`, `/cost`, `/budget [usd]`, `/model | /models`,
+`/pin`, `/unpin`, `/peek`, `/refs`, `/cost`, `/budget [usd]`, `/model | /models`, `/login [grok]`, `/logout grok`,
 `/provider`, `/tools`, `/agents`, `/workflows`, `/relics`, `/feeds`, `/settings`,
 `/keys`, `/field`, `/zen`, `/copy`, `/search`, `/reload`, `/session`,
 `/rename`, `/describe`, `/fork`, `/tree`, `/export`, `/attach`, `/ask`,

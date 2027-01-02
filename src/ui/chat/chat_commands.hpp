@@ -52,6 +52,9 @@ struct ChatCommandResult {
     std::string modelSpec;  // "provider/model" or "model" or empty (show)
     bool listModels = false;
     std::string modelsProviderArg;  // optional provider filter for /models
+    bool login = false;   // /login [provider]
+    bool logout = false;  // /logout <provider>
+    std::string loginArg;
     bool copyAll = false;
     bool explainSelection = false;  // /explain — stage explanation ask
     bool copyRaw = false;
@@ -284,6 +287,13 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
             out.modelsProviderArg = trimCommandText(command.substr(8));
         return out;
     }
+    if (command == "/login" || command.rfind("/login ", 0) == 0 || command == "/logout" ||
+        command.rfind("/logout ", 0) == 0) {
+        out.title = command.substr(1, command.find(' ') - 1);
+        (out.title == "login" ? out.login : out.logout) = true;
+        out.loginArg = trimCommandText(command.substr(1 + out.title.size()));
+        return out;
+    }
     if (command == "/explain" || command.rfind("/explain ", 0) == 0) {
         out.explainSelection = true;
         out.title = "explain";
@@ -348,6 +358,8 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
             "/artifacts         fullscreen artifact manager (.artifacts/)",
             "/model [prov/mod]  show or switch provider/model (live)",
             "/models [prov]     list providers / default models",
+            "/login [prov]      sign in with your account (grok), or show who is signed in",
+            "/logout <prov>     sign out again",
             "/provider <name>   switch provider keeping current/default model",
             "/continue          resume loop silently (no user text injected)",
             "/replay            wipe session + re-run the first prompt",
