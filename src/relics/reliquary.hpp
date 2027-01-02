@@ -15,6 +15,7 @@
 #include <json/json.h>
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -114,6 +115,28 @@ class Reliquary {
         return name;
     }
 
+    // The relic.yml in this directory changed: the relic of its name answers the
+    // new way from the next call on. A call under way ends on the old one, which
+    // is why that one is kept.
+    std::string reloadDockerRelic(const std::string& relicDir) {
+        DockerRelicDef def;
+        if (!DockerRelicDispatcher::loadDefFromDir(relicDir, def))
+            return {};
+        const std::string name = def.name;
+        auto fresh = std::make_shared<DockerManagedRelic>(std::move(def));
+        {
+            std::unique_lock<std::shared_mutex> lock(mu_);
+            for (auto& r : relics_)
+                if (r->name() == name) {
+                    retired_.push_back(std::move(r));
+                    r = std::move(fresh);
+                    return name;
+                }
+        }
+        registerRelic(std::move(fresh));
+        return name;
+    }
+
     // Load all Docker-managed relics from a directory tree. Each
     // subdirectory of relicsRoot must contain a relic.yml. The directory
     // is parsed via DockerRelicDispatcher::loadDefFromDir and the result
@@ -140,6 +163,7 @@ class Reliquary {
     Reliquary() = default;
     mutable std::shared_mutex mu_;  // agents are built while others run
     std::vector<RelicPtr> relics_;
+    std::vector<RelicPtr> retired_;
 };
 
 }  // namespace leviathan::relics

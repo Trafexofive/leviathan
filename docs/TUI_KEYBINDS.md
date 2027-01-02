@@ -200,8 +200,9 @@ refs including selected blocks.
 
 - Workflow canvas: `j/k` select, `Enter` open, `r` run/resume, `x` stop, `.` frame,
   `0-9` facets, `Tab` canvas focus, `?` help.
-- Manifest config sub-pages (`manifest_config_scene`): `j/k` rows, `Enter` open
-  value, `Esc` back, `r` reload, `?` help.
+- `E` on a tool, feed, relic or workflow page opens its file in `$VISUAL`/`$EDITOR`.
+  Saving is enough: the page and the running agent take the change, and a line that
+  does not load is named on the page while the last good version keeps running.
 - Feed/Relic scenes: context `?` help; Relics `p` probe health; Feeds `r` sample.
 
 ## Settings

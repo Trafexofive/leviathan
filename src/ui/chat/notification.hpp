@@ -15,6 +15,7 @@
 #include "inkcell/style.hpp"
 #include "inkcell/surface.hpp"
 #include "inkcell/text.hpp"
+#include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
 
 namespace leviathan::ui::chat {
@@ -31,6 +32,7 @@ struct Notification {
     int maxAttempts = 0;
     int64_t lifetimeMs = kDefaultToastLifetimeMs;  // 0 = sticky until Esc
     int64_t createdMs = 0;
+    bool own = false;  // gets a row of its own, whatever the footer is busy with
 };
 
 class NotificationStack {
@@ -53,7 +55,9 @@ class NotificationStack {
     }
 
     void dismissTop() {
-        if (!items_.empty()) items_.pop_front();
+        const auto* shown = top();
+        const auto it = std::find_if(items_.begin(), items_.end(), [&](const auto& n) { return &n == shown; });
+        if (it != items_.end()) items_.erase(it);
     }
 
     void dismissId(const std::string& id) {
@@ -68,8 +72,14 @@ class NotificationStack {
     void clearAll() { items_.clear(); }
     void tick() { pruneExpired(); }
 
-    const Notification* top() const {
-        return items_.empty() ? nullptr : &items_.front();
+    // The one to show: the newest, and an error before anything else.
+    // `own`: only of those that need a row of their own.
+    const Notification* top(bool own = false) const {
+        const Notification* best = nullptr;
+        for (const auto& n : items_)
+            if (own && !n.own) continue;
+            else if (!best || n.severity == "error" || best->severity != "error") best = &n;
+        return best;
     }
 
     bool empty() const { return items_.empty(); }
@@ -117,30 +127,14 @@ inline int notificationReserveRows(const NotificationStack& stack) {
     return stack.empty() ? 0 : 1;
 }
 
-// One-line elevated strip — same language as the chat footer, not a card.
-// Place immediately above the status line.
+// One line of ink above the composer.
 inline void drawNotificationStrip(inkcell::Surface& surface, inkcell::Rect row,
-                                  const NotificationStack& stack) {
-    if (stack.empty() || row.w < 8 || row.h < 1) return;
-    const Notification* n = stack.top();
-    if (!n) return;
+                                  const NotificationStack& stack, const Notification* n = nullptr) {
+    if (!n) n = stack.top();
+    if (!n || row.w < 8 || row.h < 1) return;
 
-    auto bg = theme::footer_bg();
-    surface.fill(row, " ", bg);
-
-    inkcell::Style accent = theme::footer_accent_idle();
-    inkcell::Style textSt = theme::footer_bright();
-    if (n->severity == "error") {
-        accent = theme::red().with_bg(bg.bg);
-        accent.bold = true;
-        textSt = theme::red().with_bg(bg.bg);
-    } else if (n->severity == "warn") {
-        accent = theme::footer_warn();
-        accent.bold = true;
-        textSt = theme::footer_warn();
-        textSt.bold = true;
-    }
-    surface.text({row.x, row.y}, "▌", accent);
+    const auto textSt = n->severity == "error" ? theme::red() : n->severity == "warn" ? theme::amber() : theme::text();
+    theme::inkFit(surface, row.x, row.y, 1, "▌", textSt);
 
     // source · title  a/m  +N
     std::string body;
@@ -161,8 +155,7 @@ inline void drawNotificationStrip(inkcell::Surface& surface, inkcell::Rect row,
         body += std::to_string(static_cast<int>(stack.size()) - 1);
     }
 
-    surface.text({row.x + 2, row.y},
-                 inkcell::text::truncate(body, std::max(1, row.w - 3)), textSt);
+    theme::inkFit(surface, row.x + 2, row.y, std::max(1, row.w - 3), body, textSt);
 }
 
 // Back-compat name used by agent_scene (single strip, ignore popT / multi-card).

@@ -1118,7 +1118,10 @@ DefinitionPtr Library::load(const std::string& given) {
     }
     auto def = std::make_shared<Definition>(readWorkflow(slurp(path), path, finder));
     std::lock_guard<std::mutex> g(mu_);
-    byPath_[path] = {def, stamp};
+    Entry& e = byPath_[path];
+    e.def = def;
+    e.stamp = stamp;
+    if (def->valid()) e.good = def;
     if (!def->name.empty()) byName_[def->name] = path;
     return def;
 }
@@ -1129,7 +1132,11 @@ DefinitionPtr Library::loaded(const std::string& name) {
         std::lock_guard<std::mutex> g(mu_);
         if (auto it = byName_.find(name); it != byName_.end()) path = it->second;
     }
-    return path.empty() ? nullptr : load(path);
+    const auto def = path.empty() ? nullptr : load(path);
+    if (def && def->valid()) return def;
+    std::lock_guard<std::mutex> g(mu_);
+    const auto it = byPath_.find(path);
+    return it != byPath_.end() && it->second.good ? it->second.good : def;
 }
 
 DefinitionPtr Library::find(const std::string& nameOrPath) {

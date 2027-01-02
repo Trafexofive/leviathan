@@ -210,6 +210,7 @@ struct ShellModel : SessionState {
     std::string activePage = "Agent";
 
     // Fullscreen child TUI (art / $EDITOR). Wired from repl → Engine.
+    int64_t manifestLookedAtMs = 0;
     std::function<void()> suspendTui;
     std::function<void()> resumeTui;
     PendingRoute pendingRoute = PendingRoute::None;

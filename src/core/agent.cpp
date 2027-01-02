@@ -164,6 +164,16 @@ std::string Agent::prompt(const std::string &input,
 std::string Agent::prompt(const std::string &input, StreamCallback onToken,
                           const std::string &sessionId, bool ephemeral,
                           PromptSource source, const std::string &sourceName) {
+    // From here on only the run itself looks at the manifests (between steps).
+    // A look from outside that is under way is waited for.
+    struct Prompting {
+        std::atomic<int> &n;
+        Prompting(std::atomic<int> &c, std::mutex &mu) : n(c) {
+            ++n;
+            std::lock_guard<std::mutex> lock(mu);
+        }
+        ~Prompting() { --n; }
+    } prompting(prompting_, liveMu_);
     AgentContext ctx;
     ctx.userInput = input;
     ctx.sessionId = sessionId;

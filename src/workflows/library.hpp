@@ -24,13 +24,14 @@ class Library {
     DefinitionPtr load(const std::string& path);
     // A path, or the name of a workflow loaded before. Null when there is none.
     DefinitionPtr find(const std::string& nameOrPath);
-    // Only by the name of one that was loaded: what an agent may ask for.
+    // Only by the name of one that was loaded: what an agent may ask for. While
+    // its file is broken this is the last good version.
     DefinitionPtr loaded(const std::string& name);
     void setFinder(FindWorkflow f);
 
    private:
     struct Entry {
-        DefinitionPtr def;
+        DefinitionPtr def, good;
         long long stamp = 0;
     };
     std::mutex mu_;

@@ -165,6 +165,14 @@ class FeedEngine {
         }
     }
 
+    /// An agent loads its imports again: a feed it had may be given to it once
+    /// more as it is. What is not taken again goes with release().
+    void offer(const std::set<std::string>& names) {
+        std::unique_lock<std::shared_mutex> lock(mapMu_);
+        for (const auto& name : names)
+            if (auto it = feeds_.find(name); it != feeds_.end()) it->second.taken = false;
+    }
+
     /// An agent is gone: what its feeds remembered is nobody's.
     void release(const std::set<std::string>& names) {
         std::unique_lock<std::shared_mutex> lock(mapMu_);
@@ -253,16 +261,78 @@ class FeedEngine {
         std::vector<ManifestFeedTool> tools;
     };
 
-    ManifestResult loadFeedManifest(const std::string& path, const Json::Value& with = {}) {
+    /// A feed.yml, read and tried out, that no agent sees yet.
+    struct Draft {
         ManifestResult mr;
+        Feed feed;
+        std::string path, yaml;
+        bool builtin = false;  // the runtime answers; the file only describes it
+        std::string inputSchema, outputSchema, inputType, textParam;
+    };
+
+    ManifestResult loadFeedManifest(const std::string& path, const Json::Value& with = {}) {
+        return commit(draftFeedManifest(path, with), false);
+    }
+
+    /// The feed.yml behind a feed, "" for one that the runtime answers itself.
+    std::string sourceOf(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
+        const auto it = defs_.find(name);
+        return it == defs_.end() ? std::string() : it->second.first;
+    }
+
+    /// True when `path` is the file behind a feed here and says something else now.
+    bool changedOnDisk(const std::string& path) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
+        for (const auto& [name, def] : defs_)
+            if (def.first == path) {
+                std::ifstream f(path);
+                return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()) !=
+                       def.second;
+            }
+        return false;
+    }
+
+    /// Put a draft to use. A feed of that name stays as it is, unless `replace`:
+    /// then it and every feed an agent set up from it read the new way.
+    ManifestResult commit(Draft d, bool replace) {
+        if (!d.mr.success) return d.mr;
+        const std::string name = d.mr.name;
+        if (std::unique_lock<std::shared_mutex> lock(defsMu_); replace || !defs_.count(name)) {
+            auto put = [&](auto& map, const auto& value) {
+                if (!value.empty()) map[name] = value;
+                else if (replace) map.erase(name);
+            };
+            put(feedInputSchemas_, d.inputSchema);
+            put(feedOutputSchemas_, d.outputSchema);
+            put(feedInputTypes_, d.inputType);
+            put(feedTextParams_, d.textParam);
+            put(manifestFeedTools_, d.mr.tools);
+            defs_[name] = {d.path, d.yaml};
+        }
+        if (!has(name)) {
+            registerFeed(std::move(d.feed));
+        } else if (replace && !d.builtin) {
+            for (Feed* f : all())
+                if (f->base() == name) f->redefine(d.feed);
+        } else {
+            registerManifestToolHandlers(*at(name), d.mr.tools, std::filesystem::path(d.path).parent_path());
+        }
+        return d.mr;
+    }
+
+    Draft draftFeedManifest(const std::string& path, const Json::Value& with = {}) {
+        Draft d;
+        d.path = path;
+        ManifestResult& mr = d.mr;
         std::ifstream f(path);
         if (!f) {
             mr.error = "cannot read manifest";
-            return mr;
+            return d;
         }
 
-        std::string yaml((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        auto root = ManifestYaml::parse(yaml);
+        d.yaml.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        auto root = ManifestYaml::parse(d.yaml);
         std::string name = ManifestYaml::get(root, "name");
         std::string runtime = ManifestYaml::get(root, "runtime");
         std::string entrypoint = ManifestYaml::get(root, "entrypoint");
@@ -290,7 +360,7 @@ class FeedEngine {
 
         if (name.empty()) {
             mr.error = "no name in manifest";
-            return mr;
+            return d;
         }
         if (runtime.empty())
             runtime = "builtin";
@@ -340,18 +410,11 @@ class FeedEngine {
         }
 
         mr.name = name;
-        if (!feedInputSchema.empty()) feedInputSchemas_[name] = feedInputSchema;
-        if (!feedOutputSchema.empty()) feedOutputSchemas_[name] = feedOutputSchema;
-        if (!feedInputType.empty()) feedInputTypes_[name] = feedInputType;
-        if (!feedTextParam.empty()) feedTextParams_[name] = feedTextParam;
-
-        // Record any manifest-declared tools on the engine so callers can
-        // retrieve them later (e.g. for prompt wiring + runtime binding).
-        // This is independent of feed registration success — manifest-declared
-        // tools are stored as parsed spec data, not as runtime handlers.
-        mr.tools = tools;
-        if (!tools.empty())
-            manifestFeedTools_[name] = std::move(tools);
+        d.inputSchema = feedInputSchema;
+        d.outputSchema = feedOutputSchema;
+        d.inputType = feedInputType;
+        d.textParam = feedTextParam;
+        mr.tools = std::move(tools);
 
         // Resolve entrypoint relative to manifest
         std::filesystem::path scriptPath;
@@ -366,23 +429,18 @@ class FeedEngine {
             // tools can be wired onto it. The poll function is a no-op since
             // builtin feeds poll through their C++ registration path, not
             // through the manifest.
-            registerFeed(name, [name]() -> FeedResult {
-                FeedResult fr;
-                fr.name = name;
-                fr.ok = true;
-                fr.summary = "";
-                fr.json = "{}";
-                return fr;
-            });
-            registerManifestToolHandlers(*at(name), mr.tools, manifestDir);
+            d.builtin = true;
+            d.feed = Feed(name, FeedFn([name] { return FeedResult{name, "", "{}", true}; }));
+            d.feed.refresh();
+            registerManifestToolHandlers(d.feed, mr.tools, manifestDir);
             mr.success = true;
             mr.summary = "builtin feed " + name;
-            return mr;
+            return d;
         }
 
         if (!ensureBuilt(buildCommand, buildDir.string(), buildArtifact.string())) {
             mr.error = "build failed for feed: " + name;
-            return mr;
+            return d;
         }
 
         // The script runs again on every poll, whatever it prints.
@@ -397,7 +455,7 @@ class FeedEngine {
         const FeedResult first = feed.poll(with);
         if (!first.ok) {
             mr.error = first.summary;
-            return mr;
+            return d;
         }
         mr.success = true;
         mr.summary = first.summary;
@@ -406,9 +464,9 @@ class FeedEngine {
         } catch (...) {
         }
         feed.setIsolated(true);
-        registerFeed(std::move(feed));
-        registerManifestToolHandlers(*at(name), mr.tools, manifestDir);
-        return mr;
+        registerManifestToolHandlers(feed, mr.tools, manifestDir);
+        d.feed = std::move(feed);
+        return d;
     }
 
     /// Register a default invocation handler for each parsed manifest tool on
@@ -465,18 +523,22 @@ class FeedEngine {
     /// Manifest-declared tools for a feed. Empty for feeds with no `tools:` block
     /// or for feeds loaded before this slice shipped.
     std::string feedInputSchema(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         auto it = feedInputSchemas_.find(name);
         return it == feedInputSchemas_.end() ? std::string() : it->second;
     }
     std::string feedOutputSchema(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         auto it = feedOutputSchemas_.find(name);
         return it == feedOutputSchemas_.end() ? std::string() : it->second;
     }
     std::string feedInputType(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         auto it = feedInputTypes_.find(name);
         return it == feedInputTypes_.end() ? std::string("json") : it->second;
     }
     std::string feedTextParam(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         auto it = feedTextParams_.find(name);
         return it == feedTextParams_.end() ? std::string() : it->second;
     }
@@ -492,6 +554,7 @@ class FeedEngine {
     }
 
     std::vector<ManifestFeedTool> feedManifestTools(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         auto it = manifestFeedTools_.find(name);
         if (it == manifestFeedTools_.end())
             return {};
@@ -517,6 +580,8 @@ class FeedEngine {
 
     mutable std::shared_mutex mapMu_;  // the map, not the feeds: those stay put
     std::map<std::string, Feed> feeds_;
+    mutable std::shared_mutex defsMu_;  // all of these: agents are built and changed while others run
+    std::map<std::string, std::pair<std::string, std::string>> defs_;  // name → feed.yml, its text
     std::map<std::string, std::vector<ManifestFeedTool>> manifestFeedTools_;
     std::map<std::string, std::string> feedInputSchemas_;
     std::map<std::string, std::string> feedOutputSchemas_;

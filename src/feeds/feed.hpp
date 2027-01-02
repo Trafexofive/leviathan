@@ -212,6 +212,27 @@ class Feed {
         taken = false;
     }
 
+    /// The manifest behind this feed changed: take over what it reads and how,
+    /// keep what this agent set up and remembers. Waits for a running poll.
+    void redefine(const Feed& fresh) {
+        std::lock_guard<std::mutex> one(pollMu_);
+        pollFn_ = fresh.pollFn_;
+        schema_ = fresh.schema_;
+        isolated_ = fresh.isolated_;
+        {
+            std::scoped_lock lock(toolsMu_, fresh.toolsMu_);
+            tools_ = fresh.tools_;
+        }
+        {
+            std::scoped_lock lock(specsMu_, fresh.specsMu_);
+            specs_ = fresh.specs_;
+        }
+        std::lock_guard<std::mutex> lock(cacheMu_);
+        if (setup_.every < 0) intervalSecs_ = fresh.intervalSecs_;
+        latest_.reset();
+        step_ = 0;
+    }
+
     /// The same source under another name, with nothing polled yet.
     Feed derive(const std::string& name, const std::string& label, FeedSetup setup) const {
         Feed f(name, pollFn_);

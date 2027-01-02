@@ -1408,7 +1408,12 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
     }
     const int legacyStatusH = footer ? 0 : 1;
     const int statusY = promptY - legacyStatusH;
-    const int bodyBottom = (footer && footerH > 0) ? promptY : std::min(menuY, statusY);
+    // The one-line footer says notices itself. A row above the composer is for
+    // the panel, which has no place for them, and for what the footer would
+    // hide behind a running turn.
+    const auto* notice = footer && !m.ask && m.notifications ? m.notifications->top(footer->line) : nullptr;
+    const int noticeH = notice ? 1 : 0;
+    const int bodyBottom = ((footer && footerH > 0) ? promptY : std::min(menuY, statusY)) - noticeH;
     inkcell::Rect body{frame.x, frame.y, frame.w, std::max(1, bodyBottom - frame.y)};
     if (m.bodyMode == 3) {
         drawAgentView(surface, body, m);
@@ -1417,6 +1422,8 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
     } else {
         drawTranscript(surface, body, m);
     }
+    if (noticeH > 0)
+        drawNotificationStrip(surface, {frame.x + 2, bodyBottom, frame.w - 4, 1}, *m.notifications, notice);
     if (menuH > 0)
         drawCompletionMenu(surface, {frame.x, menuY, frame.w, menuH}, m);
     if (!footer)

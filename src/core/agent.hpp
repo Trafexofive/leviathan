@@ -7,6 +7,7 @@
 #include <json/json.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -19,6 +20,7 @@
 
 #include "../core/provider.hpp"
 #include "../economy/compaction.hpp"
+#include "../manifest/manifest_check.hpp"
 #include "file_trail.hpp"
 #include "history_log.hpp"
 #include "protocol_log.hpp"
@@ -311,6 +313,39 @@ class Agent {
     void removeTool(const std::string& name);
     Json::Value toggleBuiltin(const Json::Value& params, bool enable);
     int reloadManifests(bool backup);
+
+    // ---- Following the manifest (agent_live.cpp) ----
+    // An agent notices when a file it was made of changes: its agent.yml, its
+    // prompts, and the manifests of the tools, feeds, relics, skills and
+    // workflows it imports. A change that loads goes live whole, between two
+    // steps; one that does not leaves the agent as it was and says which line.
+    enum class ManifestPoll { Same, Waiting, Applied, Refused };
+    struct ManifestNews {
+        uint64_t seq = 0;  // moves when there is something to tell
+        ManifestPoll state = ManifestPoll::Same;
+        std::vector<std::string> changes;   // what went live, in words
+        std::vector<ManifestIssue> issues;  // why the files on disk do not run
+        std::string line() const;           // all of it in one line
+    };
+    // Called once the agent is loaded. `whole`: it also loads agents and workflows.
+    void followManifest(bool whole);
+    // From outside, while idle: does nothing during a run, which looks for
+    // itself between steps. `settle` is the run's own way to call it, and waits
+    // out a file that is being written. `force`: load again even when nothing
+    // changed.
+    ManifestPoll pollManifest(bool settle = false, bool force = false);
+    void pollSubAgents();  // the idle ones
+    ManifestNews manifestNews() const;
+    // The same, once: false when this was asked for since the last news.
+    bool takeManifestNews(ManifestNews& out);
+    // The text of a followed file as it last ran; false when it is not one.
+    bool manifestGood(const std::string& path, std::string& text) const;
+    bool keepSubAgent(const std::string& manifestPath);
+    // Where a change is put in place. An interface that reads the agent from
+    // another thread runs it there, so that it never sees half of one. The
+    // function may also refuse (false), and the change waits.
+    using SafePoint = std::function<bool(const std::function<void()>&)>;
+    static void setSafePoint(SafePoint f);
     void saveSessionTools();
     void loadSessionTools();
     bool hasTool(const std::string& name) const;
@@ -714,6 +749,26 @@ class Agent {
     bool primaryRevisitUsed_ = false;
     bool altStickyPhase_ = false;
     FailoverProviderFactory failoverProviderFactory_;
+
+    struct Followed {
+        long long stamp[4] = {0, 0, 0, 0};  // mtime, ns, size, inode; zeros = not there
+        std::string text;
+    };
+    mutable std::mutex liveMu_;  // the rest of this block
+    std::atomic<int> prompting_{0};
+    bool following_ = false, followWhole_ = false;
+    std::map<std::string, Followed> followed_;       // as the agent runs
+    std::map<std::string, Followed> refused_;        // as it was last turned down
+    std::vector<ManifestIssue> knownIssues_;         // there when it was loaded
+    mutable std::mutex newsMu_;  // news_ alone; an interface asks for it while a change waits for it
+    ManifestNews news_;
+    uint64_t newsTaken_ = 0;
+    std::chrono::steady_clock::time_point lastScan_{};
+    AgentConfig loaded_;  // the config as the file gives it, without live overrides
+    std::set<std::string> keptSubAgents_;
+    void checkpointManifest(const std::string& label, Json::Value& into);
+    ManifestPoll refuse(std::vector<ManifestIssue> why);
+    std::vector<ManifestIssue> applyManifest();
     LlmProviderPtr fallbackSavedProvider_;
     std::string fallbackSavedProviderName_;
     std::string fallbackSavedModel_;

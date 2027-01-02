@@ -117,6 +117,13 @@ class LiveSessions final : public SessionHost {
         return o && stop(*o);
     }
 
+    std::vector<OpenAgent> agents() override {
+        std::vector<OpenAgent> out = {{model_->rootAgent, &at(*front_), true}};
+        for (const auto& o : open_)
+            if (o != front_) out.push_back({o->box.rootAgent, &o->box, false});
+        return out;
+    }
+
     int stopAll() override {
         int n = 0;
         for (const auto& o : open_) n += stop(*o);

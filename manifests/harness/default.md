@@ -105,7 +105,7 @@ Typical surfaces (names may vary by manifest):
 | Session/harness debug | `session_bundle` → `context_analyze` | full raw turns + metadata + rendered chat snapshot + state; offline stats + Snap decisions + Savant audit |
 | Own manifest module CRUD | `manifest_self` | scoped strictly to own module; list/read/write/create/update/delete(archive)/patch/validate; YAML validated before write, auto VCS backup |
 | Manifest versioning | `manifest_vcs` | status/checkpoint/log/restore; local `.manifest-vcs/` snapshots+blob entries; restore auto-checkpoints and archives extras |
-| Hot reload own manifest | `manifest_reload` | validate first; invalid keeps previous live state; reloads config/prompts/tools/feeds/relics/subagents/model params; `backup=true` checkpoint |
+| Hot reload own manifest | `manifest_reload` | saved edits go live at your next step by themselves; this does it now and says what changed or which line is wrong; `backup=true` checkpoint |
 | Web | `web_fetch` | fetch readable text of a URL; don't guess content |
 | Map a task to files | `context_discover` | task + path; pin the HIGH set before broad grep/read |
 | Ask the operator | `ask_tool` | only when blocked; one card chain; never prose |

@@ -5,7 +5,13 @@
 #include <string>
 #include <vector>
 
+namespace leviathan {
+class Agent;
+}
+
 namespace leviathan::ui {
+
+struct SessionState;
 
 enum class LiveState {
     None,      // not open
@@ -25,6 +31,13 @@ struct LiveRow {
     bool failed = false;
 };
 
+// The agent of an open session, and what the pages keep of that session.
+struct OpenAgent {
+    Agent* agent = nullptr;
+    SessionState* state = nullptr;
+    bool front = false;
+};
+
 struct SessionHost {
     virtual ~SessionHost() = default;
     // Oldest first, so a session keeps its number while it is open.
@@ -37,6 +50,8 @@ struct SessionHost {
     virtual bool fresh(const std::string& manifest, std::string& err) = 0;
     virtual bool stop(const std::string& id) = 0;
     virtual int stopAll() = 0;
+    // The one in front first.
+    virtual std::vector<OpenAgent> agents() = 0;
     // Forget an open session that isn't running, without saving it.
     virtual void drop(const std::string& id) = 0;
 };

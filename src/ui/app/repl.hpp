@@ -26,6 +26,7 @@
 #include "src/ui/bridge/agent_bridge.hpp"
 #include "src/ui/chat/prompt_history.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
+#include "src/ui/model/manifest_live.hpp"
 #include "src/ui/model/workflow_runner.hpp"
 
 namespace leviathan::ui {
@@ -68,6 +69,7 @@ inline int runInkcellOneShot(const InkcellAppConfig &cfg, Agent &agent,
         return bridge.requestAsk(params);
     });
     std::atomic<bool> done{false};
+    const UiSafePoint safePoint(bridge);
     std::thread worker([&]() {
         runAgentTurn(bridge, agent, prompt, sessionId, noSession, done);
     });
@@ -79,7 +81,8 @@ inline int runInkcellOneShot(const InkcellAppConfig &cfg, Agent &agent,
     std::atomic<bool> quitPosted{false};
     installCoalescedTick(
         app, bridge, model,
-        [&done, &quitPosted](inkcell::App &app, ShellModel &, AgentBridge &) {
+        [&done, &quitPosted](inkcell::App &app, ShellModel &model, AgentBridge &) {
+            if (followManifests(model)) app.engine().clock().mark();
             if (done.load(std::memory_order_acquire) &&
                 !quitPosted.exchange(true)) {
                 app.engine().post_action(inkcell::Action{"app.quit"});
@@ -88,6 +91,7 @@ inline int runInkcellOneShot(const InkcellAppConfig &cfg, Agent &agent,
     int rc = 0;
     if (snapshotMode()) {
         while (!done.load(std::memory_order_acquire)) {
+            bridge.runJobs();
             model->drain(bridge);
             if (model->askActive)
                 bridge.cancelAsk();
@@ -102,6 +106,7 @@ inline int runInkcellOneShot(const InkcellAppConfig &cfg, Agent &agent,
     if (!done.load(std::memory_order_acquire))
         requestRunStop(RunStopKind::Operator);
     bridge.cancelAllAsks();  // a worker waiting on an answer would never join
+    bridge.setUiAway(true);
     if (worker.joinable())
         worker.join();
     clearRunStop();
@@ -126,6 +131,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
     SessionFlushGuard flushGuard(agent, /*cfgSessionId*/ "", noSession);
     model::loadSharedCap();
     LiveSessions sessions(model, bridge, agent, flushGuard, cfg, noSession);
+    const UiSafePoint safePoint(bridge);  // for the agent of every open session
     std::atomic<bool> wfBusy{false};
     std::atomic<bool> quitPosted{false};
     std::thread wfWorker;
@@ -156,8 +162,14 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
     if (!startAtDashboard) model->focusComposer();  // boot in composer, not timeline
     model->engineRef = &app.engine();
     // Fullscreen child TUI (art) — suspend/resume alt-screen + force full frame.
-    model->suspendTui = [&app]() { app.engine().suspend_for_child(); };
-    model->resumeTui = [&app]() { app.engine().resume_after_child(); };
+    model->suspendTui = [&app, &bridge]() {
+        bridge.setUiAway(true);
+        app.engine().suspend_for_child();
+    };
+    model->resumeTui = [&app, &bridge]() {
+        app.engine().resume_after_child();
+        bridge.setUiAway(false);
+    };
     const bool exitOnDone = cfg.ephemeral;
     // drain + pendingRoute in installCoalescedTick; hub/worker logic in extra
     // (runs first).
@@ -166,6 +178,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
         [&sessions, &wfBusy, &wfWorker, &joinWfWorker, &quitPosted, exitOnDone,
          quitAskedMs = int64_t{0}](inkcell::App &app, ShellModel &model,
                                    AgentBridge &) mutable {
+            if (followManifests(model)) app.engine().clock().mark();
             if (model.pendingStopWorkflow) {
                 model.pendingStopWorkflow = false;
                 model.workflowRun.requestCancel();
@@ -318,6 +331,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
 
     int rc = app.run(startAtDashboard ? "main" : "agent");
     g_running = false;
+    bridge.setUiAway(true);  // nobody draws any more: a manifest change needs no frame
     model->workflowRun.requestCancel();
     sessions.shutdown();  // stops the turns, waits, saves every open session
     joinWfWorker();

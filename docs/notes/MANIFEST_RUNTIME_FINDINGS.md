@@ -18,7 +18,6 @@ this branch.
 | 3 | `${input.x}` is pasted into shell text. Every workflow that runs a command writes `'${input.x}'` and breaks on a quote in the value. | repo-intake, debug-crash, release-notes, wait-until, smoke-test | `resolveString`, `src/workflows/workflow_engine.hpp` | A filter: `${input.x\|sh}` quotes for the shell, `\|json` for JSON, `\|trim` drops the final newline (`release-notes` needed `printf %s "$(...)"` for that). | S |
 | 4 | Skills are cut at 900 bytes and prompt files at 1200, the same for a 4k and a 4M window. 4 of the 10 shipped skills are longer, up to 21 KB. The cut now says where the rest is. | inkcell, manifest-architect, manifest-expert, manifest-schemas | `src/manifest/manifest_loader.hpp:1567` | `context.skill_bytes` in agent.yml, default 900. Or a `skill` tool that reads one on demand, so the card stays small. | S |
 | 5 | A package cannot carry shared code. `tools/_shared/modkit.py` works because every tool sits two directories below it; installing one tool alone leaves it behind. | all 34 new tools | `src/cli/commands.hpp` (`manifest import`) | `implementation.shared: [../_shared]` in tool.yml, copied on import and put on `PYTHONPATH`. | M |
-| 6 | `manifest validate` passes nearly anything: it checks an agent's name and engine and a tool's name. It never looks at imports, entrypoints, steps, or keys nobody reads. | module-smith, manifest_repo | `src/cli/commands.hpp:900` | Resolve every import, stat every entrypoint, walk workflow steps for unknown tools and references, warn on unknown keys. `manifest_repo check` does the import part today. | M |
 | 7 | Feeds are all "refresh at the end of the context". Nothing can push when something happens. | failed_units, journal_errors, git_repo | `src/core/agent_prompts.cpp:520` | `delivery: inject` with `on_change: true`: poll between actions, add a `<feed>` block only when the answer differs. PLANNED.md asks for both kinds. | M |
 | 8 | `timeout` on a workflow step is parsed and ignored. | perf-compare, wait-until | `src/workflows/workflow_engine.hpp:1082` | Pass it to `executeTool` as `timeoutSec`; the script runner has the mechanism. | S |
 | 9 | A reference to a step that does not exist becomes the text `null` without a word. | host-health, local-model-check | `resolveString`, `src/workflows/workflow_engine.hpp` | Check references against step ids at load; at run time add a diagnostic. | S |
@@ -69,6 +68,14 @@ Fixed in this round: feed parameters through the process environment (was open
 number 11), a feed's schema defaults never filled in, feeds polled twice when the
 prompt was built twice for one turn, a loaded session replacing the feeds of its
 manifest, remote relics without a base address or headers.
+
+## Third round, 2027-01-02: editing while it runs
+
+| # | Was | Where |
+|---|---|---|
+| 6 | `manifest validate` passed nearly anything, and failed with "stoi" where it did not. It names file and line now, for what an agent imports too. | `src/manifest/manifest_check.hpp`, `ManifestLoader::scan` |
+| 24 | `manifest_reload` never saw an edit to a feed, relic or workflow (kept for the whole process), kept what was no longer imported, dropped `--provider/--model`, and could stop half way. | `src/core/agent_live.cpp` |
+| 25 | Nothing looked at the files of a running agent. They are followed now, and `make play ONLY=live:` plays it. | `src/core/agent_live.cpp` |
 
 ## Not played here
 

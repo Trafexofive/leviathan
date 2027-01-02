@@ -428,6 +428,58 @@ def launch_during_a_turn(t: Tui) -> None:
 
 
 @case
+def a_manifest_reaches_every_session(t: Tui) -> None:
+    """Edit one agent's files while two sessions of it run and a third is idle."""
+    m = t.dir / "manifests"
+    agent = m / "agents/player/agent.yml"
+    jobs = {"first": "16 sleep .5; echo 1", "second": "17 sleep .5; echo 2"}
+    for name, job in jobs.items():
+        t.send(f"{name} [[loop:{job}]]")
+        t.wait("step" if name == "first" else "second", 5)
+        t.send("/new")
+        t.wait("new session", 4)
+
+    def reached(*words: str, without: str = "\0") -> None:
+        end = time.time() + 5
+        while time.time() < end:
+            last = [t.model.last.get(job, "") for job in jobs.values()]
+            if all(w in text for text in last for w in words) and not any(without in text for text in last):
+                return
+            time.sleep(.05)
+        raise AssertionError(f"{words} did not reach both running sessions")
+
+    # A prompt, a tool and a workflow that none of them started with.
+    (m / "agents/player/system.md").write_text("You are MARK-ONE.\n")
+    (m / "tools/greet").mkdir(parents=True)
+    (m / "tools/greet/greet.sh").write_text("echo hello\n")
+    tool = "kind: Tool\nname: greet\ndescription: says HELLO-ONE\nimplementation:\n  runtime: bash\n  entrypoint: ./greet.sh\n  timeout: 9\n"
+    (m / "tools/greet/tool.yml").write_text(tool)
+    (m / "workflows").mkdir()
+    flow = "kind: Workflow\nname: two-steps\nsummary: FLOW-ONE\nsteps:\n  a: { run: ls }\n"
+    (m / "workflows/two-steps.yml").write_text(flow)
+    was = agent.read_text()
+    agent.write_text(was.replace("context:\n", "context:\n  system: ./system.md\n").replace("import:\n  tools:\n", "import:\n  workflows:\n    - ../../workflows/two-steps.yml\n  tools:\n    - ../../tools/greet/tool.yml\n"))
+    reached("MARK-ONE", "HELLO-ONE", "FLOW-ONE")
+    t.wait("live now", 3)
+    (m / "agents/player/system.md").write_text("You are MARK-TWO.\n")
+    (m / "tools/greet/tool.yml").write_text(tool.replace("HELLO-ONE", "HELLO-TWO"))
+    (m / "workflows/two-steps.yml").write_text(flow.replace("FLOW-ONE", "FLOW-TWO"))
+    reached("MARK-TWO", "HELLO-TWO", "FLOW-TWO", without="MARK-ONE")
+    (m / "tools/greet/tool.yml").write_text(tool.replace("HELLO-ONE", "HELLO-BAD").replace("timeout: 9", "timeout: soon"))
+    t.wait("greet/tool.yml:7", 3)
+    reached("greet/tool.yml:7", "HELLO-TWO", without="HELLO-BAD")
+    (m / "tools/greet/tool.yml").write_text(tool.replace("HELLO-ONE", "HELLO-END"))
+    reached("HELLO-END")
+    t.send("third [[quick:idle one]]")
+    t.wait("quick answer", 5)
+    check(all(w in t.model.last["idle one"] for w in ("MARK-TWO", "HELLO-END", "FLOW-TWO")), "the idle session still has the old files")
+    for n, name in enumerate(jobs, 1):
+        t.keys(f"M-{n}")
+        t.wait("loop finished after", 14)
+        check("loop finished after" in t.file(name), f"{name} did not finish in its own session")
+
+
+@case
 def one_cap_for_all(t: Tui) -> None:
     """You price the model; two sessions spend from one cap, also after a restart."""
     prices = t.dir / "home/.config/leviathan/prices"

@@ -39,31 +39,16 @@ class AgentScene final : public BaseScene {
 
     void on_enter() override {
         BaseScene::on_enter();
-        // One-shot route-in pulse on the status line (via notification stack).
-        // Resume / fresh / launch all land here; keep it short, no second surface.
-        chat::Notification n;
-        n.id = "route-in";
-        n.source = "chat";
-        n.severity = "info";
-        n.lifetimeMs = metrics::kNoticeLongMs;
-        if (!model_->activeSessionId.empty()) {
-            std::string sid = model_->activeSessionId;
-            if (sid.size() > 8) sid = sid.substr(sid.size() - 8);
-            n.title = "session · " + sid;
-        } else if (!model_->agentName.empty()) {
-            n.title = "agent · " + model_->agentName;
-        } else {
-            n.title = "chat ready";
+        // Who is here stands in the footer. Said out loud: how the last turn ended.
+        if (model_->failed || model_->status == "cancelled") {
+            chat::Notification n;
+            n.id = "route-in";
+            n.source = "chat";
+            n.severity = model_->failed ? "error" : "warn";
+            n.title = model_->failed ? "last turn failed" : "last turn cancelled";
+            n.lifetimeMs = model_->failed ? metrics::kNoticeStickyMs : metrics::kNoticeLongMs;
+            model_->notificationStack.push(std::move(n));
         }
-        if (model_->failed) {
-            n.severity = "error";
-            n.title = "last turn failed";
-            n.lifetimeMs = metrics::kNoticeStickyMs;
-        } else if (model_->status == "cancelled") {
-            n.severity = "warn";
-            n.title = "last turn cancelled";
-        }
-        model_->notificationStack.push(std::move(n));
         // Idle with no sticky fail → ready label (failed/cancelled stay until next run).
         if (!model_->running && !model_->failed && model_->status != "cancelled" &&
             (model_->status.empty() || model_->status == "idle" || model_->status == "done"))
@@ -2264,6 +2249,13 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->gitGraphLines = std::move(info.lines);
             model_->requestRoute(PendingRoute::Main);
             return true;
+        }
+        if (result.editManifest) {
+            const std::string path = ownManifest(model_->rootAgent, result.editName);
+            if (path.empty())
+                model_->appendNotice("edit", {"this agent imports nothing called " + result.editName});
+            else
+                openInEditor(*model_, path);
         }
         if (result.openArtifacts) {
             if (model_->suspendTui) model_->suspendTui();

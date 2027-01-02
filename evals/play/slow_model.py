@@ -41,6 +41,7 @@ class H(BaseHTTPRequestHandler):
         kind, arg, after = ("quick", "", "") if not ms else (ms[-1][1], ms[-1][2] or "", text[ms[-1].end():])
         done = len(set(re.findall(r'<result id="(\w+)"', after)))
         self.server.asked.append((kind, arg, time.time()))
+        self.server.last[arg] = "\n".join(m["content"] for m in body["messages"] if isinstance(m.get("content"), str))
         if kind == "limited" and arg not in self.server.limits:
             self.server.limits.add(arg); self.server.closed_until = time.time() + float(arg.split()[0])
         left = self.server.closed_until - time.time()
@@ -98,6 +99,7 @@ class SlowModel(ThreadingHTTPServer):
     def __init__(self, port: int = 0):
         super().__init__(("127.0.0.1", port), H)
         self.asked: list = []
+        self.last: dict[str, str] = {}  # what a directive asked for → the newest whole prompt that held it
         self.hung_up: list = []
         self.refused: list = []
         self.limits: set = set()

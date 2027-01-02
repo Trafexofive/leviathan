@@ -66,7 +66,7 @@ inline components::HelpSheet MainScene::helpSheet() const {
         else h.key("Enter", "Open its page");
         if (d.section == S::Workflows) h.key("r", "Run it here");
         if (d.section == S::Relics) h.key("p", "Check its health now");
-        h.key("I", "Check the file", "parsing, ownership, git");
+        h.key("E", "Edit the file", "in your editor; saving is enough").key("I", "Check the file", "parsing, ownership, git");
         if (d.section != S::Workflows)
             h.key("e", "Copy out", "to ./exported-manifests/").key("d d", "Archive", "moves it to .trash");
     };

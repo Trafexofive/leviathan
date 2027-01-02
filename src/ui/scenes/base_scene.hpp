@@ -6,10 +6,13 @@
 #include <utility>
 
 #include "inkcell/scene.hpp"
+#include "manifest_edit_action.hpp"
+#include "src/manifest/manifest_check.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/components/help_sheet.hpp"
 #include "src/ui/home/home_view.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
+#include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/glass.hpp"
 #include "src/ui/views/shell_views.hpp"
 
@@ -200,6 +203,41 @@ class BaseScene : public inkcell::Scene {
         chat::drawAskCard(surface, {b.x, b.bottom() - h, b.w, h}, model_->askDialog,
                           bridge().askLeftMs());
     }
+
+    // ── the file behind a manifest page ──
+    // True when it is another file than last time, or the same with other content.
+    bool fileMoved(const std::string& path) {
+        std::error_code ec;
+        const auto at = std::filesystem::last_write_time(path, ec);
+        const auto stamp = ec ? 0 : static_cast<long long>(at.time_since_epoch().count());
+        if (path == filePath_ && stamp == fileStamp_) return false;
+        filePath_ = path;
+        fileStamp_ = stamp;
+        fileIssues_ = path.empty() ? std::vector<ManifestIssue>{} : ManifestCheck::file(path);
+        return true;
+    }
+
+    // `E` opens it in the operator's editor, at the line that is wrong if one is.
+    bool editKey(const inkcell::KeyEvent& event, const std::string& path) {
+        if (event.code != inkcell::KeyCode::Character || event.ctrl() || event.ch != 'E' || model_->composer.focused)
+            return false;
+        return openInEditor(*model_, path, fileIssues_.empty() ? 0 : fileIssues_.front().line);
+    }
+
+    // What is wrong with the file, on the row that a page keeps free under its
+    // header. Nothing when it is fine.
+    void drawFileIssue(inkcell::Surface& surface, inkcell::Rect page) const {
+        if (fileIssues_.empty()) return;
+        const auto& i = fileIssues_.front();
+        const auto st = i.error ? theme::red() : theme::amber();
+        std::string text = (i.line > 0 ? "line " + std::to_string(i.line) + "  " : std::string()) + i.text;
+        if (fileIssues_.size() > 1) text += "  (+" + std::to_string(fileIssues_.size() - 1) + ")";
+        theme::inkFit(surface, page.x, page.y + 2, page.w, text, st);
+    }
+
+    std::string filePath_;
+    long long fileStamp_ = -1;
+    std::vector<ManifestIssue> fileIssues_;
 
     virtual std::string name() const = 0;
     virtual void handle(const inkcell::Action&) {}
