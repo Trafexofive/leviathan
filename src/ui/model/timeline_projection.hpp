@@ -253,6 +253,22 @@ inline void appendChildWell(std::vector<std::string>& lines, Agent* child,
 // Returns true if the row produced a focusable block.
 inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focusIdx, const std::string& scopeName,
                    bool recordRootLineStart) {
+    if (const int f = foldHiding(ri); f >= 0) {
+        const TurnFold& fold = folds[static_cast<size_t>(f)];
+        if (ri != fold.first) {
+            if (recordRootLineStart) rootRowLineStart.push_back(-1);
+            return false;
+        }
+        const int line = static_cast<int>(transcriptView.lines.size());
+        if (recordRootLineStart) rootRowLineStart.push_back(line);
+        blockRowIndex.push_back(ri);
+        blockLineStart.push_back(line);
+        const bool on = timelineFocus && focusIdx == selectedBlock;
+        transcriptView.lines.push_back(std::string(on ? "› " : "  ") + "▸  " + fold.says);
+        transcriptView.lines.push_back("");
+        ++focusIdx;
+        return true;
+    }
     if (row.kind == TimelineKind::Thought && !showThoughts) {
         if (recordRootLineStart) rootRowLineStart.push_back(-1);
         return false;
@@ -646,6 +662,7 @@ inline void ShellModel::rebuildViewsFull() {
     blockRowIndex.clear();
     blockLineStart.clear();
     rootRowLineStart.clear();
+    solveFolds();
     if (rows.empty()) {
         if (atRoot()) timelineState = PageState::Empty;
         projDirtyFrom = rows.size();

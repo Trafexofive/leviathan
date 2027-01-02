@@ -151,6 +151,10 @@ class AgentScene final : public BaseScene {
     cards::Card selectedCard() const { return cards::cardAt(model_->activeRows(), model_->selectedRow()); }
 
     void cardEnter() {
+        if (const int f = model_->foldHiding(model_->selectedRowIndex()); f >= 0) {
+            model_->showTurn(f, true);
+            return;
+        }
         const auto card = selectedCard();
         carddesk::perform(*model_, card, cards::defaultFor(card, model_->cardChoices));
     }
@@ -3820,6 +3824,12 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         } else if (model_->chatBodyMode == 3) {
             h.title = "Agent state";
             h.key("j / k", "Scroll").key("PgUp / PgDn", "Scroll a page").key("g / G", "Top, end");
+        } else if (row && model_->foldHiding(model_->selectedRowIndex()) >= 0) {
+            h.title = "A finished turn";
+            h.about = "its steps, in one line";
+            h.key("Enter / z", "Show the steps").key("y", "Copy them").key("x", "Remove them").key("Space", "Pick several")
+                .key("j / k", "Move");
+            viewMoves(h);
         } else if (row) {
             h.title = row->actionName.empty() ? blockWord(row->kind) : row->actionName;
             h.about = row->actionName.empty() ? "" : blockWord(row->kind);
@@ -3834,7 +3844,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             for (const auto& a : offers)  // a hard space: ". t" is one thing to type, not two keys
                 if (a.id != first) h.key(std::string(".\u00a0") + a.key, a.title, a.id == "edit" ? "" : line(a.what));
             h.group("This block");
-            h.key("z", row->collapsed ? "Unfold" : "Fold").key("Z", "Fold all of this kind")
+            h.key("z", model_->foldSelected() >= 0 ? "Hide or show this turn's steps" : row->collapsed ? "Unfold" : "Fold").key("Z", "Fold all of this kind")
                 .key("y", "Copy the text").key("Y", "Copy a reference").key("p", "Put in the prompt")
                 .key("a", "Ask about it").key("A", "Ask by reference").key("P", "Pin in the context", "what is picked").key("X", "Keep as an artifact", "what is picked")
                 .key("x", "Remove").key("J / K", "Move down, up")

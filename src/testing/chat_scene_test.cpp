@@ -718,6 +718,78 @@ void test_agent_debug_cycle() {
     check(surfaceText(s).find("No agent is loaded") != std::string::npos, "the agent view draws without an agent");
 }
 
+// A finished turn is one line; the newest one shows its steps.
+void test_finished_turns_fold() {
+    auto model = std::make_shared<ShellModel>();
+    model->agentName = "default";
+    model->foldTurns = true;
+    auto add = [&](TimelineKind k, const std::string& body, const std::string& tool = "", bool ok = true) {
+        TimelineRow r;
+        r.kind = k, r.body = body, r.actionName = tool, r.ok = ok;
+        if (!tool.empty()) r.actionId = "a" + std::to_string(model->rootRows.size() / 2), r.actionType = "tool";
+        model->appendRoot(std::move(r));
+    };
+    auto turn = [&](const std::string& n, bool answer = true) {
+        add(TimelineKind::User, "ask " + n);
+        add(TimelineKind::Thought, "think " + n);
+        add(TimelineKind::Action, "{\"path\":\"f" + n + "\"}", "fs_write");
+        add(TimelineKind::Result, "3ms\nwrote " + n, "fs_write");
+        add(TimelineKind::Action, "{\"command\":\"c" + n + "\"}", "exec");
+        add(TimelineKind::Result, "9ms\nbroke " + n, "exec", false);
+        if (answer) add(TimelineKind::Final, "answer " + n);
+        else add(TimelineKind::Error, "lost " + n);
+    };
+    auto text = [&] {
+        std::string out;
+        for (const auto& l : model->transcriptView.lines) out += l + "\n";
+        return out;
+    };
+    auto has = [&](const char* w) { return text().find(w) != std::string::npos; };
+    turn("one");
+    model->rebuildViews();
+    check(has("wrote one") && !has("\u25b8  2 calls"), "the newest turn shows its steps");
+    turn("two", false);
+    turn("three");
+    model->rebuildViews();
+    check(has("ask one") && has("answer one") && !has("wrote one"), "an older turn keeps the prompt and the answer");
+    check(has("\u25b8  2 calls  \u00b7  1 failed  \u00b7  1 edit"), "and says how it went");
+    check(has("lost two") && !has("wrote two"), "a turn that failed keeps what it ended on");
+    check(has("wrote three"), "the newest is open");
+
+    AgentBridge bridge;
+    scenes::AgentScene scene({}, bridge, model);
+    scene.on_enter();
+    model->focusTimeline();
+    model->selectEdge(false);
+    scene.on_key(key(inkcell::KeyCode::Character, 'j'));
+    check(model->foldHiding(model->selectedRowIndex()) == 0, "the line is a block of its own");
+    check(model->blockOpTargetRowIndices().size() == 5, "picking it picks its steps");
+    const size_t closed = model->blockRowIndex.size();
+    scene.on_key(key(inkcell::KeyCode::Enter));
+    check(has("wrote one") && !has("wrote two") && model->blockRowIndex.size() == closed + 4, "Enter shows that turn's steps, and no other's");
+    check(model->selectedRowIndex() == 1, "and lands on the first");
+    scene.on_key(key(inkcell::KeyCode::Character, 'k'));
+    scene.on_key(key(inkcell::KeyCode::Character, 'z'));
+    check(!has("wrote one") && model->selectedRowIndex() == 0, "z on the prompt hides them");
+    model->selectRow(3);
+    check(has("wrote one") && model->selectedRowIndex() == 3, "going to a hidden step opens its turn");
+
+    // Following a live turn lands on the last block, folds or not.
+    model->running = true;
+    model->transcriptView.stick_bottom = true;
+    add(TimelineKind::User, "ask four");
+    add(TimelineKind::Thought, "think four");
+    model->followLiveEdgeIfLocked();
+    model->rebuildViews();
+    check(model->selectedBlock == static_cast<int>(model->blockRowIndex.size()) - 1, "the live edge is the last block");
+    check(!has("wrote three"), "a new prompt folds the turn before it");
+
+    model->foldTurns = false;
+    model->markProjFull();
+    model->rebuildViews();
+    check(has("wrote one") && has("wrote two") && has("wrote three"), "off: every step of every turn");
+}
+
 int main() {
     std::cout << "Chat/dashboard scene integration tests\n";
     test_dashboard_scene();
@@ -732,6 +804,7 @@ int main() {
     test_esc_never_routes_main_or_quit();
     test_chat_scroll_keys();
     test_agent_debug_cycle();
+    test_finished_turns_fold();
     std::cout << "\n" << (failures == 0 ? "all passed" : "failures: " + std::to_string(failures)) << "\n";
     return failures == 0 ? 0 : 1;
 }

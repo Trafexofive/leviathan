@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "src/ui/chat/chat_blocks.hpp"
 #include "src/ui/chat/chat_footer.hpp"
 #include "src/ui/chat/prompt_history.hpp"
 #include "src/ui/gfx/field_raster.hpp"
@@ -48,6 +49,8 @@ inline constexpr const char* kFxKeys[] = {"fx_ripples", "fx_fresh_text", "fx_dec
 struct UiPrefState {
     bool showThoughts = true;
     // Default OFF — short cards opt-in (Settings · SHORT CARDS).
+    bool calmBlocks = true;      // tool cards in grey, colour for speakers and failures
+    bool foldTurns = true;       // finished turns in one line each
     bool truncateBodies = true;  // what a first start has always shown
     bool showRaw = false;
     // Action/result body paint: "json" | "yaml" | "raw"
@@ -348,6 +351,8 @@ inline void loadUiPrefs() {
 
     auto& shad = uiPrefShadow();
     shad.showThoughts = jsonGetBool(body, "show_thoughts", true);
+    chat::calmBlocks() = shad.calmBlocks = jsonGetBool(body, "calm_blocks", true);
+    shad.foldTurns = jsonGetBool(body, "fold_turns", true);
     shad.truncateBodies = jsonGetBool(body, "truncate_bodies", true);
     shad.showRaw = jsonGetBool(body, "show_raw", false);
     shad.cardClick = std::max(0, std::min(2, jsonGetInt(body, "card_click", 0)));
@@ -529,6 +534,7 @@ inline void applyUiPrefsToModel(Model& model) {
     model.cardChoices = s.cardChoices;
     model.cardClick = s.cardClick;
     model.truncateBodies = s.truncateBodies;
+    model.foldTurns = s.foldTurns;
     model.showRaw = s.showRaw;
     model.actionBodyMode = bodyRenderModeFromName(s.inputBodyFmt);
     model.resultBodyMode = bodyRenderModeFromName(s.outputBodyFmt);
@@ -599,6 +605,7 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.cardChoices = model.cardChoices;
     s.cardClick = model.cardClick;
     s.truncateBodies = model.truncateBodies;
+    s.foldTurns = model.foldTurns;
     s.showRaw = model.showRaw;
     s.inputBodyFmt = bodyRenderModeName(model.actionBodyMode);
     s.outputBodyFmt = bodyRenderModeName(model.resultBodyMode);
@@ -679,6 +686,8 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["shader_enabled"] = gfx::fieldEnabled();
     root["show_thoughts"] = s.showThoughts;
     root["truncate_bodies"] = s.truncateBodies;
+    root["calm_blocks"] = s.calmBlocks;
+    root["fold_turns"] = s.foldTurns;
     root["show_raw"] = s.showRaw;
     root["card_click"] = s.cardClick;
     for (const auto& [type, id] : s.cardChoices) root["card_" + type] = id;

@@ -79,6 +79,7 @@ struct TimelineStore {
     bool appendRoot(TimelineRow row) {
         clampAndSanitize(row);
         signAnswer(row);
+        if (row.kind == TimelineKind::User) markProjFull();  // the turn before it may fold now
         rootRows.push_back(std::move(row));
         timelineState = PageState::Populated;
         markProjDirty(rootRows.size() - 1);

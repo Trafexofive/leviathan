@@ -428,6 +428,24 @@ inline void declareSettings(P& p, ShellModel& m) {
             m.rebuildViews();
             save(v);
         });
+    p.add_enum("CHAT", "chat.block_colours", "Block Colours", {"Calm", "Full"}, std::string(uiPrefShadow().calmBlocks ? "Calm" : "Full"))
+        .desc("Calm keeps colour for who speaks and for what went wrong. Full gives every kind of call its own")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            uiPrefShadow().calmBlocks = chat::calmBlocks() = v.as_string() != "Full";
+            ++m.transcriptVersion;
+            save(v);
+        });
+    p.add_bool("CHAT", "chat.fold_turns", "Fold Finished Turns", m.foldTurns)
+        .bind(&m.foldTurns)
+        .desc("Every turn but the newest is your prompt, one line on how it went, and the answer. Enter or z on that line shows the steps; z on the prompt hides them again")
+        .on_change([&m, save](const inkcell::YamlValue& v) {
+            m.foldTurns = v.as_bool();
+            m.markProjFull();
+            m.forceFullProject_ = true;
+            m.transcriptWrapCache.invalidate();
+            m.rebuildViews();
+            save(v);
+        });
     p.add_bool("CHAT", "chat.short_cards", "Short Cards", m.truncateBodies)
         .bind(&m.truncateBodies)
         .desc("Cut long tool input and output to a preview")

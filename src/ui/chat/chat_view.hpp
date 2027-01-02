@@ -674,7 +674,7 @@ inline int countTranscriptLineSpan(const std::string& original, int width, bool&
                           semanticProbe.rfind("LEVIATHAN", 0) == 0 ||
                           semanticProbe.rfind("AGENT", 0) == 0 || looksLikeChatActionHeader(semanticProbe) ||
                           semanticProbe.rfind("✓", 0) == 0 || semanticProbe.rfind("✗", 0) == 0 ||
-                          semanticProbe.rfind("…", 0) == 0 || semanticProbe.rfind("~", 0) == 0 ||
+                          semanticProbe.rfind("…", 0) == 0 || semanticProbe.rfind("▸", 0) == 0 || semanticProbe.rfind("~", 0) == 0 ||
                           semanticProbe.rfind("⚠", 0) == 0 || semanticProbe.rfind("⏱", 0) == 0 ||
                           semanticProbe.rfind("⏹", 0) == 0 || semanticProbe.rfind("↺", 0) == 0 ||
                           semanticProbe.rfind("▣", 0) == 0 || semanticProbe.rfind("⟹", 0) == 0 ||
@@ -743,7 +743,7 @@ inline void wrapTranscriptRange(const std::vector<std::string>& source, size_t b
                               semanticProbe.rfind("LEVIATHAN", 0) == 0 ||
                               semanticProbe.rfind("AGENT", 0) == 0 || looksLikeChatActionHeader(semanticProbe) ||
                               semanticProbe.rfind("✓", 0) == 0 || semanticProbe.rfind("✗", 0) == 0 ||
-                              semanticProbe.rfind("…", 0) == 0 || semanticProbe.rfind("~", 0) == 0 ||
+                              semanticProbe.rfind("…", 0) == 0 || semanticProbe.rfind("▸", 0) == 0 || semanticProbe.rfind("~", 0) == 0 ||
                               semanticProbe.rfind("⚠", 0) == 0 || semanticProbe.rfind("⏱", 0) == 0 ||
                               semanticProbe.rfind("⏹", 0) == 0 || semanticProbe.rfind("↺", 0) == 0 ||
                               semanticProbe.rfind("▣", 0) == 0 || semanticProbe.rfind("⟹", 0) == 0 ||

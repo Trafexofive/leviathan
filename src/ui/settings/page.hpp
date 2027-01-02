@@ -69,6 +69,8 @@ inline const std::vector<std::pair<std::string, Place>>& places() {
         {"chat.body_view", {"Chat", ""}},
         {"chat.live_follow", {"Chat", ""}},
         {"chat.thoughts", {"Chat", "Blocks"}},
+        {"chat.block_colours", {"Chat", "Blocks"}},
+        {"chat.fold_turns", {"Chat", "Blocks"}},
         {"chat.short_cards", {"Chat", "Blocks"}},
         {"chat.action_body", {"Chat", "Blocks"}},
         {"chat.result_body", {"Chat", "Blocks"}},

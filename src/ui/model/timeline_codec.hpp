@@ -47,6 +47,7 @@ struct TimelineRow {
     std::string actionMeta{};  // eph, timeout, …
     bool drillable = false;
     bool collapsed = false;  // operator za — session-live, not persisted
+    bool turnOpen = false;   // on a prompt: its finished turn shows every step (turn_folds.hpp)
     bool partial = false;    // live streaming action args / partial tool result
     // Wall-clock span of a streamed row (first publish .. latest update), in
     // steady-clock ms. 0 = unknown (rows restored from a session).

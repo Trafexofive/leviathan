@@ -28,6 +28,7 @@ enum class ChatBlockKind {
     Thought,
     Raw,
     Notice,
+    Fold,  // a finished turn in one line (turn_folds.hpp)
 };
 
 // Per-kind chroma. Graphite keeps readable mid tones; neon punches.
@@ -39,9 +40,21 @@ struct KindPalette {
     inkcell::Color washHiG, washHiN;   // selected / header wash lift
 };
 
-inline KindPalette kindPalette(ChatBlockKind kind) {
+// Calm: colour is for who speaks and for what went wrong; calls keep it in their
+// rail alone. Full: every kind in its own colour, name, text and ground.
+inline bool& calmBlocks() { static bool on = true; return on; }  // as UiPrefState
+inline bool keepsColour(ChatBlockKind k) {
+    return k == ChatBlockKind::User || k == ChatBlockKind::Assistant || k == ChatBlockKind::ResultError ||
+           k == ChatBlockKind::Error || k == ChatBlockKind::ToolAsk;
+}
+
+inline KindPalette fullPalette(ChatBlockKind kind) {
     using C = inkcell::Color;
     switch (kind) {
+        case ChatBlockKind::Fold:
+            return {C::rgb(84, 88, 98), C::rgb(70, 90, 120), C::rgb(140, 145, 156), C::rgb(130, 150, 185),
+                    C::rgb(140, 145, 156), C::rgb(130, 150, 185), C::rgb(22, 24, 28), C::rgb(10, 16, 26),
+                    C::rgb(32, 35, 41), C::rgb(16, 26, 40)};
         case ChatBlockKind::User:
             // Mint — operator voice
             return {C::rgb(72, 168, 132), C::rgb(64, 230, 170),
@@ -198,6 +211,7 @@ inline ChatBlockKind classifyChatBlock(const std::string& header,
     if (value.rfind("✓", 0) == 0) return ChatBlockKind::ResultOk;
     if (value.rfind("✗", 0) == 0) return ChatBlockKind::ResultError;
     if (value.rfind("…", 0) == 0 || value.rfind("THOUGHT", 0) == 0) return ChatBlockKind::Thought;
+    if (value.rfind("▸", 0) == 0) return ChatBlockKind::Fold;
     if (value.rfind("~", 0) == 0 || value.rfind("RAW", 0) == 0) return ChatBlockKind::Raw;
     if (value.rfind("⚠", 0) == 0 || value.rfind("⏱", 0) == 0 || value.rfind("⏹", 0) == 0 ||
         value.rfind("↺", 0) == 0 || value.rfind("▣", 0) == 0 || value.rfind("⟹", 0) == 0 ||
@@ -227,6 +241,19 @@ inline ChatBlockKind classifyChatBlock(const std::string& header,
     return ChatBlockKind::None;
 }
 
+inline KindPalette kindPalette(ChatBlockKind kind) {
+    KindPalette p = fullPalette(kind);
+    if (!calmBlocks() || keepsColour(kind)) return p;
+    auto quiet = [](inkcell::Color& c, float keep) {
+        const float grey = .3f * static_cast<float>(c.r) + .59f * static_cast<float>(c.g) + .11f * static_cast<float>(c.b);
+        auto to = [&](uint8_t v) { return static_cast<uint8_t>(std::lround(grey + (static_cast<float>(v) - grey) * keep)); };
+        c = inkcell::Color::rgb(to(c.r), to(c.g), to(c.b));
+    };
+    for (auto* c : {&p.headG, &p.headN, &p.bodyG, &p.bodyN}) quiet(*c, .18f);
+    for (auto* c : {&p.washG, &p.washN, &p.washHiG, &p.washHiN}) quiet(*c, .1f);
+    return p;
+}
+
 inline inkcell::Color blockBackground(ChatBlockKind kind, bool selected = false,
                                       uint64_t nowMs = 0, bool header = false) {
     auto p = kindPalette(kind);
@@ -254,7 +281,9 @@ inline inkcell::Color blockBackground(ChatBlockKind kind, bool selected = false,
     auto soften = [&](uint8_t v, uint8_t base, float t) {
         return static_cast<uint8_t>(std::lround(base + (static_cast<float>(v) - base) * t));
     };
-    const float t = selected ? .8f : kind == ChatBlockKind::Assistant ? 0.f : header ? .7f : .45f;
+    const bool quiet = calmBlocks() && !keepsColour(kind);
+    const float t = selected ? .8f : kind == ChatBlockKind::Assistant || kind == ChatBlockKind::Fold || (quiet && !header) ? 0.f
+                    : quiet ? .45f : header ? .7f : .45f;
     return inkcell::Color::rgb(soften(wash.r, page.r, t), soften(wash.g, page.g, t), soften(wash.b, page.b, t));
 }
 
@@ -301,7 +330,7 @@ inline inkcell::Style blockStyle(ChatBlockKind kind, bool header, bool selected 
 
     if (header) {
         style.fg = theme::color(p.headG, p.headN);
-        style.bold = true;
+        style.bold = kind != ChatBlockKind::Fold;
         style.dim = false;
         if (kind == ChatBlockKind::Thought) style.italic = true;
     } else {
@@ -377,6 +406,9 @@ inline inkcell::Style blockLineStyle(ChatBlockKind kind, bool header, const std:
     if (t.rfind("✓", 0) == 0 || t.find(" ok") != std::string::npos ||
         t.rfind("success", 0) == 0)
         return withFg(inkcell::Color::rgb(130, 220, 160), inkcell::Color::rgb(110, 245, 170), true);
+
+    // Calm blocks: what a line means is said by its words.
+    if (calmBlocks()) return st;
 
     // Paths / files
     if (t.rfind("/", 0) == 0 || t.rfind("./", 0) == 0 || t.rfind("~/", 0) == 0 ||

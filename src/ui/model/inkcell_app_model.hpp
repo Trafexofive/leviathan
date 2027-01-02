@@ -42,6 +42,7 @@ namespace inkcell { class Engine; }
 #include "src/ui/model/pending_route.hpp"   // PendingRoute (F6)
 #include "inkcell/focus.hpp"
 #include "src/ui/model/timeline_store.hpp"  // TimelineStore (F3)
+#include "src/ui/model/turn_folds.hpp"
 #include "src/ui/model/session_host.hpp"    // the other open sessions
 #include "src/ui/model/session_state.hpp"   // what belongs to one session
 #include "src/ui/model/event_reducer.hpp"   // reduceUiEvent (F3)
@@ -161,6 +162,7 @@ struct ShellModel : SessionState {
     // When true, long block bodies are capped (pi-like truncation) with a
     // "… N more lines" note. Toggle via /truncate or CLI --[no-]truncate.
     bool truncateBodies = false;
+    bool foldTurns = false;  // finished turns but the newest in one line each
     // Action (input) / result (output) body presentation: json | yaml | raw.
     // Settings · CHAT · INPUT FMT / OUTPUT FMT carousels.
     BodyRenderMode actionBodyMode = BodyRenderMode::PrettyJson;
@@ -407,7 +409,7 @@ struct ShellModel : SessionState {
 
     // True when selection is on the live edge (last focusable block).
     bool selectionOnLiveEdge() const {
-        int n = countFocusable(rootRows, showThoughts);
+        int n = countFocusable(rootRows, showThoughts) - foldedAway;
         if (n <= 0) return true;
         return selectedBlock >= n - 1;
     }
@@ -419,7 +421,7 @@ struct ShellModel : SessionState {
         if (!autoFollowLive) return;
         if (!running) return;
         if (!transcriptView.stick_bottom) return;
-        int last = std::max(0, countFocusable(activeRows(), showThoughts) - 1);
+        int last = std::max(0, countFocusable(activeRows(), showThoughts) - foldedAway - 1);
         // When a new focusable block appears, selection jumps to the new last.
         // Incremental project only rewrites the dirty tail — the previous last
         // keeps its › chrome → double highlight until j/k forces full rebuild.
@@ -497,8 +499,64 @@ struct ShellModel : SessionState {
         rebuildViews();
     }
 
+    // ── Finished turns (turn_folds.hpp) ──
+    std::vector<TurnFold> folds;    // as last laid out, opened ones included
+    std::vector<int> foldedRow;     // per row: the fold that hides it, or -1
+    int foldedAway = 0;             // blocks the folds save
+    void solveFolds() {
+        folds.clear();
+        foldedRow.clear();
+        foldedAway = 0;
+        if (!foldTurns) return;
+        const auto& rows = activeRows();
+        folds = turnFolds(rows, showThoughts);
+        foldedRow.assign(rows.size(), -1);
+        for (size_t f = 0; f < folds.size(); ++f) {
+            if (rows[static_cast<size_t>(folds[f].user)].turnOpen) continue;
+            --foldedAway;  // the line itself is a block
+            for (int i = folds[f].first; i <= folds[f].last; ++i) {
+                foldedRow[static_cast<size_t>(i)] = static_cast<int>(f);
+                const auto k = rows[static_cast<size_t>(i)].kind;
+                foldedAway += k != TimelineKind::Stream && (k != TimelineKind::Thought || showThoughts);
+            }
+        }
+    }
+    int foldHiding(int row) const { return row >= 0 && row < static_cast<int>(foldedRow.size()) ? foldedRow[static_cast<size_t>(row)] : -1; }
+    // The fold whose line is selected, or whose prompt is: what z acts on.
+    int foldSelected() const {
+        const int row = selectedRowIndex();
+        if (const int f = foldHiding(row); f >= 0) return f;
+        for (size_t f = 0; f < folds.size(); ++f)
+            if (folds[f].user == row) return static_cast<int>(f);
+        return -1;
+    }
+    void showTurn(int fold, bool open) {
+        if (fold < 0 || fold >= static_cast<int>(folds.size())) return;
+        const int user = folds[static_cast<size_t>(fold)].user, first = folds[static_cast<size_t>(fold)].first;
+        const int was = selectedRowIndex();
+        auto& rows = atRoot() ? rootRows : nestedRows;
+        rows[static_cast<size_t>(user)].turnOpen = open;
+        transcriptView.stick_bottom = false;
+        selectionNavPending = true;
+        markProjFull();
+        transcriptWrapCache.invalidate();
+        forceFullProject_ = true;
+        rebuildViews();
+        // Stay where you were: on the prompt, or on the first step.
+        const int to = was == user ? user : first;
+        for (int b = 0; b < static_cast<int>(blockRowIndex.size()); ++b)
+            if (blockRowIndex[static_cast<size_t>(b)] >= to) { selectedBlock = b; break; }
+        selectionNavPending = true;
+        markProjFull();
+        rebuildViews();
+    }
+
     void toggleSelectedCollapsed() {
         if (selectedBlock < 0 || selectedBlock >= static_cast<int>(blockRowIndex.size())) return;
+        if (const int f = foldSelected(); f >= 0) {
+            showTurn(f, foldHiding(folds[static_cast<size_t>(f)].first) >= 0);
+            return;
+        }
         int ri = blockRowIndex[static_cast<size_t>(selectedBlock)];
         auto& rows = atRoot() ? rootRows : nestedRows;
         if (ri < 0 || ri >= static_cast<int>(rows.size())) return;
@@ -695,6 +753,11 @@ struct ShellModel : SessionState {
         auto addBlock = [&](int b) {
             if (b < 0 || b >= static_cast<int>(blockRowIndex.size())) return;
             int ri = blockRowIndex[static_cast<size_t>(b)];
+            if (const int f = foldHiding(ri); f >= 0) {  // a folded turn's line stands for its steps
+                for (int i = folds[static_cast<size_t>(f)].first; i <= folds[static_cast<size_t>(f)].last; ++i)
+                    if (std::find(out.begin(), out.end(), i) == out.end()) out.push_back(i);
+                return;
+            }
             if (ri >= 0 && ri < static_cast<int>(rows.size()) &&
                 std::find(out.begin(), out.end(), ri) == out.end())
                 out.push_back(ri);
@@ -947,6 +1010,7 @@ struct ShellModel : SessionState {
     }
     // Select the block at a timeline row, or the nearest one that is shown.
     void selectRow(int row) {
+        if (const int f = foldHiding(row); f >= 0 && folds[static_cast<size_t>(f)].first != row) showTurn(f, true);
         int best = -1;
         for (int b = 0; b < static_cast<int>(blockRowIndex.size()); ++b)
             if (best < 0 || std::abs(blockRowIndex[static_cast<size_t>(b)] - row) < std::abs(blockRowIndex[static_cast<size_t>(best)] - row)) best = b;
