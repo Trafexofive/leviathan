@@ -31,6 +31,7 @@ namespace inkcell { class Engine; }
 #include "src/ui/chat/block_reader.hpp"
 #include "src/ui/chat/artifact_browser.hpp"
 #include "src/ui/chat/context_canvas.hpp"
+#include "src/ui/chat/outline.hpp"
 #include "src/ui/chat/chat_footer.hpp"
 #include "src/ui/chat/transcript_cache.hpp"
 #include "src/ui/components/cmd_palette.hpp"
@@ -172,8 +173,8 @@ struct ShellModel : SessionState {
     int streamingMode = 1;    // 0 classic event snapshots · 1 progressive (args+output live)
     // 0 stream · 1 compact — Ctrl-O cycles
     int chatBodyMode = 0;
-    int agentDebugScroll = 0;
-    int agentDebugMaxScroll = 0;
+    int factsScroll = 0;  // Agent view
+    int factsMaxScroll = 0;
     // Shared manifest debug overlay (hub manifest pages; key I). Read-only
     // snapshot built on open; scrollable; no side effects in draw.
     bool manifestDebugOpen = false;
@@ -196,9 +197,10 @@ struct ShellModel : SessionState {
     std::string sessionTreeFlash;
     std::vector<std::string> sessionTreeLines;
     std::vector<std::string> sessionTreeIds;
-    int altInspectorScroll = 0;
-    int altInspectorMaxScroll = 0;
-    int altBlockFilter = 0;  // 0 all · 1 you · 2 thought · 3 action · 4 result · 5 reply · 6 status
+    int inspectScroll = 0;  // Inspector, the text on the right
+    int inspectMaxScroll = 0;
+    int stepFilter = 0;     // chat::StepFilter, Outline and Inspector
+    chat::OutlineView outline;
     static constexpr int kMaxBodyLines = 50;
     // tokenBytes/actionCount/resultCount/pendingOps live in TimelineStore
     int wakeCount = 0;
@@ -915,6 +917,24 @@ struct ShellModel : SessionState {
         focusComposer();
     }
 
+    int selectedRowIndex() const {
+        return selectedBlock >= 0 && selectedBlock < static_cast<int>(blockRowIndex.size()) ? blockRowIndex[static_cast<size_t>(selectedBlock)] : -1;
+    }
+    // Select the block at a timeline row, or the nearest one that is shown.
+    void selectRow(int row) {
+        int best = -1;
+        for (int b = 0; b < static_cast<int>(blockRowIndex.size()); ++b)
+            if (best < 0 || std::abs(blockRowIndex[static_cast<size_t>(b)] - row) < std::abs(blockRowIndex[static_cast<size_t>(best)] - row)) best = b;
+        if (best >= 0) selectDelta(best - selectedBlock);
+    }
+    // Outline and Inspector: move by steps, a call and its result being one.
+    void stepTo(int by) {
+        const auto& v = outline.list(activeRows(), transcriptVersion, showThoughts, showRaw, stepFilter);
+        inspectScroll = 0;
+        if (v.empty()) return;
+        const int at = std::max(0, std::min(static_cast<int>(v.size()) - 1, chat::stepOf(v, selectedRowIndex()) + by));
+        selectRow(v[static_cast<size_t>(at)].row);
+    }
     const TimelineRow* selectedRow() const {
         if (selectedBlock < 0 || selectedBlock >= static_cast<int>(blockRowIndex.size())) return nullptr;
         int ri = blockRowIndex[static_cast<size_t>(selectedBlock)];
