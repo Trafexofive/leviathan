@@ -94,6 +94,7 @@ inline std::string MainScene::pageFacts() const {
             const char* what = d.section == S::Tools ? "tool" : d.section == S::Feeds ? "feed" : d.section == S::Workflows ? "workflow" : "manifest";
             std::string out = homeui::plural(static_cast<long long>(d.manifests.size()), what);
             if (d.section == S::Manifests && !d.manifestFilter.empty()) out += gap + d.manifestFilter + "s only";
+            if (!d.tagFilter.empty()) out += gap + "#" + d.tagFilter;
             return out + (d.manifestTree ? gap + "tree" : "");
         }
         case S::Evals:

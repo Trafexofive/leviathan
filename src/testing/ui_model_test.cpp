@@ -1700,7 +1700,7 @@ void test_git_graph_model() {
     check(!g.lines.empty(), "git graph model returns lines");
     check(joined.find("WORKING TREE") != std::string::npos, "git graph has working tree section");
     check(joined.find("RECENT GRAPH") != std::string::npos, "git graph has recent graph section");
-    check(joined.find("ACTIONS") != std::string::npos, "git graph has actions section");
+    check(joined.find("ACTIONS") == std::string::npos, "git view carries no key legend");
 }
 
 void test_tool_card_projection() {

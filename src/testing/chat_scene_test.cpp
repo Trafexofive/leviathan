@@ -67,7 +67,7 @@ void test_dashboard_scene() {
                   std::to_string(size.h));
         // The four primary actions, and the prompt above them.
         check(rendered.find("Open") != std::string::npos && rendered.find("New") != std::string::npos &&
-                  rendered.find("Manifests") != std::string::npos && rendered.find("i to type") != std::string::npos,
+                  rendered.find("Manifests") != std::string::npos && rendered.find("Ask ") != std::string::npos,
               "home surfaces its prompt and actions at " + std::to_string(size.w) + "x" + std::to_string(size.h));
     }
 
@@ -108,6 +108,61 @@ void test_dashboard_scene() {
     model->clearRoute();
     scene.on_key(key(inkcell::KeyCode::Character, 'q'));
     check(model->pendingRoute == PendingRoute::Quit, "dashboard quit shortcut requests app exit");
+}
+
+// "?" is the only place keys are named, so it has to open everywhere, say what
+// it is about, and let the next key through.
+void test_key_sheet() {
+    InkcellAppConfig cfg;
+    AgentBridge bridge;
+    auto model = std::make_shared<ShellModel>();
+    scenes::MainScene scene(cfg, bridge, model);
+    scene.on_enter();
+    auto& dash = model->dashboard;
+    using S = model::DashboardSection;
+    const inkcell::Size size{160, 50};
+    auto screen = [&] {
+        inkcell::Surface surface(size);
+        model->helpOpenedAtMs = 0;  // settled, no entrance
+        scene.draw(surface);
+        return surfaceText(surface);
+    };
+    for (const S at : {S::Home, S::Sessions, S::Manifests, S::Tools, S::Relics, S::Feeds, S::Workflows, S::Evals, S::Settings}) {
+        dash.select(at);
+        const std::string name = model::sectionDisplayName(at);
+        const std::string page = screen();
+        check(page.find("? keys") == std::string::npos && page.find("Anywhere") == std::string::npos, name + " page has no key legend");
+        scene.on_key(key(inkcell::KeyCode::Character, '?'));
+        check(model->helpVisible && screen().find("Anywhere") != std::string::npos, "? opens on " + name);
+        scene.on_key(key(inkcell::KeyCode::Character, 'j'));
+        check(model->helpVisible, "j scrolls the sheet on " + name);
+        scene.on_key(key(inkcell::KeyCode::Escape));
+        check(!model->helpVisible, "Esc closes it on " + name);
+    }
+    dash.select(S::Home);
+    scene.on_key(key(inkcell::KeyCode::Character, '?'));
+    scene.on_key(key(inkcell::KeyCode::Character, 's'));
+    check(!model->helpVisible && dash.section == S::Sessions, "a listed key closes the sheet and acts");
+
+    dash.select(S::Home);
+    model->composer.value.clear();
+    scene.on_key(key(inkcell::KeyCode::Character, 'i'));
+    scene.on_key(key(inkcell::KeyCode::Character, '?'));
+    check(!model->helpVisible && model->composer.value == "?", "? is a letter in the prompt");
+    inkcell::KeyEvent f1;
+    f1.code = inkcell::KeyCode::Function;
+    f1.function = 1;
+    scene.on_key(f1);
+    check(model->helpVisible && screen().find("Send") != std::string::npos, "F1 opens the prompt's sheet while typing");
+    scene.on_key(f1);
+    scene.on_key(key(inkcell::KeyCode::Escape));
+    model->composer.value.clear();
+
+    model->manifestDebugOpen = true;
+    scene.on_key(key(inkcell::KeyCode::Character, '?'));
+    check(model->helpVisible && screen().find("Manifest check") != std::string::npos, "? opens over a sub view");
+    scene.on_key(key(inkcell::KeyCode::Escape));
+    check(model->manifestDebugOpen, "closing the sheet leaves the sub view open");
 }
 
 void test_ask_choice_roundtrip() {
@@ -341,6 +396,7 @@ void test_agent_debug_cycle() {
 int main() {
     std::cout << "Chat/dashboard scene integration tests\n";
     test_dashboard_scene();
+    test_key_sheet();
     test_ask_choice_roundtrip();
     test_ask_notes_only_auto_completes();
     test_slash_and_completion();
