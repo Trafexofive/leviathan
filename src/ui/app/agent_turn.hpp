@@ -57,7 +57,10 @@ inline void runAgentTurn(AgentBridge &bridge, Agent &agent,
             });
         size_t rawSeen = 0;
         std::mutex uiTokenMu;
+        // The agent keeps the events of its earlier turns. They are on screen
+        // already: starting from nothing replayed them under the new prompt.
         std::vector<ProtocolEvent> previousEvents;
+        if (!agent.history().empty()) previousEvents = agent.protocolEvents();
         // Match engine input_poll_ms (33) — publishing faster than the UI can
         // drain is pure wake-storm + full-row reproject cost.
         constexpr auto kUiCoalesce = std::chrono::milliseconds(33);

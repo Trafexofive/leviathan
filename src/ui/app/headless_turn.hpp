@@ -66,7 +66,8 @@ inline std::string colorizeHeader(const std::string &block, ProtocolEventKind k)
 // rendered protocol blocks stream to stdout. `noAnsi` strips colors.
 inline int runHeadlessOneShot(Agent &agent, const std::string &prompt, bool raw,
                               bool noAnsi, const std::string &sessionId = "") {
-    std::vector<ProtocolEvent> previous;
+    std::vector<ProtocolEvent> previous;  // what an earlier turn already printed
+    if (!agent.history().empty()) previous = agent.protocolEvents();
     std::vector<size_t> emitted;  // chars printed per block index (delta stream)
     size_t rawSeen = 0;
     bool firstBlock = true;
