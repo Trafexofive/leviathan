@@ -95,10 +95,32 @@ void test_own_price() {
     CHECK(pricingFor("deepseek", "deepseek-v4-flash").inputPerM == .14 && left.find("# mine") == 0 &&
               left.find("broken line") != std::string::npos && left.find("deepseek") == std::string::npos,
           "taking it out brings the shipped one back and leaves the other lines");
+    {
+        const std::string link = path + "-link";
+        std::filesystem::create_symlink(std::filesystem::path(path).filename(), link);
+        setenv("LEVIATHAN_PRICES", link.c_str(), 1);
+        PriceBook::instance().set("acme", "linked", {5, 6, 5});
+        std::ifstream real(path);
+        const std::string now((std::istreambuf_iterator<char>(real)), {});
+        CHECK(std::filesystem::is_symlink(link) && now.find("acme/linked = 5 6 5") != std::string::npos,
+              "saving through a link writes the file behind it and keeps the link");
+        std::filesystem::remove(link);
+        setenv("LEVIATHAN_PRICES", path.c_str(), 1);
+        PriceBook::instance().set("acme", "linked", {});
+    }
+    const auto said = [](Agent& a) {
+        int n = 0;
+        for (const auto& h : a.history()) n += h.find("Lines 6, 7 of ") != std::string::npos;
+        return n;
+    };
     AgentConfig c = baseCfg("normal");
     c.provider = "acme", c.model = "big-v2", c.maxCostUsd = 100;
     Agent a(c, std::make_shared<PaidProvider>(std::deque<std::string>{"<response final=\"true\">paid</response>"}));
     CHECK(a.prompt("go", "", true).find("spent $200.00 >= cap $100.00") != std::string::npos, "and a cap stops it");
+    CHECK(said(a) == 1, "lines it can't read are named");
+    Agent b(c, std::make_shared<PaidProvider>(std::deque<std::string>{"<response final=\"true\">paid</response>"}));
+    b.prompt("go", "", true);
+    CHECK(said(b) == 0, "once, not every time");
     std::filesystem::remove(path);
     unsetenv("LEVIATHAN_PRICES");
 }
