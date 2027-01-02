@@ -117,7 +117,7 @@ static int cmdRun(CliConfig& cli) {
         // If provider already chosen, skip provider step and go straight to models.
         if (cli.providerSet && !cli.provider.empty())
             pickedProvider = cli.provider;
-        if (interactivePicker(pickedProvider, pickedModel)) {
+        if (interactivePicker(pickedProvider, pickedModel, cli.providerPickerRequested ? "" : "No agent was found here, so this chat starts bare")) {
             cli.provider = pickedProvider;
             cli.providerSet = true;
             if (!pickedModel.empty()) {

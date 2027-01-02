@@ -72,78 +72,24 @@ static std::string pickSessionInteractive(bool defaultIfEmpty) {
     if (!isatty(STDIN_FILENO))
         return sessions[0].id;
 
-    // Precompute display rows; run_list_picker styles each row at render time.
-    struct Row {
-        std::string id;
-        std::string shortId;  // last 16 chars
-        std::string name;
-        std::string age;  // "2h ago"
-        size_t turnCount = 0;
-        std::string model;
-    };
-    std::vector<Row> rows;
-    rows.reserve(sessions.size());
+    ui::PickList list{"Resume a session", "", {}};
     session::SessionManager sm;
     for (const auto& s : sessions) {
-        Row r;
-        r.id = s.id;
-        r.shortId = s.id.size() > 16 ? "…" + s.id.substr(s.id.size() - 15) : s.id;
-        r.name = s.agentName;
-        r.age = humanAge(s.updated);
-        if (r.age.empty())
-            r.age = s.updated.substr(11, 5);  // HH:MM
-        r.turnCount = s.turnCount;
-        r.model = s.model;
+        std::string name = s.agentName, age = humanAge(s.updated);
+        if (age.empty() && s.updated.size() >= 16) age = s.updated.substr(11, 5);  // HH:MM
         if (sm.exists(s.id)) {
-            Session loaded = sm.load(s.id);
-            auto it = loaded.metadata.find("name");
-            if (it != loaded.metadata.end() && !it->second.empty())
-                r.name = it->second;
+            const Session loaded = sm.load(s.id);
+            const auto it = loaded.metadata.find("name");
+            if (it != loaded.metadata.end() && !it->second.empty()) name = it->second;
         }
-        rows.push_back(std::move(r));
+        const std::string tail = s.id.size() > 16 ? "…" + s.id.substr(s.id.size() - 15) : s.id;
+        list.rows.push_back({name, s.model + "   " + tail, std::to_string(s.turnCount) + " messages   " + age});
     }
-
-    // Shared row renderer: pads columns and highlights the selection.
-    auto render_row = [&](int i, bool isSel) -> std::string {
-        const auto& r = rows[(size_t)i];
-        std::string num = std::to_string(i + 1);
-        while (num.size() < 3)
-            num = " " + num;
-        std::string shortId = r.shortId;
-        while (shortId.size() < 16)
-            shortId = " " + shortId;
-        std::string agePad = r.age;
-        while (agePad.size() < 9)
-            agePad = " " + agePad;
-        std::string msg = std::to_string(r.turnCount) + " msg";
-        while (msg.size() < 7)
-            msg = " " + msg;
-        // Truncate fields to fit a typical 100-col terminal.
-        std::string model = r.model.size() > 28 ? r.model.substr(0, 25) + "…" : r.model;
-        std::string name = r.name.size() > 24 ? r.name.substr(0, 21) + "…" : r.name;
-        std::ostringstream o;
-        if (isSel) {
-            o << "\033[1;36m│\033[0m  \033[7;36m" << num << " " << shortId << "  " << agePad
-              << "  " << msg << "  " << std::left << std::setw(28) << model << "  "
-              << std::setw(24) << name << "\033[0m";
-        } else {
-            o << "\033[2m│\033[0m  \033[2;34m" << num << "\033[0m " << shortId << "  \033[2m"
-              << agePad << "  " << msg << "  \033[0m" << std::left << std::setw(28) << model
-              << "  \033[3m" << std::setw(24) << name << "\033[0m";
-        }
-        return o.str();
-    };
-
-    cli::ListPickerConfig cfg;
-    cfg.title = "┌─ Resume session";
-    cfg.hint = std::to_string(rows.size()) +
-               " total — j/k or ↑↓ move, 1-9 jump, d/u page, g/G top/bottom, "
-               "Enter select, q/Esc cancel";
-    int idx = cli::run_list_picker((int)rows.size(), render_row, cfg);
+    const int idx = cli::pickFrom(list);
     // User cancelled — never mint a new session.
     if (idx < 0)
         return "";
-    return rows[(size_t)idx].id;
+    return sessions[(size_t)idx].id;
 }
 
 static std::string resolveSessionId(const CliConfig& cli, bool defaultIfEmpty) {

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "src/cli/list_picker.hpp"
 #include "src/providers/factory.hpp"
 
 namespace leviathan::cli {
@@ -20,10 +21,10 @@ static bool endsWith(const std::string& s, const std::string& suffix) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// Interactive provider/model picker (fzf-style)
+// Provider, then model, each picked from a page
 // ═══════════════════════════════════════════════════════════════════════
-static bool interactivePicker(std::string& outProvider, std::string& outModel) {
-    // ── Gather providers (unchanged) ──
+static bool interactivePicker(std::string& outProvider, std::string& outModel, const std::string& why = "") {
+    // ── Gather providers ──
     static const std::vector<std::pair<std::string, std::string>> providerInfo = {
         {"subq", "SubQ (Savant 4M · Snap)"},
         {"deepseek", "DeepSeek API"},
@@ -62,27 +63,15 @@ static bool interactivePicker(std::string& outProvider, std::string& outModel) {
 
     // ── Provider selection (skip if already chosen) ──
     if (outProvider.empty()) {
-        cli::ListPickerConfig cfg;
-        cfg.title = "Select Provider";
-        cfg.hint = "j/k or ↑↓ to navigate, Enter to select, Esc/q cancel";
-        int idx = cli::run_list_picker((int)providers.size(),
-                                       [&](int i, bool sel) {
-                                           const auto& [name, desc] = providers[(size_t)i];
-                                           std::ostringstream o;
-                                           std::string row = name + " — " + desc;
-                                           if (sel)
-                                               o << "\033[7;36m  " << row << "\033[0m";
-                                           else
-                                               o << "  " << row;
-                                           return o.str();
-                                       },
-                                       cfg);
+        ui::PickList list{"Pick a provider", why, {}};
+        for (const auto& [name, desc] : providers) list.rows.push_back({name, desc == name ? "" : desc});
+        const int idx = cli::pickFrom(list);
         if (idx < 0)
             return false;
         outProvider = providers[(size_t)idx].first;
     }
 
-    // ── Model selection (unchanged business logic) ──
+    // ── Model selection ──
     auto provider = providers::createProvider(outProvider, "");
     if (!provider) {
         std::cerr << "Failed to create provider: " << outProvider << "\n";
@@ -103,33 +92,14 @@ static bool interactivePicker(std::string& outProvider, std::string& outModel) {
         return true;  // provider was selected, just no model list
     }
 
-    std::vector<std::pair<std::string, std::string>> modelItems;
-    for (auto& m : models) {
-        std::string label = m.name.empty() ? m.id : m.name;
-        if (m.isFree)
-            label += " [free]";
-        label += " — " + std::to_string(m.contextWindow / 1000) + "K";
-        modelItems.push_back({m.id, label});
-    }
-
-    cli::ListPickerConfig mcfg;
-    mcfg.title = "Select Model — " + outProvider;
-    mcfg.hint = "j/k or ↑↓ to navigate, Enter to select, Esc/q cancel";
-    int midx = cli::run_list_picker(
-        (int)modelItems.size(),
-        [&](int i, bool sel) {
-            const auto& item = modelItems[(size_t)i];
-            std::ostringstream o;
-            if (sel)
-                o << "\033[7;36m  " << item.second << "\033[0m";
-            else
-                o << "  " << item.second;
-            return o.str();
-        },
-        mcfg);
+    ui::PickList list{"Pick a model", outProvider, {}};
+    for (const auto& m : models)
+        list.rows.push_back({m.name.empty() ? m.id : m.name, m.name.empty() || m.name == m.id ? "" : m.id,
+                             (m.isFree ? "free   " : "") + (m.contextWindow > 0 ? std::to_string(m.contextWindow / 1000) + "K" : std::string())});
+    const int midx = cli::pickFrom(list);
     if (midx < 0)
         return false;
-    outModel = modelItems[(size_t)midx].first;
+    outModel = models[(size_t)midx].id;
     return true;
 }
 
