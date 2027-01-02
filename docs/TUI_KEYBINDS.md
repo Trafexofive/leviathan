@@ -178,9 +178,13 @@ refs including selected blocks.
 
 - Workflow canvas: `j/k` select, `Enter` open, `r` run/resume, `x` stop, `.` frame,
   `0-9` facets, `Tab` canvas focus, `?` help.
-- `E` on a tool, feed, relic or workflow page opens its file in `$VISUAL`/`$EDITOR`.
-  Saving is enough: the page and the running agent take the change, and a line that
-  does not load is named on the page while the last good version keeps running.
+- `E` on a module's page or in the hub edits its manifest, whatever its kind. The
+  page shows the file itself; each change is checked, saved and live at once, and
+  comments and order stay. What does not load stays on the page, in red, and out of
+  the file. `Enter` changes the line (or opens the module it names), `h/l` steps a
+  value, `a` adds a setting or a module, `dd` deletes, `J/K` moves, `u` undoes, also
+  over days (`~/.leviathan/manifest-history`), `f` opens the file a line names,
+  `Ctrl-J/K` goes through the manifests of the agent, `E` again is `$EDITOR`.
 - Feed/Relic scenes: context `?` help; Relics `p` probe health; Feeds `r` sample.
 
 ## Settings

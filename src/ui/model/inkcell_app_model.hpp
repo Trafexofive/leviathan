@@ -380,6 +380,15 @@ struct ShellModel : TimelineStore {
     const std::vector<ManifestPageRef>& kindPageItems(const std::string& kind);
     void openKindItem(const std::string& kind, int idx);
     std::string activeFeedManifestPath;
+    // The page that edits a manifest (scenes/manifest_edit_scene.hpp).
+    struct ManifestEdit {
+        std::string path;
+        int line = 0;  // 1-based; 0 = where it was
+        struct Stop { std::string path; int line; };
+        std::vector<Stop> trail;               // the manifests it was reached through
+        PendingRoute back = PendingRoute::Main;  // and the page before those
+        bool backToKindItem = false;
+    } manifestEdit;
     int64_t routeAnimStartMs = 0;
     int routeAnimDir = 1;
     int routeAnimMs = 160;  // Settings · LOOK route animation (0 = off)

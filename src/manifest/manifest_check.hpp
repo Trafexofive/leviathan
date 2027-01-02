@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "manifest_settings.hpp"
 #include "mini_yaml.hpp"
 
 namespace leviathan {
@@ -86,6 +87,22 @@ class ManifestCheck {
         return s;
     }
 
+    // Why a setting cannot hold this value, or nothing.
+    static std::string wrong(const ManifestSetting& s, const std::string& value) {
+        using Is = ManifestSetting::Is;
+        const std::string v = lower(value);
+        if (s.is == Is::Whole && !isNumber(v, true)) return "wants a whole number, not " + quoted(value);
+        if (s.is == Is::Number && !isNumber(v, false)) return "wants a number, not " + quoted(value);
+        if (s.is == Is::Flag && !std::set<std::string>{"true", "false", "yes", "no", "on", "off", "1", "0"}.count(v))
+            return "is true or false, not " + quoted(value);
+        if (s.is == Is::Word && std::find(s.words.begin(), s.words.end(), v) == s.words.end()) {
+            std::string list;
+            for (const auto& w : s.words) list += (list.empty() ? "" : ", ") + w;
+            return "is one of " + list + ", not " + quoted(value);
+        }
+        return "";
+    }
+
    private:
     std::string path_;
     std::vector<ManifestIssue> issues_;
@@ -100,86 +117,6 @@ class ManifestCheck {
         if (v.size() > 40) v = v.substr(0, 39) + "…";
         for (char& ch : v) if (ch == '\n') ch = ' ';
         return "`" + v + "`";
-    }
-
-    // The values that the runtime reads as something other than text. A path is
-    // the keys joined with dots; a tier of the engine counts as `primary`.
-    enum class Is { Whole, Number, Flag, Word };
-    struct Rule {
-        Is is;
-        std::set<std::string> words;
-    };
-    static const std::map<std::string, Rule>& rules(const std::string& kind) {
-        static const std::map<std::string, std::map<std::string, Rule>> all = {
-            {"agent",
-             {
-                 {"cognitive_engine.primary.parameters.temperature", {Is::Number, {}}},
-                 {"cognitive_engine.primary.parameters.top_p", {Is::Number, {}}},
-                 {"cognitive_engine.primary.parameters.presence_penalty", {Is::Number, {}}},
-                 {"cognitive_engine.primary.parameters.frequency_penalty", {Is::Number, {}}},
-                 {"cognitive_engine.primary.parameters.max_tokens", {Is::Whole, {}}},
-                 {"cognitive_engine.primary.parameters.top_k", {Is::Whole, {}}},
-                 {"cognitive_engine.primary.thinking_level", {Is::Word, {"none", "minimal", "low", "medium", "high"}}},
-                 {"cognitive_engine.thinking_level", {Is::Word, {"none", "minimal", "low", "medium", "high"}}},
-                 {"cognitive_engine.thinking", {Is::Flag, {}}},
-                 {"runtime.max_iterations", {Is::Whole, {}}},
-                 {"runtime.history_cap", {Is::Whole, {}}},
-                 {"runtime.action_timeout_sec", {Is::Whole, {}}},
-                 {"runtime.action_timeout", {Is::Whole, {}}},
-                 {"runtime.max_cost_usd", {Is::Number, {}}},
-                 {"runtime.max_cost", {Is::Number, {}}},
-                 {"runtime.mode", {Is::Word, {"normal", "autonomous", "auto"}}},
-                 {"runtime.runtime_mode", {Is::Word, {"normal", "autonomous", "auto"}}},
-                 {"runtime.completion_policy", {Is::Word, {"recover", "promote", "strict"}}},
-                 {"runtime.on_bare_output", {Is::Word, {"recover", "promote", "strict"}}},
-                 {"runtime.bare_promote_after", {Is::Whole, {}}},
-                 {"runtime.no_session", {Is::Flag, {}}},
-                 {"runtime.ephemeral", {Is::Flag, {}}},
-                 {"runtime.dev_mode", {Is::Flag, {}}},
-                 {"runtime.throttling.stall_timeout_sec", {Is::Whole, {}}},
-                 {"runtime.compaction.enabled", {Is::Flag, {}}},
-                 {"runtime.trim.enabled", {Is::Flag, {}}},
-             }},
-            {"tool",
-             {
-                 {"implementation.timeout", {Is::Whole, {}}},
-                 {"implementation.timeout_sec", {Is::Whole, {}}},
-                 {"implementation.input_type", {Is::Word, {"json", "text"}}},
-                 {"timeout", {Is::Whole, {}}},
-                 {"timeout_sec", {Is::Whole, {}}},
-                 {"input_type", {Is::Word, {"json", "text"}}},
-             }},
-            {"feed",
-             {
-                 {"interval_secs", {Is::Whole, {}}},
-                 {"allow_empty", {Is::Flag, {}}},
-                 {"input_type", {Is::Word, {"json", "text"}}},
-             }},
-            {"relic",
-             {
-                 {"mode", {Is::Word, {"managed", "remote"}}},
-                 {"port", {Is::Whole, {}}},
-                 {"start_timeout", {Is::Whole, {}}},
-             }},
-        };
-        static const std::map<std::string, Rule> none;
-        const auto it = all.find(kind);
-        return it == all.end() ? none : it->second;
-    }
-
-    // Keys that stand at the top of a manifest, to catch a misspelt one. A key
-    // that looks like none of them is somebody's own and stays unmentioned.
-    static const std::set<std::string>& topKeys(const std::string& kind) {
-        static const std::map<std::string, std::set<std::string>> all = {
-            {"agent", {"cognitive_engine", "context", "runtime", "import", "sandbox", "prompt_building"}},
-            {"tool", {"implementation", "input_schema", "output_schema", "examples", "runtime", "entrypoint", "build"}},
-            {"feed", {"runtime", "entrypoint", "build", "input_schema", "output_schema", "interval_secs", "allow_empty", "tools"}},
-            {"relic", {"mode", "endpoints", "base_url", "headers", "port", "health_path", "compose_file", "env_file", "project_name", "start_timeout"}},
-            {"workflow", {"steps", "import", "input_schema", "output_schema"}},
-        };
-        static const std::set<std::string> none;
-        const auto it = all.find(kind);
-        return it == all.end() ? none : it->second;
     }
 
     static int distance(const std::string& a, const std::string& b) {
@@ -217,52 +154,38 @@ class ManifestCheck {
     }
 
     void values(const ManifestYaml::Node& root, const std::string& kind) {
-        const auto& table = rules(kind);
-        // The keys of a block that has rules, for the spelling.
+        // The keys of every block that the table knows, for the spelling. A key
+        // that looks like none of them is somebody's own and stays unmentioned.
         std::map<std::string, std::set<std::string>> blocks;
-        for (const auto& [path, rule] : table)
-            if (const auto dot = path.rfind('.'); dot != std::string::npos)
-                blocks[path.substr(0, dot)].insert(path.substr(dot + 1));
-        for (const auto& n : root.children) misspelt(n, topKeys(kind), "");
-        walk(root, "", table, blocks);
+        for (const auto& s : manifestSettings(kind)) {
+            const std::string path = s.path;
+            for (size_t from = 0;;) {
+                const auto dot = path.find('.', from);
+                blocks[from ? path.substr(0, from - 1) : ""].insert(path.substr(from, dot - from));
+                if (dot == std::string::npos) break;
+                from = dot + 1;
+            }
+        }
+        if (!blocks.empty()) blocks[""].insert({"kind", "version"});
+        walk(root, "", kind, blocks);
     }
 
-    void walk(const ManifestYaml::Node& parent, const std::string& prefix, const std::map<std::string, Rule>& table,
+    void walk(const ManifestYaml::Node& parent, const std::string& at, const std::string& kind,
               const std::map<std::string, std::set<std::string>>& blocks) {
+        const auto known = blocks.find(at);
         for (const auto& n : parent.children) {
             if (n.isList) continue;
             std::string key = n.key;
-            if (prefix == "cognitive_engine." && (key == "alt" || key == "fallback")) key = "primary";
-            const std::string path = prefix + key;
-            if (!prefix.empty())
-                if (const auto b = blocks.find(prefix.substr(0, prefix.size() - 1)); b != blocks.end())
-                    misspelt(n, b->second, prefix);
+            if (at == "cognitive_engine" && (key == "alt" || key == "fallback")) key = "primary";
+            if (known != blocks.end() && key == n.key) misspelt(n, known->second, at.empty() ? "" : at + ".");
+            const std::string path = at.empty() ? key : at + "." + key;
             if (!n.children.empty()) {
-                walk(n, path + ".", table, blocks);
+                walk(n, path, kind, blocks);
                 continue;
             }
-            const auto r = table.find(path);
-            if (r == table.end() || n.value.empty()) continue;
-            const std::string v = lower(n.value);
-            switch (r->second.is) {
-                case Is::Whole:
-                    if (!isNumber(v, true)) add(n.line, "`" + n.key + "` wants a whole number, not " + quoted(n.value));
-                    break;
-                case Is::Number:
-                    if (!isNumber(v, false)) add(n.line, "`" + n.key + "` wants a number, not " + quoted(n.value));
-                    break;
-                case Is::Flag:
-                    if (!std::set<std::string>{"true", "false", "yes", "no", "on", "off", "1", "0"}.count(v))
-                        add(n.line, "`" + n.key + "` is true or false, not " + quoted(n.value));
-                    break;
-                case Is::Word:
-                    if (!r->second.words.count(v)) {
-                        std::string list;
-                        for (const auto& w : r->second.words) list += (list.empty() ? "" : ", ") + w;
-                        add(n.line, "`" + n.key + "` is one of " + list + ", not " + quoted(n.value));
-                    }
-                    break;
-            }
+            const auto* s = manifestSetting(kind, path);
+            if (s && !n.value.empty())
+                if (const auto why = wrong(*s, n.value); !why.empty()) add(n.line, "`" + n.key + "` " + why);
         }
     }
 

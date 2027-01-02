@@ -261,7 +261,7 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
         };
         return out;
     }
-    // /edit [name]: the agent's own manifest, or one that it imports, in $EDITOR.
+    // /edit [name]: the agent's own manifest, or one that it imports.
     if (command == "/edit" || command.rfind("/edit ", 0) == 0) {
         out.editManifest = true;
         out.editName = command.size() > 6 ? trimCommandText(command.substr(6)) : std::string();

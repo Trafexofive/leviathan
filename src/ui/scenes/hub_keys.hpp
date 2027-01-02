@@ -265,7 +265,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
          dash.section == model::DashboardSection::Feeds ||
          dash.section == model::DashboardSection::Workflows)) {
         const auto* sel = dash.selectedManifest();
-        return openInEditor(*model_, sel ? sel->path : std::string());
+        return editManifest(*model_, sel ? sel->path : std::string());
     }
     if (event.code == KeyCode::Character && !event.ctrl() && event.ch == 'I' &&
         (dash.section == model::DashboardSection::Manifests ||

@@ -32,7 +32,8 @@ inline bool tellManifestNews(ShellModel& m, Agent& agent, bool root) {
     n.title = line.empty() ? std::string("reloaded") : line;
     n.lifetimeMs = ok ? 6000 : 0;  // a broken one stays until it is mended
     m.notificationStack.push(n);
-    m.dashboard.flashNotice(n.source + " · " + n.title);
+    // In the chat a broken one has its own row, above the composer.
+    if (ok || m.activePage != "Chat") m.dashboard.flashNotice(n.source + " · " + n.title);
     if (!ok) return true;
     if (root) {
         m.agentModel = agent.config().model;

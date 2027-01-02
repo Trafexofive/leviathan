@@ -87,6 +87,49 @@ class ManifestYaml {
         return result;
     }
 
+    // The parts of one line, for an editor that changes a value and nothing
+    // else. Whether the line is text inside a `|` scalar is not known here.
+    struct Anatomy {
+        int indent = 0;
+        bool blank = false;
+        bool comment = false;
+        bool item = false;
+        std::string key;
+        int keyAt = 0;                    // column of the key
+        size_t valueAt = 0, valueEnd = 0;  // equal when there is no value
+    };
+    static Anatomy anatomy(const std::string& line) {
+        Anatomy a;
+        a.indent = indentOf(line);
+        size_t at = static_cast<size_t>(a.indent);
+        const std::string s = stripComment(line);
+        a.blank = trimWs(line).empty();
+        a.comment = !a.blank && line[at] == '#';
+        a.valueAt = a.valueEnd = s.size();
+        if (a.blank || a.comment) return a;
+        if (isItem(s.substr(at))) {
+            a.item = true;
+            at = std::min(s.find_first_not_of(' ', at + 1), s.size());
+        }
+        a.keyAt = static_cast<int>(at);
+        const std::string rest = s.substr(at);
+        if (const size_t colon = keyColon(rest); colon != std::string::npos && !isFlow(rest)) {
+            a.key = unquote(trimWs(rest.substr(0, colon)));
+            at += colon + 1;
+            at = std::min(s.find_first_not_of(" \t", at), s.size());
+        }
+        a.valueAt = at;
+        a.valueEnd = s.size();
+        return a;
+    }
+    // A value that goes on in the next line: an open bracket or quote.
+    static bool isOpen(const std::string& value) {
+        if (!isFlow(value) && (value.empty() || (value[0] != '"' && value[0] != '\''))) return false;
+        int depth = 0;
+        const bool quote = scan(value, [](size_t, int) { return true; }, &depth);
+        return quote || depth > 0;
+    }
+
    private:
     struct Source {
         std::vector<std::string> lines;

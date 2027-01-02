@@ -519,9 +519,10 @@ class ManifestLoader {
         }
     }
 
-    static AgentConfig loadAgentConfig(const std::string& manifestPath) {
+    // `draft`: as if that stood in the file.
+    static AgentConfig loadAgentConfig(const std::string& manifestPath, const std::string* draft = nullptr) {
         AgentConfig cfg;
-        auto yaml = readFile(manifestPath);
+        auto yaml = draft ? *draft : readFile(manifestPath);
         if (yaml.empty())
             return cfg;
 
@@ -1426,7 +1427,8 @@ class ManifestLoader {
 
     // `whole`: with the agents and workflows that only a top agent loads. The
     // files of a sub-agent are its own business, its agent.yml has to be there.
-    static Scan scan(const std::string& manifestPath, bool whole = true) {
+    // `draft`: as if that stood in the agent's file.
+    static Scan scan(const std::string& manifestPath, bool whole = true, const std::string* draft = nullptr) {
         Scan out;
         auto add = [&](const std::string& path) {
             if (!path.empty() && std::find(out.files.begin(), out.files.end(), path) == out.files.end())
@@ -1436,9 +1438,11 @@ class ManifestLoader {
             add(path);
             for (auto& i : ManifestCheck::file(path)) out.issues.push_back(std::move(i));
         };
-        check(manifestPath);
+        const std::string text = draft ? *draft : readFile(manifestPath);
+        add(manifestPath);
+        out.issues = ManifestCheck::text(manifestPath, text);
         if (!out.ok()) return out;
-        const auto root = ManifestYaml::parse(readFile(manifestPath));
+        const auto root = ManifestYaml::parse(text);
         auto issue = [&](int line, std::string text) {
             out.issues.push_back({manifestPath, line, std::move(text), true});
         };
@@ -1447,7 +1451,7 @@ class ManifestLoader {
         {
             Overhear said;
             try {
-                cfg = loadAgentConfig(manifestPath);
+                cfg = loadAgentConfig(manifestPath, &text);
             } catch (const std::exception& e) {
                 issue(0, std::string("does not load: ") + e.what());
                 return out;
@@ -2084,6 +2088,63 @@ class ManifestLoader {
         return rc;
     }
 
+    // The tool.yml of a tool that is named in an import.
+    static std::string builtinToolPath(const std::string& name, const std::string& schemaHint = "") {
+        // 1) Catalog roots: override → LEVIATHAN_HOME → CWD walk-up → binary parents.
+        //    This is the Class-1 fix for launching with cwd=inkcell (or any foreign tree).
+        const char* rels[] = {
+            "built-in/tools/",  // under manifests/
+            "tools/",           // alt layout under manifests/
+        };
+        for (const char* rel : rels) {
+            std::string found =
+                catalog::findShared(std::string(rel) + name + "/tool.yml", schemaHint);
+            if (!found.empty())
+                return found;
+        }
+
+        // 2) Direct candidates relative to hint / binary (belt).
+        std::vector<fs::path> bases;
+        if (!schemaHint.empty()) {
+            fs::path h = schemaHint;
+            std::error_code ec;
+            if (fs::is_regular_file(h, ec))
+                h = h.parent_path();
+            fs::path mroot = catalog::resolveManifestsRoot(h);
+            if (!mroot.empty())
+                bases.push_back(mroot);
+            bases.push_back(h);
+        }
+        {
+            char buf[PATH_MAX];
+            ssize_t n = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+            if (n > 0) {
+                buf[n] = '\0';
+                fs::path cur = fs::path(buf).parent_path();
+                for (int i = 0; i < 8; ++i) {
+                    bases.push_back(cur);
+                    bases.push_back(cur / "manifests");
+                    if (!cur.has_parent_path() || cur == cur.root_path())
+                        break;
+                    cur = cur.parent_path();
+                }
+            }
+        }
+        bases.push_back(fs::current_path());
+        bases.push_back(fs::current_path() / "manifests");
+
+        std::error_code ec;
+        for (const auto& base : bases) {
+            for (const char* mid : {"built-in/tools/", "tools/", "manifests/built-in/tools/",
+                                    "manifests/tools/"}) {
+                fs::path p = base / mid / name / "tool.yml";
+                if (fs::is_regular_file(p, ec))
+                    return p.string();
+            }
+        }
+        return {};
+    }
+
    private:
     inline static thread_local std::vector<std::string>* heard_ = nullptr;
 
@@ -2204,61 +2265,6 @@ class ManifestLoader {
     }
 
     // The tool.yml behind a bare tool name, or "".
-    static std::string builtinToolPath(const std::string& name, const std::string& schemaHint = "") {
-        // 1) Catalog roots: override → LEVIATHAN_HOME → CWD walk-up → binary parents.
-        //    This is the Class-1 fix for launching with cwd=inkcell (or any foreign tree).
-        const char* rels[] = {
-            "built-in/tools/",  // under manifests/
-            "tools/",           // alt layout under manifests/
-        };
-        for (const char* rel : rels) {
-            std::string found =
-                catalog::findShared(std::string(rel) + name + "/tool.yml", schemaHint);
-            if (!found.empty())
-                return found;
-        }
-
-        // 2) Direct candidates relative to hint / binary (belt).
-        std::vector<fs::path> bases;
-        if (!schemaHint.empty()) {
-            fs::path h = schemaHint;
-            std::error_code ec;
-            if (fs::is_regular_file(h, ec))
-                h = h.parent_path();
-            fs::path mroot = catalog::resolveManifestsRoot(h);
-            if (!mroot.empty())
-                bases.push_back(mroot);
-            bases.push_back(h);
-        }
-        {
-            char buf[PATH_MAX];
-            ssize_t n = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-            if (n > 0) {
-                buf[n] = '\0';
-                fs::path cur = fs::path(buf).parent_path();
-                for (int i = 0; i < 8; ++i) {
-                    bases.push_back(cur);
-                    bases.push_back(cur / "manifests");
-                    if (!cur.has_parent_path() || cur == cur.root_path())
-                        break;
-                    cur = cur.parent_path();
-                }
-            }
-        }
-        bases.push_back(fs::current_path());
-        bases.push_back(fs::current_path() / "manifests");
-
-        std::error_code ec;
-        for (const auto& base : bases) {
-            for (const char* mid : {"built-in/tools/", "tools/", "manifests/built-in/tools/",
-                                    "manifests/tools/"}) {
-                fs::path p = base / mid / name / "tool.yml";
-                if (fs::is_regular_file(p, ec))
-                    return p.string();
-            }
-        }
-        return {};
-    }
 
     static std::string nodeToJson(const ManifestYaml::Node& node) {
         return yamlSchemaToString(&node);

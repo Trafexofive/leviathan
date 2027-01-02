@@ -66,6 +66,27 @@ inline bool openInEditor(ShellModel& m, const std::string& path, int line = 0) {
     return true;
 }
 
+// Open `path` on the page that edits manifests (manifest_edit_scene.hpp). The way
+// back leads to the page it was opened from. What is no manifest goes to $EDITOR.
+inline bool editManifest(ShellModel& m, const std::string& path, int line = 0) {
+    std::error_code ec;
+    if (path.empty() || !std::filesystem::is_regular_file(path, ec)) {
+        m.dashboard.flashNotice("nothing to edit here");
+        return true;
+    }
+    if (std::filesystem::path(path).extension() != ".yml") return openInEditor(m, path, line);
+    auto& e = m.manifestEdit;
+    e.path = path;
+    e.line = line;
+    e.trail.clear();
+    const auto& p = m.activePage;
+    e.back = p == "Chat" ? PendingRoute::Agent : p == "Tool" ? PendingRoute::Tool : p == "Relic" ? PendingRoute::Relic
+           : p == "Feed" ? PendingRoute::Feed : p == "Workflow" ? PendingRoute::Workflow : PendingRoute::Main;
+    e.backToKindItem = m.detailFromKindList;
+    m.requestRoute(PendingRoute::Edit);
+    return true;
+}
+
 // The file behind a name that an agent imports; its own manifest without one.
 inline std::string ownManifest(const Agent* agent, const std::string& name) {
     if (!agent || agent->config().manifestPath.empty()) return {};

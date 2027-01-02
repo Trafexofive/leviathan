@@ -59,7 +59,7 @@ Samples: `commands/plan`, `commands/review`, `commands/commit-msg`. Add to `mani
 | `/zen` | toggle zen mode |
 | `/copy [last\|all\|selection]` | copy transcript text to /tmp fallback + notice |
 | `/search <query>` | search rendered transcript lines (first 12 matches) |
-| `/edit [name]` | open a manifest in `$VISUAL`/`$EDITOR`: the agent's own, or a tool, feed, relic, workflow or agent it imports |
+| `/edit [name]` | edit a manifest on its own page (a prompt opens in `$VISUAL`/`$EDITOR`): the agent's own, or a tool, feed, relic, workflow or agent it imports |
 | `/reload [manifests\|ui]` | refresh manifests (dashboard + agent) / reload ui prefs |
 | `/explain` | stage explanation prompt from selection/last response |
 | `/thoughts`, `/truncate`, `/raw`, `/theme [graphite\|neon]` | existing toggles |

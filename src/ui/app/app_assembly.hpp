@@ -8,6 +8,7 @@
 #include "src/ui/model/inkcell_commands.hpp"
 #include "src/ui/scenes/agent_scene.hpp"
 #include "src/ui/scenes/main_scene.hpp"
+#include "src/ui/scenes/manifest_edit_scene.hpp"
 #include "src/ui/scenes/relic_scene.hpp"
 #include "src/ui/scenes/tool_scene.hpp"
 #include "src/ui/scenes/workflow_scene.hpp"
@@ -51,12 +52,14 @@ inline inkcell::App makeInkcellApp(const InkcellAppConfig &cfg,
         .route("scene.relic", "relic")
         .route("scene.workflow", "workflow")
         .route("scene.feed", "feed")
+        .route("scene.edit", "edit")
         .scene<scenes::MainScene>("main", cfg, bridge, model)
         .scene<scenes::AgentScene>("agent", cfg, bridge, model)
         .scene<scenes::ToolScene>("tool", cfg, bridge, model)
         .scene<scenes::RelicScene>("relic", cfg, bridge, model)
         .scene<scenes::WorkflowScene>("workflow", cfg, bridge, model)
         .scene<scenes::FeedScene>("feed", cfg, bridge, model)
+        .scene<scenes::ManifestEditScene>("edit", cfg, bridge, model)
         .initial_scene(startAtDashboard ? "main" : "agent");
     return app;
 }

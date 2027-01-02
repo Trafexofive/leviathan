@@ -2486,7 +2486,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             if (path.empty())
                 model_->appendNotice("edit", {"this agent imports nothing called " + result.editName});
             else
-                openInEditor(*model_, path);
+                editManifest(*model_, path);
         }
         if (result.openArtifacts) {
             if (model_->suspendTui) model_->suspendTui();

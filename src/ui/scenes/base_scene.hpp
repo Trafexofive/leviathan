@@ -119,11 +119,11 @@ class BaseScene : public inkcell::Scene {
         return true;
     }
 
-    // `E` opens it in the operator's editor, at the line that is wrong if one is.
+    // `E` edits it, from the line that is wrong if one is.
     bool editKey(const inkcell::KeyEvent& event, const std::string& path) {
         if (event.code != inkcell::KeyCode::Character || event.ctrl() || event.ch != 'E' || model_->composer.focused)
             return false;
-        return openInEditor(*model_, path, fileIssues_.empty() ? 0 : fileIssues_.front().line);
+        return editManifest(*model_, path, fileIssues_.empty() ? 0 : fileIssues_.front().line);
     }
 
     // What is wrong with the file, on the row that a page keeps free under its
