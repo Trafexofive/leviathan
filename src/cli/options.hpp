@@ -116,8 +116,8 @@ Flags:
   -r, --resume           Select a session to resume
   --no-session           Don't load/save a session record
   --ephemeral            Exit when the agent turn finishes (NOT the same as --no-session)
-  --thoughts / --no-thoughts   Show/hide Thought rows (default: show)
-  --truncate / --no-truncate   Cap long bodies pi-style (default: on)
+  --thoughts / --no-thoughts   Show/hide Thought rows (default: the setting, show)
+  --truncate / --no-truncate   Cap long bodies pi-style (default: the setting, on)
   --no-tool-ansi         Strip ANSI/color escapes from tool result rendering
   --repl                 Force interactive mode even with --prompt
   --tui <legacy|inkcell|experimental>  inkcell≡experimental (native); legacy=oracle

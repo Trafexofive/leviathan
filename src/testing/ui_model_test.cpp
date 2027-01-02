@@ -1783,6 +1783,38 @@ void test_yaml_args_do_not_double_backslashes() {
           "command value shown verbatim, unquoted when unambiguous");
 }
 
+// An answer names the engine that wrote it, whatever is configured when the
+// session is opened again.
+void test_answers_keep_their_engine() {
+    AgentBridge bridge;
+    ShellModel m;
+    m.agentName = "a";
+    m.agentProvider = "llamacpp";
+    m.agentModel = "small";
+    m.drain(bridge);
+    m.appendRoot({TimelineKind::Response, "response", "one", true});
+    m.running = true;
+    m.upsertProtocol(0, {TimelineKind::Status, "fallback", "[FALLBACK] primary x/y failed (HTTP 500): switched engine to nvidia/big for this turn", true});
+    m.drain(bridge);
+    m.upsertProtocol(1, {TimelineKind::Response, "response", "two", true});
+    check(m.rootRows[0].engine == "llamacpp/small" && m.rootRows[2].engine == "nvidia/big", "an answer is signed by who wrote it");
+    std::deque<TimelineRow> kept;
+    for (auto& r : deserializeTimeline(serializeTimeline({m.rootRows.begin(), m.rootRows.end()}))) kept.push_back(r);
+    check(kept.size() == 2 && kept[0].engine == "llamacpp/small" && kept[1].engine == "nvidia/big", "and stays signed in the file");
+    kept[0].engine.clear();  // saved before engines were kept
+    ShellModel later;
+    later.agentName = "a";
+    later.agentProvider = "subq";
+    later.agentModel = "other";
+    later.rootRows.assign(kept.begin(), kept.end());
+    later.markProjFull();
+    later.rebuildViews();
+    std::string all;
+    for (const auto& l : later.transcriptView.lines) all += l + "\n";
+    check(all.find("subq/other") == std::string::npos && all.find("nvidia/big") != std::string::npos,
+          "opened under another engine, it does not borrow that name");
+}
+
 void test_recovery_notes_fold() {
     TimelineStore store;
     auto note = [](const char* body) { return TimelineRow{TimelineKind::Status, "status", body, true}; };
@@ -1813,6 +1845,7 @@ void test_recovery_notes_fold() {
 int main() {
     std::cout << "UI model tests\n";
     test_recovery_notes_fold();
+    test_answers_keep_their_engine();
     test_tool_action_result();
     test_tool_card_projection();
     test_shown_thought_never_flips_to_noise();

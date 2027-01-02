@@ -141,10 +141,10 @@ struct CmdPalette {
     }
 
     float animT() const {
-        if (!uiPrefShadow().paletteAnimate)
+        if (!uiPrefShadow().paletteAnimate || motion::level() == 0)
             return (open && !closing) ? 1.f : (closing ? 1.f : 0.f);
         if (animStartMs <= 0) return open && !closing ? 1.f : 0.f;
-        int dur = closing ? closeMs : openMs;
+        int dur = motion::ms(closing ? closeMs : openMs);
         float t = static_cast<float>(nowMs() - animStartMs) / static_cast<float>(dur);
         return cpClamp01(t);
     }
@@ -455,7 +455,7 @@ inline bool drawCmdPalette(inkcell::Surface& s, inkcell::Rect page, CmdPalette& 
     if (!pal.active()) return false;
 
     const auto& pp = uiPrefShadow();
-    const bool animate = pp.paletteAnimate;
+    const bool animate = pp.paletteAnimate && motion::level() > 0;
     float vis = animate ? pal.visibility() : ((pal.open && !pal.closing) ? 1.f : 0.f);
     if (vis <= 0.01f) return pal.animating();
 

@@ -111,11 +111,7 @@ inline components::HelpSheet MainScene::helpSheet() const {
             break;
         }
         case S::Settings:
-            h.title = "Settings";
-            h.key("j / k", "Move").key("h / l", "Change the value", "or step into a section")
-                .key("[ / ]", "Change it faster").key("Enter", "Switch, pick or type").key("r", "Back to default")
-                .key("u", "Back to saved").key("/", "Search").key("Tab", "Sections, rows").key("H", "Back to sections")
-                .key("R", "Load again", "from settings.yml").key("v", "Show a secret");
+            settingsKeys(h);
             break;
         case S::Evals:
             h.title = "Evals";
@@ -153,6 +149,56 @@ inline components::HelpSheet MainScene::helpSheet() const {
     h.key("T", "Theme").key("b", "Background on, off");
     h.key("z", model_->zenMode ? "Show the bars" : "Hide the bars").key("q", "Quit");
     return h;
+}
+
+// The keys of the row under the cursor, by what it holds.
+inline void MainScene::settingsKeys(components::HelpSheet& h) const {
+    using settings::Kind;
+    if (uiPrefShadow().settingsClassic) {
+        h.title = "Settings";
+        h.key("j / k", "Move").key("h / l", "Change the value", "or step into a section")
+            .key("[ / ]", "Change it faster").key("Enter", "Switch, pick or type").key("r", "Back to default")
+            .key("u", "Back to saved").key("/", "Search").key("Tab", "Sections, rows").key("H", "Back to sections");
+        return;
+    }
+    const auto& p = model_->settingsPage;
+    const auto* it = p.selected();
+    if (p.mode() == settings::Mode::Pick && it) {
+        h.title = it->label;
+        h.key("j / k", "Try the next one", "it applies as you move").key("Enter", "Keep it").key("Esc", "Back to what it was");
+        return;
+    }
+    if (p.mode() == settings::Mode::Edit && it) {
+        h.title = it->label;
+        h.key("Enter", "Keep it").key("Esc", "Leave it as it was").key("Left / Right", "Move in the text").key("Home / End", "Start, end");
+        return;
+    }
+    if (p.mode() == settings::Mode::Search) {
+        h.title = "Search the settings";
+        h.key("Enter", "Go to what it found").key("Esc", "Clear it");
+        return;
+    }
+    if (p.onSections()) {
+        h.title = p.section();
+        h.key("j / k", "Next, previous section").key("l / Enter", "Go into it").key("g / G", "First, last");
+    } else if (it) {
+        h.title = it->label;
+        h.about = it->section;
+        if (!it->is_enabled()) h.about += ", not in use right now";
+        else if (it->kind == Kind::Bool) h.key("Enter", "Switch it").key("h / l", "Off, on");
+        else if (it->kind == Kind::Enum)
+            h.key("h / l", "Previous, next value").key("[ / ]", "First, last value")
+                .key("Enter", it->options.size() > 3 ? "Pick from a list" : "Next value");
+        else if (it->kind == Kind::Float) h.key("h / l", "Less, more").key("[ / ]", "Much less, much more").key("Enter", "Type a number");
+        else if (it->kind == Kind::Path) h.key("Enter", "Type it");
+        else if (it->kind == Kind::Action) h.key("Enter", it->action_label, it->confirm_action ? "press twice" : "");
+        if (settings::Page::hasDefault(*it)) h.key("r", "As on a fresh install");
+        if (it->kind != Kind::Info && it->kind != Kind::Action) h.key("u", "As it was when leviathan started");
+    }
+    h.group("Settings");
+    if (!p.onSections()) h.key("j / k", "Move").key("g / G", "First, last").key("H", "Back to the sections");
+    h.key("Tab", p.onSections() ? "To the rows" : "To the sections").key("/", "Search everything");
+    if (!p.query().empty()) h.key("Esc", "Leave the search");
 }
 
 }  // namespace leviathan::ui::scenes

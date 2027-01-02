@@ -11,6 +11,7 @@
 #include "src/ui/gfx/pixel_type.hpp"
 #include "src/ui/home/home_layout.hpp"
 #include "src/ui/layout/hub_layout.hpp"
+#include "src/ui/settings/layout.hpp"
 
 using inkcell::Rect;
 using namespace leviathan::ui;
@@ -57,6 +58,19 @@ std::vector<std::pair<int, int>> sizes() {
     return v;
 }
 
+void settingsPage() {
+    for (auto [w, h] : sizes())
+        for (const bool about : {false, true}) {
+            const auto f = layout::solveHub(w, h, true, 1);
+            const auto L = settings::solve(f.content, about);
+            const std::string at = "settings " + std::to_string(w) + "x" + std::to_string(h);
+            tiles(at, f.content, {{"nav", L.nav}, {"tabs", L.tabs}, {"find", L.find}, {"rows", L.rows}, {"about", L.about}});
+            check(L.rows.w >= 20 && L.rows.h >= 1, at + " keeps the rows: " + str(L.rows));
+            check(L.nav.h > 0 || L.tabs.h > 0 || f.content.h < 4, at + " keeps the sections");
+            check(about || L.about.h == 0, at + " leaves the text out when it is off");
+        }
+}
+
 // Nothing else on screen names a key, so the sheet may scroll but never drop one.
 void helpSheets() {
     components::HelpSheet h;
@@ -90,6 +104,7 @@ void helpSheets() {
 }  // namespace
 
 int main() {
+    settingsPage();
     helpSheets();
     const std::vector<components::DockItem> dock = {{"a", "Manifests"}, {"t", "Tools"}, {"l", "Relics"}, {"f", "Feeds"},
                                                     {"o", "Home"}, {"s", "Sessions"}, {"w", "Workflows"},
