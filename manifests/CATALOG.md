@@ -48,22 +48,27 @@ tools, `make play-relics` starts the relics in Docker and uses them.
 | `verifier` | DeepSearch stage 3 — cross-check claims, per-claim verdicts. | `agents/deepsearch/agents/verifier/agent.yml` |
 | `worker` | Default-agent worker — implementation (edit + build + verify). | `agents/default/agents/worker/agent.yml` |
 
-## Workflows (13)
+## Workflows (18)
 
 | Name | What it does | Path |
 |---|---|---|
-| `code-review` | Review a source file for issues — grep for TODOs, count lines, check imports | `workflows/code-review.yml` |
+| `claim-check` | Pull the claims out of a draft, check each against fetched pages, and keep what three votes agree on | `workflows/claim-check.yml` |
+| `code-review` | First look at one source file: how long it is, what it pulls in and what it left to do. No model | `workflows/code-review.yml` |
 | `content-create` | Topic → brief → format spine → draft sections → assemble → ship | `workflows/content-create.yml` |
 | `debug-crash` | Compile one C or C++ file with sanitizers, run it, and get the backtrace | `workflows/debug-crash.yml` |
+| `fix-until-green` | Run the tests, let a small model fix what is red, stop when it is green or the limits are | `workflows/fix-until-green.yml` |
 | `host-health` | Failed units, journal errors, disk, containers and open ports of this machine | `workflows/host-health.yml` |
 | `local-model-check` | Does this GGUF fit the GPU, and is the server up with it | `workflows/local-model-check.yml` |
+| `model-race` | Same small jobs for every model, scored by running what they wrote and not by taste | `workflows/model-race.yml` |
 | `perf-compare` | Time two commands against each other and show what the slower one asks of the kernel | `workflows/perf-compare.yml` |
-| `production-deploy` | Review → notify → deploy with rollback, health checks, and resumable state. | `workflows/production-deploy.yml` |
+| `production-deploy` | Review a commit, ask, deploy it, check that it is up, and put the old one back when it is not | `workflows/production-deploy.yml` |
 | `release-notes` | Commits since the last tag, grouped by type, as Markdown | `workflows/release-notes.yml` |
 | `repo-intake` | First look at a repository: shape, entry points, hot files, open marks | `workflows/repo-intake.yml` |
+| `ship` | Build and review a branch at the same time, ask, then merge, tag and push, or put it all back | `workflows/ship.yml` |
 | `ship-check` | Build, test and diff a branch, then say whether it can ship | `workflows/ship-check.yml` |
 | `smoke-test` | End-to-end smoke test of every workflow feature. | `workflows/smoke-test.yml` |
 | `spec` | Workflow manifest specification (reference — do not instantiate) | `workflows/workflow_spec.yml` |
+| `unit-watch` | When a systemd unit fails, find out why with a small model and push one line to the phone | `workflows/unit-watch.yml` |
 | `wait-until` | Repeat a check until it passes, with a pause and a limit | `workflows/wait-until.yml` |
 
 ## Tools (47)

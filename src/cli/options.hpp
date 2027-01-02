@@ -228,6 +228,8 @@ static void applyConfig(CliConfig& cli, const std::map<std::string, std::string>
             try { cli.maxCostUsd = std::stod(mc); } catch (...) {}
         }
     }
+    if (const std::string p = get("retry_patience", ""); !p.empty())
+        retryPatienceSec() = std::max(0, std::min(3600, std::atoi(p.c_str())));
     if (cli.tuiMode.empty()) {
         const char* envTui = std::getenv("LEVIATHAN_TUI");
         cli.tuiMode = (envTui && envTui[0]) ? std::string(envTui) : get("tui", "experimental");

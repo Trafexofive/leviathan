@@ -429,15 +429,26 @@ def launch_during_a_turn(t: Tui) -> None:
 
 @case
 def one_cap_for_all(t: Tui) -> None:
-    """The shared cap holds in every session and after a restart.
-
-    That it stops them is in test-completion-policy: the scripted model is free."""
+    """You price the model; two sessions spend from one cap, also after a restart."""
+    prices = t.dir / "home/.config/leviathan/prices"
+    prices.parent.mkdir(parents=True, exist_ok=True)
+    prices.write_text("llamacpp/* = 0 140000\n")  # every answer is 20 tokens: $2.80
     t.send("/budget all 5")
     t.wait("all sessions: cap $5", 3)
+    time.sleep(1)
+    t.send("first half")
+    t.wait("quick answer", 6)
     t.send("/new")
     t.wait("new session", 4)
+    t.send("second half")
+    t.wait("shared money cap reached", 6)
+    t.send("/new")
+    t.wait(lambda s: "second half" not in s, 4)
+    t.send("one too many")
+    t.wait("shared money cap reached", 6)
+    check(len(t.model.asked) == 2, f"{len(t.model.asked)} answers were paid for, not 2")
     t.send("/cost")
-    t.wait("$0.0000 of $5", 3)
+    t.wait("$5.600 of $5", 3)
     t.start()
     t.send("/budget all")
     t.wait("all sessions: cap $5", 3)

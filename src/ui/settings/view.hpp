@@ -145,7 +145,7 @@ inline void drawControl(Pen& pen, int x, int y, int w, const Page& p, const Item
                 st.fg = mix(theme::panel_3().bg, theme::cyan().fg, part);
                 pen.put(x + 1 + i, y, 1, "━", st);
             }
-            const bool none = it.value.as_float() <= 0 && it.min_f <= 0;
+            const bool none = it.value.as_float() <= 0 && it.key.rfind("engine.max_cost", 0) == 0;  // a cap of 0 is no cap
             pen.put(x + std::max(0, bw) + 3, y, w - bw - 3, none ? "no limit" : shownNumber(it) + (it.unit.empty() ? "" : " " + it.unit),
                     on ? theme::bright() : theme::text());
             return;

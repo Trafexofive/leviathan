@@ -572,6 +572,9 @@ std::string Agent::runLoop(AgentContext &ctx) {
                              "Tokens are still counted.",
                          "limit");
         }
+        if (config_.maxCostUsd > 0.0 || appSpend().capUsd > 0.0)
+            if (const std::string bad = PriceBook::instance().takeProblem(); !bad.empty())
+                emit.harness("PRICES_UNREADABLE", bad, "limit");
         // Per-call usage incl. provider-reported cache reads: the only way to
         // see whether the request prefix is actually stable across iterations.
         if (!silenceTerminal_ && (ctx.debug || ctx.verbose)) {

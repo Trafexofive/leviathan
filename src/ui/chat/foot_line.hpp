@@ -30,7 +30,10 @@ namespace leviathan::ui::chat {
 // Transport errors in plain words; anything unknown stays as it came.
 inline std::string plainProviderError(const std::string& raw) {
     auto has = [&](const char* s) { return raw.find(s) != std::string::npos; };
-    if (has("429")) return "rate limited";
+    if (has("429")) {
+        const size_t at = raw.find("(asks to wait "), end = at == std::string::npos ? at : raw.find(')', at);
+        return end == std::string::npos ? "rate limited" : "rate limited, " + raw.substr(at + 1, end - at - 1);
+    }
     if (has("401") || has("403")) return "key refused";
     if (has("402")) return "out of credit";
     if (has("404")) return "no such model";
