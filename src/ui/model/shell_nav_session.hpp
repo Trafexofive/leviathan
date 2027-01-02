@@ -596,6 +596,12 @@ inline void ShellModel::buildManifestPages() {
             break;
         }
     }
+    // An agent opened with --manifest can live outside the manifests folder.
+    catalog::AgentEntry loose;
+    if (!mine) {
+        loose = catalog::readAgentMeta(wantAbs, "path", catalog::resolveManifestsRoot(std::filesystem::path(wantAbs)));
+        mine = &loose;
+    }
     std::map<std::string, std::set<std::string>> seenPaths;
     auto addItem = [&](const std::string& kind, const std::string& path,
                        const std::string& name) {
