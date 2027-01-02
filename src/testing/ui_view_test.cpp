@@ -631,6 +631,16 @@ void test_outline_and_inspector() {
     t = shown(120, 24);
     check(t.find("out-59-") != std::string::npos && at == most, "long output scrolls to its last line");
 
+    // Another session in the same place, with as many rows and the same version.
+    {
+        chat::OutlineView view;
+        std::deque<TimelineRow> one = rows, two = rows;
+        two[0].body = "the other session";
+        const auto first = view.list(one, 1, true, false, 0)[0].about;
+        one.swap(two);
+        check(view.list(one, 1, true, false, 0)[0].about == "the other session" && first != "the other session", "opening another session changes the list");
+    }
+
     // No size breaks it.
     m.timelineRows = &rows;
     m.inspectScroll = 0;

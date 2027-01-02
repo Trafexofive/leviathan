@@ -1348,6 +1348,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             for (const int b : model_->selectedBlocks)
                 if (b >= 0 && b < static_cast<int>(model_->blockRowIndex.size())) vm.pickedRows.push_back(model_->blockRowIndex[static_cast<size_t>(b)]);
         facts_.clear();
+        if (factsOf_ != model_->rootAgent) factsOf_ = model_->rootAgent, factsKept_ = Json::Value();  // another session came in front
         if (vm.bodyMode == 3 && model_->rootAgent) facts_ = agentFacts(*model_->rootAgent, *model_, factsKept_, model_->running,
                                 providers::providerKnownContextWindow(nonempty(model_->agentProvider, cfg_.provider), nonempty(model_->agentModel, cfg_.model)));
         vm.facts = &facts_;
@@ -3753,6 +3754,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
    private:
     mutable std::vector<chat::FactGroup> facts_;
     mutable Json::Value factsKept_;
+    mutable const void* factsOf_ = nullptr;
     void handle(const inkcell::Action& action) override {
         if (action.is("shell.focus_composer")) model_->focusComposer();
         else if (action.is("shell.focus_timeline")) model_->focusTimeline();

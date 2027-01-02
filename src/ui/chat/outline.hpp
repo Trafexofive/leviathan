@@ -232,7 +232,8 @@ struct OutlineView {
     int scroll = 0, rows = 0;
 
     const std::vector<Step>& list(const std::deque<TimelineRow>& from, uint64_t version, bool thoughts, bool raw, int filter) {
-        const Key k{&from, version, from.size(), thoughts, raw, filter};
+        // The first row's address tells sessions apart: opening another swaps the rows in place.
+        const Key k{from.empty() ? nullptr : &from.front(), version, from.size(), thoughts, raw, filter};
         if (!(k == key_)) {
             key_ = k;
             steps_ = steps(from, thoughts, raw, filter);
