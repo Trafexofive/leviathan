@@ -312,8 +312,8 @@ inline void drawRecents(Surface& s, Rect r, const HomeSnap& S) {
         const bool active = !S.activeId.empty() && se.id == S.activeId;
         if (on) selectBar(s, {r.x, y, r.w, 1}, S.ease);
         int rx = r.right() - 1;
-        th::inkRight(s, rx, y, active && S.live ? "live" : shortAge(parseIso(se.updated), S.wall),
-                     active && S.live ? th::green() : th::dim());
+        th::inkRight(s, rx, y, active ? (S.live ? "live" : "open") : shortAge(parseIso(se.updated), S.wall),
+                     active ? (S.live ? th::green() : th::green_soft()) : th::dim());
         rx -= 8;
         if (cols) {
             th::inkRight(s, rx, y, std::to_string(se.turnCount), th::dim());
