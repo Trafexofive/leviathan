@@ -17,7 +17,7 @@ input_schema:
   properties:
     command:
       type: string
-      description: "Shell command for shell=true. Aliases: cmd, input."
+      description: "Shell command, run with /bin/sh -c"
     cmd:
       type: string
       description: "Alias for command"
@@ -33,7 +33,7 @@ input_schema:
       description: "Direct executable argv for shell=false, e.g. ['git','status','--short']"
     cwd:
       type: string
-      description: "Working directory; must already exist"
+      description: "Working directory; must exist"
     stdin:
       type: string
       description: "Text sent to process stdin"
@@ -47,7 +47,7 @@ input_schema:
       default: false
     timeout:
       type: integer
-      description: "Timeout in seconds, clamped to 1..600 (default 300: builds/tests)"
+      description: "Timeout in seconds, up to 600 (default 300: builds/tests). In the background there is none unless you set one"
       default: 300
     timeout_ms:
       type: integer

@@ -696,10 +696,17 @@ test-ask-cards: $(ASK_CARDS_TEST_BIN)
 
 # ask card (keys, layout, queue) and the chat cards of the other builtins
 TOOL_CARDS_TEST_BIN := $(BUILD_DIR)/tool-cards-test
-$(TOOL_CARDS_TEST_BIN): src/testing/tool_cards_test.cpp src/tools/ask_protocol.hpp src/ui/chat/ask_card.hpp src/ui/chat/ask_dialog_model.hpp src/ui/model/tool_cards.hpp src/ui/bridge/agent_bridge.hpp
+$(TOOL_CARDS_TEST_BIN): src/testing/tool_cards_test.cpp src/tools/ask_protocol.hpp src/ui/chat/ask_card.hpp src/ui/chat/ask_dialog_model.hpp src/ui/model/tool_cards.hpp src/ui/model/card_actions.hpp src/ui/chat/card_menu.hpp src/ui/chat/artifact_browser.hpp src/ui/bridge/agent_bridge.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 test-tool-cards: $(TOOL_CARDS_TEST_BIN)
 	@./$(TOOL_CARDS_TEST_BIN)
+
+# every builtin tool, called with good, near-miss and bad input
+BUILTINS_TEST_BIN := $(BUILD_DIR)/builtins-test
+$(BUILTINS_TEST_BIN): src/testing/builtins_test.cpp $(OBJS)
+	$(CXX) $(CXXFLAGS) $< $(OBJS) -o $@ $(LDFLAGS)
+test-builtins: $(BUILTINS_TEST_BIN)
+	@./$(BUILTINS_TEST_BIN)
 
 # native squeezer builtin — FAIL if bare name is unknown
 SQUEEZER_TEST_SRC = src/testing/squeezer_test.cpp

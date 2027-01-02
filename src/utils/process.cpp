@@ -22,14 +22,45 @@ static bool setNonblocking(int fd) {
     return flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
 }
 
-static void appendBounded(std::string& dst, const char* data, size_t n, size_t maxBytes,
-                          bool& truncated) {
-    size_t remaining = maxBytes > dst.size() ? maxBytes - dst.size() : 0;
-    size_t take = std::min(remaining, n);
-    dst.append(data, take);
-    if (take < n)
-        truncated = true;
-}
+// Keeps the first quarter and the last three. A build's or a test's verdict is
+// at its end, so cutting the end off loses the one part that matters.
+struct Capture {
+    explicit Capture(size_t cap) : headCap(cap / 4), tailCap(cap - cap / 4) {}
+
+    void add(const char* data, size_t n) {
+        const size_t take = std::min(n, headCap > head.size() ? headCap - head.size() : 0);
+        head.append(data, take);
+        tail.append(data + take, n - take);
+        if (tail.size() > tailCap * 2 + 4096) trim();
+    }
+    std::string finish(bool& truncated) {
+        trim();
+        truncated = dropped > 0;
+        if (!dropped) return head + tail;
+        // Whole lines on both sides of the gap, when there are any near it.
+        const size_t h = head.rfind('\n');
+        if (h != std::string::npos && head.size() - h < 4096) {
+            dropped += head.size() - h - 1;
+            head.resize(h + 1);
+        }
+        const size_t t = tail.find('\n');
+        if (t != std::string::npos && t < 4096) {
+            dropped += t + 1;
+            tail.erase(0, t + 1);
+        }
+        return head + (head.empty() || head.back() == '\n' ? "" : "\n") + "[" + std::to_string(dropped) +
+               " bytes cut here]\n" + tail;
+    }
+
+   private:
+    void trim() {
+        if (tail.size() <= tailCap) return;
+        dropped += tail.size() - tailCap;
+        tail.erase(0, tail.size() - tailCap);
+    }
+    size_t headCap, tailCap, dropped = 0;
+    std::string head, tail;
+};
 
 static std::vector<char*> argvPointers(std::vector<std::string>& args) {
     std::vector<char*> out;
@@ -60,7 +91,10 @@ static std::vector<std::string> buildEnv(const Spec& spec) {
 Result run(const Spec& spec) {
     Result result;
     int outPipe[2], errPipe[2], inPipe[2];
-    if (pipe(outPipe) != 0 || pipe(errPipe) != 0 || pipe(inPipe) != 0) {
+    // Close-on-exec, or a child started in parallel keeps our stdin open and a
+    // command that reads to end of input never sees it.
+    if (pipe2(outPipe, O_CLOEXEC) != 0 || pipe2(errPipe, O_CLOEXEC) != 0 ||
+        pipe2(inPipe, O_CLOEXEC) != 0) {
         result.stderrText = std::string("pipe failed: ") + std::strerror(errno);
         return result;
     }
@@ -81,7 +115,7 @@ Result run(const Spec& spec) {
 
         if (!spec.cwd.empty() && chdir(spec.cwd.c_str()) != 0) {
             std::string msg = "chdir failed: " + spec.cwd + "\n";
-            write(STDERR_FILENO, msg.data(), msg.size());
+            if (write(STDERR_FILENO, msg.data(), msg.size()) < 0) _exit(127);
             _exit(127);
         }
 
@@ -97,6 +131,8 @@ Result run(const Spec& spec) {
             std::vector<std::string> args = spec.argv;
             std::vector<char*> argv = argvPointers(args);
             execvpe(argv[0], argv.data(), envp.data());
+            const std::string msg = args[0] + ": " + std::strerror(errno) + "\n";
+            if (write(STDERR_FILENO, msg.data(), msg.size()) < 0) _exit(127);
         }
         _exit(127);
     }
@@ -116,6 +152,7 @@ Result run(const Spec& spec) {
     setNonblocking(errPipe[0]);
     setNonblocking(inPipe[1]);
 
+    Capture out(spec.maxStdout), err(spec.maxStderr);
     size_t stdinWritten = 0;
     bool stdinClosed = false;
     int status = 0;
@@ -163,8 +200,7 @@ Result run(const Spec& spec) {
             if (FD_ISSET(outPipe[0], &readSet)) {
                 ssize_t n;
                 while ((n = read(outPipe[0], buf, sizeof(buf))) > 0) {
-                    appendBounded(result.stdoutText, buf, static_cast<size_t>(n), spec.maxStdout,
-                                  result.stdoutTruncated);
+                    out.add(buf, static_cast<size_t>(n));
                     if (spec.onOutput)
                         spec.onOutput(buf, static_cast<size_t>(n), false);
                 }
@@ -172,8 +208,7 @@ Result run(const Spec& spec) {
             if (FD_ISSET(errPipe[0], &readSet)) {
                 ssize_t n;
                 while ((n = read(errPipe[0], buf, sizeof(buf))) > 0) {
-                    appendBounded(result.stderrText, buf, static_cast<size_t>(n), spec.maxStderr,
-                                  result.stderrTruncated);
+                    err.add(buf, static_cast<size_t>(n));
                     if (spec.onOutput)
                         spec.onOutput(buf, static_cast<size_t>(n), true);
                 }
@@ -203,19 +238,19 @@ Result run(const Spec& spec) {
         close(inPipe[1]);
     ssize_t n;
     while ((n = read(outPipe[0], buf, sizeof(buf))) > 0) {
-        appendBounded(result.stdoutText, buf, static_cast<size_t>(n), spec.maxStdout,
-                      result.stdoutTruncated);
+        out.add(buf, static_cast<size_t>(n));
         if (spec.onOutput)
             spec.onOutput(buf, static_cast<size_t>(n), false);
     }
     while ((n = read(errPipe[0], buf, sizeof(buf))) > 0) {
-        appendBounded(result.stderrText, buf, static_cast<size_t>(n), spec.maxStderr,
-                      result.stderrTruncated);
+        err.add(buf, static_cast<size_t>(n));
         if (spec.onOutput)
             spec.onOutput(buf, static_cast<size_t>(n), true);
     }
     close(outPipe[0]);
     close(errPipe[0]);
+    result.stdoutText = out.finish(result.stdoutTruncated);
+    result.stderrText = err.finish(result.stderrTruncated);
 
     if (!result.timedOut)
         waitpid(pid, &status, 0);
