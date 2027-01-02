@@ -671,6 +671,15 @@ $(FEED_MANIFEST_TEST_BIN): $(OBJS) $(FEED_MANIFEST_TEST_SRC)
 test-feeds: $(FEED_MANIFEST_TEST_BIN)
 	@./$(FEED_MANIFEST_TEST_BIN)
 
+# An agent follows its manifest
+MANIFEST_LIVE_TEST_BIN = $(BUILD_DIR)/manifest-live-test
+$(MANIFEST_LIVE_TEST_BIN): $(OBJS) src/testing/manifest_live_test.cpp src/testing/scripted_provider.hpp
+	$(CXX) $(CXXFLAGS) src/testing/manifest_live_test.cpp $(OBJS) -o $@ $(LDFLAGS)
+
+.PHONY: test-manifest-live
+test-manifest-live: $(MANIFEST_LIVE_TEST_BIN)
+	@./$(MANIFEST_LIVE_TEST_BIN)
+
 # Docker relic dispatcher tests
 DOCKER_RELIC_TEST_SRC = src/testing/docker_relic_runner.cpp
 DOCKER_RELIC_TEST_BIN = $(BUILD_DIR)/docker-relic-test
@@ -883,7 +892,7 @@ dev: clean all
 	@$(MAKE) -s test-protocol 2>/dev/null | tail -3
 	@echo "✓ dev build complete"
 
-all-tests: test-completion-policy test-yaml test-manifest-classifier test-autoload test-context test-session test-parser test-protocol test-workflows test-feeds test-policy test-provider-wire ui-smoke
+all-tests: test-completion-policy test-yaml test-manifest-classifier test-autoload test-context test-session test-parser test-protocol test-workflows test-feeds test-manifest-live test-policy test-provider-wire ui-smoke
 	@echo "✓ all tests passed"
 
 # ── Multi-turn compliance + latency benchmark ──

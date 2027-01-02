@@ -49,29 +49,7 @@ buildAgentFromManifest(const std::string &manifestPath, AgentBridge &bridge,
              std::string(std::getenv("LEVIATHAN_DEV_MODE")) != "false")) {
             agent->setDevMode(true);
         }
-        ManifestLoader::loadFeeds(manifestPath, *agent);
-        ManifestLoader::loadRelics(manifestPath, *agent);
-        auto schemas = ManifestLoader::loadTools(manifestPath, *agent);
-        ManifestLoader::loadSubAgents(manifestPath, *agent, acfg.provider);
-        std::string workflowXml = ManifestLoader::loadWorkflows(manifestPath);
-        // Same schema inject path as main.cpp CLI — hub launch used to skip
-        // this and fall back to desc-only stubs (or nothing useful).
-        const auto &rc = acfg.promptBuilding.runtimeCapabilities;
-        std::string schemaXml = ManifestLoader::toolSchemasToXml(
-            schemas, 8, rc.inputSchemas, rc.returnSchemas, rc.usageExamples);
-        if (!schemaXml.empty())
-            agent->setEnv("__TOOL_SCHEMAS__", schemaXml);
-        if (!workflowXml.empty())
-            agent->setEnv("__WORKFLOW_XML__", workflowXml);
-        {
-            std::string skillsXml = ManifestLoader::loadSkillsXml(manifestPath);
-            if (!skillsXml.empty())
-                agent->setEnv("__SKILLS_XML__", skillsXml);
-            std::string modsXml =
-                ManifestLoader::loadPromptModulesXml(manifestPath);
-            if (!modsXml.empty())
-                agent->setEnv("__PROMPT_MODULES_XML__", modsXml);
-        }
+        ManifestLoader::wire(manifestPath, *agent);
         agent->setAskToolHandler([&bridge](const Json::Value &params) {
             return bridge.requestAsk(params);
         });

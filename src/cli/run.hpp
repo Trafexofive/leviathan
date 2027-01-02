@@ -468,39 +468,17 @@ static int cmdRun(CliConfig& cli) {
     // implicit capability surface. Capabilities are loaded only from the active
     // manifest's explicit import: block. This prevents unrelated catalog agents
     // (e.g. orchestrator) from appearing as sub-agents of assistant.
-    std::vector<ToolSchema> allSchemas;
-    std::string workflowXml;
-
     if (!cli.manifestPath.empty()) {
-        ManifestLoader::loadFeeds(cli.manifestPath, agent);
-        ManifestLoader::loadRelics(cli.manifestPath, agent);
-        auto schemas = ManifestLoader::loadTools(cli.manifestPath, agent);
-        allSchemas.insert(allSchemas.end(), schemas.begin(), schemas.end());
-        ManifestLoader::loadSubAgents(cli.manifestPath, agent, acfg.provider);
-        workflowXml += ManifestLoader::loadWorkflows(cli.manifestPath);
+        ManifestLoader::wire(cli.manifestPath, agent);
     } else {
         // No manifest → grant the standard built-in tool set so bare `run`
         // has a working surface. Without this, <action_available> renders
         // empty and every <action type="tool"> fails with "not imported by
         // active manifest". Feeds/relics/persona/harness stay manifest-only.
-        auto schemas = ManifestLoader::loadBuiltinTools(agent);
-        allSchemas.insert(allSchemas.end(), schemas.begin(), schemas.end());
-    }
-
-    const auto& rc = acfg.promptBuilding.runtimeCapabilities;
-    std::string schemaXml = ManifestLoader::toolSchemasToXml(allSchemas, 8, rc.inputSchemas,
-                                                             rc.returnSchemas, rc.usageExamples);
-    if (!schemaXml.empty())
-        agent.setEnv("__TOOL_SCHEMAS__", schemaXml);
-    if (!workflowXml.empty())
-        agent.setEnv("__WORKFLOW_XML__", workflowXml);
-    if (!cli.manifestPath.empty()) {
-        std::string skillsXml = ManifestLoader::loadSkillsXml(cli.manifestPath);
-        if (!skillsXml.empty())
-            agent.setEnv("__SKILLS_XML__", skillsXml);
-        std::string modsXml = ManifestLoader::loadPromptModulesXml(cli.manifestPath);
-        if (!modsXml.empty())
-            agent.setEnv("__PROMPT_MODULES_XML__", modsXml);
+        const auto& rc = acfg.promptBuilding.runtimeCapabilities;
+        agent.setEnv("__TOOL_SCHEMAS__",
+                     ManifestLoader::toolSchemasToXml(ManifestLoader::loadBuiltinTools(agent), 8, rc.inputSchemas,
+                                                      rc.returnSchemas, rc.usageExamples));
     }
 
     if (cli.debug)
@@ -624,7 +602,7 @@ static int cmdRun(CliConfig& cli) {
             icfg.personaPath = acfg.personaPath;
             icfg.sessionId = promptSessionId;
             icfg.bareLaunch = bareLaunchIntent;
-            icfg.toolCount = static_cast<int>(allSchemas.size());
+            icfg.toolCount = static_cast<int>(agent.toolNames().size());
             icfg.feedCount = static_cast<int>(agent.feedNames().size());
             icfg.relicCount = static_cast<int>(agent.relicNames().size());
             icfg.subAgentCount = static_cast<int>(agent.subAgentNames().size());
@@ -671,7 +649,7 @@ static int cmdRun(CliConfig& cli) {
         icfg.systemPromptPath = acfg.systemPromptPath;
         icfg.personaPath = acfg.personaPath;
         icfg.sessionId = experimentalSessionId;
-        icfg.toolCount = static_cast<int>(allSchemas.size());
+        icfg.toolCount = static_cast<int>(agent.toolNames().size());
         icfg.feedCount = static_cast<int>(agent.feedNames().size());
         icfg.relicCount = static_cast<int>(agent.relicNames().size());
         icfg.subAgentCount = static_cast<int>(agent.subAgentNames().size());

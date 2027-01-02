@@ -356,6 +356,17 @@ std::string Agent::runLoop(AgentContext &ctx) {
             break;
         }
 
+        // A manifest edited since the last step goes live here, where no step
+        // is under way. The model is told, whoever did the editing.
+        if (const auto seq = manifestNews().seq; pollManifest(/*settle=*/true) != ManifestPoll::Same) {
+            const auto news = manifestNews();
+            if (news.seq != seq && news.state == ManifestPoll::Applied)
+                emit.harness("MANIFEST", "a manifest of yours changed on disk and is live from this step on: " + news.line());
+            else if (news.seq != seq)
+                emit.harness("MANIFEST", "a manifest of yours changed on disk and does not load, so you still run the "
+                                         "last good version. " + news.line());
+        }
+
         // Money cap: refuse further generations once spend reached the cap.
         if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd) {
             budgetExceeded_ = true;

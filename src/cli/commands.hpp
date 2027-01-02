@@ -911,29 +911,19 @@ static int cmdManifest(const CliConfig& cli) {
             }
             path = e->path;
         }
-        std::string kind = ManifestLoader::detectKind(path);
-        if (kind.empty()) {
-            std::cerr << "✗ cannot determine manifest kind: " << path << "\n";
-            return 1;
+        const std::string kind = ManifestLoader::detectKind(path);
+        // An agent is checked with everything it imports.
+        feeds::registerFeeds();
+        const auto issues = kind == "agent" ? ManifestLoader::scan(path).issues : ManifestCheck::file(path);
+        int errors = 0;
+        for (const auto& i : issues) {
+            errors += i.error;
+            std::cerr << (i.error ? "✗ " : "⚠ ") << i.file << (i.line > 0 ? ":" + std::to_string(i.line) : "") << ": "
+                      << i.text << "\n";
         }
-        int warnings = 0;
-        try {
-            if (kind == "agent") {
-                AgentConfig c = ManifestLoader::loadAgentConfig(path);
-                if (c.name.empty()) { std::cerr << "⚠ missing name\n"; warnings++; }
-                if (c.provider.empty() || c.model.empty()) {
-                    std::cerr << "⚠ missing cognitive_engine provider/model\n"; warnings++;
-                }
-            } else if (kind == "tool") {
-                auto t = ManifestLoader::loadToolManifest(path);
-                if (t.name.empty()) { std::cerr << "⚠ missing tool name\n"; warnings++; }
-            }
-        } catch (const std::exception& e) {
-            std::cerr << "✗ invalid " << kind << " manifest: " << e.what() << "\n";
-            return 1;
-        }
+        if (errors) return 1;
         std::cout << "✓ valid " << kind << " manifest: " << path;
-        if (warnings) std::cout << "  (" << warnings << " warning(s))";
+        if (!issues.empty()) std::cout << "  (" << issues.size() << " warning(s))";
         std::cout << "\n";
         return 0;
     }

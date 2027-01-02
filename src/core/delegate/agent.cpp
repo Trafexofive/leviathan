@@ -379,22 +379,7 @@ std::shared_ptr<Agent> Agent::buildEphemeralChild(const std::string& agentName,
         return nullptr;
     }
     auto child = std::make_shared<Agent>(subCfg, engine);
-    auto schemas = ManifestLoader::loadTools(agentManifest.string(), *child);
-    ManifestLoader::loadFeeds(agentManifest.string(), *child);
-    ManifestLoader::loadRelics(agentManifest.string(), *child);
-    const auto& rc = subCfg.promptBuilding.runtimeCapabilities;
-    std::string schemaXml = ManifestLoader::toolSchemasToXml(
-        schemas, 8, rc.inputSchemas, rc.returnSchemas, rc.usageExamples);
-    if (!schemaXml.empty())
-        child->setEnv("__TOOL_SCHEMAS__", schemaXml);
-    std::string skillsXml =
-        ManifestLoader::loadSkillsXml(agentManifest.string());
-    if (!skillsXml.empty())
-        child->setEnv("__SKILLS_XML__", skillsXml);
-    std::string modsXml =
-        ManifestLoader::loadPromptModulesXml(agentManifest.string());
-    if (!modsXml.empty())
-        child->setEnv("__PROMPT_MODULES_XML__", modsXml);
+    ManifestLoader::wireOwn(agentManifest.string(), *child);
     return child;
 }
 

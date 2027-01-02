@@ -29,6 +29,7 @@
 #include "../relics/reliquary.hpp"
 #include "../tools/registry.hpp"
 #include "../workflows/workflow_engine.hpp"
+#include "manifest_check.hpp"
 #include "yaml_json.hpp"
 
 namespace leviathan {
@@ -180,15 +181,13 @@ class ManifestLoader {
             if (child.key == "mode") {
                 if (child.value == "rewrite") out.enabled = true;
                 else if (child.value == "append") out.enabled = false;
-                else std::cerr << "[manifest] " << sourcePath << ": runtime.context.mode '"
-                               << child.value << "' (want append|rewrite)\n";
+                else tell(sourcePath + ": runtime.context.mode '" + child.value + "' (want append|rewrite)");
                 continue;
             }
             const Key* k = std::find_if(std::begin(keys), std::end(keys),
                                         [&](const Key& e) { return child.key == e.name; });
             if (k == std::end(keys)) {
-                std::cerr << "[manifest] " << sourcePath << ": unknown runtime.context key '"
-                          << child.key << "'\n";
+                tell(sourcePath + ": unknown runtime.context key '" + child.key + "'");
                 continue;
             }
             try {
@@ -196,8 +195,7 @@ class ManifestLoader {
                 if (v < 0) throw std::out_of_range("negative");
                 *k->dst = v;
             } catch (const std::exception&) {
-                std::cerr << "[manifest] " << sourcePath << ": runtime.context." << child.key
-                          << " needs a number >= 0, got '" << child.value << "'\n";
+                tell(sourcePath + ": runtime.context." + child.key + " needs a number >= 0, got '" + child.value + "'");
             }
         }
     }
@@ -300,9 +298,7 @@ class ManifestLoader {
         }
         if (policy) {
             if (legacyPolicy && !isTrimAlias)
-                std::cerr << "[manifest] " << sourcePath
-                          << ": compaction: legacy policy: block "
-                             "translated to filter: (rename the key)\n";
+                tell(sourcePath + ": compaction: legacy policy: block translated to filter: (rename the key)");
 
             auto* def = ManifestYaml::find(*policy, "default");
             if (def)
@@ -439,8 +435,7 @@ class ManifestLoader {
             auto errs = compaction::validateCompactionConfig(out);
             for (const auto& e : errs) {
                 out.validationErrors.push_back(e);
-                std::cerr << "[manifest] compaction: " << e
-                              << " - entry ignored\n";
+                tell("compaction: " + e + " - entry ignored");
             }
             // B3.1: unknown top-level keys are load errors with file:line.
             for (const auto& child : compactNode.children) {
@@ -451,8 +446,7 @@ class ManifestLoader {
                         err += " at " + sourcePath + ":" +
                                std::to_string(child.line);
                     out.validationErrors.push_back(err);
-                    std::cerr << "[manifest] compaction: " << err
-                              << " - entry ignored\n";
+                    tell("compaction: " + err + " - entry ignored");
                 }
             }
             for (auto it = out.filter.tags.begin(); it != out.filter.tags.end();) {
@@ -1135,9 +1129,23 @@ class ManifestLoader {
     // An import that gives the agent nothing is always said out loud.
     static void warnImport(const std::string& kind, const std::string& name,
                            const std::string& manifestPath, const std::string& why) {
-        std::cerr << "[manifest] " << kind << " " << name << ": " << why << " (imported from "
-                  << manifestPath << ")\n";
+        tell(kind + " " + name + ": " + why + " (imported from " + manifestPath + ")");
     }
+
+    // Loading says what it skips on stderr. A full-screen interface owns the
+    // terminal, so a reload listens instead: see Overhear.
+    static void tell(const std::string& line) {
+        if (heard_) heard_->push_back(line);
+        else std::cerr << "[manifest] " << line << "\n";
+    }
+    struct Overhear {
+        std::vector<std::string> lines;
+        std::vector<std::string>* outer;
+        Overhear() : outer(heard_) { heard_ = &lines; }
+        ~Overhear() { heard_ = outer; }
+        Overhear(const Overhear&) = delete;
+        Overhear& operator=(const Overhear&) = delete;
+    };
 
     // A path import names the module's file or its directory.
     static std::string importedFile(const std::string& manifestPath, const std::string& raw,
@@ -1259,8 +1267,7 @@ class ManifestLoader {
             if (isPathImport(name)) {
                 fs::path toolPath = fs::path(manifestPath).parent_path() / name;
                 if (!fs::exists(toolPath)) {
-                    std::cerr << "[manifest] tool path not found: " << toolPath.string()
-                              << " (imported from " << manifestPath << ")\n";
+                    warnImport("tool", name, manifestPath, "path not found: " + toolPath.string());
                     continue;
                 }
                 auto schema = loadToolSchema(toolPath.string());
@@ -1380,6 +1387,182 @@ class ManifestLoader {
         return {};
     }
 
+    // Everything an agent's manifest gives it, ready to run: what it may call and
+    // the cards about that in its prompt. Loading again replaces the cards.
+    static void wire(const std::string& manifestPath, Agent& agent) {
+        wireOwn(manifestPath, agent);
+        loadSubAgents(manifestPath, agent, agent.config().provider);
+        agent.setEnv("__WORKFLOW_XML__", loadWorkflows(manifestPath));
+        agent.followManifest(true);
+    }
+
+    // A sub-agent gets this much: no sub-agents and no workflows of its own.
+    static void wireOwn(const std::string& manifestPath, Agent& agent) {
+        loadFeeds(manifestPath, agent);
+        loadRelics(manifestPath, agent);
+        const auto schemas = loadTools(manifestPath, agent);
+        const auto& rc = agent.config().promptBuilding.runtimeCapabilities;
+        agent.setEnv("__TOOL_SCHEMAS__", toolSchemasToXml(schemas, 8, rc.inputSchemas, rc.returnSchemas,
+                                                          rc.usageExamples));
+        agent.setEnv("__SKILLS_XML__", loadSkillsXml(manifestPath));
+        agent.setEnv("__PROMPT_MODULES_XML__", loadPromptModulesXml(manifestPath));
+    }
+
+    // ── Looking before loading ────────────────────────────────────────────
+
+    // An agent's manifest and every file it is made of, read but not loaded.
+    struct Scan {
+        struct Module {
+            std::string kind, name, path;
+            Json::Value with;  // a feed's settings
+        };
+        std::vector<ManifestIssue> issues;
+        std::vector<std::string> files;  // in the order an agent reads them
+        std::vector<Module> modules;     // what the import block names, where it is
+        bool ok() const {
+            return std::none_of(issues.begin(), issues.end(), [](const auto& i) { return i.error; });
+        }
+    };
+
+    // `whole`: with the agents and workflows that only a top agent loads. The
+    // files of a sub-agent are its own business, its agent.yml has to be there.
+    static Scan scan(const std::string& manifestPath, bool whole = true) {
+        Scan out;
+        auto add = [&](const std::string& path) {
+            if (!path.empty() && std::find(out.files.begin(), out.files.end(), path) == out.files.end())
+                out.files.push_back(path);
+        };
+        auto check = [&](const std::string& path) {
+            add(path);
+            for (auto& i : ManifestCheck::file(path)) out.issues.push_back(std::move(i));
+        };
+        check(manifestPath);
+        if (!out.ok()) return out;
+        const auto root = ManifestYaml::parse(readFile(manifestPath));
+        auto issue = [&](int line, std::string text) {
+            out.issues.push_back({manifestPath, line, std::move(text), true});
+        };
+
+        AgentConfig cfg;
+        {
+            Overhear said;
+            try {
+                cfg = loadAgentConfig(manifestPath);
+            } catch (const std::exception& e) {
+                issue(0, std::string("does not load: ") + e.what());
+                return out;
+            }
+            for (auto& l : said.lines) out.issues.push_back({manifestPath, 0, l, false});
+        }
+        if (cfg.name.empty()) issue(1, "`kind:` has to be Agent here");
+        if (const auto* ctx = ManifestYaml::find(root, "context"))
+            for (const auto& [key, path] : {std::pair<const char*, std::string>{"harness", cfg.harnessPath},
+                                            {"system", cfg.systemPromptPath},
+                                            {"persona", cfg.personaPath},
+                                            {"user", cfg.userPath}}) {
+                const auto* n = ManifestYaml::find(*ctx, key);
+                std::error_code ec;
+                if (n && !n->value.empty() && !fs::is_regular_file(path, ec))
+                    issue(n->line, std::string("no ") + key + " prompt at " + path);
+            }
+        for (const auto& p : {cfg.harnessPath, cfg.systemPromptPath, cfg.personaPath, cfg.userPath}) add(p);
+
+        const auto* import = ManifestYaml::find(root, "import");
+        if (!import) return out;
+        const auto base = fs::path(manifestPath).parent_path();
+        auto each = [&](const char* key, auto fn) {
+            if (const auto* list = ManifestYaml::find(*import, key))
+                for (const auto& n : list->children) fn(n, n.value);
+        };
+        auto found = [&](const char* kind, const std::string& name, const std::string& path, Json::Value with = {}) {
+            out.modules.push_back({kind, name, path, std::move(with)});
+        };
+        std::error_code ec;
+        each("tools", [&](const auto& n, const std::string& name) {
+            if (name.empty()) return;
+            if (isPathImport(name)) {
+                const auto path = (base / name).lexically_normal();
+                if (!fs::is_regular_file(path, ec)) return issue(n.line, "no tool at " + path.string());
+                check(path.string());
+                return found("tool", name, path.string());
+            }
+            const std::string bare = stripBuiltinPrefix(name);
+            tools::registerDefaults();
+            const std::string path = builtinToolPath(bare, manifestPath);
+            if (!path.empty()) check(path);
+            else if (!tools::ToolRegistry::instance().findTool(bare) && !isRuntimeTool(bare))
+                return issue(n.line, "no tool called " + bare);
+            found("tool", bare, path);
+        });
+        auto& engine = feeds::FeedEngine::instance();
+        each("feeds", [&](const auto& n, const std::string&) {
+            std::string name, label;
+            feeds::FeedSetup setup;
+            if (const std::string why = readFeedImport(yamlNodeToJsonValue(n), name, label, setup); !why.empty())
+                return issue(n.line, "feed " + (name.empty() ? "" : name + ": ") + why);
+            std::string path;
+            if (isPathImport(name)) {
+                path = importedFile(manifestPath, name, "feed.yml");
+                if (!fs::is_regular_file(path, ec)) return issue(n.line, "no feed at " + path);
+            } else {
+                name = stripBuiltinPrefix(name);
+                // A feed that the runtime answers itself wins over a file of its name.
+                if (!engine.has(name) || !engine.sourceOf(name).empty())
+                    path = catalog::findShared("feeds/" + name + "/feed.yml", manifestPath);
+                if (path.empty() && !engine.has(name)) return issue(n.line, "no feed called " + name);
+            }
+            if (!path.empty()) check(path);
+            else if (const auto why = engine.getFeed(name)->refuse(setup.with, false); !why.empty())
+                return issue(n.line, why);
+            found("feed", name, path, setup.with);
+        });
+        auto& relics = relics::Reliquary::instance();
+        each("relics", [&](const auto& n, const std::string& name) {
+            if (name.empty()) return;
+            std::string path = isPathImport(name) ? importedFile(manifestPath, name, "relic.yml")
+                                                  : catalog::findShared("relics/" + name + "/relic.yml", manifestPath);
+            if (isPathImport(name) && !fs::is_regular_file(path, ec)) return issue(n.line, "no relic at " + path);
+            if (!path.empty()) check(path);
+            else if (!relics.has(name)) return issue(n.line, "no relic called " + name);
+            found("relic", name, path);
+        });
+        each("skills", [&](const auto& n, const std::string& name) {
+            if (name.empty()) return;
+            const auto path = resolveSkillPath(manifestPath, name);
+            if (path.empty()) return issue(n.line, "no skill called " + name);
+            add(path.string());
+            found("skill", name, path.string());
+        });
+        each("files", [&](const auto& n, const std::string& name) {
+            if (name.empty()) return;
+            const auto path = fs::path(name).is_absolute() ? fs::path(name) : base / name;
+            if (!fs::is_regular_file(path, ec)) return issue(n.line, "no file at " + path.string());
+            add(path.string());
+        });
+        if (!whole) return out;
+        each("agents", [&](const auto& n, const std::string& name) {
+            if (name.empty()) return;
+            const auto path = resolveSubAgentManifest(manifestPath, name);
+            if (path.empty()) return issue(n.line, "no agent called " + name);
+            found("agent", name, path.string());
+        });
+        each("workflows", [&](const auto& n, const std::string& name) {
+            if (name.empty()) return;
+            const auto path = resolveWorkflow(manifestPath, name);
+            if (path.empty()) return issue(n.line, "no workflow called " + name);
+            check(path);
+            found("workflow", name, path);
+        });
+        return out;
+    }
+
+    static std::string resolveWorkflow(const std::string& manifestPath, const std::string& name) {
+        std::error_code ec;
+        const fs::path own = fs::path(manifestPath).parent_path() / name;
+        if (fs::is_regular_file(own, ec)) return own.lexically_normal().string();
+        return catalog::findShared("workflows/" + name + ".yml", manifestPath);
+    }
+
     // Load sub-agents from import list
     static void loadSubAgents(const std::string& manifestPath, Agent& agent,
                               const std::string& providerName) {
@@ -1399,6 +1582,11 @@ class ManifestLoader {
                 warnImport("agent", name, manifestPath, "no such agent");
                 continue;
             }
+
+            // Loading again: a sub-agent that is here already stays, with its
+            // history, and follows its own manifest.
+            if (agent.keepSubAgent(agentManifest.string()))
+                continue;
 
             auto subCfg = loadAgentConfig(agentManifest.string());
             // Sub-agents are explicit manifest scopes. Their cognitive_engine
@@ -1423,22 +1611,8 @@ class ManifestLoader {
             }
 
             auto subAgent = std::make_shared<Agent>(subCfg, provider);
-            auto schemas = loadTools(agentManifest.string(), *subAgent);
-            loadFeeds(agentManifest.string(), *subAgent);
-            loadRelics(agentManifest.string(), *subAgent);
-            // Children get the same card/schema/skills inject as parent path.
-            const auto& rc = subCfg.promptBuilding.runtimeCapabilities;
-            std::string schemaXml =
-                toolSchemasToXml(schemas, 8, rc.inputSchemas, rc.returnSchemas,
-                                 rc.usageExamples);
-            if (!schemaXml.empty())
-                subAgent->setEnv("__TOOL_SCHEMAS__", schemaXml);
-            std::string skillsXml = loadSkillsXml(agentManifest.string());
-            if (!skillsXml.empty())
-                subAgent->setEnv("__SKILLS_XML__", skillsXml);
-            std::string modsXml = loadPromptModulesXml(agentManifest.string());
-            if (!modsXml.empty())
-                subAgent->setEnv("__PROMPT_MODULES_XML__", modsXml);
+            wireOwn(agentManifest.string(), *subAgent);
+            subAgent->followManifest(false);
             agent.addSubAgent(subAgent);
         }
     }
@@ -1467,10 +1641,7 @@ class ManifestLoader {
         }();
         std::ostringstream ss;
         for (auto& wfName : wfList) {
-            std::error_code ec;
-            fs::path wfPath = fs::path(manifestPath).parent_path() / wfName;
-            if (!fs::is_regular_file(wfPath, ec))
-                wfPath = catalog::findShared("workflows/" + wfName + ".yml", manifestPath);
+            const fs::path wfPath = resolveWorkflow(manifestPath, wfName);
             if (wfPath.empty()) {
                 warnImport("workflow", wfName, manifestPath, "no such workflow");
                 continue;
@@ -1609,8 +1780,7 @@ class ManifestLoader {
         for (auto& name : skillList) {
             fs::path sp = resolveSkillPath(agentMan, name);
             if (sp.empty()) {
-                std::cerr << "[manifest] skill not found: " << name
-                          << " (from " << manifestPath << ")\n";
+                warnImport("skill", name, manifestPath, "no such skill");
                 continue;
             }
             std::string raw = readFile(sp.string());
@@ -1654,7 +1824,7 @@ class ManifestLoader {
         std::ostringstream ss;
         for (const auto& p : paths) {
             if (!fs::exists(p)) {
-                std::cerr << "[manifest] import.files missing: " << p << "\n";
+                warnImport("file", p, manifestPath, "path not found");
                 continue;
             }
             // Skip non-text / huge dumps
@@ -1915,6 +2085,8 @@ class ManifestLoader {
     }
 
    private:
+    inline static thread_local std::vector<std::string>* heard_ = nullptr;
+
     static bool promptFlagEnabled(const std::string& raw) {
         std::string v = raw;
         std::transform(v.begin(), v.end(), v.begin(),
@@ -2027,6 +2199,12 @@ class ManifestLoader {
     // schemaHint: agent.yml path or any path inside a leviathan tree (optional).
     static ToolSchema loadBuiltinToolSchema(const std::string& name,
                                             const std::string& schemaHint = "") {
+        const std::string path = builtinToolPath(name, schemaHint);
+        return path.empty() ? ToolSchema{} : loadToolSchema(path);
+    }
+
+    // The tool.yml behind a bare tool name, or "".
+    static std::string builtinToolPath(const std::string& name, const std::string& schemaHint = "") {
         // 1) Catalog roots: override → LEVIATHAN_HOME → CWD walk-up → binary parents.
         //    This is the Class-1 fix for launching with cwd=inkcell (or any foreign tree).
         const char* rels[] = {
@@ -2037,7 +2215,7 @@ class ManifestLoader {
             std::string found =
                 catalog::findShared(std::string(rel) + name + "/tool.yml", schemaHint);
             if (!found.empty())
-                return loadToolSchema(found);
+                return found;
         }
 
         // 2) Direct candidates relative to hint / binary (belt).
@@ -2076,7 +2254,7 @@ class ManifestLoader {
                                     "manifests/tools/"}) {
                 fs::path p = base / mid / name / "tool.yml";
                 if (fs::is_regular_file(p, ec))
-                    return loadToolSchema(p.string());
+                    return p.string();
             }
         }
         return {};
