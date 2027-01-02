@@ -4,8 +4,8 @@ Canonical reference for the LEVIATHAN inkcell TUI. Pages carry no key legends:
 `?` opens a sheet with every key that works right now, for the highlighted row
 or block first, then its page, then everywhere. `F1` opens it while typing.
 `j/k`, arrows and `PgUp/PgDn` scroll it, `Esc`, `?` and `q` close it, and any
-other key closes it and does its job. Style, motion and dimming are in
-Settings · OVERLAYS.
+other key closes it and does its job. Its style and dimming
+are in Settings, Key sheet.
 
 A key added to a handler goes into its sheet in the same change:
 `scenes/hub_help.hpp` (hub), `AgentScene::helpSheet()` (chat),
@@ -211,17 +211,23 @@ refs including selected blocks.
 
 | Key | Action |
 |---|---|
-| `j/k` | Move sections (`LOOK CHAT CARDS CONTEXT MODEL SESSION OVERLAYS VOICE STYLE KEYS DEV ACTIONS`) |
-| `l/Enter` | Enter value rows |
-| `h` | Back to section list |
-| `Enter` / `Space` | Toggle bool / advance enum / open path edit |
-| `Left/Right` | Cycle enum value when on row |
-| `/` | Search/filter settings |
-| `Esc` | Back out / close |
-| `?` | Settings help |
+| `j/k` | Move: sections on the left, rows once you are in one |
+| `l` / `Enter` | Into the section. On a row `l` is the next value |
+| `h` / `l` | Previous, next value (off, on; less, more) |
+| `[` / `]` | First, last value (much less, much more) |
+| `Enter` / `Space` | Switch, type, or open the list of values. The list applies each one as you move; `Enter` keeps it, `Esc` takes it back |
+| `r` | As on a fresh install |
+| `u` | As it was when leviathan started |
+| `H` / `Tab` | Back to the sections |
+| `/` | Search every section: names, descriptions and values |
 
-STYLE section includes Settings Layout (`Auto/Sidebar/Stacked/Compact/Arcade`),
-Toggle Style, Cycle Glyphs, Row Highlight, Show YAML/Defaults/Inspector.
+Every change is applied and saved as you make it (`~/.config/leviathan/ui.json`,
+the Model section in `~/.config/leviathan/config`). A dot marks what differs
+from a fresh install. `/settings SECTION` opens one section from the chat.
+
+Settings, This page, Page: Classic brings back the page from before with its five
+layouts. Settings, Motion, Motion sets how everything moves (Off, Snappy, Fluid).
+Settings, Background, See-Through sets how much of the background comes through.
 
 ## CLI companions
 

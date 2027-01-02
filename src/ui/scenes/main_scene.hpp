@@ -38,6 +38,7 @@
 #include "src/ui/components/dock.hpp"
 #include "src/ui/components/pill_nav.hpp"
 #include "src/ui/home/home_view.hpp"
+#include "src/ui/settings/view.hpp"
 #include "src/ui/layout/hub_layout.hpp"
 #include "src/ui/theme/glass.hpp"
 #include "src/ui/theme/ink.hpp"
@@ -93,6 +94,7 @@ class MainScene final : public BaseScene {
         if (layout::render_min_size_notice(surface, home ? 24 : 44, home ? 8 : 12)) return;
         surface.clear(theme::base_bg());
         const auto full = surface.bounds();
+        if (dash.section != model::DashboardSection::Settings) model_->settingsPageReady = model_->settingsClassicReady = false;  // read again next time
         dash.tickNotice();  // flash TTL; context notices (bumpNotice) stay
 
         if (model_->idleShown) {
@@ -455,6 +457,7 @@ class MainScene final : public BaseScene {
     // Session/workflow ops — definitions in hub_session_ops.hpp
     bool workflowSelectionActive() const;
     void openHelp();
+    void settingsKeys(components::HelpSheet& h) const;
     void activate();
     void queueWorkflowRun(const catalog::ManifestEntry& m);
     void queueToolRun(const catalog::ManifestEntry& m);

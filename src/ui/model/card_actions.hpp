@@ -56,7 +56,7 @@ inline const std::vector<Type>& types() {
         {"job", "Background Job", "a command left running", {"output", "text", "menu"}},
         {"question", "Question", "ask_tool", {"answers", "text", "menu"}},
         {"agent", "Sub-agent", "a call to another agent", {"page", "text", "menu"}},
-        {"module", "Workflow, Relic, Feed", "a call to another manifest", {"page", "text", "menu"}},
+        {"module", "Other Manifest", "a workflow, relic or feed", {"page", "text", "menu"}},
     };
     return all;
 }

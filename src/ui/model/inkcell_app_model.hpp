@@ -10,6 +10,7 @@
 #include <functional>
 #include <set>
 #include <sstream>
+#include <optional>
 #include <string>
 #include <atomic>
 #include <unistd.h>
@@ -18,6 +19,7 @@
 namespace inkcell { class Engine; }
 
 #include "inkcell/widgets/composite/settings_page.hpp"
+#include "src/ui/settings/page.hpp"
 #include "inkcell/widgets/containers/scroll_view.hpp"
 #include "inkcell/widgets/textinput/textarea.hpp"
 #include "src/core/agent.hpp"
@@ -72,8 +74,9 @@ struct InkcellAppConfig {
     // --name-minted session id exists (naming must not hijack boot).
     bool bareLaunch = false;
     // Chat render modifiers (orthogonal to -p / session / lifecycle).
-    bool showThoughts = true;
-    bool truncateBodies = false;
+    // Unset: what Settings says.
+    std::optional<bool> showThoughts;
+    std::optional<bool> truncateBodies;
 };
 
 inline bool snapshotMode() {
@@ -109,7 +112,7 @@ struct ShellModel : TimelineStore {
     bool chatFieldEnabled = true;
     int fieldResolution = 0;      // 0 full · 1 half · 2 quarter
     int fieldMotion = 0;          // 0 animated · 1 static
-    int fieldIntervalMs = 250;
+    int fieldIntervalMs = 100;
     int fieldIntensityPct = 100;
     int fieldSpeedPermille = 1000;
     // When true, streaming keeps selection/scroll on the live edge.
@@ -152,8 +155,10 @@ struct ShellModel : TimelineStore {
     bool uiDevMode = false;
     // Settings page (ported from inkcell examples/calendar). The widget owns
     // layout/search/edit/modals; initSettingsPage() declares the bindings.
-    mutable inkcell::widgets::SettingsPage settingsPage;
-    bool settingsPageReady = false;
+    mutable settings::Page settingsPage;
+    mutable settings::ViewState settingsView;
+    mutable inkcell::widgets::SettingsPage settingsClassicPage;  // Settings, This page, Page: Classic
+    mutable bool settingsPageReady = false, settingsClassicReady = false;
     // Frame profiler snapshot (engine on_frame_end). Shown in the app bar only
     // under DEV MODE so the loop's cost is measurable instead of felt.
     float devFps = 0.0f;
@@ -389,10 +394,10 @@ struct ShellModel : TimelineStore {
     void buildManifestPages();
     bool cycleManifestPage(int dir);
     int routeEntryLift() const {
-        if (snapshotMode() || routeAnimMs <= 0 || routeAnimStartMs <= 0) return 0;
+        if (snapshotMode() || motion::ms(routeAnimMs) <= 0 || routeAnimStartMs <= 0) return 0;
         const double t = std::min(
             1.0, std::max(0.0, static_cast<double>(model::DashboardState::nowMs() - routeAnimStartMs) /
-                                  static_cast<double>(routeAnimMs)));
+                                  static_cast<double>(motion::ms(routeAnimMs))));
         const double ease = 1.0 - std::pow(1.0 - t, 3.0);
         return static_cast<int>(std::lround((1.0 - ease) * 3.0)) * routeAnimDir;
     }

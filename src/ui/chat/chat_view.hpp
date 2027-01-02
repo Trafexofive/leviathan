@@ -454,7 +454,7 @@ inline void drawPromptBox(inkcell::Surface& surface, inkcell::Rect box, const Ch
 
     // Bottom rule: scroll-down counter when content continues below.
     if (foot && foot->line)
-        drawContextRail(surface, {box.x + 1, box.bottom() - 1, box.w - 1, 1}, *foot, uiPrefShadow().overlayAnimMs > 0);
+        drawContextRail(surface, {box.x + 1, box.bottom() - 1, box.w - 1, 1}, *foot, motion::level() > 0);
     const int hiddenBelow =
         std::max(0, static_cast<int>(lines.size()) - (scroll + contentH));
     if (hiddenBelow > 0)
@@ -1231,7 +1231,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
 inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
                             const components::HelpSheet& sheet, int64_t openElapsedMs = 100000) {
     const auto& p = ::leviathan::ui::uiPrefShadow();
-    components::drawHelpSheet(surface, page, sheet, p.helpStyle, p.overlayBgDim, p.overlayAnimMs, openElapsedMs);
+    components::drawHelpSheet(surface, page, sheet, p.helpStyle, p.overlayBgDim, motion::ms(p.overlayAnimMs), openElapsedMs);
 }
 inline void drawHelpOverlay(inkcell::Surface& surface, inkcell::Rect page,
                             const inkcell::CommandRegistry& reg, const char* title = "Keys",
