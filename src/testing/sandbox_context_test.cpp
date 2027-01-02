@@ -170,6 +170,12 @@ void test_sandbox_aliases_relative_argv_symlink() {
     CHECK(!p.validate("simple_fs_write", (std::string(R"({"path":")") +
                   (g_outside / "x.txt").string() + R"("})")).empty(),
           "simple_fs_write alias must be sandboxed");
+    // Every name a builtin takes for a path or a command is checked.
+    CHECK(!p.validate("fs_write", R"({"file_path":"/etc/x","content":"y"})").empty(), "file_path is a path");
+    CHECK(!p.validate("fs_read", R"({"path":null,"file_path":"/etc/shadow"})").empty(), "a null path hides nothing");
+    CHECK(!p.validate("artifact", R"({"op":"put","key":"k","root":"/etc/x"})").empty(), "artifact root is a path");
+    CHECK(!p.validate("exec", R"({"command":"ls","workdir":"/etc"})").empty(), "workdir is a path");
+    CHECK(p.validate("artifact", R"({"op":"put","key":"k","content":"c"})").empty(), "the default store is inside");
     CHECK(!p.validate("exec", R"({"argv":["/bin/sh","-c","id"]})").empty(),
           "exec argv program must be whitelist-checked");
     CHECK(!p.validate("exec", R"({"command":"ls; rm -rf /"})").empty(),
@@ -269,7 +275,14 @@ static void test_timeout_kills_process_group() {
     CHECK(gpid > 0, "grandchild pid captured");
     bool alive = true;
     for (int i = 0; i < 20; ++i) {
-        if (kill(static_cast<pid_t>(gpid), 0) != 0 && errno == ESRCH) {
+        // Killed but not yet collected by init (a zombie) is dead too: in a
+        // container that can take seconds.
+        std::ifstream st("/proc/" + std::to_string(gpid) + "/stat");
+        std::string stat;
+        std::getline(st, stat);
+        const size_t paren = stat.rfind(") ");
+        if ((kill(static_cast<pid_t>(gpid), 0) != 0 && errno == ESRCH) ||
+            (paren != std::string::npos && stat[paren + 2] == 'Z')) {
             alive = false;
             break;
         }
