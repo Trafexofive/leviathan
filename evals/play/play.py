@@ -195,6 +195,9 @@ def play(case: Case, keep: Path | None) -> tuple[str, str, float]:
     agent_dir = tmp / "agent"
     for d in (ws, home, agent_dir):
         d.mkdir()
+    # A step that names a cloud model finds no network here: say so at once, not after the 90 s a person would wait.
+    (home / ".config/leviathan").mkdir(parents=True)
+    (home / ".config/leviathan/config").write_text("retry_patience = 2\n")
     model: Model | None = None
     try:
         given = (case.setup(ws) if case.setup else None) or {}
