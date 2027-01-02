@@ -17,6 +17,7 @@
 #include "src/ui/chat/artifact_browser.hpp"
 #include "src/ui/chat/ask_dialog_model.hpp"
 #include "src/ui/chat/block_reader.hpp"
+#include "src/ui/chat/card_menu.hpp"
 #include "src/ui/chat/context_canvas.hpp"
 #include "src/ui/chat/notification.hpp"
 #include "src/ui/chat/transcript_cache.hpp"
@@ -68,6 +69,7 @@ struct SessionState : TimelineStore {
     // Enter-on-block full-text reader (Esc/Backspace closes).
     chat::BlockReaderState blockReader;
     chat::ArtifactBrowserState artifactBrowser;
+    chat::CardMenuState cardMenu;
     chat::ContextCanvasState contextCanvas;
     bool askActive = false;
     chat::DialogState askDialog;
@@ -94,6 +96,7 @@ struct SessionState : TimelineStore {
     inkcell::FocusManager focus;
     // Maps visible block index -> rootRows/nested row index
     std::vector<int> blockRowIndex;
+    std::vector<int> blockLineStart;  // parallel: first transcript line
     // nestedRows, activeProtocolRows, pendingActionIds, completedResultIds,
     // projDirtyFrom, rootRowLineStart live in TimelineStore
     bool batchingEvents = false;

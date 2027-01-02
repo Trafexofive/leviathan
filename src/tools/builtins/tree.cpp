@@ -52,6 +52,7 @@ struct WalkStats {
     int entries = 0;
     bool truncated = false;
     bool cancelled = false;
+    int deep = 0;  // folders not opened because of max_depth
 };
 
 struct Node {
@@ -77,22 +78,12 @@ static Node walk(const fs::path& dir, const fs::path& root, int depth, int maxDe
     }
     if (depth > maxDepth) {
         node.depthCut = true;
+        ++st.deep;
         return node;
     }
     std::error_code ec;
     std::vector<fs::directory_entry> kids;
-    for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
-         !ec && it != end; it.increment(ec)) {
-        kids.push_back(*it);
-    }
-    std::sort(kids.begin(), kids.end(), [](const fs::directory_entry& a,
-                                           const fs::directory_entry& b) {
-        std::error_code e1, e2;
-        bool af = a.is_regular_file(e1);
-        bool bf = b.is_regular_file(e2);
-        if (af != bf) return !af && bf;  // dirs first
-        return a.path().filename().string() < b.path().filename().string();
-    });
+    if (!sortedEntries(dir, kids) && kids.empty()) node.error = "can't read";
 
     for (const auto& child : kids) {
         if (!g_running) {
@@ -111,7 +102,15 @@ static Node walk(const fs::path& dir, const fs::path& root, int depth, int maxDe
         if (rec) rel = name;
         if (globMatch(name, rel, exclude)) continue;
 
-        if (child.is_directory(ec)) {
+        if (child.is_directory(ec) && child.is_symlink(ec)) {
+            // Shown, not followed: it can lead back to its own parent.
+            ++st.dirs;
+            ++st.entries;
+            Node link;
+            link.name = name + " -> " + fs::read_symlink(child.path(), ec).string();
+            link.isDir = true;
+            node.children.push_back(std::move(link));
+        } else if (child.is_directory(ec)) {
             ++st.dirs;
             ++st.entries;
             node.children.push_back(walk(child.path(), root, depth + 1, maxDepth,
@@ -153,7 +152,7 @@ static void renderAscii(const Node& n, const std::string& prefix, bool isLast,
     }
     out << prefix << (isLast ? "└── " : "├── ") << n.name;
     if (!n.isDir)
-        out << " (" << n.size << "B)";
+        out << " (" << humanBytes(n.size) << ")";
     else if (n.depthCut)
         out << " [depth limit]";
     else if (!n.error.empty())
@@ -187,37 +186,30 @@ std::string tree(const Json::Value& p) {
 
 std::string treeStreaming(const Json::Value& p,
                           const std::function<void(const std::string&, bool)>& stream) {
-    std::string path = p.get("path", ".").asString();
+    std::string path = argStr(p, {"path"}, ".");
     if (path.empty()) path = ".";
-    int maxDepth = std::clamp(p.get("max_depth", 6).asInt(), 0, 32);
-    bool includeHidden = p.get("include_hidden", false).asBool();
-    bool respectGit = p.get("gitignore", true).asBool();
-    int maxEntries = std::clamp(p.get("max_entries", 2000).asInt(), 1, 20000);
-    std::string fmt = p.get("format", "tree").asString();
+    const int maxDepth = std::clamp(argInt(p, {"max_depth", "depth"}, 6), 0, 32);
+    const bool includeHidden = argBool(p, {"include_hidden"}, false);
+    const bool respectGit = argBool(p, {"gitignore"}, true);
+    const int maxEntries = std::clamp(argInt(p, {"max_entries"}, 2000), 1, 20000);
+    const std::string fmt = argStr(p, {"format"}, "tree");
 
     std::vector<std::string> extensions;
-    if (p.isMember("extensions") && p["extensions"].isArray()) {
-        for (const auto& v : p["extensions"]) {
-            if (!v.isString()) continue;
-            std::string e = v.asString();
-            if (!e.empty() && e[0] == '.') e.erase(e.begin());
-            if (!e.empty()) extensions.push_back(e);
-        }
+    for (std::string e : argList(p, {"extensions"})) {
+        e.erase(0, e.find_first_not_of("*."));
+        if (!e.empty()) extensions.push_back(e);
     }
     std::vector<std::string> exclude = {
         "*.pyc", ".DS_Store",
     };
-    if (p.isMember("exclude") && p["exclude"].isArray()) {
-        for (const auto& v : p["exclude"])
-            if (v.isString()) exclude.push_back(v.asString());
-    }
+    for (const auto& e : argList(p, {"exclude"})) exclude.push_back(e);
 
     std::error_code ec;
     fs::path root(path);
     if (!fs::exists(root, ec))
-        return jsonErr("path not found: " + path);
+        return jsonErr(pathNotFound(path));
     if (!fs::is_directory(root, ec))
-        return jsonErr("not a directory: " + path);
+        return jsonErr(path + " is a file. fs_read reads it");
 
     if (respectGit) {
         auto gi = loadGitignore(root);
@@ -237,20 +229,24 @@ std::string treeStreaming(const Json::Value& p,
     stats["files"] = st.files;
     stats["total_size"] = static_cast<Json::UInt64>(st.totalSize);
     r["stats"] = stats;
-    r["truncated"] = st.truncated || n.depthCut;
+    r["truncated"] = st.truncated || st.deep > 0;
 
     if (fmt == "json") {
         r["tree"] = nodeJson(n);
         Json::StreamWriterBuilder w;
         w["indentation"] = "";
-        r["results"] = Json::writeString(w, r["tree"]);
-        r["output"] = r["results"];
+        r["output"] = Json::writeString(w, r["tree"]);
     } else {
         std::ostringstream ascii;
         renderAscii(n, "", true, true, ascii);
         std::string s = ascii.str();
+        s += note(std::to_string(st.dirs) + (st.dirs == 1 ? " folder, " : " folders, ") + std::to_string(st.files) +
+                  (st.files == 1 ? " file, " : " files, ") + humanBytes(st.totalSize));
+        if (st.truncated) s += note("stopped at " + std::to_string(maxEntries) + " entries. Raise max_entries or narrow path");
+        if (st.deep)
+            s += note(std::to_string(st.deep) + (st.deep == 1 ? " folder" : " folders") +
+                      " not opened. Raise max_depth or start deeper");
         r["tree"] = s;
-        r["results"] = s;
         r["output"] = s;
         if (stream) stream(s, false);
     }

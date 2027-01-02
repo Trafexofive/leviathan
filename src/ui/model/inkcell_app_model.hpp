@@ -30,6 +30,7 @@ namespace inkcell { class Engine; }
 #include "src/ui/chat/ask_dialog_model.hpp"
 #include "src/ui/chat/block_reader.hpp"
 #include "src/ui/chat/artifact_browser.hpp"
+#include "src/ui/chat/card_menu.hpp"
 #include "src/ui/chat/context_canvas.hpp"
 #include "src/ui/chat/outline.hpp"
 #include "src/ui/chat/chat_footer.hpp"
@@ -268,6 +269,8 @@ struct ShellModel : SessionState {
     int lastDrawnSection = -1;
     int lastDrawnSessionIdx = -1;
     int lastDrawnManifestIdx = -1;
+    cards::Choices cardChoices;  // Settings > CARDS: what Enter does, by type
+    int cardClick = 0;           // 0 same as Enter, 1 only selects, 2 nothing
     components::CmdPalette cmdPalette;
     std::string pendingPaletteAction;  // set on palette Enter; scenes execute
 
@@ -919,6 +922,26 @@ struct ShellModel : SessionState {
         focusComposer();
     }
 
+    // The block painted at a screen cell, or -1.
+    int blockAt(int x, int y) const {
+        const auto& c = transcriptWrapCache;
+        if (x < c.paintX || x >= c.paintX + c.paintW || y < c.paintY || y >= c.paintY + c.paintH) return -1;
+        const int row = y - c.paintY;
+        if (!c.paintRows.empty()) {
+            if (row >= static_cast<int>(c.paintRows.size())) return -1;
+            const auto it = std::find(blockRowIndex.begin(), blockRowIndex.end(), c.paintRows[static_cast<size_t>(row)]);
+            return it == blockRowIndex.end() ? -1 : static_cast<int>(it - blockRowIndex.begin());
+        }
+        int line = 0, at = c.paintOffset + row;
+        for (; line < static_cast<int>(c.sourceLineSpans.size()); ++line) {
+            at -= c.sourceLineSpans[static_cast<size_t>(line)];
+            if (at < 0) break;
+        }
+        if (at >= 0) return -1;
+        const auto it = std::upper_bound(blockLineStart.begin(), blockLineStart.end(), line);
+        return static_cast<int>(it - blockLineStart.begin()) - 1;
+    }
+
     int selectedRowIndex() const {
         return selectedBlock >= 0 && selectedBlock < static_cast<int>(blockRowIndex.size()) ? blockRowIndex[static_cast<size_t>(selectedBlock)] : -1;
     }
@@ -946,7 +969,6 @@ struct ShellModel : SessionState {
     }
     // Nested drill — definitions in shell_nav_session.hpp (F4b).
     bool enterSubAgent(const std::string& name);
-    bool enterSelected();
     bool goBack();
     void refreshNested();
 

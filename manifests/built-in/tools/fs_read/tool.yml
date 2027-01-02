@@ -21,15 +21,21 @@ input_schema:
       description: "File or directory path to read"
     offset:
       type: integer
-      description: "1-indexed starting line for file reads"
+      description: "First line to read, from 1. Negative counts from the end: -50 reads the last 50 lines"
       default: 1
     start_line:
       type: integer
       description: "Alias for offset"
+    end_line:
+      type: integer
+      description: "Last line to read, instead of limit"
     limit:
       type: integer
       description: "Maximum lines for file reads; 0 means all"
       default: 0
+    max_bytes:
+      type: integer
+      description: "Most bytes returned; a notice says which line to go on from"
     line_numbers:
       type: boolean
       description: "Include '<line> | ' prefixes in content"
@@ -40,7 +46,7 @@ input_schema:
       default: false
     pattern:
       type: string
-      description: "Filename glob for directory content intake"
+      description: "Filename glob for directory content intake, e.g. '*.{cpp,hpp}'"
       default: "*"
     glob:
       type: string

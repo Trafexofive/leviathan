@@ -771,12 +771,15 @@ inline void buildBlockMetadata(const std::vector<std::string>& lines,
                                std::vector<uint8_t>& kinds,
                                std::vector<bool>& headers,
                                std::vector<bool>& selected,
-                               const std::string& agentName = {}) {
+                               const std::string& agentName = {},
+                               const std::string& above = {}) {
     kinds.assign(lines.size(), static_cast<uint8_t>(ChatBlockKind::None));
     headers.assign(lines.size(), false);
     selected.assign(lines.size(), false);
-    ChatBlockKind currentKind = ChatBlockKind::None;
-    bool currentSelected = false;
+    // `above` is the header of the block the first line is inside of: without
+    // it a card taller than the window lost its color once the header scrolled off.
+    ChatBlockKind currentKind = above.empty() ? ChatBlockKind::None : classifyChatBlock(above, agentName);
+    bool currentSelected = above.rfind("› ", 0) == 0 || above.rfind("▌ ", 0) == 0;
     for (size_t i = 0; i < lines.size(); ++i) {
         const auto& line = lines[i];
         // Empty separator lines inherit the current block's kind so the block
@@ -958,8 +961,15 @@ inline void materializeViewport(TranscriptWrapCache& cache, const std::vector<st
     if (static_cast<int>(cache.viewportLines.size()) > height)
         cache.viewportLines.resize(static_cast<size_t>(height));
 
+    int ignored = 0;
+    size_t first = std::min(sourceIndexAtDisplayOffset(cache.sourceLineSpans, displayOffset, ignored), source.size());
+    std::string above;
+    while (first > 0 && above.empty()) {
+        --first;
+        if (!source[first].empty() && source[first].rfind("    ", 0) != 0) above = source[first];
+    }
     buildBlockMetadata(cache.viewportLines, cache.viewportKinds, cache.viewportHeaders,
-                       cache.viewportSelected, agentName);
+                       cache.viewportSelected, agentName, above);
     cache.viewportOffset = displayOffset;
     cache.viewportH = height;
 }
@@ -1097,6 +1107,12 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
         return;
     }
 
+    auto painted = [&] {
+        if (!m.transcriptCache) return;
+        auto& c = *m.transcriptCache;
+        c.paintX = body.x, c.paintY = body.y, c.paintW = body.w, c.paintH = body.h;
+        c.paintOffset = offset;
+    };
     const auto& displayLines = *displayLinesPtr;
     std::vector<uint8_t> localKinds;
     std::vector<bool> localHeaders;
@@ -1110,6 +1126,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
         blockHeaders = &m.transcriptCache->viewportHeaders;
         blockSelected = &m.transcriptCache->viewportSelected;
         // displayLines already IS the viewport window starting at `offset`.
+        painted();
         int visible = std::min(body.h, static_cast<int>(displayLines.size()));
         int firstY = body.y;
         int blockWidth = std::max(1, body.w - (total > body.h ? 1 : 0));
@@ -1175,6 +1192,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
     if (!offsetFromSelectionSnap)
         offset = m.followBottom ? maxOffset : std::max(0, std::min(m.scrollOffset, maxOffset));
     if (m.contentHWriteback) *m.contentHWriteback = total;
+    painted();
     int visible = std::min(body.h, total - offset);
     int firstY = body.y;
     ReplyState reply;
@@ -1353,12 +1371,25 @@ inline void drawStepsView(inkcell::Surface& s, inkcell::Rect body, const ChatSur
         r = {r.x, r.y + 2, r.w, r.h - 2};
         if (v.empty()) return;
     }
+    // A click finds the step on its line, as in the stream.
+    const auto painted = [&](inkcell::Rect list) {
+        if (!m.transcriptCache) return;
+        auto& c = *m.transcriptCache;
+        c.paintX = list.x, c.paintW = list.w, c.paintY = body.y, c.paintH = body.h;
+        c.paintRows.assign(static_cast<size_t>(std::max(0, list.y - body.y)), -1);
+        c.paintRows.insert(c.paintRows.end(), view.painted.begin(), view.painted.end());
+        c.paintRows.push_back(-1);
+    };
     if (!inspect) {
         drawSteps(s, r, v, sel, m.pickedRows, m.historyFocused, true, now, view);
+        painted(r);
         return;
     }
     const auto L = solveInspector(r);
-    if (L.list.h > 0) drawSteps(s, L.list, v, sel, m.pickedRows, m.historyFocused, false, now, view);
+    if (L.list.h > 0) {
+        drawSteps(s, L.list, v, sel, m.pickedRows, m.historyFocused, false, now, view);
+        painted(L.list);
+    }
     if (sel < 0) return;
     const Step& st = v[static_cast<size_t>(sel)];
     const TimelineRow& row = rows[static_cast<size_t>(st.row)];
@@ -1415,6 +1446,7 @@ inline void drawChatSurface(inkcell::Surface& surface, inkcell::Rect frame, cons
     const int noticeH = notice ? 1 : 0;
     const int bodyBottom = ((footer && footerH > 0) ? promptY : std::min(menuY, statusY)) - noticeH;
     inkcell::Rect body{frame.x, frame.y, frame.w, std::max(1, bodyBottom - frame.y)};
+    if (m.transcriptCache) m.transcriptCache->unpaint();
     if (m.bodyMode == 3) {
         drawAgentView(surface, body, m);
     } else if (m.bodyMode == 1 || m.bodyMode == 2) {

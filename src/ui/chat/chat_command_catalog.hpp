@@ -431,7 +431,7 @@ inline const std::map<std::string, std::string>& builtinChatCommandDescriptions(
         {"/sessions", "list recent sessions"},
         {"/cp-all", "copy transcript"},
         {"/edit", "this agent's manifest in $EDITOR, or one it imports (/edit name)"},
-        {"/artifacts", "fullscreen artifact manager"},
+        {"/artifacts", "artifacts of this project; with arguments, your art manager"},
         {"/model", "show or switch model (provider/model)"},
         {"/models", "list providers/models (optional provider arg)"},
         {"/provider", "switch provider keeping current/default model"},

@@ -26,14 +26,19 @@ inline bool tellManifestNews(ShellModel& m, Agent& agent, const OpenAgent& in, b
     const bool own = &agent == in.agent;
     const bool ok = news.state == Poll::Applied;
     const std::string id = "manifest:" + agent.name();
-    if (news.state != Poll::Refused)
-        for (const auto& o : open) o.state->notificationStack.dismissId(id);
+    const std::string idAway = id + " elsewhere";  // the same, said in a session that is not its own
+    if (news.state != Poll::Refused) {
+        in.state->notificationStack.dismissId(id);
+        // A twin may be an edit behind, so it clears only what it said itself.
+        if (!twin)
+            for (const auto& o : open) o.state->notificationStack.dismissId(idAway);
+    }
     if (news.state == Poll::Same) return true;  // the broken edit was taken back
 
     const std::string line = news.line();
     const auto say = [&](SessionState& where, bool named) {
         chat::Notification n;
-        n.id = id;
+        n.id = &where == in.state ? id : idAway;
         n.source = (named ? agent.name() + " " : "") + (ok ? "live now" : "not live");
         n.severity = ok ? "info" : "error";
         n.title = line.empty() ? std::string("reloaded") : line;

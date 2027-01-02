@@ -33,8 +33,7 @@ input_schema:
           insert_before,
           insert_after,
         ]
-      description: "Operation to perform. Defaults to write, or append when append=true."
-      default: write
+      description: "Operation to perform. Left out, it follows from what you send: old_text means replace_text, append=true means append, otherwise write."
     content:
       type: string
       description: "Content for write/append/prepend/range insertion/replacement"
@@ -45,10 +44,10 @@ input_schema:
       default: false
     create:
       type: boolean
-      description: "Allow creating a missing file"
+      description: "Allow creating a missing file; on by default for write, append and prepend"
     old_text:
       type: string
-      description: "Exact text to replace for op=replace_text"
+      description: "Exact text to replace, without the '12 | ' line prefixes of fs_read"
     new_text:
       type: string
       description: "Replacement text alias for content"

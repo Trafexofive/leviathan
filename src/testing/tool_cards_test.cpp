@@ -1,5 +1,9 @@
 // The ask card (keys, layout, queue) and the chat cards of the other builtins.
+#include <unistd.h>
+
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <future>
 #include <iostream>
 #include <string>
@@ -7,7 +11,10 @@
 
 #include "inkcell/surface.hpp"
 #include "src/ui/bridge/agent_bridge.hpp"
+#include "src/ui/chat/artifact_browser.hpp"
+#include "src/ui/chat/card_menu.hpp"
 #include "src/ui/chat/chat_view.hpp"
+#include "src/ui/model/card_actions.hpp"
 #include "src/ui/model/tool_cards.hpp"
 
 using namespace leviathan;
@@ -226,6 +233,112 @@ void testToolCards() {
     const auto w = chat::wrapWordsLossless("one  two three", 8);
     check(w.size() == 2 && w[0] == "one  two" && w[1] == "three", "a break drops only its own blanks");
 }
+// ── what a card does ─────────────────────────────────────────────────
+
+TimelineRow row(TimelineKind k, const std::string& tool, const std::string& id, const std::string& body, bool ok = true) {
+    TimelineRow r;
+    r.kind = k;
+    r.actionType = "tool";
+    r.actionName = tool;
+    r.actionId = id;
+    r.body = body;
+    r.ok = ok;
+    return r;
+}
+cards::Card card(const std::string& tool, const std::string& args, const std::string& result, bool ok = true) {
+    std::deque<TimelineRow> rows{row(TimelineKind::Action, tool, "1", args),
+                                 row(TimelineKind::Result, tool, "1", "3ms · 9B" + std::string(ok ? "" : " · exit 1") + "\n" + result, ok)};
+    return cards::cardAt(rows, &rows[1]);
+}
+std::string offers(const cards::Card& c) {
+    std::string out;
+    for (const auto& a : cards::actionsFor(c)) out += (out.empty() ? "" : " ") + a.id;
+    return out;
+}
+
+void testActions() {
+    namespace fs = std::filesystem;
+    const fs::path was = fs::current_path(), dir = fs::temp_directory_path() / ("lev-cards-" + std::to_string(::getpid()));
+    fs::create_directories(dir / "src");
+    fs::current_path(dir);
+    std::ofstream("src/a.cpp") << "one\ntwo\nthree\n";
+
+    auto c = card("fs_read", R"({"path":"src/a.cpp","offset":2,"limit":2})", "2 | two\n3 | three");
+    check(cards::defaultFor(c, {}) == "file" && cards::placeOf(c).text() == "src/a.cpp:2-3", "a read opens the file at its lines");
+    c = card("fs_read", R"({"file_path":"src/a.cpp"})", "1 | one");
+    check(cards::placeOf(c).text() == "src/a.cpp", "a read by another name is the same read");
+    c = card("fs_read", R"({"path":"gone.cpp"})", "path not found", false);
+    check(cards::defaultFor(c, {}) == "text" && !has(offers(c), "file"), "a failed read shows why");
+    c = card("fs_write", R"({"path":"src/a.cpp","old_text":"two","new_text":"2"})", "1 line changed\n2 - two\n2 + 2");
+    check(cards::defaultFor(c, {}) == "diff" && cards::placeOf(c).from == 2, "an edit opens its diff");
+    c = card("apply_patch", "*** Begin Patch\n*** Update File: src/a.cpp\n-two\n+2\n*** End Patch", "ok");
+    check(cards::defaultFor(c, {}) == "diff" && cards::placeOf(c).path == "src/a.cpp", "a patch opens its diff");
+
+    c = card("exec", R"({"command":"make","cwd":"src"})", "boom", false);
+    check(cards::defaultFor(c, {}) == "menu" && offers(c) == "edit rerun output args", "a failed command asks what to do");
+    check(cards::commandOf(c) == "cd 'src' && make", "running it again keeps its folder");
+    c = card("exec", R"({"argv":["printf","it's","a b"]})", "x");
+    check(cards::commandOf(c) == "printf 'it'\\''s' 'a b'", "argv is quoted for the shell");
+    check(cards::defaultFor(c, {}) == "output" && cards::defaultFor(c, {{"command", "rerun"}}) == "rerun",
+          "Settings changes what Enter does");
+    check(cards::defaultFor(c, {{"command", "page"}}) == "output", "a choice the card can't do falls back");
+
+    std::deque<TimelineRow> turns{row(TimelineKind::Action, "exec", "1", R"({"command":"old"})"),
+                                  row(TimelineKind::Result, "exec", "1", "old out"),
+                                  row(TimelineKind::Action, "exec", "1", R"({"command":"new"})")};
+    check(!cards::cardAt(turns, &turns[2]).result && cards::cardAt(turns, &turns[0]).result,
+          "a card never takes the result of another turn's call");
+
+    cards::Lines any;
+    auto at = [&](const std::string& tool, std::vector<std::string> lines, size_t i) {
+        any.tool = tool;
+        return cards::targetOf(lines, i, any).place.text();
+    };
+    check(at("grep", {"src/a.cpp:2: two"}, 0) == "src/a.cpp:2", "a match leads to its line");
+    check(at("", {"src/a.cpp:3:1: error: no"}, 0) == "src/a.cpp:3", "a compiler error leads to its line");
+    check(at("tree", {"├── src", "│   └── a.cpp (14 B)"}, 1) == "src/a.cpp", "a tree line leads to its file");
+    check(at("squeezer", {"src/a.cpp  cpp", "  2: int two()"}, 1) == "src/a.cpp:2", "a signature leads to its line");
+    check(at("grep", {"gone.cpp:2: two", "12:30 lunch"}, 0).empty() && at("", {"12:30 lunch"}, 0).empty(),
+          "text that names no file leads nowhere");
+
+    for (const auto& t : cards::types())
+        for (const auto& id : t.choices)
+            check(cards::choiceLabel(id) != id, std::string("Settings has a name for ") + t.id + " " + id);
+
+    // The menu: letters, Enter, Esc.
+    chat::CardMenuState m;
+    chat::openCardMenu(m, card("exec", R"({"command":"make"})", "boom", false), "edit");
+    check(m.open && chat::handleCardMenuKey(m, ch('r')) == "rerun" && !m.open, "a letter picks from the menu");
+    chat::openCardMenu(m, card("exec", R"({"command":"make"})", "boom", false), "edit");
+    chat::handleCardMenuKey(m, ch('j'));
+    check(chat::handleCardMenuKey(m, key(KeyCode::Enter)) == "rerun", "Enter takes the line under the cursor");
+    chat::openCardMenu(m, card("exec", R"({"command":"make"})", "boom", false), "edit");
+    check(chat::handleCardMenuKey(m, key(KeyCode::Escape)).empty() && !m.open, "Esc closes it and runs nothing");
+
+    fs::current_path(was);
+    fs::remove_all(dir);
+}
+
+void testAskMouse() {
+    Json::Value p = json(R"({"cards":[{"id":"q","type":"choice","title":"Where?","options":["north","south"]}]})");
+    auto st = chat::parseDialogState(p);
+    inkcell::Surface s({80, 20});
+    chat::drawAskCard(s, {0, 0, 80, 20}, st, 65000);
+    int y = -1;
+    for (int r = 0; r < 20; ++r) {
+        std::string line;
+        for (int x = 0; x < 80; ++x) line += s.at({x, r}).glyph;
+        if (has(line, "south")) y = r;
+    }
+    KeyEvent e;
+    e.code = KeyCode::Mouse;
+    e.mouse_x = 6;
+    e.mouse_y = y;
+    e.mouse_button = inkcell::MouseButton::Left;
+    e.mouse_press = true;
+    check(chat::handleAskCardMouse(st, e) == chat::AskKey::Handled, "a click moves to an option");
+    check(chat::handleAskCardMouse(st, e) == chat::AskKey::Completed, "a click on the picked option answers");
+}
 }  // namespace
 
 int main() {
@@ -234,6 +347,8 @@ int main() {
     testContract();
     testQueue();
     testToolCards();
+    testActions();
+    testAskMouse();
     std::cout << "tool cards: " << passed << "/" << (passed + failures) << " passed\n";
     return failures ? 1 : 0;
 }

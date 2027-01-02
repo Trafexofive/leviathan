@@ -25,7 +25,7 @@ input_schema:
       default: "."
     glob:
       type: string
-      description: "Filename glob filter"
+      description: "Filename glob, e.g. '*.cpp' or '*.{cpp,hpp}'"
       default: "*"
     pattern_glob:
       type: string
@@ -46,6 +46,10 @@ input_schema:
       type: integer
       description: "Maximum match/context items returned, clamped to 1..5000"
       default: 100
+    max_files:
+      type: integer
+      description: "Most files searched"
+      default: 20000
 output_schema:
   type: object
   properties:

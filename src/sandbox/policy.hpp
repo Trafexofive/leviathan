@@ -139,6 +139,12 @@ struct SandboxPolicy {
             }
         }
 
+        if (toolName == "artifact") {
+            const std::string root = jsonStringField(paramsJson, "root");
+            if (!root.empty() && !isAllowedPath(root))
+                return "sandbox: artifact root '" + root + "' outside workspace";
+        }
+
         if (toolName == "web_fetch") {
             std::string url = jsonStringField(paramsJson, "url");
             if (url.empty())
@@ -178,6 +184,7 @@ struct SandboxPolicy {
             if (parseJsonObject(paramsJson, root)) {
                 static const char* kPathKeys[] = {"path", "file", "source", "src", "dest",
                                                   "destination", "target", "root", "cwd",
+                                                  "workdir", "file_path",
                                                   "dir", "output"};
                 for (const char* key : kPathKeys) {
                     if (root.isMember(key) && root[key].isString()) {
@@ -516,6 +523,9 @@ struct SandboxPolicy {
         if (scheme == std::string::npos)
             return "";
         size_t start = scheme + 3;
+        // "http://good.com:x@evil.com/" goes to evil.com.
+        const size_t at = url.substr(0, std::min(url.find_first_of("/?#\\", start), url.size())).rfind('@');
+        if (at != std::string::npos && at >= start) start = at + 1;
         if (start >= url.size())
             return "";
         if (url[start] == '[') {
@@ -532,23 +542,20 @@ struct SandboxPolicy {
     }
 
     static std::string extractPath(const std::string& json) {
-        auto path = jsonStringField(json, "path");
-        if (!path.empty())
-            return path;
-        return jsonStringField(json, "file");
+        return jsonStringField(json, pathFieldKey(json));
     }
 
     static std::string pathFieldKey(const std::string& json) {
-        if (!jsonStringField(json, "path").empty()) return "path";
-        if (!jsonStringField(json, "file").empty()) return "file";
+        // Every name fs_read and fs_write take for it. One missing here is a way out.
+        for (const char* key : {"path", "file", "file_path"})
+            if (!jsonStringField(json, key).empty()) return key;
         return "path";
     }
 
     static std::string extractCommand(const std::string& json) {
-        auto cmd = jsonStringField(json, "command");
-        if (!cmd.empty())
-            return cmd;
-        return jsonStringField(json, "cmd");
+        for (const char* key : {"command", "cmd", "input"})
+            if (auto cmd = jsonStringField(json, key); !cmd.empty()) return cmd;
+        return "";
     }
 
     static std::string extractArgvProgram(const std::string& json) {

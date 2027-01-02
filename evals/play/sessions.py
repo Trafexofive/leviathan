@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BIN = Path(os.environ.get("LEVIATHAN_BIN", ROOT / "leviathan")).resolve()
 SOCKET = f"lev-play-{os.getpid()}"
 CASES = []
+TOOLS = ["exec", "ask_tool", "fs_write"]
 
 
 def case(fn):
@@ -59,7 +60,7 @@ class Tui:
                 f"kind: Agent\nname: {agent}\nversion: \"1.0\"\nsummary: scripted\n"
                 "cognitive_engine:\n  primary:\n    provider: llamacpp\n    model: local\n"
                 f"context:\n  harness: {harness}\nruntime:\n  max_iterations: 40\n"
-                "import:\n  tools:\n    - exec\n    - ask_tool\n    - fs_write\n")
+                "import:\n  tools: [" + ", ".join(TOOLS) + "]\n")
         self.env = {
             "HOME": self.dir / "home", "PATH": os.environ["PATH"], "LANG": "C.UTF-8", "TERM": "xterm-256color",
             "LLAMACPP_BASE_URL": f"http://127.0.0.1:{port}/v1", "NO_PROXY": "127.0.0.1,localhost",
@@ -439,6 +440,9 @@ def a_manifest_reaches_every_session(t: Tui) -> None:
         t.send("/new")
         t.wait("new session", 4)
 
+    t.send("third [[quick:hello]]")  # one without a message is not in the list
+    t.wait("quick answer", 5)
+
     def reached(*words: str, without: str = "\0") -> None:
         end = time.time() + 5
         while time.time() < end:
@@ -458,7 +462,7 @@ def a_manifest_reaches_every_session(t: Tui) -> None:
     flow = "kind: Workflow\nname: two-steps\nsummary: FLOW-ONE\nsteps:\n  a: { run: ls }\n"
     (m / "workflows/two-steps.yml").write_text(flow)
     was = agent.read_text()
-    agent.write_text(was.replace("context:\n", "context:\n  system: ./system.md\n").replace("import:\n  tools:\n", "import:\n  workflows:\n    - ../../workflows/two-steps.yml\n  tools:\n    - ../../tools/greet/tool.yml\n"))
+    agent.write_text(was.replace("context:\n", "context:\n  system: ./system.md\n").replace("  tools: [", "  workflows: [../../workflows/two-steps.yml]\n  tools: [../../tools/greet/tool.yml, "))
     reached("MARK-ONE", "HELLO-ONE", "FLOW-ONE")
     t.wait("live now", 3)
     (m / "agents/player/system.md").write_text("You are MARK-TWO.\n")
@@ -477,8 +481,8 @@ def a_manifest_reaches_every_session(t: Tui) -> None:
         t.keys(f"M-{n}")
         time.sleep(.3)
         t.wait(lambda s: "not live" not in s, 3)
-    t.send("third [[quick:idle one]]")
-    t.wait("quick answer", 5)
+    t.send("third again [[quick:idle one]]")
+    t.wait(lambda _: "idle one" in t.model.last, 5)
     check(all(w in t.model.last["idle one"] for w in ("MARK-TWO", "HELLO-END", "FLOW-TWO")), "the idle session still has the old files")
     for n, name in enumerate(jobs, 1):
         t.keys(f"M-{n}")

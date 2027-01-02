@@ -268,7 +268,7 @@ inline ChatCommandResult executeChatCommand(const std::string& rawCommand,
         out.title = "edit";
         return out;
     }
-    // /artifacts [args] — fullscreen artifact manager (reuses ~/.pi/agent/bin/art).
+    // /artifacts — the artifact page (Ctrl-A). With arguments: ~/.pi/agent/bin/art.
     if (command == "/artifacts" || command.rfind("/artifacts ", 0) == 0) {
         out.openArtifacts = true;
         size_t sp = command.find(' ');

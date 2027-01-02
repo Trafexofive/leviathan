@@ -2,39 +2,29 @@
 #include "sleep.hpp"
 #include "common.hpp"
 
-#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 
 namespace leviathan::tools::builtins {
 
-static int durationMs(const Json::Value& p) {
-    if (p.isMember("ms"))
-        return p["ms"].asInt();
-    if (p.isMember("milliseconds"))
-        return p["milliseconds"].asInt();
-    if (p.isMember("seconds"))
-        return static_cast<int>(p["seconds"].asDouble() * 1000.0);
-    if (p.isMember("duration")) {
-        const auto& d = p["duration"];
-        if (d.isInt() || d.isUInt())
-            return d.asInt();
-        if (d.isDouble())
-            return static_cast<int>(d.asDouble() * 1000.0);
-        if (d.isString()) {
-            std::string s = d.asString();
-            try {
-                if (s.size() > 2 && s.substr(s.size() - 2) == "ms")
-                    return std::stoi(s.substr(0, s.size() - 2));
-                if (!s.empty() && s.back() == 's')
-                    return static_cast<int>(std::stod(s.substr(0, s.size() - 1)) * 1000.0);
-                return std::stoi(s);
-            } catch (...) {
-                return -1;
-            }
-        }
-    }
-    return 1000;
+// "250ms", "2s", "1.5m", or a bare number of seconds. Negative: not a duration.
+static double parseMs(const std::string& raw, double unit) {
+    std::string s = askLower(askTrim(raw));
+    const size_t cut = s.find_first_not_of("0123456789.+-e");
+    const std::string suffix = cut == std::string::npos ? "" : askTrim(s.substr(cut));
+    if (cut != std::string::npos) s = s.substr(0, cut);
+    double n = 0;
+    if (!askNumber(Json::Value(askTrim(s)), n)) return -1;
+    if (suffix == "ms") return n;
+    if (suffix == "s" || suffix == "sec" || suffix == "secs" || suffix == "seconds") return n * 1000;
+    if (suffix == "m" || suffix == "min" || suffix == "minutes") return n * 60000;
+    return suffix.empty() ? n * unit : -1;
+}
+
+static std::string shown(double ms) {
+    if (ms < 1000) return std::to_string(static_cast<int>(ms)) + " ms";
+    return askText(Json::Value(std::round(ms / 100) / 10)) + " s";
 }
 
 std::string sleep(const Json::Value& p) {
@@ -43,36 +33,41 @@ std::string sleep(const Json::Value& p) {
 
 std::string sleepStreaming(const Json::Value& p,
                            const std::function<void(const std::string&, bool)>& stream) {
-    int ms = durationMs(p);
-    int maxMs = p.get("max_ms", 30000).asInt();
-    maxMs = std::clamp(maxMs, 1, 300000);
+    double ms = 1000;
+    const std::string inMs = argStr(p, {"ms", "milliseconds"}), other = argStr(p, {"seconds", "duration"});
+    if (!inMs.empty()) ms = parseMs(inMs, 1);
+    else if (!other.empty()) ms = parseMs(other, 1000);
     if (ms < 0)
-        return jsonErr("invalid duration");
+        return jsonErr("\"" + (inMs.empty() ? other : inMs) +
+                       "\" is no duration. Use seconds: 2, ms: 250 or duration: \"2s\"");
+    const int maxMs = std::clamp(argInt(p, {"max_ms"}, 30000), 1, 300000);
     if (ms > maxMs)
-        return jsonErr("duration " + std::to_string(ms) + "ms exceeds max_ms " + std::to_string(maxMs));
+        return jsonErr(shown(ms) + " is over the limit of " + shown(maxMs) +
+                       " (max_ms, up to 300000). A bare number is seconds");
 
-    auto start = std::chrono::steady_clock::now();
-    if (stream)
-        stream("sleeping " + std::to_string(ms) + "ms\n", false);
-    int slept = 0;
-    int step = ms >= 5000 ? 1000 : (ms >= 1000 ? 500 : ms);
-    while (slept < ms) {
-        int chunk = std::min(step, ms - slept);
-        std::this_thread::sleep_for(std::chrono::milliseconds(chunk));
-        slept += chunk;
-        if (stream && slept < ms && step > 0)
-            stream("slept " + std::to_string(slept) + "/" + std::to_string(ms) + "ms\n", false);
+    const auto start = std::chrono::steady_clock::now();
+    const auto elapsed = [&] {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    };
+    int ticks = 0;
+    bool stopped = false;
+    for (double left; (left = ms - elapsed()) > 0;) {
+        if (!runIsActive()) {
+            stopped = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(std::min(left, 50.0)));
+        if (stream && ms >= 2000 && elapsed() >= (ticks + 1) * 1000.0 && elapsed() < ms)
+            stream(std::to_string(++ticks) + " of " + shown(ms) + "\n", false);
     }
-    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       std::chrono::steady_clock::now() - start)
-                       .count();
 
     Json::Value r;
-    r["success"] = true;
-    r["requested_ms"] = ms;
-    r["elapsed_ms"] = static_cast<Json::Int64>(elapsed);
-    r["reason"] = p.get("reason", "").asString();
-    r["output"] = "slept " + std::to_string(elapsed) + "ms";
+    r["success"] = !stopped;
+    r["requested_ms"] = static_cast<int>(ms);
+    r["elapsed_ms"] = static_cast<Json::Int64>(elapsed());
+    r["reason"] = argStr(p, {"reason"});
+    r["output"] = (stopped ? "stopped after " : "slept ") + shown(elapsed());
+    if (stopped) r["error"] = "stopped by the operator";
     return jsonStr(r);
 }
 

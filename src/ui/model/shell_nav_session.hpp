@@ -353,43 +353,6 @@ inline bool ShellModel::enterSubAgent(const std::string& name) {
     return true;
 }
 
-inline bool ShellModel::enterSelected() {
-    const TimelineRow* row = selectedRow();
-    if (!row) return false;
-    // Agent actions still drill into nested history (existing contract).
-    if (row->drillable && !row->actionName.empty())
-        return enterSubAgent(row->actionName);
-
-    // Default click: open full-text reader for any body-bearing block.
-    std::string body = row->body.empty() ? row->title : row->body;
-    if (body.empty()) return false;
-
-    std::string title;
-    switch (row->kind) {
-        case TimelineKind::User: title = "you"; break;
-        case TimelineKind::Thought: title = "thought"; break;
-        case TimelineKind::Response:
-        case TimelineKind::Final: title = agentName.empty() ? "response" : agentName; break;
-        case TimelineKind::Result:
-            title = std::string(row->ok ? "result" : "result · error");
-            if (!row->actionName.empty()) title += " · " + row->actionName;
-            break;
-        case TimelineKind::Action:
-            title = row->actionType.empty() ? "action" : row->actionType;
-            if (!row->actionName.empty()) title += " · " + row->actionName;
-            break;
-        case TimelineKind::Error: title = "error"; break;
-        case TimelineKind::Status: title = "status"; break;
-        case TimelineKind::Stream: title = "raw"; break;
-        case TimelineKind::Log: title = row->title.empty() ? "notice" : row->title; break;
-        default: title = row->title.empty() ? "block" : row->title; break;
-    }
-    chat::openBlockReader(blockReader, std::move(title), std::move(body), markdownBackend);
-    timelineFocus = true;
-    composer.focused = false;
-    return true;
-}
-
 inline bool ShellModel::goBack() {
     if (blockReader.open) {
         chat::closeBlockReader(blockReader);
@@ -638,6 +601,12 @@ inline void ShellModel::buildManifestPages() {
             mine = &a;
             break;
         }
+    }
+    // An agent opened with --manifest can live outside the manifests folder.
+    catalog::AgentEntry loose;
+    if (!mine) {
+        loose = catalog::readAgentMeta(wantAbs, "path", catalog::resolveManifestsRoot(std::filesystem::path(wantAbs)));
+        mine = &loose;
     }
     std::map<std::string, std::set<std::string>> seenPaths;
     auto addItem = [&](const std::string& kind, const std::string& path,
