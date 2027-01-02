@@ -1153,7 +1153,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
                 surface.text({body.x, firstY + y},
                              blockRailGlyph(kind, header, selected), rail);
                 if (kind == ChatBlockKind::Assistant && !header)
-                    paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 2), paint, reply);
+                    paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 1), paint, reply);
                 else
                     surface.text({body.x + 1, firstY + y},
                                  inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
@@ -1214,7 +1214,7 @@ inline void drawTranscript(inkcell::Surface& surface, inkcell::Rect body, const 
             surface.text({body.x, firstY + y},
                          blockRailGlyph(kind, header, selected), rail);
             if (kind == ChatBlockKind::Assistant && !header)
-                paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 2), paint, reply);
+                paintReplyLine(surface, body.x + 1, firstY + y, std::max(1, blockWidth - 1), paint, reply);
             else
                 surface.text({body.x + 1, firstY + y},
                              inkcell::text::fit_left(paint, std::max(1, blockWidth - 1)), style);
