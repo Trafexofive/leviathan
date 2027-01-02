@@ -127,7 +127,7 @@ canvas, `[`/`]` step nodes, `r` run.
 | `Ctrl-X` | Kill switch: stop running turn |
 | `Ctrl-O` | Cycle body view (stream/compact/alt observatory/agent debug) |
 | `Ctrl-T` | Toggle thought rows |
-| `Ctrl-F` | Cycle footer pane |
+| `Ctrl-F` | Footer details: tokens, cache, limits, history, mode, session, folder. With the panel footer (Settings, CHAT, Footer) it cycles the pages |
 | `PageUp/PageDown` | Scroll transcript half page |
 | `Home/End` | Line start/end in composer |
 

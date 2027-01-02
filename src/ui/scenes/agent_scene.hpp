@@ -802,7 +802,8 @@ class AgentScene final : public BaseScene {
             }
             // Cycle chat footer pane (live / session / engine) under the prompt.
             if (event.ch == 'f' || event.ch == 'F') {
-                model_->chatFooterPane = chat::nextFooterPane(model_->chatFooterPane, +1);
+                if (model_->footerStyle == 0) model_->footerDetails = !model_->footerDetails;
+                else model_->chatFooterPane = chat::nextFooterPane(model_->chatFooterPane, +1);
                 persistUiPrefs(*model_);
                 return true;
             }
@@ -1684,6 +1685,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         chat::ChatFooterModel foot;
         foot.pane = model_->chatFooterPane;
         foot.footerDensity = model_->footerDensity;
+        foot.line = model_->footerStyle == 0;
+        foot.details = model_->footerDetails;
         foot.running = vm.running;
         foot.failed = vm.failed;
         foot.inputFocused = vm.inputFocused;
@@ -1712,6 +1715,10 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         foot.model = vm.model;
         foot.sessionId = vm.sessionId;
         foot.path = vm.path;
+        if (foot.line) {  // the details name the folder the tools work in
+            static const std::string cwd = [] { std::error_code ec; return std::filesystem::current_path(ec).string(); }();
+            foot.path = model_->sessionCwd.empty() ? cwd : model_->sessionCwd;
+        }
         foot.themeName = theme::name();
         foot.bodyFmt = std::string("in:") + bodyRenderModeName(model_->actionBodyMode) +
                        " · out:" + bodyRenderModeName(model_->resultBodyMode) +
@@ -1896,10 +1903,12 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                             if (k == std::string::npos) k = body.find("\"path\": ");
                             std::string s;
                             auto extract = [&](const char* key) {
-                                std::string pat = std::string("\"") + key + "\":\"";
+                                const std::string pat = std::string("\"") + key + "\":";
                                 auto at = body.find(pat);
                                 if (at == std::string::npos) return std::string();
-                                at += pat.size();
+                                at = body.find_first_not_of(' ', at + pat.size());
+                                if (at == std::string::npos || body[at] != '"') return std::string();
+                                ++at;
                                 auto end = body.find('"', at);
                                 if (end == std::string::npos) return std::string();
                                 return body.substr(at, end - at);
@@ -1921,11 +1930,11 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                         } else if (n == "fs_write" || n == "write") {
                             foot.phaseDetail = detail.empty() ? "writing" : ("writing " + detail);
                         } else if (n == "exec" || n == "bash" || n == "shell") {
-                            foot.phaseDetail = detail.empty() ? "running command" : ("exec " + detail);
+                            foot.phaseDetail = detail.empty() ? "running command" : ("running " + detail);
                         } else if (n == "grep" || n == "search") {
-                            foot.phaseDetail = detail.empty() ? "searching" : ("search " + detail);
+                            foot.phaseDetail = detail.empty() ? "searching" : ("searching for " + detail);
                         } else if (n == "list" || n == "ls") {
-                            foot.phaseDetail = detail.empty() ? "listing" : ("list " + detail);
+                            foot.phaseDetail = detail.empty() ? "listing" : ("listing " + detail);
                         } else if (n == "ask" || n.find("ask") != std::string::npos) {
                             foot.phaseKey = "ask";
                             foot.phaseDetail = "card";
@@ -2051,10 +2060,34 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 foot.lastResultLine.clear();  // truth row shows statusHint
         }
 
-        // Reserve: fixed 3-row footer + prompt + menu.
+        // What the line says when something is off: the newest note decides, and
+        // anything the model has sent since means the trouble is over.
+        {
+            const auto& rows = model_->activeRows();
+            for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+                if (it->kind == TimelineKind::Error && model_->failed) {
+                    foot.failText = chat::plainProviderError(it->body.substr(0, it->body.find('\n')));
+                    const size_t nl = it->body.find('\n');
+                    if (nl != std::string::npos) foot.failText += " " + chat::plainProviderError(it->body.substr(nl + 1));
+                }
+                if (it->kind != TimelineKind::Status) break;
+                if (!model_->running || !TimelineStore::isRecovery(*it)) continue;
+                if (!chat::parseRetryNote(it->body, foot.retryAttempt, foot.retryMax, foot.retryReason)) {
+                    const std::string said = it->body.substr(0, it->body.find('\n'));
+                    foot.retryAttempt = std::max(1, TimelineStore::recoveryTries(it->body));
+                    const size_t why = said.find(". ");
+                    foot.retryReason = chat::plainProviderError(why == std::string::npos ? said : said.substr(why + 2));
+                }
+                break;
+            }
+            const auto& d = model_->dashboard;
+            if (!model_->running && !model_->failed && d.noticeExpireAtMs > 0) foot.note = d.notice;
+        }
+
+        // Reserve: footer + prompt + menu.
         int menuH = chat::completionMenuHeight(vm, p.w);
         const int promptH = chat::promptBoxHeight(vm, p.w);
-        const int footerH = chat::chatFooterReserve(&foot, p.h, promptH, menuH);
+        const int footerH = chat::chatFooterReserve(&foot, p.h, promptH, menuH, p.w);
         model_->transcriptView.viewport_h =
             std::max(1, p.h - footerH - promptH - menuH);  // prompt borders live in promptH
         // Keep scroll math in DISPLAY space (wrap total), not source-line count.

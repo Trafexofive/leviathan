@@ -140,15 +140,23 @@ struct TimelineStore {
     static bool isRecovery(const TimelineRow& r) {
         return isRecoveryNote(r) || (r.kind == TimelineKind::Status && r.title == kRecovery);
     }
+    static int recoveryTries(const std::string& steps) {
+        int n = 0;
+        for (size_t at = 0; at < steps.size();) {
+            const size_t end = std::min(steps.find('\n', at), steps.size());
+            if (steps.compare(at, 12, "[AUTO-RETRY]") == 0 || steps.compare(at, 7, "[RETRY]") == 0) ++n;
+            at = end + 1;
+        }
+        return n;
+    }
     // "No usable answer, 5 tries. HTTP 401, Invalid API key"
     static std::string recoverySummary(const std::string& steps) {
-        int tries = 0;
+        const int tries = recoveryTries(steps);
         std::string cause, engine;
         for (size_t at = 0; at < steps.size();) {
             const size_t end = std::min(steps.find('\n', at), steps.size());
             const std::string line = steps.substr(at, end - at);
             at = end + 1;
-            if (line.rfind("[AUTO-RETRY]", 0) == 0 || line.rfind("[RETRY]", 0) == 0) ++tries;
             const size_t http = line.find("HTTP ");
             const size_t curl = line.find("CURL error: ");
             if (http != std::string::npos) cause = line.substr(http);
