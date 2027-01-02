@@ -19,6 +19,7 @@
 
 #include "../core/provider.hpp"
 #include "../economy/compaction.hpp"
+#include "file_trail.hpp"
 #include "history_log.hpp"
 #include "protocol_log.hpp"
 #include "../core/run_control.hpp"
@@ -323,6 +324,8 @@ class Agent {
     Agent* getSubAgent(const std::string& name) const;
     void requestStop(RunStopKind k = RunStopKind::Operator);
     RunControl& runControl() { return runControl_; }
+    // Files this agent and its children have written; the app clears it per turn.
+    FileTrail& fileTrail() { return fileTrail_; }
     const RunControl& runControl() const { return runControl_; }
     void restorePrimaryIfFallback();
     std::vector<std::string> subAgentNames() const {
@@ -500,6 +503,18 @@ class Agent {
     double sessionCostUsd() const { return sessionCostUsd_; }
     double maxCostUsd() const { return config_.maxCostUsd; }
     bool budgetExceeded() const { return budgetExceeded_; }
+    // Why no further generation may be paid for; empty while there is money.
+    std::string moneyCapReached() {
+        if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd) {
+            budgetExceeded_ = true;
+            return "spent " + formatUsd(sessionCostUsd_) + " >= cap " + formatUsd(config_.maxCostUsd) +
+                   " — money cap reached; turn stopped.";
+        }
+        if (appSpend().reached())
+            return "all sessions together spent " + formatUsd(appSpend().usd) + " >= cap " +
+                   formatUsd(appSpend().capUsd) + " — shared money cap reached; turn stopped.";
+        return {};
+    }
     // Empty when the last prompt() ended with an answer (final response,
     // final action, or policy-promoted text). Otherwise "origin: detail" of
     // the failure that ended the turn (provider_error, empty_response,
@@ -521,7 +536,9 @@ class Agent {
         sessionCompletionTokens_ += ct;
         sessionCachedTokens_ += ca;
         // Only the turn's own thread adds; the UI reads along.
-        sessionCostUsd_ = sessionCostUsd_ + estimateCostUsd(config_.provider, config_.model, pt, ct, ca);
+        const double usd = estimateCostUsd(config_.provider, config_.model, pt, ct, ca);
+        sessionCostUsd_ = sessionCostUsd_ + usd;
+        appSpend().add(usd);
         if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd)
             budgetExceeded_ = true;
     }
@@ -632,6 +649,7 @@ class Agent {
     std::string responseOutput_;     // sanitized response text
     std::atomic<int> liveIteration_{0};  // 1..cap while runLoop; 0 idle
     std::atomic<int> lastLiveIteration_{0};
+    FileTrail fileTrail_;
     RunControl runControl_;
     std::string thoughtOutput_;      // thought content (hidden in FULL)
     std::string lastPrompt_;         // last built prompt for /prompts

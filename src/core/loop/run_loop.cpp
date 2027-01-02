@@ -358,15 +358,9 @@ std::string Agent::runLoop(AgentContext &ctx) {
         }
 
         // Money cap: refuse further generations once spend reached the cap.
-        if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd) {
-            budgetExceeded_ = true;
-            char capBuf[160];
-            std::snprintf(capBuf, sizeof(capBuf),
-                          "spent %s >= cap %s — money cap reached; turn stopped.",
-                          formatUsd(sessionCostUsd_).c_str(),
-                          formatUsd(config_.maxCostUsd).c_str());
-            emit.harness("BUDGET_CAP", capBuf, "limit");
-            fullResponse = std::string("[BUDGET CAP] ") + capBuf;
+        if (const std::string broke = moneyCapReached(); !broke.empty()) {
+            emit.harness("BUDGET_CAP", broke, "limit");
+            fullResponse = "[BUDGET CAP] " + broke;
             responseOutput_ = fullResponse;
             emit.finish("budget_cap", fullResponse);
             break;
@@ -568,7 +562,7 @@ std::string Agent::runLoop(AgentContext &ctx) {
         recordUsage(streamStats);
         // A money cap on a model without a cited price can never trip: say so
         // once instead of reading a silent $0.
-        if (config_.maxCostUsd > 0.0 &&
+        if ((config_.maxCostUsd > 0.0 || appSpend().capUsd > 0.0) &&
             (streamStats.promptTokens > 0 || streamStats.completionTokens > 0) &&
             pricingKindFor(config_.provider, config_.model) == PriceKind::Unknown &&
             markUnpricedWarned(config_.provider, config_.model)) {
@@ -586,15 +580,9 @@ std::string Agent::runLoop(AgentContext &ctx) {
                       << " cached=" << streamStats.cachedTokens
                       << " completion=" << streamStats.completionTokens << "\n";
         }
-        if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd) {
-            budgetExceeded_ = true;
-            char capBuf[160];
-            std::snprintf(capBuf, sizeof(capBuf),
-                          "spent %s >= cap %s — money cap reached; turn stopped.",
-                          formatUsd(sessionCostUsd_).c_str(),
-                          formatUsd(config_.maxCostUsd).c_str());
-            emit.harness("BUDGET_CAP", capBuf, "limit");
-            fullResponse = std::string("[BUDGET CAP] ") + capBuf;
+        if (const std::string broke = moneyCapReached(); !broke.empty()) {
+            emit.harness("BUDGET_CAP", broke, "limit");
+            fullResponse = "[BUDGET CAP] " + broke;
             responseOutput_ = fullResponse;
             emit.finish("budget_cap", fullResponse);
             break;

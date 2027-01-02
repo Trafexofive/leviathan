@@ -15,6 +15,8 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -139,6 +141,7 @@ class LiveSessions final : public SessionHost {
             if (o != front_) news |= takeIn(*o);
             startTurn(*o);
         }
+        watchFiles();
         return news;
     }
 
@@ -165,6 +168,9 @@ class LiveSessions final : public SessionHost {
         std::thread worker;
         std::atomic<bool> busy{false};
         AgentConfig started;  // config at the start of the running turn
+        std::string dir;      // where the running turn works
+        uint64_t trailSeen = 0;
+        std::map<const Open*, int> shared;  // what was said about it and another: 1 folder, 2 a file
         bool unseen = false;
         bool stopped = false;  // you stopped it, so its end is no news
         uint64_t used = 0;
@@ -313,7 +319,46 @@ class LiveSessions final : public SessionHost {
         return ran != m.running || asked != m.askActive;
     }
 
+    // Two running sessions that write in one folder can undo each other's work.
+    // Only said, never prevented: once for the folder, once more for a file.
+    void watchFiles() {
+        if (!model_->warnSharedFiles) return;
+        bool news = false;
+        for (const auto& o : open_) {
+            const uint64_t v = at(*o).rootAgent->fileTrail().version();
+            news |= o->busy && std::exchange(o->trailSeen, v) != v;
+        }
+        if (!news) return;
+        for (size_t i = 0; i < open_.size(); ++i)
+            for (size_t j = i + 1; j < open_.size(); ++j) compareFiles(*open_[i], *open_[j]);
+    }
+
+    void compareFiles(Open& a, Open& b) {
+        int& said = a.shared[&b];
+        if (!a.busy || !b.busy || said == 2) return;
+        // One inside the other counts as shared: the inner one.
+        const std::string inner = a.dir.size() >= b.dir.size() ? a.dir : b.dir;
+        const std::string& outer = a.dir.size() >= b.dir.size() ? b.dir : a.dir;
+        if (inner.empty() || (inner + "/").rfind(outer == "/" ? outer : outer + "/", 0) != 0) return;
+        const auto fa = at(a).rootAgent->fileTrail().files(), fb = at(b).rootAgent->fileTrail().files();
+        std::vector<std::string> both;
+        std::set_intersection(fa.begin(), fa.end(), fb.begin(), fb.end(), std::back_inserter(both));
+        const auto within = [&](const auto& files) {
+            return std::any_of(files.begin(), files.end(), [&](const std::string& f) { return f.rfind(inner + "/", 0) == 0; });
+        };
+        const int level = !both.empty() ? 2 : within(fa) && within(fb) ? 1 : 0;
+        if (level <= said) return;
+        said = level;
+        const std::string what = level == 2 ? " both changed " + std::filesystem::path(both.front()).filename().string()
+                                            : " are both changing files in " + std::filesystem::path(inner).filename().string();
+        say("files:" + at(a).activeSessionId + at(b).activeSessionId, label(a) + " and " + label(b) + what, "warn");
+    }
+
     void tell(const Open& o, const std::string& what, const std::string& severity) {
+        say("live:" + at(o).activeSessionId, label(o) + " " + what, severity);
+    }
+
+    std::string label(const Open& o) const {
         std::string name = title(at(o));
         if (name.size() > 32) {
             size_t cut = 32;
@@ -321,12 +366,16 @@ class LiveSessions final : public SessionHost {
             name = name.substr(0, cut) + "…";
         }
         if (name.empty()) name = at(o).agentName;
-        model_->dashboard.flashNotice("\"" + name + "\" " + what, 6000);
+        return "\"" + name + "\"";
+    }
+
+    void say(const std::string& id, const std::string& text, const std::string& severity) {
+        model_->dashboard.flashNotice(text, 6000);
         chat::Notification n;
-        n.id = "live:" + at(o).activeSessionId;
+        n.id = id;
         n.source = "session";
         n.severity = severity;
-        n.title = "\"" + name + "\" " + what;
+        n.title = text;
         n.lifetimeMs = 6000;
         model_->notificationStack.push(std::move(n));
     }
@@ -350,6 +399,8 @@ class LiveSessions final : public SessionHost {
         }
         o.started = agent.config();
         o.stopped = false;
+        o.shared.clear();
+        agent.fileTrail().clear();
         o.busy = true;
         st.bridge->setTurnActive(true);
         st.running = true;
@@ -357,6 +408,7 @@ class LiveSessions final : public SessionHost {
         st.status = "running";
         st.lastPersistMs = 0;
         const std::string cwd = &o == front_.get() ? here() : st.cwd;
+        o.dir = cwd;
         o.worker = std::thread([&busy = o.busy, agentRef = st.agentRef, bridge = st.bridge, prompt,
                                 sid = st.activeSessionId, noSession = noSession_, cwd] {
             process::ownWorkingDir(cwd);
