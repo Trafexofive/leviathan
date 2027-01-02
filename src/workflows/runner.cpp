@@ -440,6 +440,7 @@ class Run {
         v["started"] = started_;
         v["started_by"] = opt_.startedBy;
         v["pid"] = (int)::getpid();
+        v["pid_birth"] = (Json::Int64)processBirth(::getpid());
         v["ms"] = (Json::Int64)res_.ms;
         v["tokens"] = (Json::Int64)res_.tokens;
         v["cost"] = res_.cost;

@@ -50,6 +50,9 @@ struct RunInfo {
     double cost = 0;
     Json::Value meta;
 };
+// When a process began, as the kernel counts it: with its pid, a name nothing
+// else gets. 0 when it is gone, a zombie nobody has collected included.
+long long processBirth(int pid);
 // Newest first. `status` of a run whose process is gone reads as "cut off".
 std::vector<RunInfo> listRuns(const std::string& workflow = "", size_t limit = 100);
 bool readRun(const std::string& id, RunInfo& out);

@@ -1,6 +1,8 @@
 // The workflow language, its checker and its runner. Steps that reach outside
 // go through a host here: `run` is a real bash, everything else answers from a
 // table. What tools, agents and models do behind it is the host's own test.
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -366,6 +368,50 @@ static void models() {
     same(seen[0], "q/other", "--model swaps one");
 }
 
+// Killed in the middle of a step, and its parent never asked what became of it.
+static void killed() {
+    const auto d = read("name: killed\nsteps:\n  a: { run: 'echo a' }\n  b: { run: 'test -e ${input.flag} || sleep 30' }\ninput: { flag: string }");
+    const std::string flag = fs::temp_directory_path() / ("wf-killed." + std::to_string(::getpid()));
+    TestHost host;
+    RunOptions o;
+    o.input["flag"] = flag;
+    const pid_t child = ::fork();
+    if (child == 0) {
+        runWorkflow(d, host, o);
+        ::_exit(0);
+    }
+    RunInfo run;
+    auto find = [&](const std::string& status) {
+        for (const auto& r : listRuns("killed", 1)) if (r.status == status) run = r;
+        return run.status == status;
+    };
+    for (int i = 0; i < 200 && !(find("running") && readLines(run.id).size() > 2); ++i) ::usleep(20000);
+    check(run.status == "running", "a run in another process is running", run.status);
+    ::kill(child, SIGKILL);
+    for (int i = 0; i < 200 && processBirth(child); ++i) ::usleep(10000);
+    check(::kill(child, 0) == 0, "the dead process is still there as a zombie");
+    check(find("cut off"), "a zombie is not running", run.status);
+    std::ofstream(flag) << "now";
+    o.resume = run.id;
+    const auto r = runWorkflow(d, host, o);
+    check(r.ok(), "and can be taken on at once", r.error);
+    ::waitpid(child, nullptr, 0);
+    fs::remove(flag);
+
+    auto log = RunLog::create("reused");
+    Json::Value m;
+    m["id"] = log->id();
+    m["workflow"] = "reused";
+    m["status"] = "running";
+    m["pid"] = (int)::getpid();
+    m["pid_birth"] = (Json::Int64)processBirth(::getpid());
+    log->meta(m);
+    check(readRun(log->id(), run) && run.status == "running", "its own process is alive", run.status);
+    m["pid_birth"] = (Json::Int64)processBirth(::getpid()) - 1;
+    log->meta(m);
+    check(readRun(log->id(), run) && run.status == "cut off", "another process with that number is not it", run.status);
+}
+
 static void kept() {
     const auto d = read("name: resume\nsteps:\n  a: { run: 'echo a >> ${input.log}; echo 1' }\n  b: { ask: 'go?', options: [go, no] }\n  c: { when: b == go, run: 'echo c >> ${input.log}; test -e ${input.flag}' }\n  d: { run: 'echo d >> ${input.log}' }\ninput: { log: string, flag: string }");
     check(d->valid(), "loads", d->problemText());
@@ -494,7 +540,7 @@ int main() {
     setenv("LEVIATHAN_WORKFLOWS_DIR", home.c_str(), 1);
     for (const auto& [name, fn] : std::initializer_list<std::pair<const char*, void (*)()>>{
              {"expressions", expressions}, {"quoting", quoting}, {"contracts", contracts}, {"checker", checker}, {"order", order},
-             {"loops", loops}, {"failing", failing}, {"models", models}, {"kept", kept}, {"older files", older}}) {
+             {"loops", loops}, {"failing", failing}, {"models", models}, {"kept", kept}, {"killed", killed}, {"older files", older}}) {
         const int before = failed;
         fn();
         std::cout << (failed == before ? "ok    " : "FAIL  ") << name << "\n";

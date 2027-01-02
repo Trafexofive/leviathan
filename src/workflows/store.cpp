@@ -144,6 +144,25 @@ void RunLog::line(const Json::Value& v) {
     append(dir_ + "/steps.jsonl", t);
 }
 
+long long processBirth(int pid) {
+    if (pid <= 0) return 0;
+#ifdef __linux__
+    const std::string stat = slurp("/proc/" + std::to_string(pid) + "/stat");
+    const size_t name = stat.rfind(')');  // the name may hold anything, spaces too
+    if (name == std::string::npos) return 0;
+    std::istringstream rest(stat.substr(name + 1));
+    std::string state, skip;
+    rest >> state;
+    if (state == "Z" || state == "X") return 0;
+    for (int i = 0; i < 18; ++i) rest >> skip;
+    long long birth = 0;
+    rest >> birth;
+    return std::max(1LL, birth);
+#else
+    return ::kill(pid, 0) == 0 || errno != ESRCH ? 1 : 0;
+#endif
+}
+
 bool readRun(const std::string& id, RunInfo& out) {
     Json::Value v;
     if (!readJson(slurp(storeRoot() + "/runs/" + fileName(id) + "/run.json"), v) || !v.isObject()) return false;
@@ -162,7 +181,8 @@ bool readRun(const std::string& id, RunInfo& out) {
     if (out.status == "running") {
         const int pid = v["pid"].asInt();
         // The process that ran it is gone: a crash, a reboot, a kill.
-        if (pid > 0 && ::kill(pid, 0) != 0 && errno == ESRCH) out.status = "cut off";
+        const long long birth = processBirth(pid);
+        if (!birth || (v.isMember("pid_birth") && v["pid_birth"].asInt64() != birth)) out.status = "cut off";
         else out.ms = (nowSeconds() - out.started) * 1000;
     }
     return true;
