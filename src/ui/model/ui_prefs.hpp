@@ -55,7 +55,7 @@ struct UiPrefState {
     int footerDensity = 0;  // 0 auto · 1 compact · 2 expanded
     int markdownBackend = 0;  // 0 legacy · 1 md4c · 2 plain
     int streamingMode = 1;    // 0 classic · 1 progressive streaming (default)
-    int chatBodyMode = 0;  // 0 stream 1 compact
+    int chatBodyMode = 0;  // 0 stream 1 outline 2 inspector 3 agent
     // Chat-side field underlay. Inherits shared gfx::activeFieldIndex; this
     // is the on/off gate for the chat surface specifically.
     bool chatFieldEnabled = true;
@@ -519,9 +519,7 @@ inline void applyUiPrefsToModel(Model& model) {
     model.streamingMode = s.streamingMode;
     }
     {
-        int b = s.chatBodyMode;
-        if (b != 1) b = 0;  // 0 stream · 1 compact; retired canvas → stream
-        model.chatBodyMode = b;
+        model.chatBodyMode = std::max(0, std::min(3, s.chatBodyMode));
     }
     model.chatFieldEnabled = s.chatFieldEnabled;
     model.fieldResolution = s.fieldResolution;

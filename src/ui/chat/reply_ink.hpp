@@ -117,12 +117,13 @@ struct ReplyState {
     bool bold = false, code = false;
 };
 
-// One wrapped row of an answer. `line` is the transcript row with its indent.
-inline void paintReplyLine(inkcell::Surface& s, int x, int y, int w, const std::string& line, ReplyState& st) {
+// One wrapped row of an answer. `line` is the transcript row with its indent,
+// of which up to `margin` columns are the page's and not the code's.
+inline void paintReplyLine(inkcell::Surface& s, int x, int y, int w, const std::string& line, ReplyState& st, int margin = 4) {
     const size_t ind = line.find_first_not_of(' ');
     if (ind == std::string::npos) { st = {}; return; }
     std::string t = line.substr(ind);
-    const int slab = x + std::min(4, static_cast<int>(ind)), slabW = w - (slab - x);
+    const int slab = x + std::min(margin, static_cast<int>(ind)), slabW = w - (slab - x);
     x += static_cast<int>(ind);
     w -= static_cast<int>(ind);
     if (w < 1) return;
@@ -139,7 +140,7 @@ inline void paintReplyLine(inkcell::Surface& s, int x, int y, int w, const std::
             const size_t c0 = code.find_first_not_of(" \t");
             const bool comment = c0 != std::string::npos && (code.compare(c0, 2, "//") == 0 || code[c0] == '#' ||
                                                              code.compare(c0, 2, "--") == 0 || code.compare(c0, 2, "/*") == 0);
-            theme::inkFit(s, x + 2, y, w - 3, code, comment ? theme::dim() : theme::text());
+            theme::inkFit(s, x + 2, y, w - 2, code, comment ? theme::dim() : theme::text());
         }
         st = {};
         return;
