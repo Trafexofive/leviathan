@@ -400,7 +400,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             if (row.title == "limit") label = "⚠";
             else if (row.title == "timeout") label = "⏱";
             else if (row.title == "cancel") label = "⏹";
-            else if (row.title == "fallback") label = "↺";
+            else if (row.title == "fallback" || row.title == TimelineStore::kRecovery) label = "↺";
             else if (row.title == "harness" || row.title == "finalize") label = "▣";
             else if (row.title == "steer") label = "⟹";
             else if (row.title == "error") label = "✗";
@@ -418,7 +418,14 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
         std::string(selected ? "› " : (multiSel ? "▌ " : "  ")) + label);
     {
         if (row.collapsed) {
-            transcriptView.lines.push_back("    ▸ collapsed · z to expand");
+            {
+                // Folded, a block still says what it is: its first line and how much is under it.
+                const std::string& whole = row.body.empty() ? row.title : row.body;
+                const size_t from = whole.find_first_not_of(" \n");
+                std::string first = from == std::string::npos ? "" : whole.substr(from, whole.find('\n', from) - from);
+                const auto more = std::count(whole.begin() + static_cast<std::ptrdiff_t>(std::min(whole.size(), from + first.size())), whole.end(), '\n');
+                transcriptView.lines.push_back("    " + first + (more > 0 ? "  +" + std::to_string(more) + (more == 1 ? " line" : " lines") : ""));
+            }
             transcriptView.lines.push_back("");
             ++focusIdx;
             return true;

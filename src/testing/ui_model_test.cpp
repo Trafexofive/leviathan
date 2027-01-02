@@ -1783,8 +1783,32 @@ void test_yaml_args_do_not_double_backslashes() {
           "command value shown verbatim, unquoted when unambiguous");
 }
 
+void test_recovery_notes_fold() {
+    TimelineStore store;
+    auto note = [](const char* body) { return TimelineRow{TimelineKind::Status, "status", body, true}; };
+    TimelineRow answer{TimelineKind::Response, "response", "half an ans", true};
+    store.upsertProtocol(0, answer);
+    store.upsertProtocol(1, note("[AUTO-RETRY] provider error — continuing mission · HTTP 401 — Invalid API key"));
+    store.upsertProtocol(2, note("[AUTO_CONTINUE] provider failure (transport) — mission continues: HTTP 401 — Invalid API key"));
+    store.upsertProtocol(3, note("[AUTO-RETRY] empty response — continuing autonomous mission"));
+    check(store.rootRows.size() == 2, "recovery notes share one block");
+    check(store.rootRows[0].body == "half an ans", "what was streamed before the failure stays");
+    const std::string& b = store.rootRows[1].body;
+    check(b.rfind("No usable answer, 2 tries. HTTP 401, Invalid API key\n", 0) == 0, "the block says what is wrong: " + b.substr(0, 60));
+    check(b.find("[AUTO_CONTINUE]") != std::string::npos, "every step is kept inside it");
+    store.upsertProtocol(2, note("[AUTO_CONTINUE] again"));
+    check(store.rootRows.size() == 2 && store.rootRows[1].body.find("No usable") == 0, "a repeated event does not undo the fold");
+    store.upsertProtocol(4, note("[ALT] Repeated stalls (3): switched engine to a/b for the rest of this turn."));
+    check(store.rootRows[1].body.rfind("Switched to a/b for this turn after 2 tries", 0) == 0, "a switch is what the line says next");
+    TimelineRow call{TimelineKind::Action, "grep", "{}", true};
+    store.upsertProtocol(5, call);
+    store.upsertProtocol(6, note("[AUTO-RETRY] x"));
+    check(store.rootRows.size() == 4, "a new stretch after real work is its own block");
+}
+
 int main() {
     std::cout << "UI model tests\n";
+    test_recovery_notes_fold();
     test_tool_action_result();
     test_tool_card_projection();
     test_shown_thought_never_flips_to_noise();

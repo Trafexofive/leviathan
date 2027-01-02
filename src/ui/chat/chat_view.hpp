@@ -1598,7 +1598,6 @@ inline void drawAltChatView(inkcell::Surface& surface, inkcell::Rect body,
                 } else if (rw.kind == TimelineKind::Result) {
                     snipSource = rw.actionMeta.empty() ? rw.body : rw.actionMeta + " · " + rw.body;
                 }
-                if (rw.collapsed) snipSource = "collapsed · z to expand";
                 std::string snip = altSnippet(snipSource, std::max(4, left.w - 4));
                 surface.text({left.x + 2, ry + 1},
                              inkcell::text::truncate(snip, std::max(1, left.w - 3)),
