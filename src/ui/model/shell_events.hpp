@@ -135,18 +135,19 @@ inline void ShellModel::drain(AgentBridge& bridge) {
         engine = agentProvider + (agentProvider.empty() || agentModel.empty() ? "" : "/") + agentModel;
     // Shell escape landing (!!): Log row always; !! inserts output into
     // the composer for editing+submit (existing bang semantics).
-    if (shellResultReady.exchange(false, std::memory_order_acquire)) {
+    if (shellJob && shellJob->ready.load(std::memory_order_acquire)) {
+        const auto job = std::move(shellJob);
         TimelineRow row;
         row.kind = TimelineKind::Log;
         row.title = shellInsertMode ? "!!" : "!";
-        row.body = "$ " + shellResultCmd + "\n" + shellResultText;
-        row.ok = shellResultOk;
+        row.body = "$ " + job->cmd + "\n" + job->text;
+        row.ok = job->ok;
         if (atRoot())
             pushRow(std::move(row));
         else
             nestedRows.push_back(std::move(row));
         if (shellInsertMode) {
-            composer.value = shellResultText;
+            composer.value = job->text;
             composer.cursor = static_cast<int>(composer.value.size());
         }
         // Single ! input was already cleared at submit; leave any newer typing.
@@ -197,12 +198,9 @@ inline void ShellModel::drain(AgentBridge& bridge) {
     // Worker keeps running; without periodic flush the Sessions page and
     // crash-recovery look dead. Throttle ~2.5s.
     if (running && !activeSessionId.empty()) {
-        using clock = std::chrono::steady_clock;
-        static clock::time_point lastPersist{};
-        const auto now = clock::now();
-        if (lastPersist.time_since_epoch().count() == 0 ||
-            now - lastPersist >= std::chrono::milliseconds(2500)) {
-            lastPersist = now;
+        const int64_t now = model::DashboardState::nowMs();
+        if (lastPersistMs == 0 || now - lastPersistMs >= 2500) {
+            lastPersistMs = now;
             persistUiTimeline();
         }
     }

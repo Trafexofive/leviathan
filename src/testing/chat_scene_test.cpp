@@ -294,6 +294,22 @@ void test_chat_key_sheets() {
     check(model->selectedBlocks.size() == 2, "Space picks another one");
     scene.on_key(key(inkcell::KeyCode::Character, ' '));
     check(model->cmdPalette.open && model->selectedBlocks.size() == 1, "Space twice is the palette and takes the pick back");
+    model->cmdPalette.open = false;
+    model->closeModalFocus("palette");
+    model->selectedBlocks.clear();
+    // Typing right after Esc is a message: no letter of these has a job on a block.
+    for (const std::string word : {"ok", "explain", "Please", "X is", "older", "Export", "what", "can", "nice"}) {
+        model->composer.value.clear();
+        model->composer.cursor = 0;
+        model->focusTimeline();
+        for (const char c : word) scene.on_key(key(inkcell::KeyCode::Character, c));
+        check(model->composer.value == word && !model->cardMenu.open, word + " typed on a block is a message");
+    }
+    model->composer.value.clear();
+    model->focusTimeline();
+    scene.on_key(key(inkcell::KeyCode::Character, '.'));
+    check(model->cardMenu.open, "a dot opens the card's menu");
+    scene.on_key(key(inkcell::KeyCode::Escape));
     model->cmdPalette.requestClose();
     model->cmdPalette = {};
     for (const char* type : {"choice", "multi_choice", "ranker", "confirm", "type_confirm", "text", "textarea", "number", "kv", "secret"}) {

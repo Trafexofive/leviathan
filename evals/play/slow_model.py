@@ -12,6 +12,7 @@ What you type says what it does. The last directive in the chat wins:
     [[tool:sleep 9; ls]] runs the command with exec, then repeats its output
     [[loop:5 sleep 1]]   5 steps, each runs the command (%i is the step)
     [[ask:Deploy?]]      an ask card with two options, then says what you picked
+                         ("Deploy? after 3" waits 3 s before it asks)
     [[cards]]            one call of every builtin, so every kind of card shows
     [[question:ranker]]  that type of ask card (choice, multi_choice, ranker, confirm,
                          type_confirm, text, textarea, number, kv, secret; "chain" is five)
@@ -104,6 +105,8 @@ class H(BaseHTTPRequestHandler):
             elif kind in ("cards", "question"):
                 tok(final("that was all"))
             elif kind == "ask" and not done:
+                arg, _, wait = arg.partition(" after ")
+                time.sleep(float(wait or 0))
                 tok(f'<action type="tool" name="ask_tool" id="{uid}">' + json.dumps({"title": arg or "Pick", "cards": [{"id": "env", "type": "single_select", "title": arg or "Pick", "options": ["alpha", "beta"]}]}) + "</action>")
             elif kind == "ask":
                 r = re.findall(r"<result [^>]*>(.*?)</result>", after, re.S)

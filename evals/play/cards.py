@@ -112,6 +112,39 @@ def a_turn_keeps_to_itself(t: s.Tui) -> None:
 
 
 @s.case
+def cards_stay_with_their_session(t: s.Tui) -> None:
+    """An open menu waits in its session, and a card acts in that session's directory."""
+    other = t.dir / "elsewhere"
+    other.mkdir()
+    cards(t)
+    click(t, r"✗ +exec +#c13")
+    t.wait("Run it again", 3)
+    t.keys("M-9", "Escape")
+    t.send("/new")
+    t.wait("new session", 4)
+    t.send(f"/cwd {other}")
+    time.sleep(.4)
+    t.send("second [[tool:pwd; exit 3]]")
+    t.wait("tool said", 6)
+    time.sleep(.4)
+    click(t, r"✗ +exec")
+    t.wait("Run it again", 3)
+    t.keys("M-1")
+    t.wait(lambda text: "Run it again" not in text and "second" not in text, 3)
+    click(t, r"✓ +fs_read +#c3")
+    t.wait("def main", 3)
+    t.keys("M-2")
+    text = t.wait("Run it again", 3)
+    s.check("def main" not in text, "the other session's page is in front")
+    t.keys("r")
+    t.wait(lambda text: re.search(r"▎ +!\s", text) and text.count("/elsewhere") > 1, 5)
+    t.keys("M-1")
+    t.wait("def main", 3)
+    t.keys("Escape")
+    s.check("elsewhere" not in t.file("[[cards]]"), "the other session ran it")
+
+
+@s.case
 def every_question_type(t: s.Tui) -> None:
     for kind in ("choice", "multi_choice", "ranker", "confirm", "type_confirm", "text", "textarea", "number", "kv", "secret"):
         t.send(f"[[question:{kind}]]")
@@ -121,6 +154,18 @@ def every_question_type(t: s.Tui) -> None:
         t.keys("Escape", "Escape", "Escape")
         t.wait("Ask player", 5)
         time.sleep(.4)
+
+
+@s.case
+def typing_on_a_card_is_a_message(t: s.Tui) -> None:
+    """With a card selected, a letter that has no job on it starts a message."""
+    cards(t)
+    for word in ("ok then", "explain this", "Please fix it"):
+        t.keys("Escape")
+        t.send(word)
+        t.wait(lambda text, w=word: "that was all" in text.partition(w)[2], 5)
+        time.sleep(.5)
+        s.check(f"\n{word}\n" in t.file("[[cards]]"), f"{word!r} didn't arrive whole")
 
 
 @s.case

@@ -122,7 +122,6 @@ inline const std::vector<std::pair<std::string, Place>>& places() {
         {"ctx.rows", {"Context", "Right now"}},
         {"session.cwd", {"Sessions", "Folder"}},
         {"session.remember_cwd", {"Sessions", "Folder"}},
-        {"session.keep_live", {"Sessions", "Folder"}},
         {"session.scope", {"Sessions", "List"}},
         {"session.sub_agents", {"Sessions", "List"}},
         {"session.default_agent", {"Sessions", "Agent"}},

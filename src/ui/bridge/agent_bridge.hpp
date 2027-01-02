@@ -6,6 +6,7 @@
 // inkcell UI thread. Phase 1 will wire Agent::prompt callbacks into publish().
 // =============================================================================
 
+#include <fcntl.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
 
@@ -33,6 +34,12 @@ class AgentBridge {
         if (wakeFd_ < 0) {
             throw std::runtime_error(std::string("eventfd failed: ") + std::strerror(errno));
         }
+    }
+
+    // Wakes the same loop as another bridge: one per open session, one engine.
+    explicit AgentBridge(int shareWakeFd) {
+        wakeFd_ = ::fcntl(shareWakeFd, F_DUPFD_CLOEXEC, 0);
+        if (wakeFd_ < 0) throw std::runtime_error(std::string("dup failed: ") + std::strerror(errno));
     }
 
     ~AgentBridge() {

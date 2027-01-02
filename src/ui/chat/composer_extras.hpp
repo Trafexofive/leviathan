@@ -52,10 +52,14 @@ inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string
 
     // Async: process::run on a worker thread (30s cap, 10 min when a card runs it again). Drain() lands the
     // Log row (+ composer insert for !!) without freezing the TUI.
-    std::thread([&model, cmd, insert, timeoutMs]() {
+    auto job = model.shellJob = std::make_shared<SideJob>();
+    job->cmd = cmd;
+    std::error_code cwdError;
+    std::thread([job, cmd, timeoutMs, wake = model.wakeHook, cwd = std::filesystem::current_path(cwdError).string()]() {
         process::Spec spec;
         spec.shell = true;
         spec.command = cmd;
+        spec.cwd = cwd;
         spec.timeoutMs = timeoutMs;
         spec.maxStdout = 256 * 1024;
         spec.maxStderr = 64 * 1024;
@@ -69,11 +73,10 @@ inline bool runBangCommand(::leviathan::ui::ShellModel& model, const std::string
             if (!out.empty() && out.back() != '\n') out += '\n';
             out += "[timed out " + std::to_string(timeoutMs / 1000) + "s]";
         }
-        model.shellResultCmd = cmd;
-        model.shellResultText = std::move(out);
-        model.shellResultOk = pr.success();
-        model.shellResultReady.store(true, std::memory_order_release);
-        if (model.wakeHook) model.wakeHook();
+        job->text = std::move(out);
+        job->ok = pr.success();
+        job->ready.store(true, std::memory_order_release);
+        if (wake) wake();
     }).detach();
     return true;
 }

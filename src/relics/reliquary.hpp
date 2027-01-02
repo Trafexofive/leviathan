@@ -16,6 +16,8 @@
 
 #include <filesystem>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 
@@ -38,14 +40,17 @@ class Reliquary {
     bool registerRelic(RelicPtr relic) {
         if (!relic || relic->name().empty())
             return false;
-        if (has(relic->name()))
-            return false;
+        std::unique_lock<std::shared_mutex> lock(mu_);
+        for (const auto& r : relics_)
+            if (r->name() == relic->name())
+                return false;
         relics_.push_back(std::move(relic));
         return true;
     }
 
     // Find a relic by name. Returns nullptr if not found.
     Relic* find(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(mu_);
         for (const auto& r : relics_) {
             if (r->name() == name)
                 return r.get();
@@ -70,6 +75,7 @@ class Reliquary {
 
     // List all registered relic names.
     std::vector<std::string> names() const {
+        std::shared_lock<std::shared_mutex> lock(mu_);
         std::vector<std::string> out;
         out.reserve(relics_.size());
         for (const auto& r : relics_)
@@ -80,13 +86,19 @@ class Reliquary {
     // Health check across all registered relics.
     std::map<std::string, bool> healthCheckAll() const {
         std::map<std::string, bool> status;
-        for (const auto& r : relics_)
+        std::vector<RelicPtr> all;  // a health check can take seconds: don't hold the lock
+        {
+            std::shared_lock<std::shared_mutex> lock(mu_);
+            all = relics_;
+        }
+        for (const auto& r : all)
             status[r->name()] = r->isHealthy();
         return status;
     }
 
     // Test-only: clear all registered relics.
     void clear() {
+        std::unique_lock<std::shared_mutex> lock(mu_);
         relics_.clear();
     }
 
@@ -126,6 +138,7 @@ class Reliquary {
 
    private:
     Reliquary() = default;
+    mutable std::shared_mutex mu_;  // agents are built while others run
     std::vector<RelicPtr> relics_;
 };
 

@@ -1,5 +1,5 @@
 #pragma once
-// What Enter, a click and "o" do on a chat card. Every kind of card names the
+// What Enter, a click and "." do on a chat card. Every kind of card names the
 // things it can do, its own first choice, and Settings > CARDS can change that
 // choice. Nothing here draws or runs anything: see scenes/agent_cards.hpp.
 

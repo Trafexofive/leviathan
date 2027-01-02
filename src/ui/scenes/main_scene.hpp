@@ -77,7 +77,7 @@ class MainScene final : public BaseScene {
         // A turn that died without a TurnDone must not stay "live" forever. Ask
         // the worker, not the event stream: a turn that has not said anything yet
         // is running too, and dropping it here let another session take its agent.
-        if (!bridge_.turnActive() && !bridge_.snapshot().running) {
+        if (!bridge().turnActive() && !bridge().snapshot().running) {
             model_->running = false;
             if (model_->status.empty() || model_->status == "cancelling") model_->status = "ready";
         }
@@ -94,6 +94,7 @@ class MainScene final : public BaseScene {
         if (layout::render_min_size_notice(surface, home ? 24 : 44, home ? 8 : 12)) return;
         surface.clear(theme::base_bg());
         const auto full = surface.bounds();
+        dash.open = model_->openRows();
         if (dash.section != model::DashboardSection::Settings) model_->settingsPageReady = model_->settingsClassicReady = false;  // read again next time
         dash.tickNotice();  // flash TTL; context notices (bumpNotice) stay
 
@@ -266,6 +267,7 @@ class MainScene final : public BaseScene {
                            const catalog::ManifestEntry& m, float tsec) const;
 
     void runPaletteAction(const std::string& id) {
+        if (sessionAction(id)) return;
         if (id.rfind("shell:", 0) == 0) {
             chat::runBangCommand(*model_, "!" + id.substr(6));
             return;
@@ -396,39 +398,20 @@ class MainScene final : public BaseScene {
         if (value.empty()) return "none";
         return value.size() > 14 ? value.substr(value.size() - 14) : value;
     }
+    // What a session is called in a message: its title, or how it starts.
+    static std::string sessionLabel(const session::SessionManager::SessionInfo& s) {
+        return s.title.empty() ? suffix(s.id) : "\"" + ShellModel::blockOpSnippet(s.title, 40) + "\"";
+    }
     static std::string basename(const std::string& path) {
         if (path.empty()) return "none";
         size_t slash = path.find_last_of('/');
         return slash == std::string::npos ? path : path.substr(slash + 1);
     }
 
-    // Apply sessionCwd: stop any live session first (worker must die before
-    // process CWD changes — otherwise in-flight tool results would arrive
-    // after the chdir and confuse the operator about which workspace ran what).
-    // Then expand ~ and chdir. Returns resolved absolute path on success,
-    // empty string on failure (path invalid / chdir denied).
+    // Go to the working directory from Settings. Running turns are not moved:
+    // each works in the directory it started in. Returns the resolved path, or
+    // empty when none is set or it can't be entered.
     std::string applySessionCwd() {
-        // keepLiveOnCwdChange OFF (default): kill live + drop file.
-        // ON: leave the live session alone — chat stays, tools see the new
-        // CWD on their next call, activeSessionId is preserved.
-        if (!model_->keepLiveOnCwdChange &&
-            model_->running && !model_->activeSessionId.empty()) {
-            if (model_->rootAgent)
-                model_->rootAgent->requestStop(RunStopKind::Operator);
-            else
-                requestRunStop(RunStopKind::Operator);
-            model_->running = false;
-            model_->status = "stopped";
-            session::activeSession().clear();
-            model_->pendingSubmit.clear();
-            if (model_->rootAgent) model_->rootAgent->clearHistory();
-            std::string killedId = suffix(model_->activeSessionId);
-            model_->activeSessionId.clear();
-            model_->dashboard.flashNotice(
-                "killed live " + killedId + " · cwd change");
-        } else if (model_->keepLiveOnCwdChange && !model_->activeSessionId.empty()) {
-            model_->dashboard.flashNotice("cwd · live kept in session");
-        }
         if (model_->sessionCwd.empty()) return std::string();
         std::string target = expandHome(model_->sessionCwd);
         if (::chdir(target.c_str()) != 0) return std::string();
@@ -452,7 +435,7 @@ class MainScene final : public BaseScene {
 
     // The agent is inside a turn, or still winding one down after a stop.
     // Nothing may point it at another session until this is false.
-    bool agentBusy() const { return model_->running || bridge_.turnActive(); }
+    bool agentBusy() const { return model_->running || bridge().turnActive(); }
 
     // Session/workflow ops — definitions in hub_session_ops.hpp
     bool workflowSelectionActive() const;
@@ -467,6 +450,8 @@ class MainScene final : public BaseScene {
     void createSession();
     void submitHomePrompt();
     void stopSelectedTurn();
+    bool makeWayForSelected();
+    std::string sessionManifest(const Session& full) const;
     void deleteOpenSession();
     void forkSelectedSession();
     void retitleSelectedSession();

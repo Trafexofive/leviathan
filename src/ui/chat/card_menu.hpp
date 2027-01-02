@@ -1,5 +1,5 @@
 #pragma once
-// The list a card opens when it can do more than one thing: "o" on any card,
+// The list a card opens when it can do more than one thing: "." on any card,
 // a right click, and Enter where Settings > CARDS says to ask.
 
 #include <algorithm>

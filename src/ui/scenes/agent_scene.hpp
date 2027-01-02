@@ -72,9 +72,10 @@ class AgentScene final : public BaseScene {
 
     void on_tick(inkcell::Tick t) override {
         BaseScene::on_tick(t);
-        if (model_->contextAnalyzeReady.exchange(false, std::memory_order_acquire)) {
+        if (model_->analyzeJob && model_->analyzeJob->ready.load(std::memory_order_acquire)) {
+            const auto job = std::move(model_->analyzeJob);
             std::vector<std::string> lines;
-            std::string raw = model_->contextAnalyzeText;
+            std::string raw = job->text;
             Json::Value root;
             Json::CharReaderBuilder rb;
             std::string errs;
@@ -339,6 +340,7 @@ class AgentScene final : public BaseScene {
     // ------------------------------------------------------------------
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (jumpKey(event)) return true;
 
         if (model_->askActive) {
             // Ctrl-X stops the run from here too; the chat behind scrolls.
@@ -379,7 +381,7 @@ class AgentScene final : public BaseScene {
         }
         if (event.code == KeyCode::Character && event.ctrl() &&
             (event.ch == 'p' || event.ch == 'P')) {
-            model_->cmdPalette.toggle(components::chatCommands());
+            model_->cmdPalette.toggle(withSessions(components::chatCommands()));
             if (model_->cmdPalette.open && !model_->cmdPalette.closing)
                 model_->openModalFocus("palette");
             else
@@ -984,7 +986,7 @@ class AgentScene final : public BaseScene {
                 if (model_->timelineFocus) pickBlock();
                 if (twice) {
                     model_->notificationStack.dismissId("select");
-                    model_->cmdPalette.show(components::chatCommands());
+                    model_->cmdPalette.show(withSessions(components::chatCommands()));
                     model_->openModalFocus("palette");
                 }
                 return true;
@@ -1255,8 +1257,12 @@ class AgentScene final : public BaseScene {
                 model_->transcriptView.scroll_to_end();
                 return true;
             }
+            // A letter with nothing to do here starts a message (below), so
+            // "Please", "explain" and "ok" stay words: P and X want picked
+            // blocks, e an address.
+            const bool picked = !model_->selectedBlocks.empty();
             // P: pin selected block text into agent context (seeded System line).
-            if (event.code == KeyCode::Character && event.ch == 'P' && !event.ctrl()) {
+            if (event.code == KeyCode::Character && event.ch == 'P' && !event.ctrl() && picked) {
                 std::string text = model_->selectedBlocksText();
                 Agent* ag = model_->atRoot() ? model_->rootAgent : model_->currentAgent();
                 if (text.empty() || !ag) {
@@ -1269,10 +1275,10 @@ class AgentScene final : public BaseScene {
                 return true;
             }
             // e: peek elided body when the selected block carries a ctx:// address.
+            const TimelineRow* row = model_->selectedRow();
+            const std::string hay = row ? (row->title + "\n" + row->body) : std::string();
             if (event.code == KeyCode::Character && event.ch == 'e' && !event.ctrl() &&
-                !event.shift()) {
-                const TimelineRow* row = model_->selectedRow();
-                std::string hay = row ? (row->title + "\n" + row->body) : std::string();
+                !event.shift() && hay.find("ctx://") != std::string::npos) {
                 std::string addr;
                 if (auto at = hay.find("ctx://"); at != std::string::npos) {
                     size_t end = hay.find_first_of(" \t\r\n\"'`,;)", at);
@@ -1295,7 +1301,7 @@ class AgentScene final : public BaseScene {
                 return true;
             }
             // X: export selection to the artifact store.
-            if (event.code == KeyCode::Character && event.ch == 'X' && !event.ctrl()) {
+            if (event.code == KeyCode::Character && event.ch == 'X' && !event.ctrl() && picked) {
                 std::string text = model_->selectedBlocksText();
                 Agent* ag = model_->atRoot() ? model_->rootAgent : model_->currentAgent();
                 if (text.empty() || !ag) {
@@ -1318,7 +1324,7 @@ class AgentScene final : public BaseScene {
                 cardEnter();
                 return true;
             }
-            if (event.code == KeyCode::Character && event.ch == 'o' && !event.ctrl()) {
+            if (event.code == KeyCode::Character && event.ch == '.' && !event.ctrl()) {
                 carddesk::perform(*model_, selectedCard(), "menu");
                 return true;
             }
@@ -1729,7 +1735,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             vm.ask = &model_->askDialog;
             vm.askRows = chat::askCardHeight(model_->askDialog, p.w,
                                              std::max(std::min(p.h, 12), p.h - 8));
-            vm.askLeftMs = bridge_.askLeftMs();
+            vm.askLeftMs = bridge().askLeftMs();
         }
         // Keep composer scroll so the cursor line stays visible in the box.
         {
@@ -2275,6 +2281,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
 
    private:
     void runPaletteAction(const std::string& id) {
+        if (sessionAction(id)) return;
         if (id.rfind("shell:", 0) == 0) {
             chat::runBangCommand(*model_, "!" + id.substr(6));
             return;
@@ -2640,40 +2647,27 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             return true;
         };
         if (result.newSession) {
-            if (model_->running || bridge_.turnActive()) {
-                noticeLines("new session", {model_->running ? "turn live — stop first (Ctrl-C / x)"
-                                                            : "the last turn is still stopping, try again in a moment"});
-            } else if (!result.newAgentArg.empty()) {
-                auto agents = catalog::discoverAgents(model_->dashboard.manifestDir);
-                std::string want = result.newAgentArg;
-                std::string foundPath;
-                for (const auto& a : agents)
-                    if (a.name == want ||
-                        std::filesystem::path(a.manifestPath).parent_path().filename() == want) {
-                        foundPath = a.manifestPath;
+            std::string path, err;
+            if (!result.newAgentArg.empty()) {
+                for (const auto& a : catalog::discoverAgents(model_->dashboard.manifestDir))
+                    if (a.name == result.newAgentArg ||
+                        std::filesystem::path(a.manifestPath).parent_path().filename() == result.newAgentArg) {
+                        path = a.manifestPath;
                         break;
                     }
-                if (foundPath.empty()) {
-                    noticeLines("new session", {"unknown agent: " + want,
-                                                "use /agents to list launchable agents"});
-                } else {
-                    if (model_->rootAgent) model_->rootAgent->clearHistory();
-                    model_->clearTranscript();
-                    std::string id = session::mintSessionId();
-                    model_->activeSessionId = id;
-                    session::activeSession().set(id, session::activeSession().isEphemeral());
-                    model_->dashboard.armedSessionId.clear();
-                    model_->pendingLaunchManifest = foundPath;
-                    model_->pendingLaunchKeepsSession = true;
-                    model_->requestRoute(PendingRoute::Agent);
-                    noticeLines("new session",
-                                {"armed " + id + " · launching " + want + "…"});
-                }
+                if (path.empty())
+                    err = "unknown agent: " + result.newAgentArg + ". /agents lists them";
+            }
+            // The session you leave stays open, and goes on if it was running.
+            if (err.empty() && model_->live)
+                model_->live->fresh(path, err);
+            else if (err.empty() && (model_->running || bridge().turnActive()))
+                err = "turn live — stop first (Ctrl-C / x)";
+            if (!err.empty()) {
+                noticeLines("new session", {err});
             } else {
-                if (model_->rootAgent) model_->rootAgent->clearHistory();
+                if (!model_->live && model_->rootAgent) model_->rootAgent->clearHistory();
                 model_->clearTranscript();
-                model_->pendingSteerBuffer.clear();
-                model_->pendingContinue = false;
                 std::string id = session::mintSessionId();
                 model_->activeSessionId = id;
                 session::activeSession().set(id, session::activeSession().isEphemeral());
@@ -2859,7 +2853,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                         p["mode"] = mode;
                         std::string params = Json::writeString(Json::StreamWriterBuilder(), p);
                         model_->dashboard.flashNotice("context analyze · running (" + mode + ")…", 60000);
-                        std::thread([m = model_, script, params]() {
+                        auto job = model_->analyzeJob = std::make_shared<SideJob>();
+                        std::thread([job, wake = model_->wakeHook, script, params]() {
                             process::Spec spec;
                             spec.argv = {"python3", script, params};
                             spec.timeoutMs = 120000;
@@ -2868,10 +2863,10 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                             process::Result pr = process::run(spec);
                             std::string out = pr.stdoutText;
                             if (out.empty() && !pr.stderrText.empty()) out = pr.stderrText;
-                            m->contextAnalyzeText = std::move(out);
-                            m->contextAnalyzeOk = pr.success();
-                            m->contextAnalyzeReady.store(true, std::memory_order_release);
-                            if (m->wakeHook) m->wakeHook();
+                            job->text = std::move(out);
+                            job->ok = pr.success();
+                            job->ready.store(true, std::memory_order_release);
+                            if (wake) wake();
                         }).detach();
                         noticeLines("context", {
                             "analyze started · mode=" + mode + " · " + path,
@@ -3363,7 +3358,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 std::string path = catalog::resolveAgent(name, "", &err);
                 if (path.empty()) {
                     noticeLines("agents", {"cannot resolve '" + name + "': " + err});
-                } else if (model_->running) {
+                } else if (model_->running && !model_->live) {
                     noticeLines("agents", {"live turn — stop before launching another agent"});
                 } else {
                     model_->pendingLaunchManifest = path;
@@ -3685,7 +3680,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->askDialog.cancelled = true;
             model_->askActive = false;
             model_->closeModalFocus("ask");
-            bridge_.cancelAllAsks();
+            bridge().cancelAllAsks();
             chat::Notification n;
             n.id = "cancel";
             n.source = "cancel";
@@ -3994,12 +3989,12 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             if (first == "menu") h.key("Enter", "Ask what to do");
             for (const auto& a : offers)
                 if (a.id == first) h.key("Enter", a.title, line(a.what));
-            for (const auto& a : offers)  // a hard space: "o t" is one thing to type, not two keys
-                if (a.id != first) h.key(std::string("o\u00a0") + a.key, a.title, a.id == "edit" ? "" : line(a.what));
+            for (const auto& a : offers)  // a hard space: ". t" is one thing to type, not two keys
+                if (a.id != first) h.key(std::string(".\u00a0") + a.key, a.title, a.id == "edit" ? "" : line(a.what));
             h.group("This block");
             h.key("z", row->collapsed ? "Unfold" : "Fold").key("Z", "Fold all of this kind")
                 .key("y", "Copy the text").key("Y", "Copy a reference").key("p", "Put in the prompt")
-                .key("a", "Ask about it").key("A", "Ask by reference").key("P", "Pin in the context").key("X", "Keep as an artifact")
+                .key("a", "Ask about it").key("A", "Ask by reference").key("P", "Pin in the context", "what is picked").key("X", "Keep as an artifact", "what is picked")
                 .key("x", "Remove").key("J / K", "Move down, up")
                 .key("u / U", "Undo, redo", "removing and moving");
             h.group("Blocks").key("j / k", "Move").key("g g / G", "First, last").key("[ / ]", "Jump four")
@@ -4027,6 +4022,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         else h.key("Ctrl-J / K", "Scroll a line");
         h.key("Ctrl-P", "Commands");
         if (!model_->running) h.key("Ctrl-C", "Quit");
+        helpOpenSessions(h);
         return h;
     }
     static const char* blockWord(TimelineKind k) {

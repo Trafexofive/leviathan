@@ -29,3 +29,9 @@ Run `make clean` after adding or removing inkcell.
 ## Tests
 
 `make all-tests` runs the core suites. `make help` lists the rest.
+
+`make play-sessions` opens several sessions at once in the real app, inside tmux, with a slow
+scripted model and no key. It checks the screen and the saved files: leaving a running session,
+coming back, questions, stopping, quitting and `kill -9`. Run it after every change to the
+interface or to sessions. It takes about 15 seconds and needs tmux and Python. `ONLY=word` runs the
+walks whose name contains that word.

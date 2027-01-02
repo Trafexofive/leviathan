@@ -92,18 +92,40 @@ canvas, `[`/`]` step nodes, `r` run.
 | Key | Action |
 |---|---|
 | `j/k`, `g/G` | Move selection |
-| `Enter` | Resume selected session (live guard: refuses switch while turn running onto another agent) |
-| `n` | New/arm session (refused if a turn is currently live — stop first) |
+| `Enter` | Open the selected session. The one you leave stays open, and goes on if it runs |
+| `n` | New session, with its own agent |
 | `r` | Rename session (inline, Enter commit, Esc cancel) |
 | `i` | Describe session (inline) |
 | `f` | Fork session (deep copy, `forked_from`; forks nest under parent) |
 | `F` | Fork active session from chat timeline/block focus (same as `/fork`) |
 | `d`, `d` | Delete session (confirmation; refused while its turn runs) |
 | `e` | Export session JSON |
-| `x` / `X` / `K` | Stop the running turn. The session stays; only `d`, `d` deletes |
+| `x` / `X` / `K` | Stop the selected session's turn. The session stays; only `d`, `d` deletes |
 | `*` | Star/favorite (pins first) |
 | `u` | Toggle sub-agent sessions visibility (nested under parents) |
 | `/` | Filter sessions |
+
+Up to eight sessions are open at once, each with its own agent, model and
+working directory. Past that the one you used longest ago is closed, never one
+that runs. Open ones come first in the list, with their number and one word:
+
+| Word | Meaning |
+|---|---|
+| `asks` | It has a question for you. Its clock waits until you open it |
+| `live` | A turn is running |
+| `ending` | You stopped it; the last command is being killed |
+| `done`, `failed` | It finished while you were elsewhere, and you haven't looked |
+| `open` | In memory, nothing running |
+
+## Open sessions (any page)
+
+| Key | Action |
+|---|---|
+| `Alt-1` … `Alt-9` | Go to the open session with that number |
+| `Alt-n` / `Alt-p` | Next / previous open session |
+| `Alt-0` | The one that asks, or the first that finished |
+| `Ctrl-P` | The palette lists them on top, with "Stop every running turn" |
+| `q`, `q` | With turns running elsewhere the first `q` says so; the second stops them, saves and leaves |
 
 ## Chat composer
 
@@ -153,7 +175,7 @@ type and operators only.
 |---|---|
 | `j/k`, `gg/G`, `Shift-[`/`]` | Move block selection |
 | `Enter`, click | What this card is for (table below); `?` names it for the card under the cursor |
-| `o`, right click | Menu of everything the card can do |
+| `.`, right click | Menu of everything the card can do |
 | `z` | Collapse/expand block body |
 | `Space` | Pick the block, or drop it again (`Space` twice is still the palette) |
 | `v` | Visual pick (toggle as cursor moves; Esc ends) |
@@ -165,7 +187,7 @@ type and operators only.
 | `u` / `U` | Undo / redo block operator edits (64-deep snapshot incl. selection + Agent history) |
 | `a` | Ask with selection (`/ask --refs` for refs) |
 | `p` | Pipe/stage selected block(s) into composer |
-| `P` | Pin selected block into agent context |
+| `P` | Pin the picked blocks into agent context (with none picked, a letter like this starts a message) |
 | `e` | Peek `ctx://` body when elided |
 | `Ctrl-Z` | Pop last exchange (not while running) |
 | `Ctrl-J/K`, `↑/↓` | Fine scroll transcript ±1 |
@@ -177,7 +199,7 @@ type and operators only.
 The first column is the default. Settings · CARDS changes it per kind of card
 (also "Ask Me", the menu), and what a click does.
 
-| Card | Enter | Also in the menu (`o`) |
+| Card | Enter | Also in the menu (`.`) |
 |---|---|---|
 | exec | output | run again, change it then run, what was sent |
 | exec, failed | menu | change it then run, run again, output |
