@@ -92,18 +92,40 @@ canvas, `[`/`]` step nodes, `r` run.
 | Key | Action |
 |---|---|
 | `j/k`, `g/G` | Move selection |
-| `Enter` | Resume selected session (live guard: refuses switch while turn running onto another agent) |
-| `n` | New/arm session (refused if a turn is currently live — stop first) |
+| `Enter` | Open the selected session. The one you leave stays open, and goes on if it runs |
+| `n` | New session, with its own agent |
 | `r` | Rename session (inline, Enter commit, Esc cancel) |
 | `i` | Describe session (inline) |
 | `f` | Fork session (deep copy, `forked_from`; forks nest under parent) |
 | `F` | Fork active session from chat timeline/block focus (same as `/fork`) |
 | `d`, `d` | Delete session (confirmation; refused while its turn runs) |
 | `e` | Export session JSON |
-| `x` / `X` / `K` | Stop the running turn. The session stays; only `d`, `d` deletes |
+| `x` / `X` / `K` | Stop the selected session's turn. The session stays; only `d`, `d` deletes |
 | `*` | Star/favorite (pins first) |
 | `u` | Toggle sub-agent sessions visibility (nested under parents) |
 | `/` | Filter sessions |
+
+Up to eight sessions are open at once, each with its own agent, model and
+working directory. Past that the one you used longest ago is closed, never one
+that runs. Open ones come first in the list, with their number and one word:
+
+| Word | Meaning |
+|---|---|
+| `asks` | It has a question for you. Its clock waits until you open it |
+| `live` | A turn is running |
+| `ending` | You stopped it; the last command is being killed |
+| `done`, `failed` | It finished while you were elsewhere, and you haven't looked |
+| `open` | In memory, nothing running |
+
+## Open sessions (any page)
+
+| Key | Action |
+|---|---|
+| `Alt-1` … `Alt-9` | Go to the open session with that number |
+| `Alt-n` / `Alt-p` | Next / previous open session |
+| `Alt-0` | The one that asks, or the first that finished |
+| `Ctrl-P` | The palette lists them on top, with "Stop every running turn" |
+| `q`, `q` | With turns running elsewhere the first `q` says so; the second stops them, saves and leaves |
 
 ## Chat composer
 
