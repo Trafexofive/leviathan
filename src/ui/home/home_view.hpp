@@ -571,13 +571,18 @@ inline void drawMachine(Surface& s, Rect r, const HomeSnap& S) {
     static const char* k[] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
     auto base = th::dim();
     base.fg = th::mix(th::panel_bg().bg, base.fg, .4f);
+    // A quiet machine gets a smaller scale, so its graph has a shape; the colour
+    // still says how busy it really is.
+    float peak = 0.f;
+    for (int i = std::max(0, n - r.w); i < n; ++i) peak = std::max(peak, m.cpu[static_cast<size_t>(i)]);
+    const float top = peak > .5f ? 1.f : peak > .25f ? .5f : peak > .1f ? .25f : .1f;
     for (int i = 0; i < r.w; ++i) {
         const int at = n - r.w + i;
         // Before the first reading there is nothing to know: carry it back flat.
         const float f = n == 0 ? -1.f : m.cpu[static_cast<size_t>(std::max(0, at))];
-        const int lvl = f < 0 ? 0 : std::max(1, static_cast<int>(std::lround(f * static_cast<float>(ch) * 8.f)));
+        const int lvl = f < 0 ? 0 : std::max(1, static_cast<int>(std::lround(std::min(1.f, f / top) * static_cast<float>(ch) * 8.f)));
         auto st = heat(f);
-        st.fg = th::mix(th::panel_bg().bg, st.fg, .45f + .5f * static_cast<float>(i) / static_cast<float>(r.w));
+        st.fg = th::mix(th::panel_bg().bg, st.fg, at < 0 ? .18f : .45f + .5f * static_cast<float>(i) / static_cast<float>(r.w));
         for (int row = 0; row < ch; ++row) {
             const int cell = lvl - (ch - 1 - row) * 8;
             if (cell > 0) th::ink(s, {r.x + i, r.y + 1 + row}, k[std::min(8, cell) - 1], st);
