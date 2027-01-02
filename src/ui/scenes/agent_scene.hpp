@@ -233,7 +233,9 @@ class AgentScene final : public BaseScene {
             const auto& c = model_->transcriptWrapCache;
             const bool page = model_->blockReader.open || model_->artifactBrowser.open || c.paintH < 1;
             chat::NotificationStack one;
-            one.push(*n);
+            auto said = *n;
+            said.source.clear();  // "yank · yanked 5B" says it twice
+            one.push(said);
             chat::drawNotificationStrip(
                 surface, page ? inkcell::Rect{p.x + 2, p.bottom() - 1, p.w - 4, 1}
                               : inkcell::Rect{c.paintX, c.paintY + c.paintH - 1, c.paintW, 1}, one);

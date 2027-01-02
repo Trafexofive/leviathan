@@ -155,7 +155,7 @@ type and operators only.
 | `Enter`, click | What this card is for (table below); `?` names it for the card under the cursor |
 | `o`, right click | Menu of everything the card can do |
 | `z` | Collapse/expand block body |
-| `Space` | Toggle block in multi-selection |
+| `Space` | Pick the block, or drop it again (`Space` twice is still the palette) |
 | `v` | Visual pick (toggle as cursor moves; Esc ends) |
 | `V` | Visual range (grab contiguous range from anchor) |
 | `y` | Yank selected block(s) text |
