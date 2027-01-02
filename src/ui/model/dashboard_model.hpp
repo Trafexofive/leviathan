@@ -17,6 +17,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "src/ui/model/session_host.hpp"
 #include "src/ui/theme/motion.hpp"
 #include "src/manifest/agent_catalog.hpp"
 #include "src/session/controller.hpp"
@@ -105,6 +106,20 @@ constexpr DashboardSection Runtime = DashboardSection::Home;
 enum class DashboardFocus { Dock, Content };
 
 struct DashboardState {
+    // The sessions that are open right now, oldest first. Set before each draw.
+    std::vector<LiveRow> open;
+    const LiveRow* openRow(const std::string& id) const {
+        for (const auto& r : open)
+            if (r.id == id) return &r;
+        return nullptr;
+    }
+    // Its number for Alt-1..9. 0: not open, or alone.
+    int openNumber(const std::string& id) const {
+        for (size_t i = 0; open.size() > 1 && i < open.size() && i < 9; ++i)
+            if (open[i].id == id) return static_cast<int>(i) + 1;
+        return 0;
+    }
+
     DashboardSection section = DashboardSection::Home;
     DashboardFocus focus = DashboardFocus::Content;
     int navigationIndex = 4;  // Home is pill center (kPillOrder[4])

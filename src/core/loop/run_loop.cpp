@@ -325,6 +325,7 @@ std::string Agent::runLoop(AgentContext &ctx) {
     //    dispatch, completion decision. Finalization is a single extra
     //    pass with tools disabled.
     // ------------------------------------------------------------------
+    std::chrono::steady_clock::time_point stepsSavedAt{};
     bool turnCompleted = false;  // loop left through the st.taskComplete exit
     for (ctx.iteration = 1;; ctx.iteration++) {
         emit.lastOrigin.clear();  // a failure that the loop recovered from is not the outcome
@@ -973,6 +974,14 @@ std::string Agent::runLoop(AgentContext &ctx) {
         parser.clearResults(); // prevent result leakage to next iteration
         tickContextCycles();   // decrement peek cycles; auto-evict at 0
         compactMidTurnIfNeeded(ctx);
+
+        // A crash or a kill keeps the steps so far, not only the prompt. Every
+        // few seconds: a save rewrites the whole file.
+        if (!ctx.ephemeral && !ctx.sessionId.empty() &&
+            std::chrono::steady_clock::now() - stepsSavedAt > std::chrono::seconds(2)) {
+            saveSession(ctx.sessionId);
+            stepsSavedAt = std::chrono::steady_clock::now();
+        }
 
         // Operator steering — inject between iterations (soonest safe boundary).
         // Policy is embedded so the model keeps the plot unless told to drop it.

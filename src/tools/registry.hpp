@@ -9,6 +9,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 
@@ -30,6 +32,9 @@ void registerDefaults();
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ToolRegistry — singleton registry of sovereign Tool objects
+// Sessions build agents while others run tools, so lookups and registrations
+// lock. A Tool that was handed out stays valid: a replaced one is retired, not
+// freed.
 // ═══════════════════════════════════════════════════════════════════════════
 class ToolRegistry {
    public:
@@ -46,21 +51,17 @@ class ToolRegistry {
     bool registerTool(const Tool& tool) {
         if (tool.name().empty())
             return false;
-        auto it = tools_.find(tool.name());
-        if (it != tools_.end())
-            return false;  // already registered
-        tools_[tool.name()] = tool;
-        return true;
+        return registerTool(Tool(tool));
     }
 
     /// Register a Tool by moving it in.
     bool registerTool(Tool&& tool) {
         if (tool.name().empty())
             return false;
-        auto it = tools_.find(tool.name());
-        if (it != tools_.end())
-            return false;
-        tools_[tool.name()] = std::move(tool);
+        std::unique_lock<std::shared_mutex> lock(mu_);
+        if (find_(tool.name()))
+            return false;  // already registered
+        put_(tool.name(), std::move(tool));
         return true;
     }
 
@@ -68,7 +69,8 @@ class ToolRegistry {
     bool registerOrReplace(const Tool& tool) {
         if (tool.name().empty())
             return false;
-        tools_[tool.name()] = tool;
+        std::unique_lock<std::shared_mutex> lock(mu_);
+        put_(tool.name(), Tool(tool));
         return true;
     }
 
@@ -79,17 +81,17 @@ class ToolRegistry {
     bool registerFunction(const std::string& name, ToolCallback cb,
                           const std::string& description = "",
                           const std::vector<ToolParam>& params = {}) {
+        std::unique_lock<std::shared_mutex> lock(mu_);
         // Check if already registered — if so, just update the callback
-        auto it = tools_.find(name);
-        if (it != tools_.end()) {
+        if (const Tool* old = find_(name)) {
             // Create a new Tool with updated callback but keep existing definition
             // (We can't easily swap the callback on an existing Tool, so re-register)
-            ToolDef def = it->second.definition();
+            ToolDef def = old->definition();
             if (!description.empty())
                 def.description = description;
             if (!params.empty())
                 def.params = params;
-            tools_[name] = Tool(def, std::move(cb));
+            put_(name, Tool(def, std::move(cb)));
             return true;
         }
 
@@ -98,8 +100,7 @@ class ToolRegistry {
         def.description = description;
         def.params = params;
         def.isNative = true;
-        Tool tool(def, std::move(cb));
-        tools_[name] = std::move(tool);
+        put_(name, Tool(def, std::move(cb)));
         return true;
     }
 
@@ -108,17 +109,17 @@ class ToolRegistry {
     bool registerStreamingFunction(const std::string& name, StreamingToolCallback cb,
                                    const std::string& description = "",
                                    const std::vector<ToolParam>& params = {}) {
+        std::unique_lock<std::shared_mutex> lock(mu_);
         ToolDef def;
-        auto it = tools_.find(name);
-        if (it != tools_.end())
-            def = it->second.definition();
+        if (const Tool* old = find_(name))
+            def = old->definition();
         def.name = name;
         if (!description.empty())
             def.description = description;
         if (!params.empty())
             def.params = params;
         def.isNative = true;
-        tools_[name] = Tool(def, std::move(cb));
+        put_(name, Tool(def, std::move(cb)));
         return true;
     }
 
@@ -138,24 +139,18 @@ class ToolRegistry {
 
     /// Find a tool by name. Returns nullptr if not found.
     const Tool* findTool(const std::string& name) const {
-        auto it = tools_.find(name);
-        return (it != tools_.end()) ? &it->second : nullptr;
-    }
-
-    /// Get mutable pointer (for registration-time setup)
-    Tool* findToolMut(const std::string& name) {
-        auto it = tools_.find(name);
-        return (it != tools_.end()) ? &it->second : nullptr;
+        std::shared_lock<std::shared_mutex> lock(mu_);
+        return find_(name);
     }
 
     /// Get the execution callback for a tool (backward compat).
     /// Returns nullptr if not found or if the tool has no native callback.
     ToolCallback get(const std::string& name) const {
-        auto it = tools_.find(name);
-        if (it == tools_.end())
+        const Tool* found = findTool(name);
+        if (!found)
             return nullptr;
         // For backward compat, wrap execute() into a callback
-        const Tool& tool = it->second;
+        const Tool& tool = *found;
         if (tool.isNative()) {
             // We can't extract the original callback, but we can delegate
             return [&tool](const Json::Value& args) -> std::string { return tool.execute(args); };
@@ -168,13 +163,14 @@ class ToolRegistry {
 
     /// Check if a tool is registered.
     bool has(const std::string& name) const {
-        return tools_.find(name) != tools_.end();
+        return findTool(name) != nullptr;
     }
 
     // ── Listing ──
 
     /// List all registered tool names.
     std::vector<std::string> listRegistered() const {
+        std::shared_lock<std::shared_mutex> lock(mu_);
         std::vector<std::string> names;
         for (const auto& [name, _] : tools_)
             names.push_back(name);
@@ -183,9 +179,10 @@ class ToolRegistry {
 
     /// Get all registered tools
     std::vector<const Tool*> listTools() const {
+        std::shared_lock<std::shared_mutex> lock(mu_);
         std::vector<const Tool*> tools;
         for (const auto& [_, tool] : tools_)
-            tools.push_back(&tool);
+            tools.push_back(tool.get());
         return tools;
     }
 
@@ -196,6 +193,7 @@ class ToolRegistry {
 
     /// Get count of registered tools
     size_t count() const {
+        std::shared_lock<std::shared_mutex> lock(mu_);
         return tools_.size();
     }
 
@@ -208,7 +206,19 @@ class ToolRegistry {
    private:
     ToolRegistry() = default;
     ~ToolRegistry() = default;
-    std::map<std::string, Tool> tools_;
+    const Tool* find_(const std::string& name) const {
+        auto it = tools_.find(name);
+        return it == tools_.end() ? nullptr : it->second.get();
+    }
+    void put_(const std::string& name, Tool&& tool) {
+        auto& slot = tools_[name];
+        if (slot) retired_.push_back(std::move(slot));
+        slot = std::make_unique<const Tool>(std::move(tool));
+    }
+
+    mutable std::shared_mutex mu_;
+    std::map<std::string, std::unique_ptr<const Tool>> tools_;
+    std::vector<std::unique_ptr<const Tool>> retired_;
 };
 
 }  // namespace leviathan::tools

@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -148,34 +149,24 @@ class AsyncUiTimelineWriter {
         return w;
     }
 
+    // One slot per session: the latest snapshot of each wins, and one session's
+    // never pushes out another's.
     void enqueue(UiTimelineCommit c) {
         if (c.sessionId.empty() || c.uiTimelineJson.empty() || c.uiTimelineJson == "[]")
             return;
         {
             std::lock_guard<std::mutex> g(mtx_);
             ensureWorker_();
-            pending_ = std::move(c);
-            hasPending_ = true;
+            const std::string key = c.baseDir + "\n" + c.sessionId;
+            pending_[key] = std::move(c);
         }
         cv_.notify_one();
     }
 
-    // Block until the latest enqueued generation is written (or idle).
+    // Block until everything enqueued so far is on disk.
     void flush() {
-        uint64_t want = 0;
-        {
-            std::lock_guard<std::mutex> g(mtx_);
-            if (hasPending_) want = pending_.generation;
-            else want = writtenGen_;
-        }
-        if (want == 0 && !hasPending_) return;
-        for (;;) {
-            std::unique_lock<std::mutex> g(mtx_);
-            if (!hasPending_ && writtenGen_ >= want) return;
-            // Wake worker if something is waiting.
-            cv_.notify_one();
-            doneCv_.wait_for(g, std::chrono::milliseconds(50));
-        }
+        std::unique_lock<std::mutex> g(mtx_);
+        doneCv_.wait(g, [&] { return pending_.empty() && !writing_; });
     }
 
     ~AsyncUiTimelineWriter() {
@@ -203,16 +194,17 @@ class AsyncUiTimelineWriter {
             UiTimelineCommit job;
             {
                 std::unique_lock<std::mutex> g(mtx_);
-                cv_.wait(g, [&] { return stop_ || hasPending_; });
-                if (stop_ && !hasPending_) return;
-                if (!hasPending_) continue;
-                job = std::move(pending_);
-                hasPending_ = false;
+                cv_.wait(g, [&] { return stop_ || !pending_.empty(); });
+                if (pending_.empty()) return;  // stopping, and nothing left to write
+                auto first = pending_.begin();
+                job = std::move(first->second);
+                pending_.erase(first);
+                writing_ = true;
             }
             write_(job);
             {
                 std::lock_guard<std::mutex> g(mtx_);
-                writtenGen_ = std::max(writtenGen_, job.generation);
+                writing_ = false;
             }
             doneCv_.notify_all();
         }
@@ -220,6 +212,8 @@ class AsyncUiTimelineWriter {
 
     static void write_(const UiTimelineCommit& job) {
         try {
+            // Held from load to save: the agent saves its records to this file too.
+            std::lock_guard<std::recursive_mutex> io(ioMutex());
             SessionManager sm(job.baseDir);
             Session s;
             if (sm.exists(job.sessionId)) {
@@ -258,9 +252,8 @@ class AsyncUiTimelineWriter {
     std::thread worker_;
     bool workerStarted_ = false;
     bool stop_ = false;
-    bool hasPending_ = false;
-    UiTimelineCommit pending_;
-    uint64_t writtenGen_ = 0;
+    bool writing_ = false;
+    std::map<std::string, UiTimelineCommit> pending_;
 };
 
 // Deep-copy fork including ui_timeline (session audit F5 / S0.4).
@@ -283,6 +276,7 @@ inline Session forkSession(SessionManager& sm, const std::string& fromId, const 
 // Set operator display title (metadata.name). Empty title clears the name.
 inline bool setSessionDescription(SessionManager& sm, const std::string& id,
                                   const std::string& description) {
+    std::lock_guard<std::recursive_mutex> io(ioMutex());
     if (id.empty() || !sm.exists(id)) return false;
     Session s = sm.load(id);
     if (description.empty())
@@ -295,6 +289,7 @@ inline bool setSessionDescription(SessionManager& sm, const std::string& id,
 }
 
 inline bool setSessionTitle(SessionManager& sm, const std::string& id, const std::string& title) {
+    std::lock_guard<std::recursive_mutex> io(ioMutex());
     if (id.empty() || !sm.exists(id)) return false;
     Session s = sm.load(id);
     if (title.empty())

@@ -52,6 +52,9 @@ int main(int argc, char* argv[]) {
     signal(SIGINT, signalHandler);
     signal(SIGTERM, signalHandler);  // atexit still runs on default-handled SIGTERM if we catch it
     signal(SIGWINCH, signalHandler);
+    // The terminal was closed: leave the way SIGTERM does, which stops the turns
+    // and saves the open sessions. Under nohup it stays ignored.
+    if (signal(SIGHUP, [](int) { raise(SIGTERM); }) == SIG_IGN) signal(SIGHUP, SIG_IGN);
 
     try {
         CliConfig cli = parseArgs(argc, argv);

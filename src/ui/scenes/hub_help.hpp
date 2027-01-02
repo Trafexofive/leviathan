@@ -102,7 +102,7 @@ inline components::HelpSheet MainScene::helpSheet() const {
                 if (d.showArchivedSessions) h.key("V", "Restore");
                 else h.key("V V", "Archive", "can be restored");
                 h.key("d d", "Delete", "for good; not while its turn runs");
-                if (model_->running && s->id == model_->activeSessionId) h.key("x / X / K", "Stop the turn", "the session stays");
+                if (isBusy(model_->liveState(s->id))) h.key("x / X / K", "Stop the turn", "the session stays");
             }
             h.group("Sessions").key("j / k", "Move").key("g / G", "First, last").key("/", "Search")
                 .key("n", "New session")
@@ -140,6 +140,7 @@ inline components::HelpSheet MainScene::helpSheet() const {
         }
     }
 
+    helpOpenSessions(h);
     h.group("Go to");
     for (const auto& it : dockItems())
         if (taken.find(it.key[0]) == std::string::npos) h.key(it.key, it.label);

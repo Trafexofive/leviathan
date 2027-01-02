@@ -946,7 +946,7 @@ inline void declareSettings(P& p, ShellModel& m) {
     // ════════════════════════════════════════════════════════ SESSION ══
     p.add_path("SESSION", "session.cwd", "Folder", m.sessionCwd)
         .bind(&m.sessionCwd)
-        .desc("Where the agent works. Empty is the folder leviathan started in")
+        .desc("Where new sessions work. Empty is the folder leviathan started in")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             m.sessionCwd = v.as_string();
             save(v);
@@ -956,13 +956,6 @@ inline void declareSettings(P& p, ShellModel& m) {
         .desc("Start in the same folder next time")
         .on_change([&m, save](const inkcell::YamlValue& v) {
             m.rememberLastCwd = v.as_bool();
-            save(v);
-        });
-    p.add_bool("SESSION", "session.keep_live", "Keep The Turn", m.keepLiveOnCwdChange)
-        .bind(&m.keepLiveOnCwdChange)
-        .desc("Changing the folder leaves a running turn alone")
-        .on_change([&m, save](const inkcell::YamlValue& v) {
-            m.keepLiveOnCwdChange = v.as_bool();
             save(v);
         });
     p.add_enum("SESSION", "session.scope", "Show",

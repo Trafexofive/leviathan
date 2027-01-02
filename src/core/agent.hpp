@@ -520,7 +520,8 @@ class Agent {
         sessionPromptTokens_ += pt;
         sessionCompletionTokens_ += ct;
         sessionCachedTokens_ += ca;
-        sessionCostUsd_ += estimateCostUsd(config_.provider, config_.model, pt, ct, ca);
+        // Only the turn's own thread adds; the UI reads along.
+        sessionCostUsd_ = sessionCostUsd_ + estimateCostUsd(config_.provider, config_.model, pt, ct, ca);
         if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd)
             budgetExceeded_ = true;
     }
@@ -679,11 +680,11 @@ class Agent {
     mutable std::atomic<const char*> lastEconomyCode_{""};  // TRIM | COMPACT | TAIL
     // One cognitive_engine.fallback attempt per top-level prompt().
     // Spend tracking (hybrid: metered $ + token counts for flat/free quotas).
-    double sessionCostUsd_ = 0.0;
-    long long sessionPromptTokens_ = 0;
-    long long sessionCompletionTokens_ = 0;
-    long long sessionCachedTokens_ = 0;
-    bool budgetExceeded_ = false;
+    std::atomic<double> sessionCostUsd_{0.0};
+    std::atomic<long long> sessionPromptTokens_{0};
+    std::atomic<long long> sessionCompletionTokens_{0};
+    std::atomic<long long> sessionCachedTokens_{0};
+    std::atomic<bool> budgetExceeded_{false};
     std::string lastTurnFailure_;
     bool fallbackTriedThisTurn_ = false;
     bool fallbackSwappedThisTurn_ = false;

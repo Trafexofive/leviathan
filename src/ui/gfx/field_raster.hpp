@@ -404,8 +404,9 @@ struct FieldFrameCache {
     }
 };
 inline FieldFrameCache& fieldFrameCache() {
-    static FieldFrameCache c;
-    return c;
+    // Never destroyed: a prefetch may still be baking when the app exits.
+    static auto* c = new FieldFrameCache();
+    return *c;
 }
 
 inline ShaderEnv makeFieldEnv(int bw, int bh, int variant, float seconds, int bucketOverride = -1) {
