@@ -258,6 +258,75 @@ void test_chat_key_sheets() {
         model->focusTimeline();
         single("block");
     }
+    // Every kind of card, worked and failed: its own actions on top, no key twice.
+    const std::pair<const char*, const char*> calls[] = {
+        {"exec", R"({"command":"make"})"}, {"exec", R"({"command":"x","background":true})"},
+        {"fs_read", R"({"path":"Makefile","offset":2,"limit":1})"}, {"fs_write", R"({"path":"Makefile","old_text":"a","new_text":"b"})"},
+        {"grep", R"({"pattern":"x"})"}, {"tree", "{}"}, {"web_fetch", R"({"url":"https://example.com"})"},
+        {"artifact", R"({"key":"plan"})"}, {"ask_tool", R"({"title":"Go?"})"}, {"other", "{}"}};
+    for (const auto& [tool, args] : calls)
+        for (const bool ok : {true, false}) {
+            TimelineRow call, result;
+            call.kind = TimelineKind::Action;
+            result.kind = TimelineKind::Result;
+            call.actionName = result.actionName = tool;
+            call.actionType = result.actionType = "tool";
+            call.actionId = result.actionId = "1";
+            call.body = args;
+            result.body = "1ms · 2B\nok";
+            result.ok = ok;
+            model->rootRows = {call, result};
+            model->markProjFull();
+            model->rebuildViews();
+            model->selectedBlock = 1;
+            model->focusTimeline();
+            const std::string at = std::string(tool) + (ok ? "" : ", failed");
+            single(at);
+            const auto sheet = scene.helpSheet();
+            check(sheet.title == tool && sheet.groups[0].rows.size() > 1 && sheet.groups[0].rows[0].key == "Enter",
+                  at + " sheet starts with what the card does");
+        }
+    model->selectedBlock = 0;
+    scene.on_key(key(inkcell::KeyCode::Character, ' '));
+    check(model->selectedBlocks.size() == 1, "Space picks the block");
+    scene.on_key(key(inkcell::KeyCode::Character, 'j'));
+    scene.on_key(key(inkcell::KeyCode::Character, ' '));
+    check(model->selectedBlocks.size() == 2, "Space picks another one");
+    scene.on_key(key(inkcell::KeyCode::Character, ' '));
+    check(model->cmdPalette.open && model->selectedBlocks.size() == 1, "Space twice is the palette and takes the pick back");
+    model->cmdPalette.open = false;
+    model->closeModalFocus("palette");
+    model->selectedBlocks.clear();
+    // Typing right after Esc is a message: no letter of these has a job on a block.
+    for (const std::string word : {"ok", "explain", "Please", "X is", "older", "Export", "what", "can", "nice"}) {
+        model->composer.value.clear();
+        model->composer.cursor = 0;
+        model->focusTimeline();
+        for (const char c : word) scene.on_key(key(inkcell::KeyCode::Character, c));
+        check(model->composer.value == word && !model->cardMenu.open, word + " typed on a block is a message");
+    }
+    model->composer.value.clear();
+    model->focusTimeline();
+    scene.on_key(key(inkcell::KeyCode::Character, '.'));
+    check(model->cardMenu.open, "a dot opens the card's menu");
+    scene.on_key(key(inkcell::KeyCode::Escape));
+    model->cmdPalette.requestClose();
+    model->cmdPalette = {};
+    for (const char* type : {"choice", "multi_choice", "ranker", "confirm", "type_confirm", "text", "textarea", "number", "kv", "secret"}) {
+        Json::Value p, c;
+        c["id"] = "q";
+        c["type"] = type;
+        c["title"] = "Which?";
+        c["confirmWord"] = "GO";
+        c["defaultValue"] = std::string(type) == "number" ? "4" : "one";
+        for (const char* o : {"one", "two"}) c["options"].append(o);
+        p["cards"].append(c);
+        p["cards"].append(c);
+        p["cards"][1]["id"] = "q2";
+        const auto sheet = chat::askHelp(chat::parseDialogState(p));
+        for (const auto& bad : components::helpClashes(sheet)) check(false, std::string(type) + " question sheet, " + bad);
+        check(!sheet.groups.empty(), std::string(type) + " question sheet has keys");
+    }
     model->blockReader.open = true;
     single("reader");
     model->blockReader.open = false;

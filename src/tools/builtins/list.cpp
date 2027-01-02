@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <sstream>
 #include <vector>
 
@@ -43,18 +44,14 @@ static std::string entryType(const fs::directory_entry& e) {
 
 static Json::Value entryJson(const fs::directory_entry& e, const fs::path& root, bool relative) {
     std::error_code ec;
-    fs::path shown = relative ? fs::relative(e.path(), root, ec) : e.path();
-    if (ec)
-        shown = e.path();
     Json::Value item;
-    item["path"] = shown.string();
+    item["path"] = relative && e.path() != root ? e.path().lexically_relative(root).string() : e.path().string();
     item["name"] = e.path().filename().string();
     item["type"] = entryType(e);
+    if (e.is_symlink(ec)) item["link"] = fs::read_symlink(e.path(), ec).string();
     if (e.is_regular_file(ec)) {
-        ec.clear();
-        auto size = e.file_size(ec);
-        if (!ec)
-            item["size"] = static_cast<Json::UInt64>(size);
+        const auto size = e.file_size(ec);
+        if (!ec) item["size"] = static_cast<Json::UInt64>(size);
     }
     return item;
 }
@@ -64,6 +61,8 @@ static void appendTextEntry(std::ostringstream& out, const Json::Value& item) {
     if (item["type"].asString().size() < 4)
         out << " ";
     out << " " << item["path"].asString();
+    if (item["type"].asString() == "dir") out << "/";
+    if (item.isMember("link")) out << " -> " << item["link"].asString();
     if (item.isMember("size"))
         out << "  " << item["size"].asUInt64() << "B";
     out << "\n";
@@ -74,109 +73,76 @@ std::string list(const Json::Value& p) {
 }
 
 std::string listStreaming(const Json::Value& p,
-                          const std::function<void(const std::string&, bool)>& stream) {
-    if (p.isMember("path") && !p["path"].isString())
-        return jsonErr("path must be a string");
-    std::string path = p.get("path", ".").asString();
-    std::string pattern = p.get("pattern", p.get("glob", "*").asString()).asString();
-    bool recursive = p.get("recursive", false).asBool();
-    bool relative = p.get("relative", true).asBool();
-    std::string type = p.get("type", "all").asString();
-    int maxEntries = std::clamp(p.get("max_entries", 200).asInt(), 1, 5000);
+                          const std::function<void(const std::string&, bool)>&) {
+    const std::string path = argStr(p, {"path"}, ".");
+    const std::string pattern = argStr(p, {"pattern", "glob"}, "*");
+    const bool recursive = argBool(p, {"recursive"}, false);
+    const bool relative = argBool(p, {"relative"}, true);
+    const std::string type = askLower(argStr(p, {"type"}, "all"));
+    if (type != "all" && type != "file" && type != "dir" && type != "directory" && type != "symlink")
+        return jsonErr("type must be all, file, dir or symlink, got \"" + type + "\"");
+    const int maxEntries = std::clamp(argInt(p, {"max_entries"}, 200), 1, 5000);
 
     std::error_code ec;
-    fs::path root(path);
-    if (!fs::exists(root, ec))
-        return jsonErr("path not found: " + path);
+    const fs::path root(path);
+    if (!fs::exists(root, ec)) return jsonErr(pathNotFound(path));
 
     Json::Value entries(Json::arrayValue);
     std::ostringstream out;
-    bool truncated = false;
-    int skippedNoise = 0;
-    int skippedLarge = 0;
+    bool truncated = false, stopped = false;
+    int skippedNoise = 0, skippedLarge = 0;
+    // Listing build/ itself is fine. Inside anything else it is noise.
     const bool rootIsNoise = skipDirName(root.filename().string());
-    auto shouldSkipChild = [&](const fs::directory_entry& e) -> bool {
-        const std::string name = e.path().filename().string();
-        // Listing `build/` itself is allowed; skip only nested / sibling noise.
-        if (!rootIsNoise && skipDirName(name)) {
-            ++skippedNoise;
-            return true;
-        }
-        std::error_code se;
-        if (e.is_regular_file(se)) {
-            if (skipBinaryExt(e.path().extension().string())) {
-                ++skippedNoise;
-                return true;
-            }
-            se.clear();
-            auto sz = e.file_size(se);
-            if (!se && sz > 8ull * 1024 * 1024) {
-                ++skippedLarge;
-                return true;
-            }
-        }
-        return false;
-    };
-    auto maybeAppend = [&](const fs::directory_entry& e) {
+    auto add = [&](const fs::directory_entry& e) {
+        if (!typeAllowed(e, type) || !nameAllowed(e.path(), pattern)) return;
         if ((int)entries.size() >= maxEntries) {
             truncated = true;
             return;
         }
-        if (shouldSkipChild(e)) return;
-        if (!typeAllowed(e, type) || !nameAllowed(e.path(), pattern))
-            return;
         Json::Value item = entryJson(e, root, relative);
-        std::ostringstream line;
-        appendTextEntry(line, item);
-        std::string rendered = line.str();
-        out << rendered;
-        if (stream)
-            stream(rendered, false);
+        appendTextEntry(out, item);
         entries.append(item);
     };
-
-    if (fs::is_regular_file(root, ec)) {
-        maybeAppend(fs::directory_entry(root));
-    } else if (fs::is_directory(root, ec)) {
-        if (recursive) {
-            for (fs::recursive_directory_iterator it(
-                     root, fs::directory_options::skip_permission_denied, ec),
-                 end;
-                 !ec && it != end; it.increment(ec)) {
-                if (it->is_directory(ec) && skipDirName(it->path().filename().string()) &&
-                    !rootIsNoise) {
-                    it.disable_recursion_pending();
+    std::function<void(const fs::path&)> visit = [&](const fs::path& dir) {
+        std::vector<fs::directory_entry> kids;
+        sortedEntries(dir, kids);
+        for (const auto& e : kids) {
+            if (truncated || stopped) return;
+            if (!runIsActive()) {
+                stopped = true;
+                return;
+            }
+            std::error_code se;
+            const std::string name = e.path().filename().string();
+            if (!rootIsNoise) {
+                if (skipDirName(name) ||
+                    (e.is_regular_file(se) && skipBinaryExt(e.path().extension().string()))) {
                     ++skippedNoise;
                     continue;
                 }
-                maybeAppend(*it);
-                if (truncated)
-                    break;
+                if (e.is_regular_file(se) && e.file_size(se) > 8ull * 1024 * 1024 && !se) {
+                    ++skippedLarge;
+                    continue;
+                }
             }
-        } else {
-            std::vector<fs::directory_entry> kids;
-            for (fs::directory_iterator it(root, fs::directory_options::skip_permission_denied, ec),
-                 end;
-                 !ec && it != end; it.increment(ec))
-                kids.push_back(*it);
-            std::sort(kids.begin(), kids.end(),
-                      [](const fs::directory_entry& a, const fs::directory_entry& b) {
-                          std::error_code e1, e2;
-                          bool ad = a.is_directory(e1);
-                          bool bd = b.is_directory(e2);
-                          if (ad != bd) return ad && !bd;
-                          return a.path().filename().string() < b.path().filename().string();
-                      });
-            for (const auto& k : kids) {
-                maybeAppend(k);
-                if (truncated)
-                    break;
-            }
+            add(e);
+            // A linked folder can lead back to its own parent.
+            if (recursive && e.is_directory(se) && !e.is_symlink(se)) visit(e.path());
         }
-    } else {
-        return jsonErr("unsupported path type: " + root.string());
-    }
+    };
+    if (fs::is_directory(root, ec)) visit(root);
+    else add(fs::directory_entry(root));
+    if (stopped) return jsonErr("stopped by the operator");
 
+    std::string text = out.str();
+    if (entries.empty())
+        text = pattern == "*" && type == "all" ? "(empty folder)\n"
+                                               : "(nothing matches" + (recursive ? std::string() : std::string(" here. recursive: true looks deeper")) + ")\n";
+    if (truncated) text += note("first " + std::to_string(maxEntries) + " entries. Raise max_entries or narrow it with pattern");
+    if (skippedNoise || skippedLarge)
+        text += note("left out: " + (skippedNoise ? std::to_string(skippedNoise) + " build, cache or binary entries" : std::string()) +
+                     (skippedNoise && skippedLarge ? ", " : "") +
+                     (skippedLarge ? std::to_string(skippedLarge) + " files over 8 MB" : std::string()));
     Json::Value r;
     r["success"] = true;
     r["path"] = root.string();
@@ -185,8 +151,7 @@ std::string listStreaming(const Json::Value& p,
     r["skipped_noise"] = skippedNoise;
     r["skipped_large"] = skippedLarge;
     r["entries"] = entries;
-    r["results"] = out.str();
-    r["output"] = out.str();
+    r["output"] = text;
     return jsonStr(r);
 }
 

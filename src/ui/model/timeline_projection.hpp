@@ -208,7 +208,7 @@ inline void appendChildWell(std::vector<std::string>& lines, Agent* child,
             lines.push_back(std::move(t));
             ++used;
         }
-        lines.push_back("    └ ↳  enter · live");
+        lines.push_back("    └ live");
         return;
     }
 
@@ -240,13 +240,13 @@ inline void appendChildWell(std::vector<std::string>& lines, Agent* child,
         }
         if (total > shown)
             lines.push_back("    │  … " + std::to_string(total - shown) +
-                            " more · enter to read");
-        lines.push_back("    └ ↳  enter");
+                            (total - shown == 1 ? " more line" : " more lines"));
+        lines.push_back("    └");
         return;
     }
 
     lines.push_back("    │  (no reply yet)");
-    lines.push_back(live ? "    └ ↳  enter · live" : "    └ ↳  enter");
+    lines.push_back(live ? "    └ live" : "    └");
 }
 
 // Emit one root/nested row into transcriptView.lines (+ optional block index).
@@ -291,6 +291,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
     if (recordRootLineStart)
         rootRowLineStart.push_back(static_cast<int>(transcriptView.lines.size()));
     blockRowIndex.push_back(ri);
+    blockLineStart.push_back(static_cast<int>(transcriptView.lines.size()));
 
     std::string label;
     switch (row.kind) {
@@ -559,7 +560,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
         }
         if (truncateBodies && more && total > shown) {
             transcriptView.lines.push_back(
-                "    … " + std::to_string(total - shown) + " more lines · Enter reader · /truncate");
+                "    … " + std::to_string(total - shown) + " more lines");
         }
     }
     transcriptView.lines.push_back("");
@@ -643,6 +644,7 @@ inline void ShellModel::rebuildViewsFull() {
     const auto& rows = activeRows();
     transcriptView.lines.clear();
     blockRowIndex.clear();
+    blockLineStart.clear();
     rootRowLineStart.clear();
     if (rows.empty()) {
         if (atRoot()) timelineState = PageState::Empty;
@@ -710,6 +712,7 @@ inline bool ShellModel::tryRebuildViewsIncremental() {
         if (ri >= 0 && ri < static_cast<int>(projDirtyFrom)) newBlocks.push_back(ri);
     }
     blockRowIndex.swap(newBlocks);
+    blockLineStart.resize(blockRowIndex.size());
     rootRowLineStart.resize(projDirtyFrom);
 
     std::string scopeName = agentName.empty() ? "LEVIATHAN" : agentName;

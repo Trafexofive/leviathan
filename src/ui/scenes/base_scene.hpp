@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "inkcell/scene.hpp"
+#include "src/ui/chat/chat_view.hpp"
 #include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/components/help_sheet.hpp"
 #include "src/ui/home/home_view.hpp"
@@ -174,6 +175,16 @@ class BaseScene : public inkcell::Scene {
         return true;
     }
 
+    bool askMouse(const inkcell::KeyEvent& event) {
+        if (!model_->askActive) return false;
+        const auto was = chat::handleAskCardMouse(model_->askDialog, event);
+        if (was == chat::AskKey::Cancelled || was == chat::AskKey::Completed) closeAsk();
+        else if (was == chat::AskKey::Handled) bridge().touchAsk();
+        return true;
+    }
+
+    bool on_mouse(const inkcell::KeyEvent& event) override { return askMouse(event); }
+
     void closeAsk() {
         const auto& ask = model_->askDialog;
         if (ask.cancelled) bridge().cancelAsk(ask.ask, ask.results);
@@ -199,6 +210,12 @@ class BaseScene : public inkcell::Scene {
         const int h = chat::askCardHeight(model_->askDialog, b.w, std::max(1, b.h * 3 / 4));
         chat::drawAskCard(surface, {b.x, b.bottom() - h, b.w, h}, model_->askDialog,
                           bridge().askLeftMs());
+        drawAskHelp(surface);
+    }
+
+    void drawAskHelp(inkcell::Surface& surface) const {
+        if (model_->askActive && model_->askDialog.help)
+            chat::drawHelpOverlay(surface, surface.bounds(), chat::askHelp(model_->askDialog));
     }
 
     virtual std::string name() const = 0;

@@ -242,6 +242,7 @@ struct Passage {
 struct OutlineView {
     motion::Glide bar;
     int scroll = 0, rows = 0;
+    std::vector<int> painted;  // the timeline row on each line, -1 for none: what a click finds
 
     const std::vector<Step>& list(const std::deque<TimelineRow>& from, uint64_t version, bool thoughts, bool raw, int filter) {
         // The first row's address tells sessions apart: opening another swaps the rows in place.
@@ -279,6 +280,7 @@ struct OutlineView {
 // to lay out around: it scrolls to keep `sel` in view, or to the end.
 inline void drawSteps(inkcell::Surface& s, inkcell::Rect r, const std::vector<Step>& v, int sel, const std::vector<int>& picked, bool focused, bool full,
                       uint64_t nowMs, OutlineView& view) {
+    view.painted.clear();
     if (r.w < 8 || r.h < 1) return;
     if (v.empty()) {
         theme::inkFit(s, r.x + 2, r.y, r.w - 2, "Nothing here yet", theme::dim());
@@ -323,6 +325,7 @@ inline void drawSteps(inkcell::Surface& s, inkcell::Rect r, const std::vector<St
     const int timeW = columns ? 20 : 0;
     for (int i = 0; i < r.h && i + view.scroll < n; ++i) {
         const int k = line[static_cast<size_t>(i + view.scroll)].step;
+        view.painted.push_back(k < 0 ? -1 : v[static_cast<size_t>(k)].row);
         if (k < 0) continue;
         const Step& st = v[static_cast<size_t>(k)];
         if (line[static_cast<size_t>(i + view.scroll)].more) {

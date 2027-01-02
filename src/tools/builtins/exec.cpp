@@ -5,6 +5,7 @@
 #include "src/core/run_control.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <vector>
@@ -15,25 +16,20 @@ namespace fs = std::filesystem;
 
 namespace leviathan::tools::builtins {
 
-static std::vector<std::string> parseArgv(const Json::Value& p) {
-    std::vector<std::string> argv;
-    if (!p.isMember("argv") || !p["argv"].isArray())
-        return argv;
-    for (const auto& v : p["argv"])
-        argv.push_back(v.asString());
-    return argv;
-}
-
 static std::map<std::string, std::string> parseEnv(const Json::Value& p) {
     std::map<std::string, std::string> env;
     if (!p.isMember("env") || !p["env"].isObject())
         return env;
     for (const auto& k : p["env"].getMemberNames())
-        env[k] = p["env"][k].asString();
+        env[k] = askText(p["env"][k]);
     return env;
 }
 
-static Json::Value processResultJson(const process::Result& cap) {
+static std::string seconds(long ms) {
+    return ms % 1000 ? askText(Json::Value(static_cast<double>(ms) / 1000)) : std::to_string(ms / 1000);
+}
+
+static Json::Value processResultJson(const process::Result& cap, int timeoutMs) {
     Json::Value r;
     r["success"] = cap.success();
     r["exit_code"] = cap.exitCode;
@@ -48,11 +44,23 @@ static Json::Value processResultJson(const process::Result& cap) {
     r["bytes"] = static_cast<Json::UInt64>(cap.stdoutText.size() + cap.stderrText.size());
     r["stdout"] = cap.stdoutText;
     r["stderr"] = cap.stderrText;
-    r["output"] = cap.stdoutText + cap.stderrText;
-    if (cap.timedOut)
-        r["error"] = "timed out";
+    std::string out = cap.stdoutText;
+    if (!out.empty() && out.back() != '\n' && !cap.stderrText.empty()) out += "\n";
+    r["output"] = out + cap.stderrText;
+    if (cap.cancelled)
+        r["error"] = "stopped by the operator";
+    else if (cap.timedOut)
+        r["error"] = "timed out after " + seconds(timeoutMs) +
+                     " s and was killed. Raise timeout (up to 600), or start it with background: true";
+    else if (cap.termSignal)
+        r["error"] = "killed by signal " + std::to_string(cap.termSignal) + " (" +
+                     strsignal(cap.termSignal) + ")";
     else if (cap.exitCode != 0)
         r["error"] = "exit code " + std::to_string(cap.exitCode);
+    if (cap.cancelled) r["success"] = false;
+    // Silence reads as a broken tool to a model.
+    if (out.empty() && cap.stderrText.empty() && cap.success() && !cap.cancelled)
+        r["output"] = "(no output)";
     return r;
 }
 
@@ -63,32 +71,39 @@ std::string exec(const Json::Value& p) {
 std::string execStreaming(const Json::Value& p,
                           const std::function<void(const std::string&, bool)>& stream) {
     process::Spec spec;
-    spec.argv = parseArgv(p);
-    bool hasArgv = !spec.argv.empty();
-    spec.command = p.get("command", p.get("cmd", p.get("input", "").asString()).asString()).asString();
-    spec.shell = p.get("shell", !hasArgv).asBool();
+    // A list only: the sandbox checks argv[0] of a list, so nothing else may run.
+    if (p["argv"].isArray())
+        for (const auto& v : p["argv"]) spec.argv.push_back(askText(v));
+    const bool hasArgv = !spec.argv.empty();
+    spec.command = argStr(p, {"command", "cmd", "input"});
+    spec.shell = argBool(p, {"shell"}, !hasArgv);
     if (spec.shell && spec.command.empty())
-        return jsonErr("command is required when shell=true");
+        return jsonErr(hasArgv ? "shell: true runs command, and there is only argv. Drop shell or send command"
+                               : "command is required");
     if (!spec.shell && spec.argv.empty())
-        return jsonErr("argv is required when shell=false");
+        return jsonErr("shell: false runs argv, and there is none. Drop shell or send argv");
 
-    spec.cwd = p.get("cwd", "").asString();
+    spec.cwd = argStr(p, {"cwd", "workdir"});
     if (!spec.cwd.empty()) {
         std::error_code ec;
+        if (!fs::exists(spec.cwd, ec))
+            return jsonErr("cwd: " + pathNotFound(spec.cwd));
         if (!fs::is_directory(spec.cwd, ec))
-            return jsonErr("cwd is not a directory: " + spec.cwd);
+            return jsonErr("cwd is not a folder: " + spec.cwd);
     }
-    spec.stdinText = p.get("stdin", "").asString();
+    spec.stdinText = argStr(p, {"stdin"});
     spec.env = parseEnv(p);
-    spec.clearEnv = p.get("clear_env", false).asBool();
-    int timeoutSec = p.get("timeout", 300).asInt();  // builds/tests need minutes; override per-call
-    spec.timeoutMs = p.isMember("timeout_ms") ? p["timeout_ms"].asInt() : timeoutSec * 1000;
-    spec.timeoutMs = std::clamp(spec.timeoutMs, 1, 600000);
-    int maxBytes = std::clamp(p.get("max_bytes", 512 * 1024).asInt(), 1, 10 * 1024 * 1024);
-    spec.maxStdout = static_cast<size_t>(
-        std::clamp(p.get("max_stdout", maxBytes).asInt(), 1, 10 * 1024 * 1024));
-    spec.maxStderr = static_cast<size_t>(
-        std::clamp(p.get("max_stderr", maxBytes).asInt(), 1, 10 * 1024 * 1024));
+    spec.clearEnv = argBool(p, {"clear_env"}, false);
+    const bool background = argBool(p, {"background"}, false);
+    const bool limited = !arg(p, {"timeout", "timeout_ms"}).isNull();
+    // Builds and tests need minutes.
+    spec.timeoutMs = argInt(p, {"timeout_ms"}, std::clamp(argInt(p, {"timeout"}, 300), 0, 86400) * 1000);
+    // A server started in the background runs until it is stopped.
+    spec.timeoutMs = background ? (limited ? std::max(1, spec.timeoutMs) : 0)
+                                : std::clamp(spec.timeoutMs, 1, 600000);
+    const int maxBytes = std::clamp(argInt(p, {"max_bytes"}, 512 * 1024), 1, 10 * 1024 * 1024);
+    spec.maxStdout = static_cast<size_t>(std::clamp(argInt(p, {"max_stdout"}, maxBytes), 1, 10 * 1024 * 1024));
+    spec.maxStderr = static_cast<size_t>(std::clamp(argInt(p, {"max_stderr"}, maxBytes), 1, 10 * 1024 * 1024));
     if (stream) {
         spec.onOutput = [&](const char* data, size_t size, bool stderrStream) {
             if (size > 0)
@@ -96,25 +111,9 @@ std::string execStreaming(const Json::Value& p,
         };
     }
 
-    if (p.get("background", false).asBool()) {
-        std::string err;
-        std::string sid = BackgroundExec::instance().start(spec, err);
-        if (!sid.empty() && err.empty()) {
-            Json::Value r(Json::objectValue);
-            r["success"] = true;
-            r["session_id"] = sid;
-            r["status"] = "running";
-            r["command"] = spec.command;
-            r["note"] = "Use exec_output {session_id} to poll, exec_kill {session_id} to stop.";
-            return jsonStr(r);
-        }
-        Json::Value r(Json::objectValue);
-        r["success"] = false;
-        r["error"] = err.empty() ? "failed to start background session" : err;
-        return jsonStr(r);
-    }
+    if (background) return jsonStr(BackgroundExec::instance().start(spec));
     spec.shouldStop = []() { return !runIsActive(); };
-    return jsonStr(processResultJson(process::run(spec)));
+    return jsonStr(processResultJson(process::run(spec), spec.timeoutMs));
 }
 
 }  // namespace leviathan::tools::builtins

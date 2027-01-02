@@ -49,7 +49,7 @@ leviathan run --ephemeral -p "…"           # headless one-shot
 | `Esc` | Clear active filter/search/input (back out) |
 | `Ctrl-P` | Command palette |
 | any key | Leaves the idle screen (off by default; Settings · LOOK · Idle Screen, or the command palette) |
-| `Ctrl-A` | Artifacts fullscreen manager (Esc/Ctrl-A/q closes) |
+| `Ctrl-A` | Artifact page (also `/artifacts`): list, versions with `←/→`, preview; `Esc`/`q` closes |
 | `n` | New session (Home/Sessions) |
 | `q` | Quit |
 
@@ -174,9 +174,10 @@ type and operators only.
 | Key | Action |
 |---|---|
 | `j/k`, `gg/G`, `Shift-[`/`]` | Move block selection |
-| `Enter` | Read/inspect block (or drill into sub-agent history) |
+| `Enter`, click | What this card is for (table below); `?` names it for the card under the cursor |
+| `.`, right click | Menu of everything the card can do |
 | `z` | Collapse/expand block body |
-| `Space` | Toggle block in multi-selection |
+| `Space` | Pick the block, or drop it again (`Space` twice is still the palette) |
 | `v` | Visual pick (toggle as cursor moves; Esc ends) |
 | `V` | Visual range (grab contiguous range from anchor) |
 | `y` | Yank selected block(s) text |
@@ -186,12 +187,36 @@ type and operators only.
 | `u` / `U` | Undo / redo block operator edits (64-deep snapshot incl. selection + Agent history) |
 | `a` | Ask with selection (`/ask --refs` for refs) |
 | `p` | Pipe/stage selected block(s) into composer |
-| `P` | Pin selected block into agent context |
+| `P` | Pin the picked blocks into agent context (with none picked, a letter like this starts a message) |
 | `e` | Peek `ctx://` body when elided |
 | `Ctrl-Z` | Pop last exchange (not while running) |
 | `Ctrl-J/K`, `↑/↓` | Fine scroll transcript ±1 |
 | `Esc` | Return focus to composer |
 | `?` | Contextual block help |
+
+### What a card does on Enter and click
+
+The first column is the default. Settings · CARDS changes it per kind of card
+(also "Ask Me", the menu), and what a click does.
+
+| Card | Enter | Also in the menu (`.`) |
+|---|---|---|
+| exec | output | run again, change it then run, what was sent |
+| exec, failed | menu | change it then run, run again, output |
+| exec in the background, exec_output | live output, follows until you move up | run again, change it |
+| fs_read | the file, at the lines that were read | `$EDITOR` at that line, the text |
+| fs_write, apply_patch | the diff | the file, `$EDITOR`, the text |
+| grep | its lines; one match goes straight there | the text |
+| list, tree, squeezer | its lines | the text |
+| web_fetch | the text | the web browser |
+| artifact | the artifact page, on that version | the text |
+| ask_tool | the question and what you answered | the text |
+| sub-agent | its page | the text |
+| workflow, relic, feed | its page | the text |
+
+In a text that names files (`src/a.cpp:12`), `Enter` or a click on the line opens
+the file there and `Esc` comes back. "Run again" runs the command as your own
+`!command`, in the folder it ran in, and keeps the draft you were writing.
 
 `/ask --refs <question>` combines selection/yanked refs; `/refs` lists stable
 refs including selected blocks.

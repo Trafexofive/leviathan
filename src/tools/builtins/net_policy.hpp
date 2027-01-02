@@ -1,15 +1,18 @@
-// src/tools/builtins/net_policy.hpp — shared SSRF / domain / IP-range guard.
+// src/tools/builtins/net_policy.hpp — which hosts web_fetch may talk to.
 //
-// All agent-influenced URLs (the URL itself or anything pulled from search
-// results) MUST go through `net::validate()` before hitting libcurl. The
-// returned `resolved_ip` MUST be forced into curl via CURLOPT_RESOLVE so DNS
-// rebinding can't bypass validation between resolve-request and connect.
+// Checked for the URL the model chose and again for every redirect, like the
+// allowed_hosts of a sandboxed agent. Addresses
+// are checked on the socket about to be opened, so a name that resolves to one
+// address for the check and another for the connection gains nothing.
 //
-// Operator-controlled URLs (e.g. the operator's own SearxNG instance or
-// LEVIATHAN_SEARXNG_URL env) explicitly do NOT use validate() — the network
-// policy applies to URLs the agent or its tool outputs chose.
-
+// Default: everything except link-local (169.254.0.0/16 and fe80::/10, where
+// clouds keep their credentials endpoint). Local services stay reachable,
+// because that is what this machine is for. LEVIATHAN_NET_POLICY_FILE names a
+// JSON file that tightens it:
+//   {"allow_domains": [], "deny_domains": ["evil.com"], "block_private_ranges": true}
 #pragma once
+
+#include <sys/socket.h>
 
 #include <string>
 #include <vector>
@@ -17,42 +20,21 @@
 namespace leviathan::tools::builtins::net {
 
 struct Policy {
-    // Empty = allow all except denied routes.
-    std::vector<std::string> allow_domains;
-    // Suffix match (".corp.internal" matches "x.corp.internal"). All comparisons
-    // happen on the lowercase host string.
-    std::vector<std::string> deny_domains;
-    bool block_private_ranges = true;
+    std::vector<std::string> allow_domains;  // empty: all
+    std::vector<std::string> deny_domains;   // "evil.com" also covers "x.evil.com"
+    bool block_private_ranges = false;       // loopback, RFC 1918, CGNAT, ULA
     int max_redirects = 5;
-    long max_bytes = 10L * 1024 * 1024;
-    int max_header_count = 32;
+    std::string broken;  // the policy file can't be read: nothing is allowed
 
-    static Policy& global();
-    // Merges fields from a JSON file (deny/add lists + limits) into global(),
-    // preserving any field already set when the file doesn't define it.
-    // Returns false if the file is unreadable or unparsable.
-    static bool loadFromFile(const std::string& path);
+    static const Policy& global();
+    static Policy fromFile(const std::string& path);
 };
 
-struct ValidationResult {
-    bool ok = false;
-    std::string error;
-    std::string scheme;
-    std::string host;
-    std::string port;
-    // The exact IP the validation passed; callers pin it with CURLOPT_RESOLVE.
-    std::string resolved_ip;
-};
-
-// Full check: scheme allowlist, allow/deny list match, A/AAAA resolution,
-// then IP-range guard (RFC1918, loopback, link-local incl. 169.254.169.254 —
-// cloud metadata — ULA fc00::/7, etc). Fails closed: unresolvable = blocked.
-// Empty allow_domains with at least one deny::match denies that suffix;
-// without any deny::match and empty allow::list, the URL is allowed provided
-// it resolves to a non-blocked network range.
-ValidationResult validate(const std::string& url, const Policy& policy);
-
-// Bool wrapper.
-bool isBlockedHost(const std::string& host, const Policy& policy);
+// Why this URL is refused, or "".
+std::string refuseUrl(const std::string& url, const Policy& policy);
+// Is the URL's host one of these, or below one? "*" is any host.
+bool hostIn(const std::string& url, const std::vector<std::string>& hosts);
+// Why this address is refused, or "".
+std::string refuseAddress(const sockaddr* addr, const Policy& policy);
 
 }  // namespace leviathan::tools::builtins::net

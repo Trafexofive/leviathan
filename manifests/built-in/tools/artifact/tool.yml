@@ -17,11 +17,11 @@ input_schema:
   properties:
     op:
       type: string
-      enum: [put, create, store, get, read, list, search, delete, remove, stats]
-      default: put
+      enum: [put, get, list, search, delete, stats]
+      description: "Left out: put when there is content, get when there is only a key, otherwise list"
     namespace:
       type: string
-      description: "Namespace path segment"
+      description: "Folder the key lives in"
       default: default
     key:
       type: string
@@ -45,7 +45,7 @@ input_schema:
       description: "Extra metadata stored with artifact version"
     version:
       type: integer
-      description: "Specific version for get/delete; latest when omitted"
+      description: "One version: get reads the latest without it, delete removes them all"
     prefix:
       type: string
       description: "List key prefix filter"

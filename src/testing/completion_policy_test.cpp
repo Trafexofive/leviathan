@@ -904,36 +904,71 @@ void test_apply_patch_and_context_yank() {
     fs::remove_all(dir);
 }
 
+// Models number their actions from 1 in every turn. The second turn's first
+// card must not land on the first turn's.
+void test_action_ids_start_over_each_turn() {
+    auto sp = std::make_shared<ScriptedProvider>(std::deque<std::string>{
+        "<action type=\"tool\" name=\"ask_tool\" id=\"1\">{\"title\": \"1?\"}</action>",
+        "<response final=\"true\">one</response>",
+        "<action type=\"tool\" name=\"ask_tool\" id=\"1\">{\"title\": \"2?\"}</action>",
+        "<response final=\"true\">two</response>",
+    });
+    Agent agent(baseCfg("normal"), sp);
+    agent.setAskToolHandler([](const Json::Value&) {
+        Json::Value r(Json::objectValue);
+        r["success"] = true;
+        return r;
+    });
+    agent.prompt("first", "", true);
+    const size_t before = agent.protocolEvents().size();
+    agent.prompt("second", "", true);
+    std::string order;
+    for (const auto& e : agent.protocolEvents()) {
+        if (e.kind == ProtocolEventKind::ACTION) order += e.action.body.find("2?") == std::string::npos ? "a" : "b";
+        if (e.kind == ProtocolEventKind::RESULT) order += "r";
+        if (e.kind == ProtocolEventKind::RESPONSE) order += e.text;
+    }
+    CHECK(order == "aronebrtwo", ("turns stay in order: " + order).c_str());
+    CHECK(agent.protocolEvents().size() > before, "the second turn adds its own events");
+}
+
 void test_background_exec_sessions() {
-    using leviathan::tools::builtins::BackgroundExec;
-    process::Spec spec;
-    spec.shell = true;
-    spec.command = "echo BG_START; sleep 0.25; echo BG_DONE";
-    std::string err;
-    std::string sid = BackgroundExec::instance().start(spec, err);
-    CHECK(!sid.empty(), "background exec starts and returns session id");
+    auto call = [](const char* tool, const Json::Value& p) {
+        Json::Value v;
+        std::istringstream(tools::ToolRegistry::instance().get(tool)(p)) >> v;
+        return v;
+    };
+    auto with = [](std::initializer_list<std::pair<const char*, Json::Value>> kv) {
+        Json::Value v(Json::objectValue);
+        for (const auto& [k, x] : kv) v[k] = x;
+        return v;
+    };
+    auto a = call("exec", with({{"command", "echo BG_START; sleep 0.6; echo BG_DONE"}, {"background", true}}));
+    CHECK(a["success"].asBool() && a["running"].asBool(), "background exec starts");
     Json::Value out;
-    for (int i = 0; i < 40; ++i) {
-        out = BackgroundExec::instance().output(sid, 0, "");
-        if (out.get("done", false).asBool()) break;
+    for (int i = 0; i < 60; ++i) {
+        out = call("exec_output", with({{"session_id", a["session_id"]}}));
+        if (out["done"].asBool()) break;
+        CHECK(out["elapsed_ms"].asInt() > 0, "a running session has an age");
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
-    CHECK(out.get("done", false).asBool(), "background session completes");
-    CHECK(out["stdout"].asString().find("BG_START") != std::string::npos &&
-              out["stdout"].asString().find("BG_DONE") != std::string::npos,
-          "background output captures full stream");
-    process::Spec longSpec;
-    longSpec.shell = true;
-    longSpec.command = "sleep 5; echo NEVER";
-    std::string sid2 = BackgroundExec::instance().start(longSpec, err);
-    CHECK(!sid2.empty(), "long background session starts");
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
-    auto killed = BackgroundExec::instance().kill(sid2, true);
-    CHECK(killed.get("success", false).asBool(), "background kill succeeds");
-    auto missing = BackgroundExec::instance().output(sid2, 0, "");
-    CHECK(!missing.get("success", true).asBool(), "removed session no longer present");
-    auto list = BackgroundExec::instance().list();
-    CHECK(list.isArray(), "background sessions list returns array");
+    CHECK(out["done"].asBool(), "background session completes");
+    CHECK(out["output"].asString().find("BG_START\nBG_DONE") != std::string::npos &&
+              out["output"].asString().find("exited 0") != std::string::npos,
+          "background output captures the stream and says how it ended");
+    auto late = call("exec_kill", with({{"session_id", a["session_id"]}}));
+    CHECK(!late["killed"].asBool() && late["output"].asString().find("already") != std::string::npos,
+          "killing a finished session doesn't claim a kill");
+    auto b = call("exec", with({{"command", "sleep 5; echo NEVER"}, {"background", "true"}}));
+    auto killed = call("exec_kill", with({{"session_id", b["session_id"]}, {"remove", true}}));
+    CHECK(killed["success"].asBool() && killed["killed"].asBool(), "background kill succeeds");
+    auto missing = call("exec_output", with({{"session_id", b["session_id"]}}));
+    CHECK(!missing["success"].asBool() &&
+              missing["error"].asString().find(a["session_id"].asString()) != std::string::npos,
+          "a removed session is gone, and the error names the ones left");
+    auto bad = call("exec", with({{"command", "echo nope >&2; exit 3"}, {"background", true}}));
+    CHECK(!bad["success"].asBool() && bad["output"].asString().find("nope") != std::string::npos,
+          "a command that dies at once is a failure, not a running session");
 }
 
 // Headless exit code: Agent::lastTurnFailure() is empty only when the turn
@@ -1030,6 +1065,7 @@ int main() {
     test_manifest_self_vcs_reload();
     test_sandbox_yank_dest_guard();
     test_apply_patch_and_context_yank();
+    test_action_ids_start_over_each_turn();
     test_background_exec_sessions();
     test_turn_failure_reported_for_headless_exit();
     test_history_replays_thought_markup_faithfully();

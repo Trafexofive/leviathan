@@ -167,8 +167,6 @@ inline std::string execBody(Args& a) {
 inline std::string writeBody(Args& a) {
     const std::string path = a.str({"path"});
     std::string op = a.str({"op"});
-    const bool append = a.flag({"append"});
-    if (op.empty()) op = append ? "append" : "write";
     const std::string content = a.str({"content", "new_text"});
     const std::string old = a.str({"old_text"});
     const std::string from = a.str({"start_line"}), to = a.str({"end_line"}), at = a.str({"line"});
@@ -193,6 +191,51 @@ inline std::string writeBody(Args& a) {
     return join({path, what}) + (content.empty() ? "" : "\n" + content);
 }
 
+// The names a builtin also takes ("file" for path) and the operation it picks
+// when none is given, spelled out, so every card reads one set of names.
+inline Json::Value canonical(const std::string& tool, Json::Value p) {
+    if (!p.isObject()) return p;
+    auto name = [&](const char* real, std::initializer_list<const char*> also) {
+        for (const char* k : also)
+            if (p.isMember(k)) {
+                if (!p.isMember(real) || p[real].isNull()) p[real] = p[k];
+                p.removeMember(k);
+            }
+    };
+    auto op = [&](const std::string& picked) {
+        name("op", {"operation", "action"});
+        if (tools::askText(p["op"]).empty()) p["op"] = picked;
+    };
+    if (tool == "exec") name("cwd", {"workdir"});
+    else if (tool == "fs_read") name("path", {"file", "file_path"});
+    else if (tool == "fs_write") {
+        name("path", {"file", "file_path"});
+        name("content", {"new_text", "new_string"});
+        name("old_text", {"old_string", "old"});
+        name("all", {"replace_all"});
+        op(tools::askFlag(p["append"], false) ? "append" : !p["old_text"].isNull() ? "replace_text" : "write");
+        p.removeMember("append");
+        if (p["old_text"].isNull()) p.removeMember("old_text");
+    } else if (tool == "grep") {
+        name("pattern", {"regex", "query"});
+        name("glob", {"pattern_glob", "include"});
+        name("ignore_case", {"case_insensitive"});
+    } else if (tool == "json") {
+        name("data", {"json", "input"});
+        name("path", {"query", "pointer"});
+        op(p["path"].isNull() ? "pretty" : "query");
+        if (p["path"].isNull()) p.removeMember("path");
+    } else if (tool == "artifact") {
+        name("content", {"data", "text"});
+        name("key", {"name"});
+        name("query", {"q"});
+        op(!p["content"].isNull() ? "put" : !p["key"].isNull() ? "get" : "list");
+        for (const char* k : {"content", "key"})
+            if (p[k].isNull()) p.removeMember(k);
+    } else if (tool == "web_fetch") name("data", {"body"});
+    return p;
+}
+
 }  // namespace toolcard
 
 // The card body for a builtin, or "" for a tool this file doesn't know.
@@ -201,17 +244,20 @@ inline std::string toolCardBody(const std::string& name, const Json::Value& para
     using namespace toolcard;
     if (!params.isObject()) return {};
     if (name == "ask_tool") return askBody(params, streaming);
-    Args a{params, {}};
+    const Json::Value named = canonical(name, params);
+    Args a{named, {}};
     std::string out;
     if (name == "exec") out = execBody(a);
     else if (name == "fs_write") out = writeBody(a);
     else if (name == "fs_read") {
-        const std::string from = a.str({"offset", "start_line"}), n = a.str({"limit"});
-        double f = 1, l = 0;
+        const std::string from = a.str({"offset", "start_line"}), n = a.str({"limit"}), to = a.str({"end_line"});
+        double f = 1, l = 0, e = 0;
         tools::askNumber(Json::Value(from), f);
         tools::askNumber(Json::Value(n), l);
         const auto i = [](double d) { return std::to_string(static_cast<long long>(d)); };
-        const std::string range = l > 0 ? "lines " + i(f) + " to " + i(f + l - 1)
+        if (tools::askNumber(Json::Value(to), e) && e >= f) l = e - f + 1;
+        const std::string range = f < 0 ? "last " + i(-f) + " lines"
+                                        : l > 0 ? "lines " + i(f) + " to " + i(f + l - 1)
                                         : f > 1 ? "from line " + i(f) : "";
         const std::string glob = a.str({"pattern", "glob"});
         out = join({a.str({"path"}), range, glob == "*" ? "" : glob,
@@ -234,13 +280,12 @@ inline std::string toolCardBody(const std::string& name, const Json::Value& para
                     depth.empty() ? "" : depth + " deep"});
     } else if (name == "web_fetch") {
         std::string method = a.str({"method"});
-        if (method.empty()) method = "GET";
-        out = method + " " + a.str({"url"});
+        if (method.empty()) method = named["data"].isNull() ? "GET" : "POST";
+        out = join({method + " " + a.str({"url"}), a.flag({"raw"}) ? "as HTML" : ""});
         const std::string data = a.str({"data"});
         if (!data.empty()) out += "\n" + data;
     } else if (name == "artifact") {
-        std::string op = a.str({"op"});
-        if (op.empty()) op = "put";
+        const std::string op = a.str({"op"});
         const std::string ns = a.str({"namespace"}), key = a.str({"key", "name"});
         const std::string q = a.str({"query", "prefix"}), ver = a.str({"version"});
         const std::string content = a.str({"content"});
@@ -249,8 +294,8 @@ inline std::string toolCardBody(const std::string& name, const Json::Value& para
               (q.empty() ? "" : " " + q);
         if (!content.empty()) out += "\n" + content;
     } else if (name == "json") {
-        const std::string path = a.str({"path", "query"}), data = a.str({"data"});
-        out = a.str({"op"}) + (path.empty() ? "" : " " + path) + (data.empty() ? "" : "\n" + data);
+        const std::string path = a.str({"path"}), data = a.str({"data"}), file = a.str({"file"});
+        out = a.str({"op"}) + (path.empty() ? "" : " " + path) + (file.empty() ? "" : " in " + file) + (data.empty() ? "" : "\n" + data);
     } else if (name == "sleep") {
         const std::string ms = a.str({"ms", "milliseconds"}), s = a.str({"seconds"}),
                           d = a.str({"duration"}), why = a.str({"reason"});
@@ -280,7 +325,7 @@ inline std::string clipMiddle(const std::string& body, int cap, int head) {
     const int tail = std::max(1, cap - head - 1);
     const int hidden = total - head - tail;
     return body.substr(0, starts[static_cast<size_t>(head)]) + "… " + std::to_string(hidden) +
-           (head ? " more lines" : " earlier lines") + " · Enter reader · /truncate\n" +
+           (head ? " more lines\n" : " earlier lines\n") +
            body.substr(starts[static_cast<size_t>(total - tail)]);
 }
 
