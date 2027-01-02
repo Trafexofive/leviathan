@@ -186,6 +186,14 @@ Agent::ManifestNews Agent::manifestNews() const {
     return news_;
 }
 
+bool Agent::takeManifestNews(ManifestNews& out) {
+    std::lock_guard<std::mutex> lock(newsMu_);
+    if (news_.seq == newsTaken_) return false;
+    newsTaken_ = news_.seq;
+    out = news_;
+    return true;
+}
+
 bool Agent::manifestGood(const std::string& path, std::string& text) const {
     // Not worth waiting for: whoever holds it may be waiting for this thread.
     std::unique_lock<std::mutex> lock(liveMu_, std::try_to_lock);
@@ -379,6 +387,7 @@ std::vector<ManifestIssue> Agent::applyManifest() {
 
     std::string failed;
     const auto swap = [&] {
+        ManifestLoader::Overhear here;  // this may be the interface's thread
         const auto tools = tools_;
         const auto feedsWas = feeds_, relicsWas = relics_;
         const auto children = subAgents_;
@@ -435,6 +444,7 @@ std::vector<ManifestIssue> Agent::applyManifest() {
             for (const auto& name : feedsWas)
                 if (!feeds_.count(name)) gone.insert(name);
             engine.release(gone);
+            said.lines.insert(said.lines.end(), here.lines.begin(), here.lines.end());
         } catch (const std::exception& e) {
             failed = e.what();
             config_ = old;

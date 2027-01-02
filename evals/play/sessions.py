@@ -62,6 +62,8 @@ class Tui:
             "HOME": self.dir / "home", "PATH": os.environ["PATH"], "LANG": "C.UTF-8", "TERM": "xterm-256color",
             "LLAMACPP_BASE_URL": f"http://127.0.0.1:{port}/v1", "NO_PROXY": "127.0.0.1,localhost",
             "LEVIATHAN_MANIFEST_DIRS": self.dir / "manifests"}
+        # A sanitizer build: LEVIATHAN_BIN=./leviathan-tsan TSAN_OPTIONS=log_path=/tmp/tsan
+        self.env.update({k: v for k, v in os.environ.items() if k in ("TSAN_OPTIONS", "ASAN_OPTIONS")})
         self.start()
 
     def start(self, *args: str) -> None:
@@ -110,6 +112,21 @@ class Tui:
         self.wait(lambda t: title in t.splitlines()[0] + t.splitlines()[1], 5)
         time.sleep(.2)
 
+    def select(self, start: str) -> None:
+        """Move to a session on the Sessions page."""
+        self.keys("g")
+        for _ in range(12):
+            if any("▌" in line and start in line.split("   ")[0] + line for line in self.text().splitlines()[2:]
+                   if "▌" in line[:8]):
+                return
+            self.keys("j")
+        raise AssertionError(f"{start!r} isn't in the list")
+
+    def pick(self, start: str) -> None:
+        self.select(start)
+        self.keys("Enter")
+        self.wait(lambda t: "w Workflows" not in t, 4)
+
     def files(self) -> dict[str, str]:
         """First prompt of each saved session: everything said in it."""
         out = {}
@@ -136,26 +153,214 @@ def check(ok: bool, what: str) -> None:
 
 @case
 def leave_before_the_first_word(t: Tui) -> None:
-    """Send, leave before the model says anything, go for another session."""
+    """Send, leave before the model says anything, work in another session."""
     t.send("older chat")
     t.wait("quick answer")
     t.page("s", "Sessions")
     t.keys("n")
     time.sleep(.5)
-    t.send("slow one [[think:6 tea]]")
+    t.send("slow one [[think:5 tea]]")
     time.sleep(.5)
     t.page("s", "Sessions")
     t.wait("1 live", 2)
-    t.keys("j", "Enter")
-    t.wait("stop (x)", 3)
-    t.wait("1 open", 10)
-    t.keys("g", "Enter")
+    t.pick("older chat")
+    t.wait("quick answer", 3)
+    t.send("older again")
+    time.sleep(1)
+    t.page("s", "Sessions")
+    t.wait("1 done", 10)
+    t.pick("slow one")
     t.wait("thought about tea", 5)
     time.sleep(.6)
     check("thought about tea" in t.file("slow one"), "the answer is not in the session that asked")
-    check("quick answer" in t.file("older chat"), "the older session lost its answer")
+    check(t.file("older chat").count("quick answer") == 2, "the older session lost an answer")
     check("tea" not in t.file("older chat"), "the answer landed in the other session")
-    check("older chat" not in t.file("slow one"), "the other session's text is in this file")
+    check("older" not in t.file("slow one"), "the other session's text is in this file")
+
+
+@case
+def three_at_once(t: Tui) -> None:
+    """Three turns with tools run side by side; each screen shows all of its own."""
+    for tag in "abc":
+        t.send(f"job {tag} [[loop:9 sleep .6; echo {tag}-%i]]")
+        t.wait(f"{tag}-0", 6)
+        if tag != "c":
+            t.send("/new")
+            t.wait("new session", 4)
+    t.page("s", "Sessions")
+    t.wait("3 live", 3)
+    t.wait("2 done", 12)
+    for n, tag in enumerate("abc", 1):
+        t.keys(f"M-{n}")
+        t.wait(f"{tag}-5", 3)
+        t.wait("loop finished after 9", 8)
+        said = t.file(f"job {tag}")
+        for i in range(9):
+            check(f"{tag}-{i}" in said, f"{tag}-{i} is missing from its file")
+        for other in "abc".replace(tag, ""):
+            check(f"{other}-0" not in said and f"{other}-0" not in t.text(), f"{other} leaked into {tag}")
+
+
+@case
+def a_question_waits(t: Tui) -> None:
+    """A session asks while you are elsewhere: it says so and keeps the card."""
+    t.send("needs you [[ask:Deploy now after 2]]")
+    t.send("/new")
+    t.wait("new session", 4)
+    t.send("busy elsewhere")
+    t.wait("quick answer", 5)
+    check("Deploy now" not in t.text(), "the card opened over the wrong session")
+    t.page("s", "Sessions")
+    t.wait("1 asks", 5)
+    t.keys("M-0")
+    t.wait("Deploy now", 3)
+    t.keys("Enter")
+    time.sleep(.3)
+    if "you picked" not in t.text():
+        t.keys("Enter")
+    t.wait("you picked", 5)
+    time.sleep(.6)
+    check("alpha" in t.file("needs you"), "the answer didn't reach the session that asked")
+    check("Deploy" not in t.file("busy elsewhere"), "the question is in the other file")
+
+
+@case
+def each_keeps_its_directory(t: Tui) -> None:
+    """/cwd in one session doesn't move a turn that runs in another."""
+    other = t.dir / "elsewhere"
+    other.mkdir()
+    t.send("stay [[loop:6 sleep .5; pwd]]")
+    t.wait("/ws", 5)
+    t.send("/new")
+    t.wait("new session", 4)
+    t.send(f"/cwd {other}")
+    time.sleep(.4)
+    t.send("go [[tool:pwd]]")
+    t.wait("tool said", 6)
+    check("/elsewhere" in t.file("go "), "the new directory wasn't used")
+    t.keys("M-1")
+    t.wait("loop finished after 6", 8)
+    time.sleep(.5)
+    check("/elsewhere" not in t.file("stay "), "the running turn was moved")
+    t.send("still here [[tool:pwd]]")
+    t.wait("tool said", 6)
+    time.sleep(.5)
+    check("/elsewhere" not in t.file("stay "), "coming back didn't bring its directory back")
+
+
+@case
+def stop_one_or_all(t: Tui) -> None:
+    """x stops the selected session, wherever you are; the palette stops all."""
+    for tag in "ab":
+        t.send(f"run {tag} [[slow:120 {tag}]]")
+        t.wait(f"{tag}2 ", 5)
+        if tag == "a":
+            t.send("/new")
+            t.wait("new session", 4)
+    t.page("s", "Sessions")
+    t.wait("2 live", 2)
+    t.select("run a")
+    t.keys("d", "d")
+    t.wait("not deleted", 2)
+    t.keys("x")
+    t.wait("1 live   1 open", 6)
+    t.keys("C-p")
+    time.sleep(.5)
+    t.send("stop every")
+    t.wait("2 open", 6)
+    t.select("run a")
+    t.keys("d", "d")
+    t.wait("deleted", 2)
+    time.sleep(1)
+    check(len(t.files()) == 1 and "run b" in next(iter(t.files())), "the wrong session was deleted, or it came back")
+
+
+@case
+def quit_asks_once(t: Tui) -> None:
+    """q with a turn running elsewhere says so; the second q saves and leaves."""
+    t.send("behind [[slow:200 w]]")
+    t.wait("w2 ", 5)
+    t.page("s", "Sessions")
+    t.keys("n")
+    time.sleep(.5)
+    t.send("front one")
+    t.wait("quick answer", 5)
+    t.page("o", "")
+    t.keys("q")
+    t.wait("Quit again", 2)
+    time.sleep(.5)
+    check("EXIT" not in t.text(), "it quit at once")
+    t.keys("q")
+    t.wait("EXIT 0", 6)
+    check("quick answer" in t.file("front one"), "the one in front wasn't saved")
+    t.start()
+    t.page("s", "Sessions")
+    t.pick("behind")
+    t.wait("w2 ", 4)
+
+
+@case
+def killed_hard(t: Tui) -> None:
+    """kill -9 with two turns running: both are there again, and go on."""
+    for tag in "ab":
+        t.send(f"lost {tag} [[loop:30 sleep .5; echo {tag}-%i]]")
+        t.wait(f"{tag}-1", 6)
+        if tag == "a":
+            t.send("/new")
+            t.wait("new session", 4)
+    time.sleep(3)
+    subprocess.run(["pkill", "-9", "-f", str(t.dir / "manifests/agents/player/agent.yml")], check=False)
+    t.start()
+    t.page("s", "Sessions")
+    t.wait("2 sessions", 3)
+    for tag, other in ("ab", "ba"):
+        t.pick(f"lost {tag}")
+        t.wait(f"{tag}-1", 4)
+        check(f"{other}-1" not in t.text(), "the two are mixed up")
+        check(f"{tag}-1" in t.file(f"lost {tag}"), "the agent forgot the steps it took")
+        t.send(f"more {tag} [[quick]]")
+        t.wait("quick answer", 6)
+        t.page("s", "Sessions")
+
+
+@case
+def terminal_closed(t: Tui) -> None:
+    """Closing the window saves both sessions to the last word."""
+    t.send("window a [[slow:200 a]]")
+    t.wait("a2 ", 5)
+    t.send("/new")
+    t.wait("new session", 4)
+    t.send("window b")
+    t.wait("quick answer", 5)
+    tmux("kill-session", "-t", t.name)
+    gone = time.time() + 8
+    while time.time() < gone and subprocess.run(["pgrep", "-f", str(t.dir / "manifests/agents")],
+                                                capture_output=True).returncode == 0:
+        time.sleep(.1)
+    check(time.time() < gone, "it is still running")
+    check("quick answer" in t.file("window b"), "the one in front wasn't saved")
+    t.start()
+    t.page("s", "Sessions")
+    t.pick("window a")
+    t.wait("a5", 4)
+
+
+@case
+def more_than_fit(t: Tui) -> None:
+    """Past eight open sessions the oldest idle one is closed, not lost."""
+    for i in range(10):
+        t.send(f"number {i} here")
+        t.wait(lambda s: f"number {i}" in s and "quick answer" in s, 6)
+        t.send("/new")
+        t.wait(lambda s: f"number {i}" not in s, 4)
+    time.sleep(.6)
+    t.page("s", "Sessions")
+    t.wait("7 open", 3)
+    check(len(t.files()) == 10, f"{len(t.files())} of 10 were saved")
+    for first, said in t.files().items():
+        check(said.count("number") == 1, f"{first} holds another session's text")
+    t.pick("number 0")
+    t.wait("number 0", 3)
 
 
 @case
@@ -169,7 +374,7 @@ def x_stops_and_keeps(t: Tui) -> None:
     t.keys("x")
     t.wait("1 open", 8)
     t.keys("x")
-    t.wait("no turn is running", 2)
+    t.wait("isn't running", 2)
     t.keys("X", "K")
     time.sleep(.5)
     check("keep me" in t.file("keep me"), "x removed the session")
@@ -201,19 +406,75 @@ def launch_another_agent(t: Tui) -> None:
 
 
 @case
-def launch_waits_for_a_running_turn(t: Tui) -> None:
-    """Enter on another agent during a turn says so and changes nothing."""
-    t.send("busy here [[think:5 tea]]")
+def launch_during_a_turn(t: Tui) -> None:
+    """Enter on another agent during a turn opens it and lets the turn go on."""
+    t.send("busy here [[think:4 tea]]")
     time.sleep(.5)
     t.page("m", "Manifests")
     t.keys("/")
     t.send("second")
     time.sleep(.3)
     t.keys("Enter")
-    t.wait("before launching", 2)
-    time.sleep(5.5)
-    check("w Workflows" in t.text(), "it jumped to the other agent when the turn ended")
+    t.wait(lambda s: "second" in s and "w Workflows" not in s, 5)
+    t.send("meanwhile")
+    t.wait("quick answer", 5)
+    t.keys("M-1")
+    t.wait("thought about tea", 6)
+    time.sleep(.5)
     check("thought about tea" in t.file("busy here"), "the turn did not finish in its own session")
+    check("meanwhile" not in t.file("busy here"), "the other agent wrote into it")
+
+
+@case
+def a_manifest_reaches_every_session(t: Tui) -> None:
+    """Edit one agent's files while two sessions of it run and a third is idle."""
+    m = t.dir / "manifests"
+    agent = m / "agents/player/agent.yml"
+    jobs = {"first": "16 sleep .5; echo 1", "second": "17 sleep .5; echo 2"}
+    for name, job in jobs.items():
+        t.send(f"{name} [[loop:{job}]]")
+        t.wait("step" if name == "first" else "second", 5)
+        t.send("/new")
+        t.wait("new session", 4)
+
+    def reached(*words: str, without: str = "\0") -> None:
+        end = time.time() + 5
+        while time.time() < end:
+            last = [t.model.last.get(job, "") for job in jobs.values()]
+            if all(w in text for text in last for w in words) and not any(without in text for text in last):
+                return
+            time.sleep(.05)
+        raise AssertionError(f"{words} did not reach both running sessions")
+
+    # A prompt, a tool and a workflow that none of them started with.
+    (m / "agents/player/system.md").write_text("You are MARK-ONE.\n")
+    (m / "tools/greet").mkdir(parents=True)
+    (m / "tools/greet/greet.sh").write_text("echo hello\n")
+    tool = "kind: Tool\nname: greet\ndescription: says HELLO-ONE\nimplementation:\n  runtime: bash\n  entrypoint: ./greet.sh\n  timeout: 9\n"
+    (m / "tools/greet/tool.yml").write_text(tool)
+    (m / "workflows").mkdir()
+    flow = "kind: Workflow\nname: two-steps\nsummary: FLOW-ONE\nsteps:\n  - id: a\n    action: { type: tool, name: exec, params: { command: ls } }\n"
+    (m / "workflows/two-steps.yml").write_text(flow)
+    was = agent.read_text()
+    agent.write_text(was.replace("context:\n", "context:\n  system: ./system.md\n").replace("    - ask_tool\n", "    - ask_tool\n    - ../../tools/greet/tool.yml\n  workflows:\n    - ../../workflows/two-steps.yml\n"))
+    reached("MARK-ONE", "HELLO-ONE", "FLOW-ONE")
+    t.wait("live now", 3)
+    (m / "agents/player/system.md").write_text("You are MARK-TWO.\n")
+    (m / "tools/greet/tool.yml").write_text(tool.replace("HELLO-ONE", "HELLO-TWO"))
+    (m / "workflows/two-steps.yml").write_text(flow.replace("FLOW-ONE", "FLOW-TWO"))
+    reached("MARK-TWO", "HELLO-TWO", "FLOW-TWO", without="MARK-ONE")
+    (m / "tools/greet/tool.yml").write_text(tool.replace("HELLO-ONE", "HELLO-BAD").replace("timeout: 9", "timeout: soon"))
+    t.wait("greet/tool.yml:7", 3)
+    reached("greet/tool.yml:7", "HELLO-TWO", without="HELLO-BAD")
+    (m / "tools/greet/tool.yml").write_text(tool.replace("HELLO-ONE", "HELLO-END"))
+    reached("HELLO-END")
+    t.send("third [[quick:idle one]]")
+    t.wait("quick answer", 5)
+    check(all(w in t.model.last["idle one"] for w in ("MARK-TWO", "HELLO-END", "FLOW-TWO")), "the idle session still has the old files")
+    for n, name in enumerate(jobs, 1):
+        t.keys(f"M-{n}")
+        t.wait("loop finished after", 14)
+        check("loop finished after" in t.file(name), f"{name} did not finish in its own session")
 
 
 def run(fn, show: bool) -> bool:
@@ -222,6 +483,7 @@ def run(fn, show: bool) -> bool:
     began, t = time.time(), None
     try:
         t = Tui(fn.__name__, model.server_port)
+        t.model = model
         fn(t)
         err = None
     except AssertionError as e:
@@ -249,7 +511,7 @@ def main() -> int:
         return 2
     want = [a for a in sys.argv[1:] if not a.startswith("-")]
     todo = [c for c in CASES if not want or any(w in c.__name__ for w in want)]
-    with futures.ThreadPoolExecutor(4) as pool:
+    with futures.ThreadPoolExecutor(5) as pool:
         ok = list(pool.map(lambda c: run(c, "--show" in sys.argv), todo))
     tmux("kill-server")
     print(f"{sum(ok)} of {len(ok)} passed")

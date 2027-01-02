@@ -1,4 +1,5 @@
 // src/tools/internal_tools.cpp — native builtin registration and aliases
+#include <atomic>
 #include <map>
 #include <string>
 
@@ -36,10 +37,9 @@ std::string dispatch(const std::string& toolName, const Json::Value& params) {
 }
 
 void registerDefaults() {
-    static bool done = false;
-    if (done)
+    static std::atomic<bool> done{false};
+    if (done.exchange(true))
         return;
-    done = true;
     auto& reg = ToolRegistry::instance();
     reg.registerStreamingFn("exec", builtins::execStreaming);
     reg.registerStreamingFn("list", builtins::listStreaming);

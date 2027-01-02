@@ -186,7 +186,7 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
     app.engine().skip_idle_draw(true);
     app.engine().on_tick([model, &bridge, &app, extra = std::move(extra)](inkcell::Tick t) {
         bridge.runJobs();
-        model->drain(bridge);
+        model->drain(model->bridge ? *model->bridge : bridge);  // the session in front
         if (model->fullFrameRequested) {
             app.engine().request_full_frame();
             model->fullFrameRequested = false;
@@ -195,7 +195,7 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
         // Shell escape worker (!cmd / !!cmd) signals via atomic only — keep
         // ticking until drain() lands the Log row (otherwise idle-skip parks
         // and output never appears until the next keypress).
-        if (!model->shellBusyCmd.empty() || model->shellResultReady.load(std::memory_order_acquire))
+        if (!model->shellBusyCmd.empty())
             live = true;
         if (model->cmdPalette.active()) live = true;
         if (model->dashboard.noticeExpireAtMs > 0) live = true;

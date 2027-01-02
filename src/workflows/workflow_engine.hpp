@@ -122,15 +122,16 @@ class WorkflowEngine {
     }
 
     // ── Load workflow manifest from YAML path ──
-    // Reload a workflow manifest from disk (drop cache, re-parse). Returns the
-    // freshly loaded definition.
+    // Read a workflow manifest from disk again. Returns the fresh definition; the
+    // old one is kept, because another session may be running it.
     Workflow& reload(const std::string& path) {
-        auto it = manifestCache_.find(path);
-        if (it != manifestCache_.end()) manifestCache_.erase(it);
+        std::lock_guard<std::recursive_mutex> lock(cacheMu_);
+        if (auto old = manifestCache_.extract(path)) retired_.push_back(std::move(old));
         return load(path);
     }
 
     Workflow& load(const std::string& path) {
+        std::lock_guard<std::recursive_mutex> lock(cacheMu_);
         // Check cache first
         auto cacheIt = manifestCache_.find(path);
         if (cacheIt != manifestCache_.end())
@@ -655,6 +656,7 @@ class WorkflowEngine {
 
     // ── Cache access ──
     WorkflowManifest getCached(const std::string& pathOrName) {
+        std::lock_guard<std::recursive_mutex> lock(cacheMu_);
         // Try exact path match first
         auto it = manifestCache_.find(pathOrName);
         if (it != manifestCache_.end())
@@ -671,6 +673,7 @@ class WorkflowEngine {
 
     /// Get the Workflow object by path or name
     const Workflow* findWorkflow(const std::string& pathOrName) {
+        std::lock_guard<std::recursive_mutex> lock(cacheMu_);
         auto it = manifestCache_.find(pathOrName);
         if (it != manifestCache_.end())
             return &it->second;
@@ -686,6 +689,7 @@ class WorkflowEngine {
     /// List cached workflow names
     std::vector<std::string> listWorkflows() const {
         std::vector<std::string> names;
+        std::lock_guard<std::recursive_mutex> lock(cacheMu_);
         for (const auto& [path, wf] : manifestCache_)
             names.push_back(wf.name());
         return names;
@@ -1189,7 +1193,9 @@ class WorkflowEngine {
     }
 
     // ── Cache ──
+    mutable std::recursive_mutex cacheMu_;           // sessions load and run side by side
     std::map<std::string, Workflow> manifestCache_;  // path → Workflow
+    std::vector<std::map<std::string, Workflow>::node_type> retired_;
     std::map<std::string, std::string> nameIndex_;   // workflow name → path
 };
 

@@ -434,7 +434,9 @@ std::vector<SessionManager::SessionInfo> SessionManager::list(bool includeCwdLeg
                 info.agentName = root.get("agent_name", "").asString();
                 info.model = root.get("model", "").asString();
                 info.updated = root.get("updated", "").asString();
-                info.turnCount = root.isMember("records") ? root["records"].size() : 0;
+                // A turn is something you said, not a line of the record.
+                for (const auto& r : root["records"])
+                    info.turnCount += r.get("role", "").asString() == "user";
                 info.hasUiTimeline =
                     root.isMember("ui_timeline") && !root["ui_timeline"].isNull();
                 if (root.isMember("metadata") && root["metadata"].isObject() &&

@@ -336,6 +336,8 @@ class Agent {
     ManifestPoll pollManifest(bool settle = false, bool force = false);
     void pollSubAgents();  // the idle ones
     ManifestNews manifestNews() const;
+    // The same, once: false when this was asked for since the last news.
+    bool takeManifestNews(ManifestNews& out);
     // The text of a followed file as it last ran; false when it is not one.
     bool manifestGood(const std::string& path, std::string& text) const;
     bool keepSubAgent(const std::string& manifestPath);
@@ -554,7 +556,8 @@ class Agent {
         sessionPromptTokens_ += pt;
         sessionCompletionTokens_ += ct;
         sessionCachedTokens_ += ca;
-        sessionCostUsd_ += estimateCostUsd(config_.provider, config_.model, pt, ct, ca);
+        // Only the turn's own thread adds; the UI reads along.
+        sessionCostUsd_ = sessionCostUsd_ + estimateCostUsd(config_.provider, config_.model, pt, ct, ca);
         if (config_.maxCostUsd > 0.0 && sessionCostUsd_ >= config_.maxCostUsd)
             budgetExceeded_ = true;
     }
@@ -713,11 +716,11 @@ class Agent {
     mutable std::atomic<const char*> lastEconomyCode_{""};  // TRIM | COMPACT | TAIL
     // One cognitive_engine.fallback attempt per top-level prompt().
     // Spend tracking (hybrid: metered $ + token counts for flat/free quotas).
-    double sessionCostUsd_ = 0.0;
-    long long sessionPromptTokens_ = 0;
-    long long sessionCompletionTokens_ = 0;
-    long long sessionCachedTokens_ = 0;
-    bool budgetExceeded_ = false;
+    std::atomic<double> sessionCostUsd_{0.0};
+    std::atomic<long long> sessionPromptTokens_{0};
+    std::atomic<long long> sessionCompletionTokens_{0};
+    std::atomic<long long> sessionCachedTokens_{0};
+    std::atomic<bool> budgetExceeded_{false};
     std::string lastTurnFailure_;
     bool fallbackTriedThisTurn_ = false;
     bool fallbackSwappedThisTurn_ = false;
@@ -742,6 +745,7 @@ class Agent {
     std::vector<ManifestIssue> knownIssues_;         // there when it was loaded
     mutable std::mutex newsMu_;  // news_ alone; an interface asks for it while a change waits for it
     ManifestNews news_;
+    uint64_t newsTaken_ = 0;
     std::chrono::steady_clock::time_point lastScan_{};
     AgentConfig loaded_;  // the config as the file gives it, without live overrides
     std::set<std::string> keptSubAgents_;

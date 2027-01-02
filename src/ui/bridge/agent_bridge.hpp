@@ -6,6 +6,7 @@
 // inkcell UI thread. Phase 1 will wire Agent::prompt callbacks into publish().
 // =============================================================================
 
+#include <fcntl.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
 
@@ -35,6 +36,12 @@ class AgentBridge {
         if (wakeFd_ < 0) {
             throw std::runtime_error(std::string("eventfd failed: ") + std::strerror(errno));
         }
+    }
+
+    // Wakes the same loop as another bridge: one per open session, one engine.
+    explicit AgentBridge(int shareWakeFd) {
+        wakeFd_ = ::fcntl(shareWakeFd, F_DUPFD_CLOEXEC, 0);
+        if (wakeFd_ < 0) throw std::runtime_error(std::string("dup failed: ") + std::strerror(errno));
     }
 
     ~AgentBridge() {
@@ -240,9 +247,19 @@ class AgentBridge {
     // away (an editor has the terminal, or the app is closing) nobody reads, so
     // it happens right here.
     bool runOnUi(const std::function<void()>& fn) {
+        {
+            // The interface itself never queues up: a worker that waits here
+            // waits for it.
+            std::unique_lock<std::mutex> lock(jobMu_);
+            if (uiThread_ == std::this_thread::get_id()) {
+                lock.unlock();
+                fn();
+                return true;
+            }
+        }
         std::lock_guard<std::mutex> one(jobCallMu_);
         std::unique_lock<std::mutex> lock(jobMu_);
-        if (uiAway_ || uiThread_ == std::thread::id{} || uiThread_ == std::this_thread::get_id()) {
+        if (uiAway_ || uiThread_ == std::thread::id{}) {
             fn();
             return true;
         }

@@ -145,7 +145,9 @@ inline bool ShellModel::submitComposer() {
     // Always seed history_ on submit — not only first arm. Cancel before
     // prompt() used to leave agent history without the User: line when the
     // session id already existed (second+ turns, or re-entry).
-    if (rootAgent && !session::activeSession().isEphemeral()) {
+    // While a stopped turn winds down the worker still owns history_; the turn
+    // that this starts will seed it then.
+    if (rootAgent && !session::activeSession().isEphemeral() && !(bridge && bridge->turnActive())) {
         rootAgent->seedUserPrompt(text);
         rootAgent->saveSession(activeSessionId);
     }
