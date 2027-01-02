@@ -13,7 +13,6 @@
 #include "../relics/docker_dispatcher.hpp"
 #include "../relics/reliquary.hpp"
 #include "../tools/registry.hpp"
-#include "../workflows/workflow_engine.hpp"
 
 namespace leviathan {
 namespace dispatch {
@@ -227,66 +226,17 @@ inline Json::Value dispatchFeed(const protocol::ParsedAction& action, const Json
     return result;
 }
 
-// ── Workflow dispatcher — executes a named workflow through the WorkflowEngine ──
-using WorkflowDispatchFn = std::function<workflows::WorkflowResult(const std::string& workflowName,
-                                                                   const Json::Value& params)>;
+// ── Workflow dispatcher ──
+using WorkflowDispatchFn =
+    std::function<Json::Value(const std::string& workflowName, const Json::Value& params)>;
 
-inline Json::Value dispatchWorkflow(const protocol::ParsedAction& action,
-                                    WorkflowDispatchFn executor) {
-    if (!executor) {
-        Json::Value err;
-        err["success"] = false;
-        err["error"] = "No workflow executor configured";
-        return err;
-    }
-    auto wfResult = executor(action.name, action.params);
-    Json::Value result;
-    result["success"] = wfResult.success;
-    result["workflow"] = wfResult.workflowName;
-    result["elapsed_ms"] = wfResult.elapsedMs;
-    result["step_count"] = (int)wfResult.stepIds.size();
-    Json::Value outputs(Json::objectValue);
-    for (auto& [id, val] : wfResult.outputs)
-        outputs[id] = val;
-    result["outputs"] = outputs;
-
-    // Build a compact output string so the model sees what happened
-    std::ostringstream summary;
-    summary << "workflow=" << wfResult.workflowName
-            << " success=" << (wfResult.success ? "ok" : "fail") << " steps=[";
-    for (size_t i = 0; i < wfResult.stepIds.size(); ++i) {
-        if (i > 0)
-            summary << ", ";
-        summary << wfResult.stepIds[i];
-        auto it = wfResult.outputs.find(wfResult.stepIds[i]);
-        if (it != wfResult.outputs.end() && it->second.isObject() &&
-            it->second.isMember("success"))
-            summary << (it->second["success"].asBool() ? ":ok" : ":fail");
-    }
-    summary << "]";
-    if (!wfResult.error.empty())
-        summary << " error=" << wfResult.error;
-    for (const auto& d : wfResult.diagnostics)
-        summary << "\n" << d;
-    // What the run produced: the value of its return step, or every step's answer.
-    {
-        Json::StreamWriterBuilder w;
-        w["indentation"] = "";
-        w["emitUTF8"] = true;
-        const bool returned = wfResult.success && !wfResult.returned.isNull();
-        if (returned || !outputs.empty())
-            summary << "\n" << Json::writeString(w, returned ? wfResult.returned : outputs);
-    }
-    result["output"] = summary.str();
-    if (!wfResult.error.empty())
-        result["error"] = wfResult.error;
-    if (!wfResult.diagnostics.empty()) {
-        Json::Value diags(Json::arrayValue);
-        for (auto& d : wfResult.diagnostics)
-            diags.append(d);
-        result["diagnostics"] = diags;
-    }
-    return result;
+inline Json::Value dispatchWorkflow(const protocol::ParsedAction& action, const WorkflowDispatchFn& executor) {
+    if (executor)
+        return executor(action.name, action.params);
+    Json::Value err;
+    err["success"] = false;
+    err["error"] = "No workflow executor configured";
+    return err;
 }
 
 // ── Unified dispatcher ──
