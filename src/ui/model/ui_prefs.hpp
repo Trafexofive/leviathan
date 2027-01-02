@@ -17,6 +17,7 @@
 #include "src/ui/gfx/field_raster.hpp"
 #include "src/ui/model/timeline_codec.hpp"
 #include "src/ui/theme/leviathan_theme.hpp"
+#include "src/ui/theme/motion.hpp"
 
 namespace leviathan::ui {
 
@@ -31,10 +32,18 @@ struct WfCamPref {
     int focus = 0;
 };
 
+// One number for how much of the background comes through, and for how light
+// quiet text has to be to stay readable on it.
+inline void setSeeThrough(int pct) {
+    pct = std::max(0, std::min(100, pct));
+    gfx::setFieldOverlayAlphaPct(100 - pct);
+    theme::airFlag() = std::max(0.f, static_cast<float>(pct - 20) / 80.f);
+}
+
 struct UiPrefState {
     bool showThoughts = true;
     // Default OFF — short cards opt-in (Settings · SHORT CARDS).
-    bool truncateBodies = false;
+    bool truncateBodies = true;  // what a first start has always shown
     bool showRaw = false;
     // Action/result body paint: "json" | "yaml" | "raw"
     std::string inputBodyFmt = "json";
@@ -56,6 +65,8 @@ struct UiPrefState {
     int fieldIntervalMs = 100;
     int fieldIntensityPct = 100;
     int fieldSpeedPermille = 1000;
+    int seeThroughPct = 20;       // how much of the field shows through the page
+    int motionLevel = 1;          // 0 off · 1 snappy · 2 fluid (theme/motion.hpp)
     int routeAnimMs = 160;  // scene-switch entry animation (0 = off)
     // Stick transcript to live edge while the agent streams.
     bool autoFollowLive = true;
@@ -81,7 +92,6 @@ struct UiPrefState {
     bool rememberLastCwd = false;
     // When ON, CWD change skips killing the live session. When OFF
     // (default), CWD change tears down the live session and its file.
-    bool keepLiveOnCwdChange = false;
     // When OFF (default), the Sessions page / resume lists only sessions
     // minted under the current CWD (per-project view). When ON, all
     // sessions across projects are shown (recent-select + resume).
@@ -118,6 +128,7 @@ struct UiPrefState {
     int promptHistoryScope = 0;
     // Settings page presentation styles (Settings · STYLE) — applied every
     // draw via SettingsPage::style_mut().
+    bool settingsClassic = false;  // inkcell's own page instead of ui/settings
     int settingsLayout = 0;   // 0 Auto · 1 Sidebar · 2 Stacked · 3 Compact · 4 Arcade
     int settingsToggle = 0;   // 0 Dot · 1 Pill · 2 Switch
     int settingsCycle = 0;    // 0 Chevrons · 1 Angle · 2 Triangles · 3 Brackets
@@ -325,7 +336,7 @@ inline void loadUiPrefs() {
 
     auto& shad = uiPrefShadow();
     shad.showThoughts = jsonGetBool(body, "show_thoughts", true);
-    shad.truncateBodies = jsonGetBool(body, "truncate_bodies", false);
+    shad.truncateBodies = jsonGetBool(body, "truncate_bodies", true);
     shad.showRaw = jsonGetBool(body, "show_raw", false);
     {
         std::string in = jsonGetString(body, "input_body_fmt");
@@ -386,7 +397,6 @@ inline void loadUiPrefs() {
     if (shad.navPillHideMs > 60000) shad.navPillHideMs = 60000;
     shad.sessionCwd = jsonGetString(body, "session_cwd");
     shad.rememberLastCwd = jsonGetBool(body, "remember_last_cwd", false);
-    shad.keepLiveOnCwdChange = jsonGetBool(body, "keep_live_on_cwd_change", false);
     shad.globalSessions = jsonGetBool(body, "global_sessions", false);
     shad.uiDevMode = jsonGetBool(body, "ui_dev_mode", false);
     shad.paletteWidthPct = std::max(40, std::min(90, jsonGetInt(body, "palette_width_pct", 57)));
@@ -423,6 +433,11 @@ inline void loadUiPrefs() {
     shad.promptHistoryScope =
         jsonGetInt(body, "prompt_history_scope", 0) == 1 ? 1 : 0;
     chat::setPromptHistoryScope(shad.promptHistoryScope);
+    shad.settingsClassic = jsonGetBool(body, "settings_classic", false);
+    shad.seeThroughPct = std::max(0, std::min(100, jsonGetInt(body, "see_through_pct", 20)));
+    setSeeThrough(shad.seeThroughPct);
+    shad.motionLevel = std::max(0, std::min(2, jsonGetInt(body, "motion_level", 1)));
+    motion::setLevel(shad.motionLevel);
     shad.settingsLayout = std::max(0, std::min(4, jsonGetInt(body, "settings_layout", 0)));
     shad.settingsToggle = std::max(0, std::min(2, jsonGetInt(body, "settings_toggle_style", 0)));
     shad.settingsCycle = std::max(0, std::min(3, jsonGetInt(body, "settings_cycle_style", 0)));
@@ -530,7 +545,6 @@ inline void applyUiPrefsToModel(Model& model) {
     model.navPillHideMs = s.navPillHideMs;
     model.sessionCwd = s.sessionCwd;
     model.rememberLastCwd = s.rememberLastCwd;
-    model.keepLiveOnCwdChange = s.keepLiveOnCwdChange;
     model.globalSessions = s.globalSessions;
     model.uiDevMode = s.uiDevMode;
     // Restore the Sessions page position and filter. The list is refreshed
@@ -584,7 +598,6 @@ inline void captureUiPrefsFromModel(const Model& model) {
     s.navPillHideMs = model.navPillHideMs;
     s.sessionCwd = model.sessionCwd;
     s.rememberLastCwd = model.rememberLastCwd;
-    s.keepLiveOnCwdChange = model.keepLiveOnCwdChange;
     s.globalSessions = model.globalSessions;
     s.uiDevMode = model.uiDevMode;
     // Remember where the operator was, by id. Guard the index: the list can
@@ -663,7 +676,6 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["nav_pill_hide_ms"] = s.navPillHideMs;
     root["session_cwd"] = s.sessionCwd;
     root["remember_last_cwd"] = s.rememberLastCwd;
-    root["keep_live_on_cwd_change"] = s.keepLiveOnCwdChange;
     root["global_sessions"] = s.globalSessions;
     root["ui_dev_mode"] = s.uiDevMode;
     root["cursor_session_id"] = s.cursorSessionId;
@@ -679,6 +691,9 @@ inline std::string serializeUiPrefs(const std::string& themeName,
     root["chat_pad_x"] = s.chatPadX;
     root["chat_pad_y"] = s.chatPadY;
     root["prompt_history_scope"] = s.promptHistoryScope;
+    root["settings_classic"] = s.settingsClassic;
+    root["see_through_pct"] = s.seeThroughPct;
+    root["motion_level"] = s.motionLevel;
     root["settings_layout"] = s.settingsLayout;
     root["settings_toggle_style"] = s.settingsToggle;
     root["settings_cycle_style"] = s.settingsCycle;

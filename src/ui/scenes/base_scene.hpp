@@ -8,7 +8,9 @@
 #include "inkcell/scene.hpp"
 #include "manifest_edit_action.hpp"
 #include "src/manifest/manifest_check.hpp"
+#include "src/ui/components/cmd_palette.hpp"
 #include "src/ui/components/help_sheet.hpp"
+#include "src/ui/home/home_view.hpp"
 #include "src/ui/model/inkcell_app_model.hpp"
 #include "src/ui/theme/ink.hpp"
 #include "src/ui/theme/glass.hpp"
@@ -19,7 +21,10 @@ namespace leviathan::ui::scenes {
 class BaseScene : public inkcell::Scene {
    public:
     BaseScene(InkcellAppConfig cfg, AgentBridge& bridge, std::shared_ptr<ShellModel> model)
-        : cfg_(std::move(cfg)), bridge_(bridge), model_(std::move(model)) {}
+        : cfg_(std::move(cfg)), model_(std::move(model)) {
+        // Without LiveSessions (tests, one-shot) there is one bridge for good.
+        if (!model_->bridge) model_->bridge = std::shared_ptr<AgentBridge>(&bridge, [](AgentBridge*) {});
+    }
 
     void on_enter() override { model_->routeTo(name()); }
 
@@ -31,8 +36,8 @@ class BaseScene : public inkcell::Scene {
     }
 
     void update(inkcell::Tick, inkcell::Action action) override {
-        model_->drain(bridge_);
-        if (bridge_.askPending() && model_->askDialog.done()) closeAsk();
+        model_->drain(bridge());
+        if (bridge().askPending() && model_->askDialog.done()) closeAsk();
         if (action.is("shell.toggle_raw")) {
             model_->showRaw = !model_->showRaw;
             model_->markProjFull();
@@ -51,8 +56,101 @@ class BaseScene : public inkcell::Scene {
 
    protected:
     InkcellAppConfig cfg_;
-    AgentBridge& bridge_;
     std::shared_ptr<ShellModel> model_;
+    // The bridge of the session in front. Ask for it each time: it changes.
+    AgentBridge& bridge() const { return *model_->bridge; }
+
+    // ── the other open sessions: Alt-1..9 by number, Alt-n / Alt-p around,
+    //    Alt-0 to the one that wants you ──
+    bool jumpKey(const inkcell::KeyEvent& e) {
+        if (!model_->live || e.code != inkcell::KeyCode::Character || !e.alt() || e.ctrl()) return false;
+        const auto open = model_->live->list();
+        const int n = static_cast<int>(open.size());
+        int front = -1, to = -1;
+        for (int i = 0; i < n; ++i)
+            if (open[static_cast<size_t>(i)].front) front = i;
+        if (e.ch >= '1' && e.ch <= '9') {
+            to = static_cast<int>(e.ch - '1');
+            if (to >= n) to = -1;
+        } else if (e.ch == 'n' || e.ch == 'p') {
+            if (n > (front >= 0 ? 1 : 0)) to = front < 0 ? 0 : (front + (e.ch == 'n' ? 1 : n - 1)) % n;
+        } else if (e.ch == '0') {
+            for (int i = 0; i < n && to < 0; ++i)
+                if (open[static_cast<size_t>(i)].state == LiveState::Waiting) to = i;
+            for (int i = 0; i < n && to < 0; ++i)
+                if (open[static_cast<size_t>(i)].unseen) to = i;
+        } else {
+            return false;
+        }
+        if (to < 0) {
+            tell(e.ch == '0' ? "no session is waiting for you" : "no other session is open there");
+            return true;
+        }
+        openLive(open[static_cast<size_t>(to)].id);
+        return true;
+    }
+
+    // The sheet names them, so Alt-2 doesn't have to be counted out.
+    void helpOpenSessions(components::HelpSheet& h) const {
+        const auto open = model_->openRows();
+        if (!model_->live || open.size() < 2) return;
+        h.group("Open sessions");
+        for (size_t i = 0; i < open.size() && i < 9; ++i) {
+            const auto& r = open[i];
+            h.key("Alt-" + std::to_string(i + 1), r.title.empty() ? "New session" : r.title,
+                  r.front ? "this one" : homeui::liveMark(r, 0).word);
+        }
+        h.key("Alt-n / p", "Next, previous").key("Alt-0", "The one that waits for you");
+    }
+
+    void openLive(const std::string& id) {
+        model_->cmdPalette.open = model_->cmdPalette.closing = false;
+        model_->closeModalFocus("palette");
+        model_->helpVisible = false;
+        model_->closeModalFocus("help");
+        if (model_->live && model_->live->show(id)) model_->requestRoute(PendingRoute::Agent);
+    }
+
+    void tell(const std::string& what) {
+        model_->dashboard.flashNotice(what);
+        chat::Notification n;
+        n.id = "live";
+        n.source = "session";
+        n.severity = "info";
+        n.title = what;
+        n.lifetimeMs = 2200;
+        model_->notificationStack.push(std::move(n));
+    }
+
+    // The palette lists what is open above everything else.
+    std::vector<components::CmdItem> withSessions(std::vector<components::CmdItem> items) const {
+        std::vector<components::CmdItem> out;
+        int running = 0, number = 0;
+        for (const auto& r : model_->openRows()) {
+            ++number;
+            running += isBusy(r.state);
+            if (r.front || !model_->live) continue;
+            out.push_back({"live.show:" + r.id, r.title.empty() ? "New session" : r.title,
+                           homeui::liveMark(r, 0).word + ", " + r.agent, "OPEN",
+                           number < 10 ? "Alt-" + std::to_string(number) : ""});
+        }
+        if (running && model_->live)
+            out.push_back({"live.stop_all", "Stop every running turn",
+                           std::to_string(running) + " running, the sessions stay", "OPEN", ""});
+        out.insert(out.end(), std::make_move_iterator(items.begin()), std::make_move_iterator(items.end()));
+        return out;
+    }
+
+    bool sessionAction(const std::string& id) {
+        if (!model_->live || id.rfind("live.", 0) != 0) return false;
+        if (id == "live.stop_all") {
+            const int n = model_->live->stopAll();
+            tell("stopping " + std::to_string(n) + (n == 1 ? " turn" : " turns"));
+        } else {
+            openLive(id.substr(std::string("live.show:").size()));
+        }
+        return true;
+    }
 
     // ── "?": while the sheet is up it reads every key first ──
     bool helpFirst(const inkcell::KeyEvent& event) {
@@ -75,14 +173,14 @@ class BaseScene : public inkcell::Scene {
         if (!model_->askActive) return false;
         const auto was = chat::handleAskCardKey(model_->askDialog, event);
         if (was == chat::AskKey::Cancelled || was == chat::AskKey::Completed) closeAsk();
-        else if (was == chat::AskKey::Handled) bridge_.touchAsk();
+        else if (was == chat::AskKey::Handled) bridge().touchAsk();
         return true;
     }
 
     void closeAsk() {
         const auto& ask = model_->askDialog;
-        if (ask.cancelled) bridge_.cancelAsk(ask.ask, ask.results);
-        else bridge_.completeAsk(ask.results, ask.ask);
+        if (ask.cancelled) bridge().cancelAsk(ask.ask, ask.results);
+        else bridge().completeAsk(ask.results, ask.ask);
         model_->askActive = false;
         model_->closeModalFocus("ask");
         if (model_->status == "waiting human input")
@@ -103,7 +201,7 @@ class BaseScene : public inkcell::Scene {
         const auto b = surface.bounds();
         const int h = chat::askCardHeight(model_->askDialog, b.w, std::max(1, b.h * 3 / 4));
         chat::drawAskCard(surface, {b.x, b.bottom() - h, b.w, h}, model_->askDialog,
-                          bridge_.askLeftMs());
+                          bridge().askLeftMs());
     }
 
     // ── the file behind a manifest page ──

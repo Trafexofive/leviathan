@@ -186,7 +186,7 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
     app.engine().skip_idle_draw(true);
     app.engine().on_tick([model, &bridge, &app, extra = std::move(extra)](inkcell::Tick t) {
         bridge.runJobs();
-        model->drain(bridge);
+        model->drain(model->bridge ? *model->bridge : bridge);  // the session in front
         if (model->fullFrameRequested) {
             app.engine().request_full_frame();
             model->fullFrameRequested = false;
@@ -195,11 +195,11 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
         // Shell escape worker (!cmd / !!cmd) signals via atomic only — keep
         // ticking until drain() lands the Log row (otherwise idle-skip parks
         // and output never appears until the next keypress).
-        if (!model->shellBusyCmd.empty() || model->shellResultReady.load(std::memory_order_acquire))
+        if (!model->shellBusyCmd.empty())
             live = true;
         if (model->cmdPalette.active()) live = true;
         if (model->dashboard.noticeExpireAtMs > 0) live = true;
-        if (model->dashboard.navAnimating()) live = true;
+        if (model->dashboard.navAnimating() || motion::alive()) live = true;
         if (model->dashboard.rowAnimActive()) live = true;
         // Slide/entry animations move whole rows; diff spans at span edges
         // can miss tail cells of moved text (ghost fragments). Heal with ONE
@@ -233,7 +233,7 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
         // idle-skip parks it at the first frame (openFrac stuck at 0.24).
         if (model->helpVisible && model->helpOpenedAtMs > 0 &&
             model::DashboardState::nowMs() - model->helpOpenedAtMs <
-                std::max<int64_t>(300, ui::uiPrefShadow().overlayAnimMs))
+                std::max<int64_t>(300, motion::ms(ui::uiPrefShadow().overlayAnimMs)))
             live = true;
         if (gfx::fieldEnabled() && gfx::fieldAnimated()) {
             // Every page sits on the field now; only a chat with its underlay

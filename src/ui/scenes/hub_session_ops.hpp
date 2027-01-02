@@ -113,17 +113,10 @@ inline void MainScene::activate() {
             return;
         }
         if (m->kind == "agent" && m->launchable) {
-            if (model_->running) {
-                dash.flashNotice("live turn on " + suffix(model_->activeSessionId) +
-                                 " — stop (x / Ctrl-C) before launching another agent");
-                return;
-            }
             // Real launch — REPL tick hot-swaps Agent then opens chat.
             dash.yankBuffer = "leviathan -m " + m->path + " --tui experimental";
             model_->pendingLaunchManifest = m->path;
-            // The tick launches once the worker is free, so say what it waits for.
-            if (agentBusy()) dash.flashNotice("launching " + m->name + " when the last turn has stopped…", 15000);
-            else dash.flashNotice("launching " + m->name + "…");
+            dash.flashNotice("launching " + m->name + "…");
             model_->launchError.clear();
             return;
         }
@@ -320,29 +313,79 @@ inline void MainScene::resumeLastWorkflow() {
     dash.flashNotice("re-running " + (snap.name.empty() ? path : snap.name) + "…");
 }
 
+// The agent.yml a saved session wants, or "" when its agent has none.
+inline std::string MainScene::sessionManifest(const Session& full) const {
+    auto it = full.metadata.find("manifest_path");
+    if (it != full.metadata.end() && !it->second.empty()) return it->second;
+    if (isPlaceholderAgentName(full.agentName)) return {};
+    std::string err;
+    std::string found = catalog::resolveAgent(full.agentName, "", &err);
+    if (found.empty()) {
+        // config/agents (hub launchable) is not always on catalog roots.
+        namespace fs = std::filesystem;
+        fs::path cfg = fs::current_path() / "config" / "agents" / full.agentName / "agent.yml";
+        std::error_code ec;
+        if (fs::is_regular_file(cfg, ec)) found = fs::absolute(cfg).string();
+    }
+    return found;
+}
+
+// Clear the way for the selected session: false when there is nothing more to
+// do, because it was open already or can't be opened.
+inline bool MainScene::makeWayForSelected() {
+    auto& dash = model_->dashboard;
+    const auto* sel = dash.selectedSession();
+    if (!sel) {
+        dash.flashNotice("no session selected");
+        return false;
+    }
+    if (!model_->live) {
+        if (!agentBusy()) return true;
+        if (!model_->activeSessionId.empty() && sel->id == model_->activeSessionId) {
+            model_->requestRoute(PendingRoute::Agent);
+            return false;
+        }
+        dash.flashNotice("live turn on " + suffix(model_->activeSessionId) +
+                         " — stop (x) before resuming another session");
+        return false;
+    }
+    if (model_->live->show(sel->id)) {
+        model_->requestRoute(PendingRoute::Agent);
+        return false;
+    }
+    // A sub-agent's record belongs to its parent while that one is open: a
+    // second agent on the same file would write over it.
+    if (!sel->parentId.empty() && model_->live->state(sel->parentId) != LiveState::None) {
+        const std::string name = sel->subName;
+        model_->live->show(sel->parentId);
+        if (!name.empty()) model_->enterSubAgent(name);
+        model_->requestRoute(PendingRoute::Agent);
+        return false;
+    }
+    std::string err;
+    try {
+        const Session full = session::SessionManager().load(sel->id);
+        const std::string manifest = sessionManifest(full);
+        if (manifest.empty() && !isPlaceholderAgentName(full.agentName) && full.agentName != model_->agentName)
+            err = "no manifest for agent " + full.agentName;
+        else if (full.id.empty())
+            err = "session not found";
+        else if (model_->live->fresh(manifest, err))
+            return true;
+    } catch (const std::exception& e) {
+        err = e.what();
+    }
+    dash.flashNotice("not opened: " + err);
+    return false;
+}
+
 inline void MainScene::resumeSelectedSession() {
     if (!model_->rootAgent) {
         model_->dashboard.flashNotice("agent runtime unavailable");
         return;
     }
-    // Live turn owns the agent slot. Switching sessions mid-turn races history_
-    // and kills the point of "live". Same session → just return to chat.
-    {
-        const auto* sel = model_->dashboard.selectedSession();
-        if (agentBusy() && sel) {
-            if (!model_->activeSessionId.empty() && sel->id == model_->activeSessionId) {
-                model_->dashboard.flashNotice("live · returning to chat");
-                model_->requestRoute(PendingRoute::Agent);
-                return;
-            }
-            model_->dashboard.flashNotice(
-                model_->running ? "live turn on " + suffix(model_->activeSessionId) +
-                                      " — stop (x) before resuming another session"
-                                : "still stopping " + suffix(model_->activeSessionId) + ", try again in a moment");
-            return;
-        }
-    }
-    model_->drain(bridge_);  // the last turn's ending belongs to the session it ran in
+    if (!makeWayForSelected()) return;
+    model_->drain(bridge());  // the last turn's ending belongs to the session it ran in
     // Apply session CWD on resume — operator can change CWD setting, hit
     // resume, and tools in the resumed session inherit the new process CWD.
     std::string cwd = applySessionCwd();
@@ -409,22 +452,7 @@ inline void MainScene::resumeSelectedSession() {
     // Prefer session identity (agent/provider/model). If the session points at a
     // different manifest than the live agent, hot-swap so hub resume matches -c.
     {
-        std::string wantManifest;
-        auto it = full.metadata.find("manifest_path");
-        if (it != full.metadata.end()) wantManifest = it->second;
-        if (wantManifest.empty() && !isPlaceholderAgentName(full.agentName)) {
-            std::string err;
-            wantManifest = catalog::resolveAgent(full.agentName, "", &err);
-            if (wantManifest.empty()) {
-                // config/agents (hub launchable) is not always on catalog roots.
-                namespace fs = std::filesystem;
-                fs::path cfg = fs::current_path() / "config" / "agents" /
-                               full.agentName / "agent.yml";
-                std::error_code ec;
-                if (fs::is_regular_file(cfg, ec))
-                    wantManifest = fs::absolute(cfg).string();
-            }
-        }
+        const std::string wantManifest = sessionManifest(full);
         const bool livePlaceholder =
             isPlaceholderAgentName(model_->agentName) ||
             model_->activeManifestPath.empty();
@@ -432,7 +460,8 @@ inline void MainScene::resumeSelectedSession() {
             (!wantManifest.empty() && wantManifest != model_->activeManifestPath) ||
             (!isPlaceholderAgentName(full.agentName) &&
              full.agentName != model_->agentName);
-        if (identityMismatch || (livePlaceholder && !wantManifest.empty())) {
+        // With LiveSessions the right agent is in place already.
+        if (!model_->live && (identityMismatch || (livePlaceholder && !wantManifest.empty()))) {
             // Full rebuild via repl tick so tools/prompts match the session agent.
             if (wantManifest.empty()) {
                 model_->dashboard.flashNotice(
@@ -482,18 +511,20 @@ inline void MainScene::createSession() {
         model_->dashboard.flashNotice("agent runtime unavailable");
         return;
     }
-    // Harness 101: never mutate the shared live agent / transcript while a
-    // turn is running. clearHistory() here used to wipe the worker's messages
-    // mid-stream, switch activeSessionId under it and corrupt session names
-    // and files. Refuse until the live turn stops (x / Ctrl-C), like resume.
-    if (agentBusy()) {
-        model_->dashboard.flashNotice(
-            model_->running ? "live turn on " + suffix(model_->activeSessionId) +
-                                  " — stop (x / Ctrl-C) before creating a new session"
-                            : "still stopping " + suffix(model_->activeSessionId) + ", try again in a moment");
+    // A session of its own, with its own agent: the one that is open stays open,
+    // and goes on if it was running.
+    if (model_->live) {
+        std::string err;
+        if (!model_->live->fresh("", err)) {
+            model_->dashboard.flashNotice("no new session: " + err);
+            return;
+        }
+    } else if (agentBusy()) {
+        model_->dashboard.flashNotice("live turn on " + suffix(model_->activeSessionId) +
+                                      " — stop (x / Ctrl-C) before creating a new session");
         return;
     }
-    model_->drain(bridge_);  // the last turn's ending belongs to the session it ran in
+    model_->drain(bridge());  // the last turn's ending belongs to the session it ran in
     // Apply session CWD before the session is born — every tool it spawns
     // (exec, fs_*, etc.) inherits the new process CWD.
     std::string cwd = applySessionCwd();
@@ -532,10 +563,10 @@ inline void MainScene::submitHomePrompt() {
     const size_t a = text.find_first_not_of(" \n\t");
     if (a == std::string::npos) return;
     if (!model_->running) {
-        const std::string keep = text;
+        const std::string keep = std::exchange(text, {});  // it goes along, not stays behind
         createSession();  // arms the session and routes to the chat
-        if (model_->pendingRoute != PendingRoute::Agent) return;  // refused; the draft stays
         text = keep;
+        if (model_->pendingRoute != PendingRoute::Agent) return;  // refused
         model_->composer.cursor = static_cast<int>(keep.size());
     } else {
         model_->requestRoute(PendingRoute::Agent);
@@ -547,22 +578,23 @@ inline void MainScene::submitHomePrompt() {
         model_->submitComposer();
 }
 
-// x: end the running turn and keep the session. Deleting is d d, nothing else.
+// x: end the selected session's turn and keep the session. Deleting is d d,
+// nothing else.
 inline void MainScene::stopSelectedTurn() {
     auto& dash = model_->dashboard;
     const auto* sel = dash.selectedSession();
-    if (!model_->running) {
-        dash.flashNotice("no turn is running");
+    const LiveState state = sel ? model_->liveState(sel->id) : LiveState::None;
+    if (!isBusy(state)) {
+        dash.flashNotice(sel ? "that session isn't running" : "no session selected");
         return;
     }
-    if (sel && sel->id != model_->activeSessionId) {
-        dash.flashNotice("the running turn is in " + suffix(model_->activeSessionId) + " — select it to stop it");
-        return;
+    if (model_->live) {
+        model_->live->stop(sel->id);
+    } else {
+        bridge().cancelAllAsks();
+        if (model_->rootAgent) model_->rootAgent->requestStop(RunStopKind::Operator);
+        model_->status = "cancelling";
     }
-    bridge_.cancelAllAsks();
-    if (model_->rootAgent) model_->rootAgent->requestStop(RunStopKind::Operator);
-    else requestRunStop(RunStopKind::Operator);
-    model_->status = "cancelling";
     dash.flashNotice("stopping the turn, the session stays");
 }
 
@@ -571,12 +603,14 @@ inline void MainScene::stopSelectedTurn() {
 // back, so that one is stopped first.
 inline void MainScene::deleteOpenSession() {
     const std::string id = model_->activeSessionId;
+    const auto* sel = model_->dashboard.selectedSession();
+    const std::string name = sel ? sessionLabel(*sel) : suffix(id);
     if (agentBusy()) {
-        model_->dashboard.flashNotice("not deleted: " + suffix(id) + " is still running. x stops it");
+        model_->dashboard.flashNotice("not deleted, it is still running. x stops it");
         return;
     }
     try {
-        model_->drain(bridge_);
+        model_->drain(bridge());
         // Flush the coalesced ui_timeline write before the remove, or it can
         // put the file back.
         session::AsyncUiTimelineWriter::instance().flush();
@@ -589,7 +623,7 @@ inline void MainScene::deleteOpenSession() {
         model_->clearTranscript();
         model_->status = "ready";
         model_->dashboard.refreshSessions(sessions);
-        model_->dashboard.flashNotice("deleted " + suffix(id));
+        model_->dashboard.flashNotice("deleted " + name);
     } catch (const std::exception& e) {
         model_->dashboard.flashNotice(std::string("delete failed: ") + e.what());
     }
@@ -708,11 +742,11 @@ inline void MainScene::archiveSelectedSession() {
         return;
     }
     const bool liveActive = (model_->activeSessionId == id);
-    if (liveActive && model_->running) {
-        model_->dashboard.flashNotice(
-            "live turn on " + suffix(id) + " — stop (x / Ctrl-C) before archiving");
+    if (isBusy(model_->liveState(id))) {
+        model_->dashboard.flashNotice("not archived, it is still running. x stops it");
         return;
     }
+    if (!liveActive && model_->live) model_->live->drop(id);
     try {
         session::AsyncUiTimelineWriter::instance().flush();
         session::SessionManager sessions;
@@ -771,6 +805,15 @@ inline void MainScene::deleteSelectedSession() {
         deleteOpenSession();
         return;
     }
+    const std::string name = sessionLabel(*sel);
+    if (isBusy(model_->liveState(id))) {
+        model_->dashboard.flashNotice("not deleted, it is still running. x stops it");
+        return;
+    }
+    if (model_->live && model_->live->state(id) != LiveState::None) {
+        model_->live->drop(id);
+        session::AsyncUiTimelineWriter::instance().flush();
+    }
     // Lazy-armed session (not on disk yet): just discard the arm.
     if (model_->dashboard.armedSessionId == id) {
         model_->dashboard.armedSessionId.clear();
@@ -787,7 +830,7 @@ inline void MainScene::deleteSelectedSession() {
             std::max(0, std::min(model_->dashboard.sessionIndex,
                                  static_cast<int>(model_->dashboard.sessions.size()) - 1));
         model_->dashboard.refreshSessions(sessions);
-        model_->dashboard.flashNotice("deleted " + id);
+        model_->dashboard.flashNotice("deleted " + name);
     } catch (const std::exception& e) {
         model_->dashboard.flashNotice(std::string("delete failed: ") + e.what());
     }

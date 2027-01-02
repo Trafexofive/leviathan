@@ -2,6 +2,7 @@
 // CLI types — extracted from options.hpp (CLI overhaul P1).
 // Behavior-neutral move; field grouping lands with the P3 registry.
 
+#include <optional>
 #include <string>
 
 namespace leviathan::cli {
@@ -50,8 +51,8 @@ struct CliConfig {
     bool noSession = false;
     bool ephemeral = false;
     // Chat render modifiers (orthogonal to -p / session / lifecycle).
-    bool showThoughts = true;     // --no-thoughts to hide Thought rows
-    bool truncateBodies = true;   // --no-truncate for full bodies
+    std::optional<bool> showThoughts;    // --thoughts, --no-thoughts; unset: the setting
+    std::optional<bool> truncateBodies;  // --truncate, --no-truncate; unset: the setting
     bool raw = false;
     bool toolAnsi = true;
     bool noAnsi = false;  // --no-ansi: strip escapes from headless output (implies --no-tool-ansi)

@@ -17,6 +17,8 @@
 #include <unistd.h>
 #include <vector>
 
+#include "src/ui/model/session_host.hpp"
+#include "src/ui/theme/motion.hpp"
 #include "src/manifest/agent_catalog.hpp"
 #include "src/session/controller.hpp"
 #include "src/session/manager.hpp"
@@ -104,6 +106,20 @@ constexpr DashboardSection Runtime = DashboardSection::Home;
 enum class DashboardFocus { Dock, Content };
 
 struct DashboardState {
+    // The sessions that are open right now, oldest first. Set before each draw.
+    std::vector<LiveRow> open;
+    const LiveRow* openRow(const std::string& id) const {
+        for (const auto& r : open)
+            if (r.id == id) return &r;
+        return nullptr;
+    }
+    // Its number for Alt-1..9. 0: not open, or alone.
+    int openNumber(const std::string& id) const {
+        for (size_t i = 0; open.size() > 1 && i < open.size() && i < 9; ++i)
+            if (open[i].id == id) return static_cast<int>(i) + 1;
+        return 0;
+    }
+
     DashboardSection section = DashboardSection::Home;
     DashboardFocus focus = DashboardFocus::Content;
     int navigationIndex = 4;  // Home is pill center (kPillOrder[4])
@@ -221,7 +237,7 @@ struct DashboardState {
     float hubEntryT() const {
         if (hubEntryStartMs <= 0) return 1.f;
         float t = static_cast<float>(nowMs() - hubEntryStartMs) /
-                  static_cast<float>(hubEntryMs);
+                  static_cast<float>(std::max(1, motion::ms(hubEntryMs)));
         if (t < 0.f) return 0.f;
         if (t > 1.f) return 1.f;
         // ease-out cubic — settles soft
@@ -326,7 +342,7 @@ struct DashboardState {
     float navAnimT() const {
         if (navAnimStartMs <= 0) return 1.f;
         float t = static_cast<float>(nowMs() - navAnimStartMs) /
-                  static_cast<float>(navAnimDurationMs);
+                  static_cast<float>(std::max(1, motion::ms(navAnimDurationMs)));
         if (t < 0.f) return 0.f;
         if (t > 1.f) return 1.f;
         return t;
@@ -489,7 +505,7 @@ struct DashboardState {
     float cardAnimT() const {
         if (cardAnimStartMs <= 0) return 1.f;
         float t = static_cast<float>(nowMs() - cardAnimStartMs) /
-                  static_cast<float>(cardAnimDurationMs);
+                  static_cast<float>(std::max(1, motion::ms(cardAnimDurationMs)));
         if (t < 0.f) return 0.f;
         if (t > 1.f) return 1.f;
         return t;

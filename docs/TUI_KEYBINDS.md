@@ -4,8 +4,8 @@ Canonical reference for the LEVIATHAN inkcell TUI. Pages carry no key legends:
 `?` opens a sheet with every key that works right now, for the highlighted row
 or block first, then its page, then everywhere. `F1` opens it while typing.
 `j/k`, arrows and `PgUp/PgDn` scroll it, `Esc`, `?` and `q` close it, and any
-other key closes it and does its job. Style, motion and dimming are in
-Settings · OVERLAYS.
+other key closes it and does its job. Its style and dimming
+are in Settings, Key sheet.
 
 A key added to a handler goes into its sheet in the same change:
 `scenes/hub_help.hpp` (hub), `AgentScene::helpSheet()` (chat),
@@ -92,18 +92,40 @@ canvas, `[`/`]` step nodes, `r` run.
 | Key | Action |
 |---|---|
 | `j/k`, `g/G` | Move selection |
-| `Enter` | Resume selected session (live guard: refuses switch while turn running onto another agent) |
-| `n` | New/arm session (refused if a turn is currently live — stop first) |
+| `Enter` | Open the selected session. The one you leave stays open, and goes on if it runs |
+| `n` | New session, with its own agent |
 | `r` | Rename session (inline, Enter commit, Esc cancel) |
 | `i` | Describe session (inline) |
 | `f` | Fork session (deep copy, `forked_from`; forks nest under parent) |
 | `F` | Fork active session from chat timeline/block focus (same as `/fork`) |
 | `d`, `d` | Delete session (confirmation; refused while its turn runs) |
 | `e` | Export session JSON |
-| `x` / `X` / `K` | Stop the running turn. The session stays; only `d`, `d` deletes |
+| `x` / `X` / `K` | Stop the selected session's turn. The session stays; only `d`, `d` deletes |
 | `*` | Star/favorite (pins first) |
 | `u` | Toggle sub-agent sessions visibility (nested under parents) |
 | `/` | Filter sessions |
+
+Up to eight sessions are open at once, each with its own agent, model and
+working directory. Past that the one you used longest ago is closed, never one
+that runs. Open ones come first in the list, with their number and one word:
+
+| Word | Meaning |
+|---|---|
+| `asks` | It has a question for you. Its clock waits until you open it |
+| `live` | A turn is running |
+| `ending` | You stopped it; the last command is being killed |
+| `done`, `failed` | It finished while you were elsewhere, and you haven't looked |
+| `open` | In memory, nothing running |
+
+## Open sessions (any page)
+
+| Key | Action |
+|---|---|
+| `Alt-1` … `Alt-9` | Go to the open session with that number |
+| `Alt-n` / `Alt-p` | Next / previous open session |
+| `Alt-0` | The one that asks, or the first that finished |
+| `Ctrl-P` | The palette lists them on top, with "Stop every running turn" |
+| `q`, `q` | With turns running elsewhere the first `q` says so; the second stops them, saves and leaves |
 
 ## Chat composer
 
@@ -191,17 +213,23 @@ refs including selected blocks.
 
 | Key | Action |
 |---|---|
-| `j/k` | Move sections (`LOOK CHAT CONTEXT MODEL SESSION OVERLAYS VOICE STYLE KEYS DEV ACTIONS`) |
-| `l/Enter` | Enter value rows |
-| `h` | Back to section list |
-| `Enter` / `Space` | Toggle bool / advance enum / open path edit |
-| `Left/Right` | Cycle enum value when on row |
-| `/` | Search/filter settings |
-| `Esc` | Back out / close |
-| `?` | Settings help |
+| `j/k` | Move: sections on the left, rows once you are in one |
+| `l` / `Enter` | Into the section. On a row `l` is the next value |
+| `h` / `l` | Previous, next value (off, on; less, more) |
+| `[` / `]` | First, last value (much less, much more) |
+| `Enter` / `Space` | Switch, type, or open the list of values. The list applies each one as you move; `Enter` keeps it, `Esc` takes it back |
+| `r` | As on a fresh install |
+| `u` | As it was when leviathan started |
+| `H` / `Tab` | Back to the sections |
+| `/` | Search every section: names, descriptions and values |
 
-STYLE section includes Settings Layout (`Auto/Sidebar/Stacked/Compact/Arcade`),
-Toggle Style, Cycle Glyphs, Row Highlight, Show YAML/Defaults/Inspector.
+Every change is applied and saved as you make it (`~/.config/leviathan/ui.json`,
+the Model section in `~/.config/leviathan/config`). A dot marks what differs
+from a fresh install. `/settings SECTION` opens one section from the chat.
+
+Settings, This page, Page: Classic brings back the page from before with its five
+layouts. Settings, Motion, Motion sets how everything moves (Off, Snappy, Fluid).
+Settings, Background, See-Through sets how much of the background comes through.
 
 ## CLI companions
 

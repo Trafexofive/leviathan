@@ -276,12 +276,14 @@ class FeedEngine {
 
     /// The feed.yml behind a feed, "" for one that the runtime answers itself.
     std::string sourceOf(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         const auto it = defs_.find(name);
         return it == defs_.end() ? std::string() : it->second.first;
     }
 
     /// True when `path` is the file behind a feed here and says something else now.
     bool changedOnDisk(const std::string& path) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         for (const auto& [name, def] : defs_)
             if (def.first == path) {
                 std::ifstream f(path);
@@ -296,7 +298,7 @@ class FeedEngine {
     ManifestResult commit(Draft d, bool replace) {
         if (!d.mr.success) return d.mr;
         const std::string name = d.mr.name;
-        if (replace || !defs_.count(name)) {
+        if (std::unique_lock<std::shared_mutex> lock(defsMu_); replace || !defs_.count(name)) {
             auto put = [&](auto& map, const auto& value) {
                 if (!value.empty()) map[name] = value;
                 else if (replace) map.erase(name);
@@ -521,18 +523,22 @@ class FeedEngine {
     /// Manifest-declared tools for a feed. Empty for feeds with no `tools:` block
     /// or for feeds loaded before this slice shipped.
     std::string feedInputSchema(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         auto it = feedInputSchemas_.find(name);
         return it == feedInputSchemas_.end() ? std::string() : it->second;
     }
     std::string feedOutputSchema(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         auto it = feedOutputSchemas_.find(name);
         return it == feedOutputSchemas_.end() ? std::string() : it->second;
     }
     std::string feedInputType(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         auto it = feedInputTypes_.find(name);
         return it == feedInputTypes_.end() ? std::string("json") : it->second;
     }
     std::string feedTextParam(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         auto it = feedTextParams_.find(name);
         return it == feedTextParams_.end() ? std::string() : it->second;
     }
@@ -548,6 +554,7 @@ class FeedEngine {
     }
 
     std::vector<ManifestFeedTool> feedManifestTools(const std::string& name) const {
+        std::shared_lock<std::shared_mutex> lock(defsMu_);
         auto it = manifestFeedTools_.find(name);
         if (it == manifestFeedTools_.end())
             return {};
@@ -573,6 +580,7 @@ class FeedEngine {
 
     mutable std::shared_mutex mapMu_;  // the map, not the feeds: those stay put
     std::map<std::string, Feed> feeds_;
+    mutable std::shared_mutex defsMu_;  // all of these: agents are built and changed while others run
     std::map<std::string, std::pair<std::string, std::string>> defs_;  // name → feed.yml, its text
     std::map<std::string, std::vector<ManifestFeedTool>> manifestFeedTools_;
     std::map<std::string, std::string> feedInputSchemas_;

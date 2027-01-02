@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "../core/agent.hpp"
+#include "../core/agent_harness.hpp"
 #include "../manifest/agent_catalog.hpp"
 #include "../economy/compaction.hpp"
 #include "../core/types.hpp"
@@ -1466,8 +1467,12 @@ class ManifestLoader {
                                             {"user", cfg.userPath}}) {
                 const auto* n = ManifestYaml::find(*ctx, key);
                 std::error_code ec;
-                if (n && !n->value.empty() && !fs::is_regular_file(path, ec))
-                    issue(n->line, std::string("no ") + key + " prompt at " + path);
+                if (!n || n->value.empty() || fs::is_regular_file(path, ec)) continue;
+                // A harness is looked for in the shared manifests too.
+                std::vector<std::string> looked;
+                const auto other = key == std::string("harness") ? findHarnessPath(path, looked) : std::string();
+                if (other.empty()) issue(n->line, std::string("no ") + key + " prompt at " + path);
+                else out.issues.push_back({manifestPath, n->line, "no harness prompt at " + path + "; " + other + " is used", false});
             }
         for (const auto& p : {cfg.harnessPath, cfg.systemPromptPath, cfg.personaPath, cfg.userPath}) add(p);
 

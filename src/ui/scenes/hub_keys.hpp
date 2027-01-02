@@ -11,6 +11,7 @@
 namespace leviathan::ui::scenes {
 
 inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
+    if (jumpKey(event)) return true;
     using inkcell::KeyCode;
     if (askKey(event)) return true;
     auto& dash = model_->dashboard;
@@ -43,15 +44,13 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     // the settings section instead of the pill.
     if (dash.section == model::DashboardSection::Settings && !event.ctrl() &&
         !model_->cmdPalette.open) {
-        if (!model_->settingsPageReady) {
-            model::initSettingsPage(model_->settingsPage, *model_);
-            model_->settingsPageReady = true;
-        }
-        if (event.code == KeyCode::Escape &&
-            model_->settingsPage.on_key(event)) {
+        model::openSettings(*model_);
+        const bool classic = uiPrefShadow().settingsClassic;
+        if (classic ? model_->settingsClassicPage.on_key(event) : model_->settingsPage.on_key(event)) {
+            if (classic != uiPrefShadow().settingsClassic) model_->settingsPageReady = false;  // the other page takes over
             return true;
         }
-        if (model_->settingsPage.on_key(event)) return true;
+        model_->settingsPageReady = false;  // T, b, z: a global key may change a value shown here
     }
 
     // Palette has priority when open / closing input sink
@@ -66,13 +65,13 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
     // Ctrl-P opens palette
     if (event.code == KeyCode::Character && event.ctrl() &&
         (event.ch == 'p' || event.ch == 'P')) {
-        model_->cmdPalette.toggle(components::hubCommands());
+        model_->cmdPalette.toggle(withSessions(components::hubCommands()));
         return true;
     }
 
     // ── Session tree overlay (Sessions page t) ──
     auto refreshSessionTree = [&]() {
-        auto info = model::buildSessionTree(model_->activeSessionId);
+        auto info = model::buildSessionTree(model_->openRows());
         model_->sessionTreeLines = std::move(info.lines);
         model_->sessionTreeIds = std::move(info.ids);
         if (model_->sessionTreeSel >= static_cast<int>(model_->sessionTreeLines.size()))
@@ -868,7 +867,7 @@ inline bool MainScene::on_key(const inkcell::KeyEvent& event) {
             case 't':
                 // Sessions: fork/subagent tree overlay. Elsewhere: Tools pill.
                 if (dash.section == model::DashboardSection::Sessions) {
-                    auto info = model::buildSessionTree(model_->activeSessionId);
+                    auto info = model::buildSessionTree(model_->openRows());
                     model_->sessionTreeOpen = true;
                     model_->sessionTreeLines = std::move(info.lines);
                     model_->sessionTreeIds = std::move(info.ids);

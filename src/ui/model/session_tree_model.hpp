@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "src/ui/model/session_host.hpp"
 #include "src/session/manager.hpp"
 
 namespace leviathan {
@@ -18,7 +19,7 @@ struct SessionTreeInfo {
     std::vector<int> depths;
 };
 
-inline SessionTreeInfo buildSessionTree(const std::string& activeSessionId = "") {
+inline SessionTreeInfo buildSessionTree(const std::vector<LiveRow>& open = {}) {
     SessionTreeInfo out;
     session::SessionManager manager;
     auto sessions = manager.list();
@@ -77,7 +78,8 @@ inline SessionTreeInfo buildSessionTree(const std::string& activeSessionId = "")
             std::string branch;
             if (depth > 0) branch = prefix + (last ? "└─ " : "├─ ");
             std::string line = branch;
-            line += (id == activeSessionId) ? "● " : "○ ";
+            const bool isOpen = std::any_of(open.begin(), open.end(), [&](const LiveRow& r) { return r.id == id; });
+            line += isOpen ? "● " : "○ ";
             line += id;
             if (n.subagent) line += " [sub:" + n.subName + "]";
             if (!n.title.empty()) line += "  · " + n.title;

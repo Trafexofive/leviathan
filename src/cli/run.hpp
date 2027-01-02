@@ -17,6 +17,7 @@
 #include "src/manifest/manifest_loader.hpp"
 #include "src/core/sandbox_launcher.hpp"
 #include "src/providers/factory.hpp"
+#include "src/sandbox/agent_policy.hpp"
 #include "src/sandbox/policy.hpp"
 #include "src/ui/app/headless_turn.hpp"
 #ifndef LEVIATHAN_NO_TUI
@@ -503,53 +504,10 @@ static int cmdRun(CliConfig& cli) {
     // Sandbox — manifest sandbox: is source of truth; CLI --sandbox/--sandbox-ro
     // forces enable (and optional global RO) on top.
     {
-        std::string cwd = fs::current_path().string();
-
-        // Expand sandbox.files → binds and materialize process-mode symlinks
-        // so bound paths are live CRUD surfaces that reflect on the host.
-        if (acfg.sandboxConfigured || !acfg.sandboxBinds.empty() || !acfg.sandboxFiles.empty()) {
-            sandbox::expandFilesToBinds(acfg);
-            fs::path base =
-                acfg.manifestDir.empty() ? fs::current_path() : fs::path(acfg.manifestDir);
-            sandbox::resolveBindHosts(acfg, base);
-            if (acfg.sandboxMode == "process" || acfg.sandboxMode.empty()) {
-                auto mat = sandbox::materializeProcessBinds(acfg, fs::current_path());
-                if (!cli.raw) {
-                    for (const auto& w : mat.warnings)
-                        std::cerr << "[sandbox] warn: " << w << "\n";
-                    if (!mat.created.empty())
-                        std::cerr << "[sandbox] binds: " << mat.created.size()
-                                  << " symlink(s) materialized\n";
-                }
-            }
-        }
-
-        sandbox::SandboxPolicy policy = sandbox::makePolicyFromConfig(acfg, cwd);
-        // allowed_paths from manifest are often relative to the agent module;
-        // resolve them against manifestDir so "./" means the agent dir.
-        if (!acfg.manifestDir.empty()) {
-            for (auto& p : policy.allowedPaths) {
-                fs::path hp(p);
-                if (hp.is_relative())
-                    p = (fs::path(acfg.manifestDir) / hp).lexically_normal().string();
-            }
-            policy.binds = acfg.sandboxBinds;
-        }
-        policy = sandbox::mergeCliSandbox(policy, cli.sandbox, cli.sandboxReadOnly, cwd);
-        if (policy.enabled) {
-            agent.setSandboxPolicy(policy);
-            if (!cli.raw) {
-                if (acfg.sandboxMode == "chroot")
-                    std::cerr << "[sandbox] WARNING: chroot mode is policy-only (no OS jail implemented)\n";
-                std::cerr << "[sandbox] " << (policy.readOnly ? "read-only" : "enabled")
-                          << " mode=" << acfg.sandboxMode << " workspace=" << cwd;
-                if (!policy.binds.empty())
-                    std::cerr << " binds=" << policy.binds.size();
-                if (!policy.allowedCommands.empty())
-                    std::cerr << " cmds=" << policy.allowedCommands.size();
-                std::cerr << "\n";
-            }
-        }
+        std::vector<std::string> notes;
+        sandbox::applyToAgent(agent, acfg, {cli.sandbox, cli.sandboxReadOnly}, notes);
+        if (!cli.raw)
+            for (const auto& n : notes) std::cerr << n << "\n";
     }
 
     // ── One-shot mode ──
@@ -610,6 +568,7 @@ static int cmdRun(CliConfig& cli) {
             icfg.ephemeral = cli.ephemeral;  // exit-on-done only
             icfg.showThoughts = cli.showThoughts;
             icfg.truncateBodies = cli.truncateBodies;
+        icfg.sandbox = {cli.sandbox, cli.sandboxReadOnly};
             icfg.initialPrompt = cli.prompt;
             return ui::runInkcellRepl(icfg, agent, promptSessionId, cli.noSession);
         }
@@ -657,6 +616,7 @@ static int cmdRun(CliConfig& cli) {
         icfg.ephemeral = cli.ephemeral;
         icfg.showThoughts = cli.showThoughts;
         icfg.truncateBodies = cli.truncateBodies;
+        icfg.sandbox = {cli.sandbox, cli.sandboxReadOnly};
         return ui::runInkcellRepl(icfg, agent, experimentalSessionId, cli.noSession);
     }
 

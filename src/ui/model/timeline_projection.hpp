@@ -379,16 +379,7 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
         case TimelineKind::Response:
         case TimelineKind::Final:
             label = scopeName.empty() ? "LEVIATHAN" : scopeName;
-            if (atRoot() && (!agentModel.empty() || !agentProvider.empty())) {
-                label += "  ";
-                std::string meta;
-                if (!agentProvider.empty()) meta = agentProvider;
-                if (!agentModel.empty()) {
-                    if (!meta.empty()) meta += "/";
-                    meta += agentModel;
-                }
-                label += meta;
-            }
+            if (atRoot() && !row.engine.empty()) label += "  " + row.engine;
             break;
         case TimelineKind::Error:
             label = "✗";
@@ -413,12 +404,24 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
             label = row.title.empty() ? "NOTICE" : row.title;
             break;
     }
+    // A status is one line: its sign and what it says. Only what is under that
+    // line, if anything, becomes a body.
+    std::string said;
+    if (row.kind == TimelineKind::Status) {
+        const size_t from = row.body.find_first_not_of(" \n");
+        if (from != std::string::npos) said = row.body.substr(from, row.body.find('\n', from) - from);
+        if (!said.empty()) label += "  " + said;
+        if (row.collapsed) {
+            const auto under = std::count(row.body.begin(), row.body.end(), '\n');
+            if (under > 0) label += "  +" + std::to_string(under) + (under == 1 ? " line" : " lines");
+        }
+    }
     const bool multiSel = selectedBlocks.count(focusIdx) > 0;
     transcriptView.lines.push_back(
         std::string(selected ? "› " : (multiSel ? "▌ " : "  ")) + label);
     {
         if (row.collapsed) {
-            {
+            if (said.empty()) {
                 // Folded, a block still says what it is: its first line and how much is under it.
                 const std::string& whole = row.body.empty() ? row.title : row.body;
                 const size_t from = whole.find_first_not_of(" \n");
@@ -469,6 +472,10 @@ inline bool ShellModel::projectOneRow(const TimelineRow& row, int ri, int& focus
 
         // Render mode for action/result bodies (pretty / compact / raw).
         std::string renderedBody = row.body;
+        if (!said.empty()) {
+            const size_t nl = renderedBody.find('\n', renderedBody.find(said));
+            renderedBody = nl == std::string::npos ? "" : renderedBody.substr(nl + 1);
+        }
         if ((row.kind == TimelineKind::Response || row.kind == TimelineKind::Final) &&
             markdownBackend == 1) {
             // Md4c transcript normalization: strip markers, join tables.
@@ -724,6 +731,10 @@ inline void ShellModel::rebuildViews() {
         return;
     }
     viewRebuildPending = false;
+    if (parked) {  // nobody is looking; laid out whole when it is opened again
+        forceFullProject_ = true;
+        return;
+    }
     ++viewRebuildCount;
 
     // Cap eviction shifts indices — always full after that.

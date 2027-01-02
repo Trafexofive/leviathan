@@ -560,11 +560,15 @@ inline void ShellModel::loadSessionUi(const Session& session) {
 inline void ShellModel::persistUiTimeline() {
     if (activeSessionId.empty()) return;
     if (session::activeSession().isEphemeral()) return;
+    // Armed by /new and nothing said yet: no file for it.
+    if (std::all_of(rootRows.begin(), rootRows.end(), [](const TimelineRow& r) {
+            return r.kind == TimelineKind::Log && r.title == "new session";
+        }))
+        return;
     // Keep process-wide SessionRef aligned (single active id).
-    session::activeSession().set(activeSessionId, false);
+    if (!parked) session::activeSession().set(activeSessionId, false);
     std::vector<TimelineRow> snap(rootRows.begin(), rootRows.end());
     std::string json = serializeTimeline(snap);
-    if (json.empty() || json == "[]") return;
     static std::atomic<uint64_t> gen{1};
     session::UiTimelineCommit c;
     c.sessionId = activeSessionId;

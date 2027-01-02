@@ -41,9 +41,10 @@ class Reliquary {
     bool registerRelic(RelicPtr relic) {
         if (!relic || relic->name().empty())
             return false;
-        if (has(relic->name()))
-            return false;
         std::unique_lock<std::shared_mutex> lock(mu_);
+        for (const auto& r : relics_)
+            if (r->name() == relic->name())
+                return false;
         relics_.push_back(std::move(relic));
         return true;
     }
@@ -75,8 +76,8 @@ class Reliquary {
 
     // List all registered relic names.
     std::vector<std::string> names() const {
-        std::vector<std::string> out;
         std::shared_lock<std::shared_mutex> lock(mu_);
+        std::vector<std::string> out;
         out.reserve(relics_.size());
         for (const auto& r : relics_)
             out.push_back(r->name());
@@ -86,13 +87,19 @@ class Reliquary {
     // Health check across all registered relics.
     std::map<std::string, bool> healthCheckAll() const {
         std::map<std::string, bool> status;
-        for (const auto& r : relics_)
+        std::vector<RelicPtr> all;  // a health check can take seconds: don't hold the lock
+        {
+            std::shared_lock<std::shared_mutex> lock(mu_);
+            all = relics_;
+        }
+        for (const auto& r : all)
             status[r->name()] = r->isHealthy();
         return status;
     }
 
     // Test-only: clear all registered relics.
     void clear() {
+        std::unique_lock<std::shared_mutex> lock(mu_);
         relics_.clear();
     }
 
@@ -154,7 +161,7 @@ class Reliquary {
 
    private:
     Reliquary() = default;
-    mutable std::shared_mutex mu_;
+    mutable std::shared_mutex mu_;  // agents are built while others run
     std::vector<RelicPtr> relics_;
     std::vector<RelicPtr> retired_;
 };

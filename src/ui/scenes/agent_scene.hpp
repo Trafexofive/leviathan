@@ -56,9 +56,10 @@ class AgentScene final : public BaseScene {
 
     void on_tick(inkcell::Tick t) override {
         BaseScene::on_tick(t);
-        if (model_->contextAnalyzeReady.exchange(false, std::memory_order_acquire)) {
+        if (model_->analyzeJob && model_->analyzeJob->ready.load(std::memory_order_acquire)) {
+            const auto job = std::move(model_->analyzeJob);
             std::vector<std::string> lines;
-            std::string raw = model_->contextAnalyzeText;
+            std::string raw = job->text;
             Json::Value root;
             Json::CharReaderBuilder rb;
             std::string errs;
@@ -137,6 +138,7 @@ class AgentScene final : public BaseScene {
     // ------------------------------------------------------------------
     bool on_key(const inkcell::KeyEvent& event) override {
         using inkcell::KeyCode;
+        if (jumpKey(event)) return true;
 
         if (model_->askActive) {
             // Ctrl-X stops the run from here too; the chat behind scrolls.
@@ -176,7 +178,7 @@ class AgentScene final : public BaseScene {
         }
         if (event.code == KeyCode::Character && event.ctrl() &&
             (event.ch == 'p' || event.ch == 'P')) {
-            model_->cmdPalette.toggle(components::chatCommands());
+            model_->cmdPalette.toggle(withSessions(components::chatCommands()));
             if (model_->cmdPalette.open && !model_->cmdPalette.closing)
                 model_->openModalFocus("palette");
             else
@@ -934,7 +936,7 @@ class AgentScene final : public BaseScene {
             // Leader-leader only when composer doesn't own space
             if (event.code == KeyCode::Character && !event.ctrl() && event.ch == ' ') {
                 if (model_->cmdPalette.noteSpace()) {
-                    model_->cmdPalette.show(components::chatCommands());
+                    model_->cmdPalette.show(withSessions(components::chatCommands()));
                     model_->openModalFocus("palette");
                     return true;
                 }
@@ -1631,7 +1633,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             vm.ask = &model_->askDialog;
             vm.askRows = chat::askCardHeight(model_->askDialog, p.w,
                                              std::max(std::min(p.h, 12), p.h - 8));
-            vm.askLeftMs = bridge_.askLeftMs();
+            vm.askLeftMs = bridge().askLeftMs();
         }
         // Keep composer scroll so the cursor line stays visible in the box.
         {
@@ -2182,6 +2184,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
 
    private:
     void runPaletteAction(const std::string& id) {
+        if (sessionAction(id)) return;
         if (id.rfind("shell:", 0) == 0) {
             chat::runBangCommand(*model_, "!" + id.substr(6));
             return;
@@ -2552,40 +2555,27 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             return true;
         };
         if (result.newSession) {
-            if (model_->running || bridge_.turnActive()) {
-                noticeLines("new session", {model_->running ? "turn live — stop first (Ctrl-C / x)"
-                                                            : "the last turn is still stopping, try again in a moment"});
-            } else if (!result.newAgentArg.empty()) {
-                auto agents = catalog::discoverAgents(model_->dashboard.manifestDir);
-                std::string want = result.newAgentArg;
-                std::string foundPath;
-                for (const auto& a : agents)
-                    if (a.name == want ||
-                        std::filesystem::path(a.manifestPath).parent_path().filename() == want) {
-                        foundPath = a.manifestPath;
+            std::string path, err;
+            if (!result.newAgentArg.empty()) {
+                for (const auto& a : catalog::discoverAgents(model_->dashboard.manifestDir))
+                    if (a.name == result.newAgentArg ||
+                        std::filesystem::path(a.manifestPath).parent_path().filename() == result.newAgentArg) {
+                        path = a.manifestPath;
                         break;
                     }
-                if (foundPath.empty()) {
-                    noticeLines("new session", {"unknown agent: " + want,
-                                                "use /agents to list launchable agents"});
-                } else {
-                    if (model_->rootAgent) model_->rootAgent->clearHistory();
-                    model_->clearTranscript();
-                    std::string id = session::mintSessionId();
-                    model_->activeSessionId = id;
-                    session::activeSession().set(id, session::activeSession().isEphemeral());
-                    model_->dashboard.armedSessionId.clear();
-                    model_->pendingLaunchManifest = foundPath;
-                    model_->pendingLaunchKeepsSession = true;
-                    model_->requestRoute(PendingRoute::Agent);
-                    noticeLines("new session",
-                                {"armed " + id + " · launching " + want + "…"});
-                }
+                if (path.empty())
+                    err = "unknown agent: " + result.newAgentArg + ". /agents lists them";
+            }
+            // The session you leave stays open, and goes on if it was running.
+            if (err.empty() && model_->live)
+                model_->live->fresh(path, err);
+            else if (err.empty() && (model_->running || bridge().turnActive()))
+                err = "turn live — stop first (Ctrl-C / x)";
+            if (!err.empty()) {
+                noticeLines("new session", {err});
             } else {
-                if (model_->rootAgent) model_->rootAgent->clearHistory();
+                if (!model_->live && model_->rootAgent) model_->rootAgent->clearHistory();
                 model_->clearTranscript();
-                model_->pendingSteerBuffer.clear();
-                model_->pendingContinue = false;
                 std::string id = session::mintSessionId();
                 model_->activeSessionId = id;
                 session::activeSession().set(id, session::activeSession().isEphemeral());
@@ -2771,7 +2761,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                         p["mode"] = mode;
                         std::string params = Json::writeString(Json::StreamWriterBuilder(), p);
                         model_->dashboard.flashNotice("context analyze · running (" + mode + ")…", 60000);
-                        std::thread([m = model_, script, params]() {
+                        auto job = model_->analyzeJob = std::make_shared<SideJob>();
+                        std::thread([job, wake = model_->wakeHook, script, params]() {
                             process::Spec spec;
                             spec.argv = {"python3", script, params};
                             spec.timeoutMs = 120000;
@@ -2780,10 +2771,10 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                             process::Result pr = process::run(spec);
                             std::string out = pr.stdoutText;
                             if (out.empty() && !pr.stderrText.empty()) out = pr.stderrText;
-                            m->contextAnalyzeText = std::move(out);
-                            m->contextAnalyzeOk = pr.success();
-                            m->contextAnalyzeReady.store(true, std::memory_order_release);
-                            if (m->wakeHook) m->wakeHook();
+                            job->text = std::move(out);
+                            job->ok = pr.success();
+                            job->ready.store(true, std::memory_order_release);
+                            if (wake) wake();
                         }).detach();
                         noticeLines("context", {
                             "analyze started · mode=" + mode + " · " + path,
@@ -3275,7 +3266,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 std::string path = catalog::resolveAgent(name, "", &err);
                 if (path.empty()) {
                     noticeLines("agents", {"cannot resolve '" + name + "': " + err});
-                } else if (model_->running) {
+                } else if (model_->running && !model_->live) {
                     noticeLines("agents", {"live turn — stop before launching another agent"});
                 } else {
                     model_->pendingLaunchManifest = path;
@@ -3392,28 +3383,12 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 want.erase(want.begin());
             while (!want.empty() && std::isspace(static_cast<unsigned char>(want.back())))
                 want.pop_back();
-            for (char& c : want)
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             if (!want.empty()) {
-                // Rebuild the page so section_cursor_ starts at LOOK, then walk
-                // to the requested section (SettingsPage owns its cursor).
-                model_->settingsPage = inkcell::widgets::SettingsPage();
-                model::initSettingsPage(model_->settingsPage, *model_);
-                model_->settingsPageReady = true;
-                static const char* kOrder[] = {"LOOK", "CHAT", "CONTEXT", "MODEL",
-                                               "SESSION", "OVERLAYS", "VOICE", "STYLE",
-                                               "KEYS", "DEV", "ACTIONS"};
-                int idx = -1;
-                for (int i = 0; i < static_cast<int>(sizeof(kOrder) / sizeof(kOrder[0])); ++i)
-                    if (want == kOrder[i]) { idx = i; break; }
-                if (idx < 0) {
-                    noticeLines("settings", {std::string("unknown section: ") + want,
-                                             "sections: LOOK CHAT CONTEXT MODEL SESSION OVERLAYS VOICE STYLE KEYS DEV ACTIONS"});
-                } else {
-                    for (int i = 0; i < idx; ++i) {
-                        inkcell::KeyEvent ev(inkcell::KeyCode::Character, 'j');
-                        model_->settingsPage.on_key(ev);
-                    }
+                model::openSettings(*model_);
+                if (!model_->settingsPage.openSection(want)) {
+                    std::string names;
+                    for (const auto& n : model_->settingsPage.sections()) names += (names.empty() ? "" : ", ") + n;
+                    noticeLines("settings", {"no section called " + want, "there is " + names});
                 }
             }
             model_->dashboard.select(model::DashboardSection::Settings);
@@ -3458,16 +3433,16 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                 L.push_back(found ? (std::string("shader → ") + gfx::activeFieldName())
                                   : ("unknown shader: " + tok[1]));
             } else if (sub == "intensity" && tok.size() >= 2) {
-                try { gfx::setFieldIntensityPct(std::stoi(tok[1])); L.push_back("intensity set"); }
+                try { model_->fieldIntensityPct = std::stoi(tok[1]); gfx::setFieldIntensityPct(model_->fieldIntensityPct); L.push_back("intensity set"); }
                 catch (...) { L.push_back("usage: /field intensity <50..200>"); }
             } else if (sub == "speed" && tok.size() >= 2) {
-                try { gfx::setFieldSpeedPermille(std::stoi(tok[1])); L.push_back("speed set"); }
+                try { model_->fieldSpeedPermille = std::stoi(tok[1]); gfx::setFieldSpeedPermille(model_->fieldSpeedPermille); L.push_back("speed set"); }
                 catch (...) { L.push_back("usage: /field speed <500..2000>"); }
             } else if (sub == "interval" && tok.size() >= 2) {
-                try { gfx::setFieldBucketMs(std::stoi(tok[1])); L.push_back("interval set"); }
+                try { model_->fieldIntervalMs = std::stoi(tok[1]); gfx::setFieldBucketMs(model_->fieldIntervalMs); L.push_back("interval set"); }
                 catch (...) { L.push_back("usage: /field interval <50..2000>"); }
             } else if (sub == "alpha" && tok.size() >= 2) {
-                try { gfx::setFieldOverlayAlphaPct(std::stoi(tok[1])); L.push_back("overlay alpha set"); }
+                try { uiPrefShadow().seeThroughPct = std::max(0, std::min(100, 100 - std::stoi(tok[1]))); setSeeThrough(uiPrefShadow().seeThroughPct); L.push_back("overlay alpha set"); }
                 catch (...) { L.push_back("usage: /field alpha <0..100>"); }
             } else {
                 L.push_back(std::string("field   ") + (gfx::fieldEnabled() ? "on" : "off") +
@@ -3613,7 +3588,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             model_->askDialog.cancelled = true;
             model_->askActive = false;
             model_->closeModalFocus("ask");
-            bridge_.cancelAllAsks();
+            bridge().cancelAllAsks();
             chat::Notification n;
             n.id = "cancel";
             n.source = "cancel";
@@ -3722,9 +3697,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
             addArg("dump", "export raw context JSON to /tmp", "arg");
             addArg("analyze", "analyze context: offline + Snap + LLM (optional question)", "arg");
         } else if (cmd == "/settings") {
-            for (const char* s : {"LOOK", "CHAT", "CONTEXT", "MODEL", "SESSION", "OVERLAYS",
-                                  "VOICE", "STYLE", "KEYS", "DEV", "ACTIONS"})
-                addArg(s, std::string("open ") + s + " section", "section");
+            model::openSettings(*model_);
+            for (const auto& s : model_->settingsPage.sections()) addArg(s, "open " + s, "section");
         } else if (cmd == "/session" || cmd == "/copy" || cmd == "/export" ||
                    cmd == "/summarize" || cmd == "/ask") {
             std::vector<std::pair<std::string, std::string>> subs;
@@ -3946,6 +3920,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         else h.key("Ctrl-J / K", "Scroll a line");
         h.key("Ctrl-P", "Commands");
         if (!model_->running) h.key("Ctrl-C", "Quit");
+        helpOpenSessions(h);
         return h;
     }
     static const char* blockWord(TimelineKind k) {

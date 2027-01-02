@@ -52,6 +52,7 @@ struct TimelineRow {
     // steady-clock ms. 0 = unknown (rows restored from a session).
     uint64_t startMs = 0;
     uint64_t lastMs = 0;
+    std::string engine{};  // who wrote an answer, "provider/model"; empty = not recorded
 };
 
 inline const char* kindGlyph(TimelineKind k, bool ok = true) {
@@ -146,6 +147,7 @@ inline std::string serializeTimeline(const std::vector<TimelineRow>& rows) {
         if (!row.actionMode.empty()) o["actionMode"] = row.actionMode;
         if (!row.actionMeta.empty()) o["actionMeta"] = row.actionMeta;
         if (row.drillable) o["drillable"] = true;
+        if (!row.engine.empty()) o["engine"] = row.engine;
         arr.append(o);
     }
     Json::StreamWriterBuilder w;
@@ -176,6 +178,7 @@ inline std::vector<TimelineRow> deserializeTimeline(const std::string& json) {
         row.actionMode = o.get("actionMode", "").asString();
         row.actionMeta = o.get("actionMeta", "").asString();
         row.drillable = o.get("drillable", false).asBool();
+        row.engine = o.get("engine", "").asString();
         out.push_back(std::move(row));
     }
     return out;
