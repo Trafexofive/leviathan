@@ -747,7 +747,11 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
 
             const std::string errMsg = extractProviderError(errorBody);
             bool httpExhausted = false;
+            long askedMs = 0;
             if (isRetryable && !delivered) {
+                // Gemini says it in the body: "retryDelay": "38s".
+                if (ctx.retryAfterMs <= 0) ctx.retryAfterMs = retryDelayMs(errorBody);
+                askedMs = ctx.retryAfterMs;
                 int waitMs = nextWaitMs(retry, ctx.retryAfterMs);
                 if (httpCode == 429 || httpCode == 413)
                     providers::RateGate::instance().refused(route, std::chrono::milliseconds(waitMs));
@@ -765,6 +769,7 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             lastStats_.lastError = errMsg;
             lastStats_.httpStatus = httpCode;
             std::string text = "HTTP " + std::to_string(httpCode) + " — " + errMsg;
+            if (httpExhausted && askedMs > 0) text += " (asks to wait " + waitText(askedMs) + ")";
             if (httpExhausted)
                 text += " (provider retries exhausted after " + std::to_string(waitedMs) + "ms)";
             throw ProviderError(text, httpCode, httpExhausted);

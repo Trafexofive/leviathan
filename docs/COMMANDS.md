@@ -72,6 +72,8 @@ Samples: `commands/plan`, `commands/review`, `commands/commit-msg`. Add to `mani
 
 ## Sync notes / documented gaps
 - `/budget`, Settings MODEL "Session Money Cap", `--max-cost`, manifest `runtime.max_cost_usd` all hit `Agent::setMaxCostUsd`; `/budget` also persists config `max_cost`.
+- A cap needs a price. leviathan ships prices for the DeepSeek v4 models only; give any other model one in Settings, Model, Money, or in `~/.config/leviathan/prices`, one line each: `provider/model = input output [cached input]` in dollars per million tokens. `nvidia/* = 0 0` covers a whole provider and means free. The file is read again when it changes.
+- Config `retry_patience` (seconds, default 90): how long one request waits in all for a limited provider when no other engine is left. With an `alt` or `fallback` to go to it is 45 at most.
 - `thinking`/`max-tokens`/`temperature`/`trim`/`compact` profile mutate live AgentConfig only — agent.yml manifest is NOT rewritten (documented gap; dedicated manifest settings pages will bind YAML later).
 - Settings keys → config tier (`provider`, `model`, `manifest_dir`, `manifest_dirs`, `system_prompt`, `max_cost`, `tui`); manifest runtime keys → AgentConfig (per-manifest override wins at launch per resolveEngine rules).
 - Extra manifest roots: env `LEVIATHAN_MANIFEST_DIRS` (colon list) + `manifests-lab` auto sibling + config `manifest_dirs`; Settings MODEL "Extra Manifest Dirs" edits live env/config/cache.

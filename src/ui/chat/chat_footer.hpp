@@ -488,6 +488,8 @@ inline void drawChatFooter(inkcell::Surface& surface, inkcell::Rect box,
                 if (!tags.empty()) tags.push_back({"   ", dim});
                 tags.push_back({s, st});
             };
+            if (f.othersAsking > 0) addTag(std::to_string(f.othersAsking) + (f.othersAsking == 1 ? " other asks" : " others ask"), warn);
+            if (f.othersLive > 0) addTag(std::to_string(f.othersLive) + (f.othersLive == 1 ? " other live" : " others live"), liveSt);
             if (f.bodyMode > 0) addTag(std::string(viewName(f.bodyMode)) + " view", amberSoft);
             if (f.compactedRecently && !f.lastEconomyCode.empty()) {
                 std::string lbl = f.lastEconomyCode == "TRIM"   ? "trimmed"
