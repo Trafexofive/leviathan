@@ -52,7 +52,7 @@ std::string brief(std::string v) {
     for (char& c : v)
         if (c == '\n') c = ' ';
     if (v.size() > 32) v = v.substr(0, 31) + "…";
-    return v.empty() ? "nothing" : v;
+    return v.empty() ? "unset" : v;
 }
 
 // A manifest as `path → value`, and a list as the set of its items.

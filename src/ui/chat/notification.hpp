@@ -54,7 +54,9 @@ class NotificationStack {
     }
 
     void dismissTop() {
-        if (!items_.empty()) items_.pop_front();
+        const auto* shown = top();
+        const auto it = std::find_if(items_.begin(), items_.end(), [&](const auto& n) { return &n == shown; });
+        if (it != items_.end()) items_.erase(it);
     }
 
     void dismissId(const std::string& id) {
@@ -69,8 +71,12 @@ class NotificationStack {
     void clearAll() { items_.clear(); }
     void tick() { pruneExpired(); }
 
+    // The one to show: the newest, and an error before anything else.
     const Notification* top() const {
-        return items_.empty() ? nullptr : &items_.front();
+        const Notification* best = nullptr;
+        for (const auto& n : items_)
+            if (!best || n.severity == "error" || best->severity != "error") best = &n;
+        return best;
     }
 
     bool empty() const { return items_.empty(); }
