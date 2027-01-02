@@ -468,8 +468,15 @@ def a_manifest_reaches_every_session(t: Tui) -> None:
     (m / "tools/greet/tool.yml").write_text(tool.replace("HELLO-ONE", "HELLO-BAD").replace("timeout: 9", "timeout: soon"))
     t.wait("greet/tool.yml:7", 3)
     reached("greet/tool.yml:7", "HELLO-TWO", without="HELLO-BAD")
+    for n in (1, 2):  # each session says so, and stops when it is mended
+        t.keys(f"M-{n}")
+        t.wait(lambda s: "not live" in s and f"echo {n}" in s, 3)
     (m / "tools/greet/tool.yml").write_text(tool.replace("HELLO-ONE", "HELLO-END"))
     reached("HELLO-END")
+    for n in (1, 2, 3):
+        t.keys(f"M-{n}")
+        time.sleep(.3)
+        t.wait(lambda s: "not live" not in s, 3)
     t.send("third [[quick:idle one]]")
     t.wait("quick answer", 5)
     check(all(w in t.model.last["idle one"] for w in ("MARK-TWO", "HELLO-END", "FLOW-TWO")), "the idle session still has the old files")
