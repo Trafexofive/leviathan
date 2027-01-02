@@ -43,7 +43,7 @@ inline void setSeeThrough(int pct) {
 struct UiPrefState {
     bool showThoughts = true;
     // Default OFF — short cards opt-in (Settings · SHORT CARDS).
-    bool truncateBodies = false;
+    bool truncateBodies = true;  // what a first start has always shown
     bool showRaw = false;
     // Action/result body paint: "json" | "yaml" | "raw"
     std::string inputBodyFmt = "json";
@@ -337,7 +337,7 @@ inline void loadUiPrefs() {
 
     auto& shad = uiPrefShadow();
     shad.showThoughts = jsonGetBool(body, "show_thoughts", true);
-    shad.truncateBodies = jsonGetBool(body, "truncate_bodies", false);
+    shad.truncateBodies = jsonGetBool(body, "truncate_bodies", true);
     shad.showRaw = jsonGetBool(body, "show_raw", false);
     {
         std::string in = jsonGetString(body, "input_body_fmt");

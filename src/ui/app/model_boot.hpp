@@ -47,8 +47,9 @@ inline void initializeChatModel(const std::shared_ptr<ShellModel> &model,
     model->agentModel = cfg.model;
     model->agentProvider = cfg.provider;
     model->activeManifestPath = cfg.manifestPath;
-    model->showThoughts = cfg.showThoughts;
-    model->truncateBodies = cfg.truncateBodies;
+    // A flag wins for this run; without one the saved setting holds.
+    if (cfg.showThoughts) model->showThoughts = *cfg.showThoughts;
+    if (cfg.truncateBodies) model->truncateBodies = *cfg.truncateBodies;
     model->dashboard.manifestDir =
         !cfg.manifestDir.empty() ? cfg.manifestDir : cfg.manifestPath;
     model->dashboard.refreshAll(uiPrefShadow().globalSessions);

@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 
+#include "src/ui/app/model_boot.hpp"
 #include "src/ui/scenes/agent_scene.hpp"
 #include "src/ui/scenes/main_scene.hpp"
 
@@ -472,8 +473,10 @@ void test_settings_page() {
     InkcellAppConfig cfg;
     AgentBridge bridge;
     auto model = std::make_shared<ShellModel>();
+    // As main() starts it: no ui.json, no flags.
     uiPrefShadow() = UiPrefState{};
-    applyUiPrefsToModel(*model);
+    initializeChatModel(model, cfg);
+    check(model->truncateBodies && model->showThoughts, "a first start shows thoughts and short cards");
     scenes::MainScene scene(cfg, bridge, model);
     scene.on_enter();
     model->dashboard.select(model::DashboardSection::Settings);
@@ -572,6 +575,17 @@ void test_settings_page() {
     scene.draw(classic);
     check(uiPrefShadow().settingsClassic && surfaceText(classic).find("OVERLAYS") != std::string::npos, "and still draws");
     uiPrefShadow().settingsClassic = false;
+
+    // What was saved holds at the next start, and a flag beats it for one run.
+    model->truncateBodies = false;
+    persistUiPrefs(*model);
+    auto again = std::make_shared<ShellModel>();
+    initializeChatModel(again, cfg);
+    check(!again->truncateBodies, "Short Cards off survives a restart");
+    cfg.truncateBodies = true;
+    initializeChatModel(again, cfg);
+    check(again->truncateBodies, "--truncate beats the setting");
+    uiPrefShadow() = UiPrefState{};
 
     if (had) setenv("XDG_CONFIG_HOME", before.c_str(), 1);
     else unsetenv("XDG_CONFIG_HOME");

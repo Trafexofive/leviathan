@@ -10,6 +10,7 @@
 #include <functional>
 #include <set>
 #include <sstream>
+#include <optional>
 #include <string>
 #include <atomic>
 #include <unistd.h>
@@ -72,8 +73,9 @@ struct InkcellAppConfig {
     // --name-minted session id exists (naming must not hijack boot).
     bool bareLaunch = false;
     // Chat render modifiers (orthogonal to -p / session / lifecycle).
-    bool showThoughts = true;
-    bool truncateBodies = false;
+    // Unset: what Settings says.
+    std::optional<bool> showThoughts;
+    std::optional<bool> truncateBodies;
 };
 
 inline bool snapshotMode() {
