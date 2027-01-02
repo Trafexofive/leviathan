@@ -733,7 +733,7 @@ static int cmdCompletions(const CliConfig& cli) {
                   << "        config) COMPREPLY=($(compgen -W \"" << configW << "\" -- \"$cur\")) ;;\n"
                   << "        completions) COMPREPLY=($(compgen -W \"bash zsh fish\" -- \"$cur\")) ;;\n"
                   << "        help) COMPREPLY=($(compgen -W \"run serve list config\" -- \"$cur\")) ;;\n"
-                  << "        *) COMPREPLY=($(compgen -W \"run serve list config completions version help " << globalW << "\" -- \"$cur\")) ;;\n"
+                  << "        *) COMPREPLY=($(compgen -W \"run serve list login logout config completions version help " << globalW << "\" -- \"$cur\")) ;;\n"
                   << "    esac\n"
                   << "}\n"
                   << "complete -F _leviathan leviathan\n";
@@ -746,6 +746,8 @@ static int cmdCompletions(const CliConfig& cli) {
                   << "        'serve:Start HTTP server'\n"
                   << "        'list:List resources'\n"
                   << "        'config:Manage configuration'\n"
+                  << "        'login:Sign in with your account'\n"
+                  << "        'logout:Sign out again'\n"
                   << "        'completions:Generate shell completions'\n"
                   << "        'version:Show version'\n"
                   << "        'help:Show help'\n"
@@ -778,7 +780,7 @@ static int cmdCompletions(const CliConfig& cli) {
     } else if (shell == "fish") {
         std::cout << "# leviathan fish completion (generated from cli_flags.hpp)\n"
                   << "complete -c leviathan -f\n"
-                  << "complete -c leviathan -a \"run serve list config completions version help\"\n";
+                  << "complete -c leviathan -a \"run serve list login logout config completions version help\"\n";
         auto fishFlags = [&](const char* cond, uint8_t mask) {
             for (const auto& f : cliFlags()) {
                 if (!(f.scope & mask)) continue;

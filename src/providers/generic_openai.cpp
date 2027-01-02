@@ -502,6 +502,24 @@ void GenericOpenAIClient::generateStream(const ChatMessages& msgs, StreamCallbac
 // ---------------------------------------------------------------------------
 // HTTP POST (shared between streaming and non-streaming)
 // ---------------------------------------------------------------------------
+auth::Credential GenericOpenAIClient::signer(const std::string& url, const std::string& refused) const {
+    const auth::Provider* p = auth::provider(config_.name);
+    if (!p) {
+        auth::Credential c;
+        c.key = apiKey_;
+        return c;
+    }
+    auth::Credential now = auth::forRequest(config_.name, config_.apiKeyEnvVar, config_.defaultApiKeyFallback, refused,
+                                            [this] { return generationAborted() || !g_running; });
+    if (!now.own) return now;
+    if (!auth::ownAddress(*p, url)) throw std::runtime_error("the " + p->label + " sign-in is not for " + auth::hostOf(url));
+    if (now.problem.empty()) return now;
+    if (generationAborted() || !g_running) throw std::runtime_error("cancelled");
+    // "CURL error" is what the harness knows as passing, and tries again.
+    if (now.passing) throw ProviderError("CURL error: the " + p->label + " sign-in couldn't be renewed: " + now.problem, 0, false);
+    throw ProviderError("HTTP 401 — the " + p->label + " sign-in is over: " + now.problem + ". Sign in again with /login " + p->word + " or leviathan login " + p->word, 401, false);
+}
+
 std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Value& body,
                                           StreamCallback cb, bool stream) {
     // Serialize body once (doesn't change across retries)
@@ -547,7 +565,12 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
     // Another session on this key may have been refused a moment ago. Wait along
     // with it rather than collect a refusal of our own; that costs no retry, but
     // it does count against the same budget.
-    const std::string route = providers::RateGate::route(config_.baseUrl, model_, apiKey_);
+    auth::Credential signedBy = signer(url);
+    std::string key = signedBy.key;
+    bool renewed = false;
+    // A renewed token is still the same account, and the same limit.
+    const std::string route = providers::RateGate::route(
+        config_.baseUrl, model_, signedBy.own && signedBy.oauth ? "account:" + config_.name : key);
     auto waitMyTurn = [&] {
         for (;;) {
             const auto slot = providers::RateGate::instance().slot(
@@ -563,6 +586,7 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
 
     for (int retry = 0; retry <= maxRetries_; retry++) {
         waitMyTurn();
+        if (retry) key = (signedBy = signer(url)).key;
         CURL* curl = curl_easy_init();
         if (!curl)
             throw std::runtime_error("Failed to initialize CURL");
@@ -610,22 +634,22 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
         struct curl_slist* headers = nullptr;
         headers = curl_slist_append(headers, "Content-Type: application/json");
         if (config_.apiMode == "anthropic-messages") {
-            bool oauth = apiKey_.rfind("sk-ant-oat", 0) == 0;
+            bool oauth = key.rfind("sk-ant-oat", 0) == 0;
             if (oauth) {
-                std::string authHeader = "Authorization: Bearer " + apiKey_;
+                std::string authHeader = "Authorization: Bearer " + key;
                 headers = curl_slist_append(headers, authHeader.c_str());
                 headers = curl_slist_append(
                     headers, "anthropic-beta: claude-code-20250219,oauth-2025-04-20");
             } else {
-                std::string keyHeader = "x-api-key: " + apiKey_;
+                std::string keyHeader = "x-api-key: " + key;
                 headers = curl_slist_append(headers, keyHeader.c_str());
             }
         } else {
-            std::string authHeader = "Authorization: Bearer " + apiKey_;
+            std::string authHeader = "Authorization: Bearer " + key;
             headers = curl_slist_append(headers, authHeader.c_str());
         }
         if (config_.apiMode == "openai-codex-responses") {
-            std::string accountHeader = "chatgpt-account-id: " + resolveCodexAccountId(apiKey_);
+            std::string accountHeader = "chatgpt-account-id: " + resolveCodexAccountId(key);
             headers = curl_slist_append(headers, "Accept: text/event-stream");
             headers = curl_slist_append(headers, "OpenAI-Beta: responses=experimental");
             headers = curl_slist_append(headers, accountHeader.c_str());
@@ -745,6 +769,19 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
                 (httpCode == 429) || httpCode == 502 || httpCode == 503 || httpCode == 504 ||
                 (httpCode == 413 && errorBody.find("rate_limit_exceeded") != std::string::npos);
 
+            // Revoked, or out of date sooner than it said: once, with a new one.
+            const bool refused = auth::refusesToken(config_.name, httpCode, errorBody);
+            if (refused && !delivered && !renewed) {
+                renewed = true;
+                auth::Credential next = signer(url, key);
+                if (!next.key.empty() && next.key != key) {
+                    signedBy = next;
+                    key = next.key;
+                    --retry;
+                    continue;
+                }
+            }
+
             const std::string errMsg = extractProviderError(errorBody);
             bool httpExhausted = false;
             long askedMs = 0;
@@ -772,6 +809,8 @@ std::string GenericOpenAIClient::httpPost(const std::string& url, const Json::Va
             if (httpExhausted && askedMs > 0) text += " (asks to wait " + waitText(askedMs) + ")";
             if (httpExhausted)
                 text += " (provider retries exhausted after " + std::to_string(waitedMs) + "ms)";
+            if (const auth::Provider* p = refused ? auth::provider(config_.name) : nullptr)
+                text += ". Sign in with /login " + p->word + " or leviathan login " + p->word;
             throw ProviderError(text, httpCode, httpExhausted);
         }
         // Streams that just end (no [DONE], no message_stop) still owe the
@@ -1332,6 +1371,13 @@ std::vector<ILlmProvider::ModelInfo> GenericOpenAIClient::listModels() {
 
     std::string response;
     std::string url = config_.baseUrl + config_.modelsEndpoint;
+    std::string key;
+    try {
+        key = signer(url).key;
+    } catch (const std::exception&) {
+        curl_easy_cleanup(curl);
+        return {};
+    }
 
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
@@ -1339,8 +1385,8 @@ std::vector<ILlmProvider::ModelInfo> GenericOpenAIClient::listModels() {
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
 
     struct curl_slist* headers = nullptr;
-    if (!apiKey_.empty()) {
-        std::string auth = "Authorization: Bearer " + apiKey_;
+    if (!key.empty()) {
+        std::string auth = "Authorization: Bearer " + key;
         headers = curl_slist_append(headers, auth.c_str());
     }
     for (const auto& [k, v] : config_.extraHeaders) {

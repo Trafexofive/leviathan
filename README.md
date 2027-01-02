@@ -189,6 +189,14 @@ Config lives in `~/.config/leviathan/config`. The SubQ key is only read from the
 environment (or the discovery tool parses `~/.config/zsh/secrets.zsh` without
 executing it); never commit keys.
 
+### Sign in to Grok
+
+`/login grok` in the chat, or `leviathan login grok`.
+It shows an address and a code, so it works over SSH too. The sign-in is kept in
+`~/.config/leviathan/auth.json`, renews itself, and goes before `XAI_API_KEY` and
+the tokens of pi and the Grok CLI until `/logout grok`. A new provider is a row in
+`src/auth/auth_providers.hpp`.
+
 ### Run
 
 ```bash

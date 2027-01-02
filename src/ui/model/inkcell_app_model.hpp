@@ -31,6 +31,7 @@ namespace inkcell { class Engine; }
 #include "src/ui/chat/block_reader.hpp"
 #include "src/ui/chat/artifact_browser.hpp"
 #include "src/ui/chat/card_menu.hpp"
+#include "src/ui/chat/login_panel.hpp"
 #include "src/ui/chat/context_canvas.hpp"
 #include "src/ui/chat/outline.hpp"
 #include "src/ui/chat/chat_footer.hpp"
@@ -1054,6 +1055,9 @@ struct ShellModel : SessionState {
     bool historyPrevious();
     bool historyNext();
     std::function<void()> wakeHook;  // runtime wires to bridge.wakeNow()
+    // /login and /logout: one for the whole app, whichever session asked.
+    chat::LoginPanel login;
+    std::shared_ptr<chat::LogoutJob> logoutJob;
     bool submitComposer();
 };
 

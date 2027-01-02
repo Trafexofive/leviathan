@@ -73,6 +73,12 @@ class AgentScene final : public BaseScene {
 
     void on_tick(inkcell::Tick t) override {
         BaseScene::on_tick(t);
+        if (chat::tickLogin(model_->login) && t.clock) t.clock->mark();
+        if (model_->logoutJob && model_->logoutJob->ready.load(std::memory_order_acquire)) {
+            model_->appendNotice("logout", {model_->logoutJob->said});
+            model_->logoutJob.reset();
+            if (t.clock) t.clock->mark();
+        }
         if (model_->analyzeJob && model_->analyzeJob->ready.load(std::memory_order_acquire)) {
             const auto job = std::move(model_->analyzeJob);
             std::vector<std::string> lines;
@@ -180,6 +186,11 @@ class AgentScene final : public BaseScene {
     // Keys of the pages a card opens. True when one of them took the key.
     bool cardKey(const inkcell::KeyEvent& event) {
         using inkcell::KeyCode;
+        if (model_->login.open()) {
+            if (event.code == KeyCode::CtrlC) return false;
+            loginDo(chat::loginKey(model_->login, event));
+            return true;
+        }
         if (model_->cardMenu.open) {
             if (event.code == KeyCode::CtrlC) return false;
             const auto card = model_->cardMenu.card;
@@ -211,6 +222,50 @@ class AgentScene final : public BaseScene {
         return false;
     }
 
+    void loginDo(chat::LoginDo what) {
+        auto& l = model_->login;
+        switch (what) {
+            case chat::LoginDo::None: return;
+            case chat::LoginDo::Open:
+                l.opened = auth::openPage(l.now.url);
+                if (!l.opened) tell("no browser to open here, use the address");
+                return;
+            case chat::LoginDo::Copy: {
+                const auto c = chat::copyText(l.now.url, "/tmp/leviathan-yank.txt");
+                l.copied = c.copied;
+                if (c.copied && c.destination[0] == '/') tell("no clipboard here, the address is in " + c.destination);
+                return;
+            }
+            case chat::LoginDo::Again: return chat::startLogin(l, auth::Provider(l.run->provider()), l.inUse, model_->wakeHook);
+            case chat::LoginDo::Use: {
+                const auth::Provider p = l.run->provider();
+                l = {};
+                return handleModelCommand(p.id + "/" + p.model);
+            }
+            case chat::LoginDo::Close: l = {};
+        }
+    }
+
+    // A name we don't know isn't repeated: it may be a key, pasted after /login.
+    void handleLoginCommand(const std::string& name, bool in) {
+        const auth::Provider* p = auth::provider(name);
+        if (in && name.empty()) {
+            auto lines = auth::status();
+            for (const auto& q : auth::providers()) lines.push_back("/login " + q.word + "  signs in to " + q.label);
+            model_->appendNotice("login", lines);
+        } else if (!p) {
+            std::vector<std::string> lines = {name.empty() ? "sign out of which one?" : "no sign-in under that name. There is:"};
+            for (const auto& q : auth::providers()) lines.push_back((in ? "/login " : "/logout ") + q.word);
+            model_->appendNotice(in ? "login" : "logout", lines);
+        } else if (in) {
+            std::string using_ = model_->agentProvider;
+            if (model_->rootAgent && !model_->rootAgent->config().provider.empty()) using_ = model_->rootAgent->config().provider;
+            chat::startLogin(model_->login, *p, auth::canonical(using_) == p->id, model_->wakeHook);
+        } else if (!model_->logoutJob) {
+            model_->logoutJob = chat::startLogout(p->id, model_->wakeHook);
+        }
+    }
+
     static cards::Place readerPlace(const chat::BlockReaderState& r) {
         cards::Place p;
         p.path = r.path;
@@ -234,6 +289,7 @@ class AgentScene final : public BaseScene {
             chat::drawContextCanvas(surface, p, model_->contextCanvas);
         }
         if (model_->cardMenu.open) chat::drawCardMenu(surface, p, model_->cardMenu, cardRow());
+        chat::drawLoginPanel(surface, p, model_->login);
         // These were pushed and never drawn: a yank or a failed open said nothing.
         if (const auto* n = model_->notificationStack.answer()) {
             const auto& c = model_->transcriptWrapCache;
@@ -281,6 +337,10 @@ class AgentScene final : public BaseScene {
         const auto& paint = model_->transcriptWrapCache;
         const bool overChat = ev.mouse_y >= paint.paintY && ev.mouse_y < paint.paintY + paint.paintH;
         if (model_->askActive && !(wheel && overChat)) return askMouse(ev);
+        if (model_->login.open()) {
+            loginDo(chat::loginMouse(model_->login, ev));
+            return true;
+        }
         if (model_->cardMenu.open) {
             const auto card = model_->cardMenu.card;
             carddesk::perform(*model_, card, chat::handleCardMenuMouse(model_->cardMenu, ev));
@@ -378,9 +438,9 @@ class AgentScene final : public BaseScene {
         if (helpFirst(event)) return true;
         if (!model_->cmdPalette.open) {
             const bool over = model_->blockReader.open || model_->artifactBrowser.open || model_->contextCanvas.open;
-            const bool letters = model_->cardMenu.open || (over && model_->blockReader.searchMode) ||
+            const bool letters = (model_->cardMenu.open && !model_->login.open()) || (over && model_->blockReader.searchMode) ||
                                  (model_->artifactBrowser.open && !model_->blockReader.open && model_->artifactBrowser.filtering) ||
-                                 (!over && model_->composer.focused && !model_->composer.value.empty());
+                                 (!over && !model_->login.open() && model_->composer.focused && !model_->composer.value.empty());
             if ((event.code == KeyCode::Function && event.function == 1) ||
                 (!letters && event.code == KeyCode::Character && event.ch == '?' && !event.ctrl() && !event.alt())) {
                 showHelp();
@@ -2152,7 +2212,14 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         if (command.empty() || command[0] != '/') return false;
 
         // History: keep slash (+ args). No consecutive exact duplicate.
-        model_->pushPromptHistory(chat::trimCommandText(command));
+        // A key pasted after /login is not kept.
+        std::string kept = chat::trimCommandText(command);
+        for (const char* c : {"/login", "/logout"})
+            if (kept.rfind(std::string(c) + " ", 0) == 0) {
+                const auth::Provider* p = auth::provider(chat::trimCommandText(kept.substr(std::strlen(c))));
+                kept = p ? std::string(c) + " " + p->word : c;
+            }
+        model_->pushPromptHistory(kept);
 
         // ── Composer command batching ────────────────────────────────
         // A prompt-box input may carry several /skill:x /prompt:y tags plus
@@ -2386,6 +2453,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
         if (result.switchModel) {
             handleModelCommand(result.modelSpec);
         }
+        if (result.login || result.logout) handleLoginCommand(result.loginArg, result.login);
         if (result.listModels) {
             handleModelsCommand(result.modelsProviderArg);
         }
@@ -3555,6 +3623,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
                         addArg(p + "/" + dm, dm + "  ·  default model", "model");
                 }
             }
+        } else if (cmd == "/login" || cmd == "/logout") {
+            for (const auto& p : auth::providers()) addArg(p.word, p.label, "provider");
         } else if (cmd == "/theme") {
             addArg("graphite", "dark graphite palette", "theme");
             addArg("neon", "high-contrast neon palette", "theme");
@@ -3783,6 +3853,7 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
     // the prompt; then what works in the chat whatever has focus. Keys are
     // handled in on_key above and have to be named here in the same change.
     components::HelpSheet helpSheet() const {
+        if (model_->login.open()) return chat::loginHelp(model_->login);
         components::HelpSheet h;
         if (model_->blockReader.open) {
             const auto& br = model_->blockReader;

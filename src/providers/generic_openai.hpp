@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../core/provider.hpp"
+#include "src/auth/auth_store.hpp"
 #include "sse_parser.hpp"
 
 namespace leviathan::providers {
@@ -44,244 +45,9 @@ struct OpenAIProviderConfig {
     int defaultMaxTokens = 65536;
     std::string apiMode = "chat-completions";  // chat-completions | openai-codex-responses | anthropic-messages
 
-    std::string resolveApiKey() const {
-        auto readShellSecret = [](const char* var) -> std::string {
-            const char* home = std::getenv("HOME");
-            if (!home || !home[0]) return "";
-            std::ifstream f(std::string(home) + "/.config/zsh/secrets.zsh");
-            if (!f.good()) return "";
-            std::string line;
-            const std::string key = std::string(var) + "=";
-            while (std::getline(f, line)) {
-                size_t p = line.find(key);
-                if (p == std::string::npos) continue;
-                std::string pre = line.substr(0, p);
-                bool ok = pre.empty();
-                if (!ok) {
-                    while (!pre.empty() && (pre.back() == ' ' || pre.back() == '\t')) pre.pop_back();
-                    ok = pre == "export" || pre == "typeset -x" || pre == "declare -x";
-                }
-                if (!ok) continue;
-                std::string v = line.substr(p + key.size());
-                while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r')) v.pop_back();
-                if (v.size() >= 2 && ((v.front() == '"' && v.back() == '"') ||
-                                      (v.front() == '\'' && v.back() == '\'')))
-                    v = v.substr(1, v.size() - 2);
-                return v;
-            }
-            return "";
-        };
-        auto readPiAuthToken = [](const std::vector<std::string>& providers) -> std::string {
-            const char* home = std::getenv("HOME");
-            if (!home || !home[0]) return "";
-            std::ifstream f(std::string(home) + "/.pi/agent/auth.json");
-            if (!f.good()) return "";
-            Json::Value root;
-            Json::CharReaderBuilder reader;
-            std::string errs;
-            if (!Json::parseFromStream(reader, f, &root, &errs)) return "";
-            for (const auto& prov : providers) {
-                if (!root.isMember(prov) || !root[prov].isObject()) continue;
-                const auto& o = root[prov];
-                if (o.isMember("access") && o["access"].isString() &&
-                    !o["access"].asString().empty())
-                    return o["access"].asString();
-                if (o.isMember("key") && o["key"].isString() &&
-                    !o["key"].asString().empty())
-                    return o["key"].asString();
-                if (o.isMember("access_token") && o["access_token"].isString() &&
-                    !o["access_token"].asString().empty())
-                    return o["access_token"].asString();
-            }
-            return "";
-        };
-        if (name == "anthropic" || apiKeyEnvVar == "ANTHROPIC_API_KEY") {
-            const char* ak = std::getenv("ANTHROPIC_API_KEY");
-            if (ak && ak[0]) return ak;
-            const char* at = std::getenv("ANTHROPIC_AUTH_TOKEN");
-            if (at && at[0]) return at;
-            std::string tok = readPiAuthToken({"anthropic", "claude"});
-            if (!tok.empty()) return tok;
-            tok = readShellSecret("ANTHROPIC_API_KEY");
-            if (!tok.empty()) return tok;
-            return "";
-        }
-        if (name == "gemini" || name == "google" || name == "google-gemini" ||
-            apiKeyEnvVar == "GEMINI_API_KEY") {
-            const char* gk = std::getenv("GEMINI_API_KEY");
-            if (gk && gk[0]) return gk;
-            const char* gg = std::getenv("GOOGLE_API_KEY");
-            if (gg && gg[0]) return gg;
-            std::string tok = readPiAuthToken({"gemini", "google"});
-            if (!tok.empty() && tok.find("ya29.") == std::string::npos) return tok;
-            tok = readShellSecret("GEMINI_API_KEY");
-            if (!tok.empty()) return tok;
-            tok = readShellSecret("GOOGLE_API_KEY");
-            if (!tok.empty()) return tok;
-            return "";
-        }
-        if (!apiKeyEnvVar.empty()) {
-            // OpenCode ships two distinct credentials: OPENCODE_API_KEY (Zen
-            // free tier) and OPENCODE_GO_API_KEY (Go subscription). The Go
-            // preset must prefer its own scoped key when both are exported,
-            // otherwise an expired/rotated Zen key shadows a healthy Go key.
-            auto envSet = [](const char* name) -> std::string {
-                const char* v = std::getenv(name);
-                return (v && v[0]) ? std::string(v) : std::string();
-            };
-            if (apiKeyEnvVar == "OPENCODE_GO_API_KEY") {
-                std::string goKey = envSet("OPENCODE_GO_API_KEY");
-                if (!goKey.empty())
-                    return goKey;
-                std::string legacy = envSet("OPENCODE_API_KEY");
-                if (!legacy.empty())
-                    return legacy;
-            }
-            const char* env = std::getenv(apiKeyEnvVar.c_str());
-            if (env && env[0])
-                return env;
-        }
-        if (apiKeyEnvVar == "OPENAI_API_KEY") {
-            const char* home = std::getenv("HOME");
-            if (home && home[0]) {
-                // First-class pi auth store. `pi /login openai-codex` refreshes
-                // and persists credentials here; Leviathan should reuse that
-                // working credential instead of an older ~/.codex token.
-                {
-                    std::ifstream f(std::string(home) + "/.pi/agent/auth.json");
-                    if (f.good()) {
-                        Json::Value root;
-                        Json::CharReaderBuilder reader;
-                        std::string errs;
-                        if (Json::parseFromStream(reader, f, &root, &errs) &&
-                            root.isMember("openai-codex") && root["openai-codex"].isObject()) {
-                            const Json::Value& codex = root["openai-codex"];
-                            if (codex.isMember("access") && codex["access"].isString())
-                                return codex["access"].asString();
-                            if (codex.isMember("key") && codex["key"].isString())
-                                return codex["key"].asString();
-                            if (codex.isMember("access_token") && codex["access_token"].isString())
-                                return codex["access_token"].asString();
-                        }
-                    }
-                }
-
-                // Legacy/official Codex CLI store.
-                std::ifstream f(std::string(home) + "/.codex/auth.json");
-                if (f.good()) {
-                    Json::Value root;
-                    Json::CharReaderBuilder reader;
-                    std::string errs;
-                    if (Json::parseFromStream(reader, f, &root, &errs)) {
-                        if (root.isMember("OPENAI_API_KEY") && root["OPENAI_API_KEY"].isString())
-                            return root["OPENAI_API_KEY"].asString();
-                        if (root.isMember("tokens") && root["tokens"].isObject() &&
-                            root["tokens"].isMember("access_token") &&
-                            root["tokens"]["access_token"].isString())
-                            return root["tokens"]["access_token"].asString();
-                    }
-                }
-            }
-        }
-        if (apiKeyEnvVar == "XAI_API_KEY") {
-            const char* token = std::getenv("XAI_AUTH_TOKEN");
-            if (token && token[0])
-                return token;
-
-            auto tokenExpired = [](const Json::Value& obj) -> bool {
-                if (!obj.isObject() || !obj.isMember("expires"))
-                    return false;
-                // pi stores expires as unix ms; some paths use seconds.
-                double exp = 0;
-                if (obj["expires"].isNumeric())
-                    exp = obj["expires"].asDouble();
-                else if (obj["expires"].isString()) {
-                    try {
-                        exp = std::stod(obj["expires"].asString());
-                    } catch (...) {
-                        return false;
-                    }
-                } else
-                    return false;
-                if (exp > 1e12) exp /= 1000.0;  // ms → s
-                // 60s skew — don't use a token about to die mid-stream.
-                const double now = static_cast<double>(std::time(nullptr));
-                return exp > 0 && exp < (now + 60.0);
-            };
-            auto readTokenObject = [&](const Json::Value& obj) -> std::string {
-                if (!obj.isObject())
-                    return "";
-                if (tokenExpired(obj))
-                    return "";  // try next provider key (xai-auth expired → xai)
-                // pi auth.json API-key entries use { type:"api_key", key:"..." }.
-                if (obj.isMember("key") && obj["key"].isString())
-                    return obj["key"].asString();
-                // pi OAuth entries, including pi-xai-oauth, use access/refresh.
-                if (obj.isMember("access") && obj["access"].isString())
-                    return obj["access"].asString();
-                // Grok CLI and older guesses use access_token/token.
-                if (obj.isMember("access_token") && obj["access_token"].isString())
-                    return obj["access_token"].asString();
-                if (obj.isMember("token") && obj["token"].isString())
-                    return obj["token"].asString();
-                return "";
-            };
-
-            const char* home = std::getenv("HOME");
-            if (home && home[0]) {
-                // First-class pi global auth storage. This is where /login xai-auth
-                // persists OAuth credentials for the pi-xai-oauth extension.
-                {
-                    std::ifstream f(std::string(home) + "/.pi/agent/auth.json");
-                    if (f.good()) {
-                        Json::Value root;
-                        Json::CharReaderBuilder reader;
-                        std::string errs;
-                        if (Json::parseFromStream(reader, f, &root, &errs)) {
-                            // Prefer non-expired. xai-auth often goes stale while
-                            // sibling `xai` entry is still live (live 403 dump).
-                            for (const char* provider : {"xai", "x-ai", "xai-auth", "grok"}) {
-                                if (!root.isMember(provider))
-                                    continue;
-                                std::string access = readTokenObject(root[provider]);
-                                if (!access.empty())
-                                    return access;
-                            }
-                        }
-                    }
-                }
-
-                // Reuse the official Grok CLI OAuth bearer when present, mirroring
-                // pi-xai-oauth's secondary credential discovery path.
-                std::ifstream f(std::string(home) + "/.grok/auth.json");
-                if (f.good()) {
-                    Json::Value root;
-                    Json::CharReaderBuilder reader;
-                    std::string errs;
-                    if (Json::parseFromStream(reader, f, &root, &errs)) {
-                        const std::string oidcScope =
-                            "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828";
-                        const std::string legacyScope = "https://accounts.x.ai/sign-in";
-                        if (root.isMember(oidcScope)) {
-                            std::string access = readTokenObject(root[oidcScope]);
-                            if (!access.empty())
-                                return access;
-                        }
-                        if (root.isMember(legacyScope)) {
-                            std::string access = readTokenObject(root[legacyScope]);
-                            if (!access.empty())
-                                return access;
-                        }
-                        if (root.isMember("access_token") && root["access_token"].isString())
-                            return root["access_token"].asString();
-                        if (root.isMember("token") && root["token"].isString())
-                            return root["token"].asString();
-                    }
-                }
-            }
-        }
-        return defaultApiKeyFallback;
-    }
+    // A sign-in of leviathan's own, then the environment, pi, the CLIs and
+    // secrets.zsh: src/auth/auth_store.hpp.
+    std::string resolveApiKey() const { return auth::lookup(name, apiKeyEnvVar, defaultApiKeyFallback).key; }
 };
 
 // ---------------------------------------------------------------------------
@@ -394,6 +160,11 @@ class GenericOpenAIClient : public ILlmProvider {
     int streamStallTimeoutSec_ = 0;  // runtime.throttling; 0 = off
     std::string promptCacheKey_;     // per-session cache routing hint (SubQ)
     std::atomic<bool> abortGeneration_{false};
+
+    // The key for a request about to go. Providers you can sign in to are asked
+    // each time: a sign-in, its renewal and a /logout reach a running session.
+    // `refused` is the key that was just turned down.
+    auth::Credential signer(const std::string& url, const std::string& refused = "") const;
 
     // HTTP
     Json::Value buildRequestBody(const ChatMessages& msgs, bool stream) const;
@@ -531,7 +302,7 @@ inline OpenAIProviderConfig codexConfig() {
 // with pi-xai-oauth's Grok CLI credential discovery.
 inline OpenAIProviderConfig xaiConfig() {
     return {"xai",
-            "https://api.x.ai/v1",
+            auth::endpoint("https://api.x.ai/v1"),
             "XAI_API_KEY",
             "",
             "grok-4.5",

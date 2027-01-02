@@ -9,6 +9,7 @@
 #include <string>
 
 #include "src/cli/commands.hpp"
+#include "src/cli/login.hpp"
 #include "src/cli/options.hpp"
 #include "src/cli/run.hpp"
 #include "src/cli/serve.hpp"
@@ -49,6 +50,8 @@ int main(int argc, char* argv[]) {
     if (argc >= 2)
         for (const char* name : {"workflow", "workflows", "wf"})
             if (std::string(argv[1]) == name) return cmdWorkflow(argc, argv);
+    if (argc >= 2 && std::string(argv[1]) == "login") return cmdLogin(argc, argv);
+    if (argc >= 2 && std::string(argv[1]) == "logout") return cmdLogout(argc, argv);
     signal(SIGINT, signalHandler);
     signal(SIGTERM, signalHandler);  // atexit still runs on default-handled SIGTERM if we catch it
     signal(SIGWINCH, signalHandler);
