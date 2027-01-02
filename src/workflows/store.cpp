@@ -221,6 +221,25 @@ void requestStop(const std::string& id) { writePrivate(storeRoot() + "/runs/" + 
 
 // ── Between runs ──
 
+int stopLeftovers(const std::string& run, const std::vector<std::string>& keys) {
+    int n = 0;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator("/proc", ec)) {
+        const std::string name = e.path().filename().string();
+        if (run.empty() || name.find_first_not_of("0123456789") != std::string::npos) continue;
+        const pid_t pid = (pid_t)std::atoi(name.c_str());
+        if (pid <= 1 || pid == ::getpid()) continue;
+        std::ifstream in(e.path() / "environ", std::ios::binary);
+        bool ours = false, step = false;
+        for (std::string v; std::getline(in, v, '\0');) {
+            ours = ours || v == "LEVIATHAN_RUN=" + run;
+            if (v.rfind("LEVIATHAN_STEP=", 0) == 0) step = std::find(keys.begin(), keys.end(), v.substr(15)) != keys.end();
+        }
+        if (ours && step && ::kill(pid, SIGKILL) == 0) ++n;
+    }
+    return n;
+}
+
 Json::Value loadState(const std::string& workflow) {
     Json::Value v;
     return readJson(slurp(storeRoot() + "/state/" + fileName(workflow) + ".json"), v) && v.isObject() ? v : Json::Value(Json::objectValue);

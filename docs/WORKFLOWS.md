@@ -114,6 +114,11 @@ bare, inside `'…'`, inside `"…"`, inside `$(…)`, or in a here-document. In
 it arrives as a literal. `rm -- ${input.file}` is safe with any file name. `|raw` pastes text as
 it is, and the checker lists every `raw` that a caller can reach.
 
+`${HOME}` in a script is left to the shell. But `${commit}` is an error when `commit` is an input, a
+var, a secret or a step's field: it says to write `${input.commit}`. A script that sets `commit`
+itself (`commit=`, `read commit`, `for commit in`, `env:`) keeps it. Reading a field that a step does not
+have is an error too, and it lists the ones it has.
+
 ## Contracts
 
 `input:`, `output:` and `returns:` use one notation.
@@ -291,6 +296,10 @@ A run is named by its id, its last four letters, or `last`. They are in
 `~/.leviathan/workflows/runs/<run>/`: `run.json`, `workflow.yml` (the file as it was), `steps.jsonl`
 (what every step was sent and answered, times, tokens and cost) and `files/`. `LEVIATHAN_WORKFLOWS_DIR` moves the folder. Exit codes:
 0 good, 1 failed, 2 not run, 3 stopped, 4 waits for an answer.
+
+Resuming keeps every step that finished. A step that was cut off, by a stop or by `kill -9`, runs
+again from its start, and what its script left running is stopped first. So a step that must not
+happen twice (a payment, a mail) checks for itself whether it already did.
 
 ## Older files
 

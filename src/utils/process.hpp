@@ -24,6 +24,8 @@ struct Spec {
     std::function<void(const char* data, size_t size, bool stderrStream)> onOutput;
     // Cooperative cancellation: when true, stop the child process group.
     std::function<bool()> shouldStop;
+    // The child goes when the thread that waits for it does, kill -9 included.
+    bool dieWithParent = false;
 };
 
 struct Result {

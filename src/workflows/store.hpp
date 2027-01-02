@@ -59,6 +59,8 @@ std::string resolveRunId(const std::string& given, const std::string& workflow =
 void pruneRuns(size_t keep = 500);
 // Asks a run in any process to stop. It looks for this a few times a second.
 void requestStop(const std::string& id);
+// Stops what scripts of these steps left running when the run itself was killed.
+int stopLeftovers(const std::string& run, const std::vector<std::string>& keys);
 
 Json::Value loadState(const std::string& workflow);
 void saveState(const std::string& workflow, const Json::Value& add);

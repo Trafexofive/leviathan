@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <map>
+#include <set>
 #include <sstream>
 
 #include "plan.hpp"
@@ -42,6 +43,8 @@ std::string scalar(const Json::Value& v, bool flow = false) {
     if (flow && (s.find_first_of(",{}[]") != std::string::npos)) return quoted(s);
     return other || !plainSafe(s) ? quoted(s) : s;
 }
+
+bool isExec(const Step& s) { return s.older && s.verb == Verb::Tool && s.target == "exec" && s.with["command"].isString(); }
 
 struct Out {
     std::string text;
@@ -148,7 +151,7 @@ struct Out {
     void step(int in, const Step& s) {
         line(in, s.id + ":");
         ++in;
-        const bool exec = s.older && s.verb == Verb::Tool && s.target == "exec" && s.with["command"].isString();
+        const bool exec = isExec(s);
         if (!s.title.empty()) string(in, "title", s.title);
         if (s.needs) list(in, "needs", *s.needs);
         if (!s.when.empty()) string(in, "when", s.when);
@@ -258,7 +261,9 @@ struct Out {
         if (s.verb == Verb::If) block(in, "then", s.body);
         if (!s.cases.empty()) {
             line(in, "cases:");
+            std::set<std::string> seen;  // the first of two cases is the one that ran
             for (const auto& [v, b] : s.cases) {
+                if (!seen.insert(v).second) continue;
                 if (b.empty()) line(in + 1, quoted(v) + ": {}");
                 block(in + 1, quoted(v), b);
             }
@@ -292,9 +297,12 @@ std::string writeYaml(const std::string& key, const Json::Value& v) {
 std::string writeWorkflow(const Definition& given) {
     // An older file could read inputs it never declared, and name an answer twice.
     Definition d = given;
-    std::map<std::string, std::string> aliases;
+    std::map<std::string, std::string> aliases;  // "${was" -> what it is called now
     visitSteps(given, [&](const Step& s, const std::string&, int) {
         if (!s.alias.empty() && s.alias != s.id) aliases[s.alias] = s.id;
+        if (isExec(s))  // the exec tool's fields, as a `run:` step has them
+            for (const auto& [was, is] : {std::pair<const char*, const char*>{".stdout", ""}, {".result", ".output"}, {".exit_code", ".code"}, {".success", ".ok"}, {".elapsed_ms", ".ms"}})
+                aliases[s.id + was] = s.id + is;
         readingsOf(s, [&](const Reading& r) {
             if (!given.older || r.ref.name != "input" || r.ref.path.empty()) return;
             const std::string k = r.ref.path.substr(0, r.ref.path.find('.'));

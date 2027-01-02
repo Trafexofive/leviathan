@@ -283,6 +283,7 @@ static std::function<void(const Event&)> teller(bool verbose) {
         if (!open->empty()) std::cerr << "\n";
         open->clear();
         const bool holds = e.step && (e.step->isGroup() || e.step->loops());
+        if (e.step && e.step->isGroup() && e.key.back() == ']' && (e.kind == Event::Kind::Ok || e.kind == Event::Kind::Fail)) return;
         switch (e.kind) {
             case Event::Kind::Start:
                 if (holds && leafOf(e.key).find('[') == std::string::npos) std::cerr << in << cyan("▸ ") << bold(name) << verb << dim(cut(e.text, 60)) << "\n";

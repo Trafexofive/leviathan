@@ -9,6 +9,7 @@
 #include <set>
 #include <sstream>
 
+#include "../manifest/yaml_check.hpp"
 #include "../manifest/yaml_json.hpp"
 #include "expr.hpp"
 #include "plan.hpp"
@@ -457,15 +458,19 @@ struct Reader {
         if (const auto* n = ManifestYaml::find(root, "input")) d.input = contract(*n);
         if (const auto* n = ManifestYaml::find(root, "limits")) d.limits = limits(*n);
         if (const auto* n = ManifestYaml::find(root, "sandbox")) d.sandbox = sandbox(*n);
-        for (const auto& c : each("vars")) d.vars.emplace_back(c.key, json(c));
+        for (const auto& c : each("vars")) {
+            d.vars.emplace_back(c.key, json(c));
+            d.lines[c.key] = c.line;
+        }
         Node typed;
         typed.shape = Shape::Map;
         if (const auto* n = ManifestYaml::find(root, "output"); n && n->shape != Shape::Map)
-            bad(n->line, "output: needs names, as in `output: { result: \"" + n->value + "\" }`");
+            bad(n->line, "output: needs names, as in `output: { result: … }`");
         for (const auto& c : each("output")) {
             const auto* value = c.shape == Shape::Map ? ManifestYaml::find(c, "value") : nullptr;
             if (value && ManifestYaml::find(c, "type")) typed.children.push_back(c);
             d.output.emplace_back(c.key, value ? json(*value) : json(c));
+            d.lines[c.key] = c.line;
         }
         if (!typed.children.empty()) d.outputSchema = contract(typed);
         for (const auto& c : each("models")) {
@@ -737,6 +742,11 @@ Definition readWorkflow(const std::string& yaml, const std::string& path, const 
     Definition d;
     d.path = path;
     Reader r{d, nullptr, {}};
+    if (const YamlProblem bad = yamlProblem(yaml); bad.line) {
+        d.name = fs::path(path).stem().string();
+        r.bad(bad.line, "not valid YAML: " + bad.text);
+        return d;
+    }
     Node root = ManifestYaml::parse(yaml);
 
     std::set<std::string> seen{path};
@@ -829,6 +839,45 @@ struct Checker {
         }
     }
 
+    // What can be read from a step that promised no shape. False when that depends on what it calls.
+    static bool fieldsOf(const Step& s, Names& out) {
+        switch (s.verb) {
+            case Verb::Run: out = {"output", "stderr", "code"}; break;
+            case Verb::Llm: out = {"output", "model", "tokens", "cost"}; break;
+            case Verb::Agent: out = {"output", "model", "tokens", "cost", "turns"}; break;
+            case Verb::Ask: out = {"by"}; break;
+            case Verb::Set:
+                if (!s.with.isObject()) return false;
+                out = s.with.getMemberNames();
+                break;
+            default: return false;
+        }
+        for (const char* k : {"value", "ok", "error", "ms", "attempts"}) out.push_back(k);
+        if (s.cache.on) out.push_back("cached");
+        if (!s.artifacts.empty()) out.push_back("artifacts");
+        if (!s.write.empty()) out.push_back("wrote");
+        return true;
+    }
+
+    // `who` for `input.who`: the whole name of something named by half of it.
+    std::string whereIs(const std::string& n) const {
+        if (d.input["properties"].isObject() && d.input["properties"].isMember(n)) return "input." + n;
+        for (const auto& [k, _] : d.vars) if (k == n) return "vars." + n;
+        for (const auto& s : d.secrets) if (s.name == n) return "secrets." + n;
+        for (const auto& [name, s] : steps) {
+            if (s->returns.isObject() && s->returns["properties"].isMember(n)) return name + "." + n;
+            if (s->verb == Verb::Set && s->with.isObject() && s->with.isMember(n)) return name + "." + n;
+        }
+        return "";
+    }
+
+    // A script that gives `n` a value of its own means that one.
+    static bool setsItself(const Step& s, const std::string& n) {
+        if (s.env.isObject() && s.env.isMember(n)) return true;
+        if (std::regex_search(s.text, std::regex("(^|[^A-Za-z0-9_$.])" + n + "[+]?="))) return true;
+        return std::regex_search(s.text, std::regex("(for|read|local|declare|export|mapfile|readarray)[^\n;|]*[ \t]" + n + "([^A-Za-z0-9_]|$)"));
+    }
+
     void path(const Step* at, int line, const Reading& r, const Scope& sc) {
         const std::string who = at ? at->id + ": " : "output: ";
         const std::string& n = r.ref.name;
@@ -899,10 +948,16 @@ struct Checker {
             auto it = steps.find(n);
             if (it != steps.end() && it->second != at && sc.later.count(n))
                 return bad(line, who + "`" + n + "` runs after this step, so it has no answer yet");
-            if (it == steps.end() || !it->second->returns.isObject() || first.empty()) return;
+            if (it == steps.end() || first.empty()) return;
             const Step& s = *it->second;
             if (!s.each.isNull() || !s.matrix.isNull() || s.repeat.on) return;
-            return field(s.returns, n, true);
+            if (s.returns.isObject()) return field(s.returns, n, true);
+            Names own;
+            if (!fieldsOf(s, own) || has(own, first)) return;
+            std::string all;
+            for (const auto& f : own) all += (all.empty() ? "`" : ", `") + f + "`";
+            return bad(line, who + "`" + n + "` has no `" + first + "`" + meant(first, own) + ". It has " + all +
+                                 (s.verb == Verb::Run || s.verb == Verb::Llm || s.verb == Verb::Agent ? ", and what its `returns:` names" : ""));
         }
         if (steps.count(n)) {
             const std::string& loop = owner[n];
@@ -911,8 +966,15 @@ struct Checker {
             if (!r.ref.needed) return;
             return bad(line, who + "`" + n + "` cannot be seen from here");
         }
-        // Unknown. In a script `${x}` on its own may be the shell's.
-        if (!r.ref.needed && (r.place == Place::Script || r.ref.path.empty())) return;
+        // Unknown. In a script `${x}` on its own may be the shell's, unless it names something here.
+        if (!r.ref.needed && r.ref.path.empty()) {
+            const std::string is = whereIs(n);
+            if (r.place == Place::Script && (is.empty() || (at && setsItself(*at, n)))) return;
+            if (r.place != Place::Script && is.empty() && r.source != "${" + n + "}") return;  // left of `??`
+            return bad(line, who + "there is no `" + n + "`" +
+                                 (!is.empty() ? ", did you mean `${" + is + "}`" : ". For the text itself write `$${" + n + "}`, for the environment `${env." + n + "}`"));
+        }
+        if (!r.ref.needed && r.place == Place::Script) return;
         Names all(sc.names.begin(), sc.names.end());
         for (const char* k : {"input", "vars", "secrets", "state", "env", "run", "trigger"}) all.push_back(k);
         bad(line, who + "there is no `" + n + "`" + meant(n, all));
@@ -1000,11 +1062,12 @@ struct Checker {
         block(d.onFinally, sc);
         for (const auto& s : d.onCatch.steps) visibleNames(s, sc.names);
         for (const auto& s : d.onFinally.steps) visibleNames(s, sc.names);
+        const auto line = [&](const std::string& name) { const auto it = d.lines.find(name); return it == d.lines.end() ? 0 : it->second; };
         for (const auto* group : {&d.output, &d.vars})
             for (const auto& [name, v] : *group)
                 eachText(v, [&, &name = name](const std::string& t) {
-                    for (const auto& e : Template::compile(t)->errors()) bad(0, name + ": " + e);
-                    for (const auto& r : Template::compile(t)->refs()) path(nullptr, 0, {t, r, Place::Output}, sc);
+                    for (const auto& e : Template::compile(t)->errors()) bad(line(name), name + ": " + e);
+                    for (const auto& r : Template::compile(t)->refs()) path(nullptr, line(name), {t, r, Place::Output}, sc);
                 });
         for (const auto& t : d.tests) {
             for (const auto& k : t.mock.isObject() ? t.mock.getMemberNames() : Names{})

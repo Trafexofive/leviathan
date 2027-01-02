@@ -157,6 +157,7 @@ struct Definition {
     Json::Value outputSchema;                            // types of typed outputs
     std::vector<std::pair<std::string, Json::Value>> output;
     std::vector<std::pair<std::string, Json::Value>> vars;
+    std::map<std::string, int> lines;                    // of outputs and vars, for what is wrong in one
     std::map<std::string, std::vector<std::string>> models;
     std::map<std::string, Json::Value> modelDetails;     // alias -> {provider, model, temperature...}
     std::vector<Secret> secrets;

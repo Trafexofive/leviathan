@@ -269,6 +269,9 @@ struct ExprParser {
             if (w != "null") n->value = w == "true";
             return n;
         }
+        const auto named = filterNames();
+        if (at < s.size() && s[at] == '(')
+            throw Bad{std::count(named.begin(), named.end(), w) ? "`" + w + "` comes after what it works on, as in `x|" + w + "`" : "there is no `" + w + "()`, and nothing else is called with brackets"};
         const bool dotted = at < s.size() && s[at] == '.';
         if (right && !dotted) {
             out.words_.push_back(w);
@@ -427,7 +430,12 @@ static const std::map<std::string, FilterFn>& filters() {
         {"ext", TEXT_FILTER(const size_t at = t.rfind('.'); const size_t slash = t.rfind('/');
                             return at == std::string::npos || (slash != std::string::npos && at < slash) ? std::string() : t.substr(at + 1);)},
         {"hash", TEXT_FILTER(return hashText(t);)},
-        {"parse", TEXT_FILTER(Json::Value o; if (!extractJson(t, o)) { if (p) p->push_back("there is no JSON to parse"); return Json::Value(); } return o;)},
+        {"parse", TEXT_FILTER(Json::Value o; double d = 0;
+                             if (const std::string bare = trimmed(t); asNumber(bare, d)) {
+                                 if (std::floor(d) == d && bare.find_first_of(".eE") == std::string::npos) return (Json::Int64)d;
+                                 return d;
+                             } else if (bare == "true" || bare == "false") return bare == "true";
+                             if (!extractJson(t, o)) { if (p) p->push_back("there is no JSON to parse"); return Json::Value(); } return o;)},
         {"json", [](const Json::Value& v, const Args&, Problems*) -> Json::Value { return toJson(v); }},
         {"sh", [](const Json::Value& v, const Args&, Problems*) -> Json::Value { return shellQuote(v); }},
         {"raw", [](const Json::Value& v, const Args&, Problems*) -> Json::Value { return v; }},

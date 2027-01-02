@@ -199,10 +199,27 @@ static void checker() {
              {"on: [{ cron: '* *' }]\nsteps: { a: { run: x } }", "five fields"},
              {"steps: { a: { run: x } }\ntests: { t: { mock: { b: ok } } }", "no such step"},
              {"steps: { a: { then: { run: x }, if: y } }", "needs a step name"},
+             {"input: { who: string }\nsteps: { a: { run: 'echo ${who}' } }", "did you mean `${input.who}`"},
+             {"input: { who: string }\nsteps: { a: { llm: 'hi ${who}' } }", "did you mean `${input.who}`"},
+             {"steps: { a: { llm: 'in ${HOME}' } }", "`${env.HOME}`"},
+             {"steps: { a: { llm: x, returns: { verdict: string } }, b: { run: 'echo ${verdict}' } }", "did you mean `${a.verdict}`"},
+             {"steps: { a: { ask: x }, b: { run: 'echo ${a.output}' } }", "has no `output`. It has `by`"},
+             {"steps: { a: { run: x }, b: { when: a.stdout == y, run: x } }", "has no `stdout`"},
+             {"steps: { a: { set: { n: 1 } }, b: { run: 'echo ${a.m}' } }", "It has `n`"},
+             {"steps: { a: { run: x }, b: { when: len(a) > 1, run: x } }", "as in `x|len`"},
+             {"steps: { a: [x }", "closes something else"},
+             {"steps: { a: [x", "never closes"},
+             {"steps:\n  a:\n    run: x\n   b: 1", "lines up with nothing"},
+             {"steps: { a: { run: x } }\nsteps: { b: { run: y } }", "here twice, first on line 2"},
              {"steps: { a: { run: 'echo ${error.message}' } }", "only there inside `catch:`"},
          }) {
         const auto d = read(std::string("name: t\n") + c.yaml);
         check(!d->valid() && d->problemText().find(c.says) != std::string::npos, std::string(c.yaml) + "\n      should say: " + c.says, d->problemText());
+    }
+    for (const char* fine : {"input: { who: string }\nsteps: { a: { run: 'who=me; echo ${who}' } }", "input: { f: string }\nsteps: { a: { run: 'for f in *; do echo ${f}; done' } }",
+                             "input: { who: string }\nsteps: { a: { run: 'echo ${who}', env: { who: '${input.who}' } } }", "steps: { a: { run: 'echo ${HOME}' } }"}) {
+        const auto d = read(std::string("name: t\n") + fine);
+        check(d->valid(), std::string(fine) + " is fine", d->problemText());
     }
     const auto line = read("name: t\nsteps:\n  a:\n    run: x\n  b:\n    rum: y\n");
     check(!line->problems.empty() && line->problems[0].line == 5, "names the line", std::to_string(line->problems.empty() ? 0 : line->problems[0].line));

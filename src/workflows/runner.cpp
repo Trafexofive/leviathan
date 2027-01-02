@@ -289,7 +289,7 @@ class Run {
         for (const auto& [k, v] : d_.vars) vars_[k] = resolve(v, names(frame_));
 
         save("running");
-        tell({Event::Kind::Run, "", "", nullptr, "running", 0, {}});
+        tell({Event::Kind::Run, res_.id, "", nullptr, "running", 0, {}});
         std::atomic<bool> over{false};
         std::thread watch;
         if (!opt_.test)
@@ -458,8 +458,11 @@ class Run {
     }
 
     void recall() {
+        std::set<std::string> open;
         for (const auto& l : readLines(opt_.resume)) {
             const std::string t = l["t"].asString(), key = l["key"].asString();
+            if (t == "start") open.insert(key);
+            if (t == "ok" || t == "fail" || t == "skip") open.erase(key);
             if (t == "ok" || t == "reuse") prior_[key] = l;
             if (t == "fail" || t == "undone") prior_.erase(key);
             if (t == "wait") {
@@ -467,6 +470,7 @@ class Run {
                 if (l["record"].isMember("run")) childRuns_[key] = l["record"]["run"].asString();
             }
         }
+        stopLeftovers(opt_.resume, {open.begin(), open.end()});
         if (opt_.from.empty()) return;
         for (auto it = prior_.begin(); it != prior_.end();) {
             const std::string p = "/" + it->second["path"].asString() + "/";
@@ -1033,7 +1037,13 @@ class Run {
                 const bool go = !aboutItem(s) || holds(s.when, inner, problem);
                 if (!problem.empty()) r = Done::failed("when: " + problem, s.id);
                 else if (!go) { r.o = Outcome::Skipped; tell({Event::Kind::Skip, k, path, &s, items[i].first, 0, {}}); }
-                else r = once(s, inner, k, path, here, reuse, items[i].first, mine);
+                else {
+                    const auto t0 = Clock::now();
+                    r = once(s, inner, k, path, here, reuse, items[i].first, mine);
+                    // A step says how it ended itself. A group does not, and its items are looked at one by one.
+                    if (s.isGroup() && (r.o == Outcome::Ok || r.o == Outcome::Failed))
+                        tell({r.o == Outcome::Ok ? Event::Kind::Ok : Event::Kind::Fail, k, path, &s, r.error, std::chrono::duration<double, std::milli>(Clock::now() - t0).count(), {}});
+                }
                 if (!s.accVar.empty() && r.o == Outcome::Ok) acc = plain(r.record);
                 if (r.o == Outcome::Ok) {
                     if (!s.undo.empty()) mine.push_back({&s, inner, k, path});

@@ -373,6 +373,9 @@ class AgentHost : public Host {
         if (!c.cwd.empty() && !fs::is_directory(c.cwd, ec)) return Answer::fail("cwd: there is no directory " + c.cwd);
         spec.stdinText = c.stdinText;
         for (const auto& k : c.env.isObject() ? c.env.getMemberNames() : Names{}) spec.env[k] = toText(c.env[k]);
+        spec.env["LEVIATHAN_RUN"] = c.runId;  // whose it is, for a resume that finds it still going
+        spec.env["LEVIATHAN_STEP"] = c.key;
+        spec.dieWithParent = true;
         spec.timeoutMs = 24 * 3600 * 1000;  // the step's own timeout stops it
         spec.maxStdout = spec.maxStderr = 2 * 1024 * 1024;
         spec.shouldStop = [stop = c.stop] { return stop->stopped(); };
