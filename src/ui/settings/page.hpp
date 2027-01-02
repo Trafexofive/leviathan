@@ -35,6 +35,11 @@ inline const std::vector<std::pair<std::string, Place>>& places() {
     static const std::vector<std::pair<std::string, Place>> k = {
         {"look.theme", {"Look", ""}},
         {"look.home", {"Look", "Home"}},
+        {"look.home_logo", {"Look", "Home"}},
+        {"look.home_repo", {"Look", "In large windows"}},
+        {"look.home_machine", {"Look", "In large windows"}},
+        {"look.home_days", {"Look", "In large windows"}},
+        {"look.home_agents", {"Look", "In large windows"}},
         {"session.start_page", {"Look", "Home"}},
         {"look.idle", {"Look", "Home"}},
         {"look.dock_style", {"Look", "Bars"}},

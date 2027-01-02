@@ -8,6 +8,7 @@
 #include "inkcell/surface.hpp"
 #include "src/ui/chat/chat_view.hpp"
 #include "src/ui/chat/context_canvas.hpp"
+#include "src/ui/home/home_view.hpp"
 #include "src/ui/views/timeline_view.hpp"
 
 using namespace leviathan::ui;
@@ -517,6 +518,51 @@ void test_ask_dialog_overlay() {
 }
 }  // namespace
 
+void test_home_panels() {
+    using namespace homeui;
+    Repo r;
+    facts_detail::readStatus("# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +1 -2\n1 .M N... a.cpp\n? b.cpp\n", r);
+    check(r.branch == "main" && r.ahead == 1 && r.behind == 2 && r.changed == 2, "git status reads as branch, ahead, behind, changed");
+    facts_detail::readLog("aaa\t1700000000\tfirst\twith a tab\nbbb\t1690000000\tsecond\nbroken\n", r);
+    check(r.log.size() == 2 && !r.log[0].pushed && r.log[1].pushed && r.log[0].what == "first\twith a tab", "the newest commit is not pushed, the next one is");
+    const auto j = facts_detail::jiffies("cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 1 1 1\n");
+    check(j[0] == 150 && j[1] == 1000, "busy time leaves out idle and waiting for the disk");
+    check(facts_detail::kb("MemTotal:       2048 kB\nMemAvailable:   1024 kB\n", "MemAvailable:") == 1024.0 * 1024.0, "meminfo reads in bytes");
+    check(bytes(62.5 * 1024 * 1024 * 1024) == "62 GB" && bytes(1.5 * 1024 * 1024 * 1024) == "1.5 GB" && bytes(0) == "0 B", "sizes read short: " + bytes(1.5 * 1024 * 1024 * 1024));
+
+    model::DashboardState d;
+    HomeSnap S;
+    S.d = &d;
+    S.wall = 1767312000;  // 2 January 2026
+    for (const auto& [name, when, turns] : std::vector<std::tuple<std::string, std::string, size_t>>{
+             {"default", "2026-01-02T01:00:00Z", 9}, {"scout", "2025-12-30T10:00:00Z", 3}, {"default", "2025-11-03T10:00:00Z", 1}}) {
+        SessionInfo se;
+        se.id = when, se.agentName = name, se.updated = when, se.turnCount = turns;
+        d.sessions.push_back(se);
+    }
+    const auto by = turnsByAgent(d);
+    check(by.size() == 2 && by[0].first == "default" && by[0].second == 10, "turns add up by agent");
+    r.name = "leviathan";
+    S.repo = r;
+    S.machine.memAll = 8e9, S.machine.memUsed = 2e9, S.machine.diskAll = 1e12, S.machine.diskUsed = 5e11, S.machine.cores = 8;
+    S.machine.cpu = {.1f, .5f, .95f};
+    for (int w = 38; w <= 120; w += 41)
+        for (int h = kPanelH; h <= kPanelTall; h += 4)
+            for (const auto p : {Panel::Repo, Panel::Machine, Panel::Days, Panel::Agents}) {
+                inkcell::Surface s({w + 4, h + 2});
+                drawPanel(s, {2, 1, w, h}, p, S);
+                bool in = true;
+                for (int y = 0; y < h + 2; ++y)
+                    for (int x = 0; x < w + 4; ++x)
+                        if ((x < 2 || y < 1 || x >= w + 2 || y >= h + 1) && s.at({x, y}).glyph != " ") in = false;
+                check(in, "panel " + std::to_string(static_cast<int>(p)) + " stays inside " + std::to_string(w) + "x" + std::to_string(h));
+            }
+    inkcell::Surface s({60, 12});
+    drawPanel(s, {0, 0, 60, 12}, Panel::Days, S);
+    check(containsRow(s, "13 turns on 3 days") && containsRow(s, "Nov"), "the calendar counts turns and days");
+    drawPanel(s, {0, 0, 60, 12}, Panel::Repo, S);
+}
+
 void test_agent_view() {
     std::vector<chat::FactGroup> facts;
     for (int i = 0; i < 12; ++i) facts.push_back({"Group " + std::to_string(i), {{"Name", "value " + std::to_string(i)}}, i ? -1.f : .5f, {.7f}});
@@ -599,7 +645,9 @@ void test_outline_and_inspector() {
     m.bodyMode = 1;
     std::string t = shown(130, 30);
     check(t.find("ls -R web_fetch") != std::string::npos && t.find("1.8s") != std::string::npos, "outline shows the call and its time");
-    check(t.find("tool.yml") == std::string::npos && t.find("**") == std::string::npos, "outline is one line a step, no output and no markdown");
+    check(t.find("More.") != std::string::npos && t.find("tool.yml") == std::string::npos && t.find("**") == std::string::npos,
+          "with room, outline adds the first line of what came back, and no markdown");
+    check(shown(130, 11).find("More.") == std::string::npos, "without room it is one line a step");
     m.bodyMode = 2;
     t = shown(130, 30);
     check(t.find("Asked") != std::string::npos && t.find("$ ls -R web_fetch") != std::string::npos, "inspector shows what was asked");
@@ -792,6 +840,7 @@ int main() {
     test_chat_subagent_scope_chrome();
     test_chat_help_and_theme();
     test_ask_dialog_overlay();
+    test_home_panels();
     test_agent_view();
     test_steps();
     test_outline_and_inspector();

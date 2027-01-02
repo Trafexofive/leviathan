@@ -210,10 +210,12 @@ inline void installCoalescedTick(inkcell::App& app, AgentBridge& bridge,
                 model->idleShown = true;
                 live = true;
             }
-            // With the field off nothing else repaints the clock.
+            // With the field off nothing else repaints the clock, or the machine panel.
             static int64_t lastClock = 0;
-            if (model->activePage == "Dashboard" && now / 1000 / 5 != lastClock) {
-                lastClock = now / 1000 / 5;
+            const bool machine = model->dashboard.section == model::DashboardSection::Home && uiPrefShadow().homeMachine;
+            const int64_t tick = now / (machine ? 1500 : 5000);
+            if (model->activePage == "Dashboard" && tick != lastClock) {
+                lastClock = tick;
                 live = true;
             }
         }

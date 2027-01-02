@@ -128,7 +128,7 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFr
                                   theme::green(), bar.x + 24) - 2;
     }
 
-    const bool mark = home && dash.homeStyle == static_cast<int>(homeui::HomeStyle::Bridge) &&
+    const bool mark = home && dash.homeStyle == static_cast<int>(homeui::HomeStyle::Bridge) && uiPrefShadow().homeLogo != 2 &&
                       homeui::bridgeShowsMark(frame.content.w, frame.content.h, gfx::pixelTextWidth(homeui::kMark));
     int x = bar.x;
     if (!mark)
@@ -380,6 +380,17 @@ inline homeui::HomeSnap MainScene::homeSnap() const {
     S.typing = dash.homePrompt;
     S.draft = model_->composer.value;
     S.draftCursor = model_->composer.cursor;
+    {
+        const auto& p = uiPrefShadow();
+        S.logo = static_cast<homeui::Logo>(std::max(0, std::min(2, p.homeLogo)));
+        homeui::homeFacts().want(p.homeMachine, p.homeRepo);
+        if (p.homeRepo) S.repo = homeui::homeFacts().repo();
+        if (p.homeMachine) S.machine = homeui::homeFacts().machine();
+        if (!S.repo.name.empty()) S.panels.push_back(homeui::Panel::Repo);
+        if (S.machine.memAll > 0) S.panels.push_back(homeui::Panel::Machine);
+        if (p.homeDays && !dash.sessions.empty()) S.panels.push_back(homeui::Panel::Days);
+        if (p.homeAgents && !dash.sessions.empty()) S.panels.push_back(homeui::Panel::Agents);
+    }
     for (const char* k : {"agent", "tool", "workflow", "feed", "relic", "skill", "prompt", "harness", "command"}) {
         const auto it = dash.kindCountsCache.find(k);
         if (it != dash.kindCountsCache.end() && it->second > 0) S.kinds.emplace_back(k, it->second);

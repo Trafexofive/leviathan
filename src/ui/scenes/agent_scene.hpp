@@ -3757,8 +3757,8 @@ if (layout::render_min_size_notice(surface, 44, 12)) return;
     }
     void viewMoves(components::HelpSheet& h) const {
         switch (model_->chatBodyMode) {
-            case 1: h.key("PgUp / PgDn", "Jump ten").key("f", "Show one kind", "prompts, thoughts, tools, failures, answers, notes"); break;
-            case 2: h.key("PgUp / PgDn", "Scroll the text", "or Up / Down by a line").key("f", "Show one kind", "prompts, thoughts, tools, failures, answers, notes"); break;
+            case 1: h.key("PgUp / PgDn", "Jump ten").key("f", "Show one kind", "failures, tools, prompts, answers, thoughts, notes"); break;
+            case 2: h.key("PgUp / PgDn", "Scroll the text", "or Up / Down by a line").key("f", "Show one kind", "failures, tools, prompts, answers, thoughts, notes"); break;
             default: h.key("Up / Down", "Scroll").key("PgUp / PgDn", "Scroll half a page");
         }
     }
