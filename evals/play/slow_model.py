@@ -12,6 +12,9 @@ What you type says what it does. The last directive in the chat wins:
     [[tool:sleep 9; ls]] runs the command with exec, then repeats its output
     [[loop:5 sleep 1]]   5 steps, each runs the command (%i is the step)
     [[ask:Deploy?]]      an ask card with two options, then says what you picked
+    [[cards]]            one call of every builtin, so every kind of card shows
+    [[question:ranker]]  that type of ask card (choice, multi_choice, ranker, confirm,
+                         type_confirm, text, textarea, number, kv, secret; "chain" is five)
     anything else        "quick answer"
 """
 from __future__ import annotations
@@ -22,7 +25,39 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-D = re.compile(r"\[\[(slow|tool|loop|ask|quick|think)(?::([^\]]*))?\]\]")
+D = re.compile(r"\[\[(slow|tool|loop|ask|quick|think|cards|question)(?::([^\]]*))?\]\]")
+
+
+CARDS = [
+    ("fs_write", {"path": "app.py", "content": "import os\n\ndef load(path):\n    return open(path).read()\n\ndef main():\n    print(load(\"x\"))\n\nmain()\n"}),
+    ("fs_write", {"path": "app.py", "old_text": "    return open(path).read()", "new_text": "    with open(path) as f:\n        return f.read()"}),
+    ("fs_read", {"path": "app.py", "offset": 3, "limit": 4}),
+    ("fs_read", {"path": "gone.py"}),
+    ("grep", {"pattern": "load", "path": "."}),
+    ("tree", {"path": "."}),
+    ("list", {"path": "."}),
+    ("squeezer", {"path": "."}),
+    ("json", {"data": {"a": [1, {"b": 7}]}, "path": "a.1.b"}),
+    ("sleep", {"ms": 20, "reason": "a short wait"}),
+    ("artifact", {"key": "report", "content": "# Report\n\nFirst draft.\n"}),
+    ("artifact", {"key": "report", "content": "# Report\n\nAll good.\n\n- one\n- two\n"}),
+    ("exec", {"command": "echo building; echo 'app.py:4: error: bad indent'; exit 2"}),
+    ("exec", {"command": "seq 1 200"}),
+    ("exec", {"command": "for i in $(seq 1 600); do echo tick $i; sleep 1; done", "background": True}),
+]
+
+
+def question(kind: str) -> dict:
+    opts = [{"value": "staging", "label": "Staging", "description": "same data, no users"},
+            {"value": "production", "label": "Production", "description": "real users"}, "Nowhere"]
+    def card(t, i="q"):
+        c = {"id": i, "type": t, "title": f"A {t} question"}
+        if t in ("choice", "multi_choice", "ranker"): c["options"] = opts
+        if t == "type_confirm": c["confirmWord"] = "DELETE"
+        if t == "number": c |= {"numberMin": 1, "numberMax": 99, "defaultValue": 8}
+        return c
+    kinds = ["text", "multi_choice", "number", "confirm", "choice"] if kind == "chain" else [kind or "choice"]
+    return {"title": "Before I go on", "message": "The build is green on both.", "cards": [card(t, f"q{i}") for i, t in enumerate(kinds)]}
 
 
 class H(BaseHTTPRequestHandler):
@@ -61,6 +96,13 @@ class H(BaseHTTPRequestHandler):
                 n, _, cmd = arg.partition(" ")
                 if done < int(n): tok(f'<action type="tool" name="exec" id="{uid}">' + json.dumps({"command": cmd.replace("%i", str(done))}) + "</action>")
                 else: tok(final(f"loop finished after {done}"))
+            elif kind == "cards" and not done:
+                for i, (name, args) in enumerate(CARDS):
+                    tok(f'<action type="tool" name="{name}" id="c{i + 1}">' + json.dumps(args) + "</action>")
+            elif kind == "question" and not done:
+                tok(f'<action type="tool" name="ask_tool" id="{uid}">' + json.dumps(question(arg)) + "</action>")
+            elif kind in ("cards", "question"):
+                tok(final("that was all"))
             elif kind == "ask" and not done:
                 tok(f'<action type="tool" name="ask_tool" id="{uid}">' + json.dumps({"title": arg or "Pick", "cards": [{"id": "env", "type": "single_select", "title": arg or "Pick", "options": ["alpha", "beta"]}]}) + "</action>")
             elif kind == "ask":

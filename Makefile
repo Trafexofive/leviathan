@@ -879,12 +879,15 @@ smoke: $(BIN_CLI)
 # make play ONLY="relic: git"   cases whose id contains a word
 # make play-up / play-down  PostgreSQL and Redis for the database tools
 # make play-sessions        sessions in the real TUI, in tmux, with a slow model
+# make play-cards           every card of the chat, by key and by mouse; ONLY=--try to use it yourself
 # make play-relics          start the shipped relics in Docker and use them
-.PHONY: play play-sessions play-up play-down play-relics
+.PHONY: play play-sessions play-cards play-up play-down play-relics
 play: $(BIN_CLI)
 	python3 evals/play/play.py $(ONLY)
 play-sessions: $(BIN_CLI)
 	python3 evals/play/sessions.py $(ONLY)
+play-cards: $(BIN_CLI)
+	python3 evals/play/cards.py $(ONLY)
 play-up:
 	docker compose -f evals/play/compose.yml up -d --wait
 play-down:

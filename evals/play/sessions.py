@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BIN = Path(os.environ.get("LEVIATHAN_BIN", ROOT / "leviathan")).resolve()
 SOCKET = f"lev-play-{os.getpid()}"
 CASES = []
+TOOLS = ["exec", "ask_tool"]
 
 
 def case(fn):
@@ -57,7 +58,7 @@ class Tui:
                 f"kind: Agent\nname: {agent}\nversion: \"1.0\"\nsummary: scripted\n"
                 "cognitive_engine:\n  primary:\n    provider: llamacpp\n    model: local\n"
                 f"context:\n  harness: {harness}\nruntime:\n  max_iterations: 40\n"
-                "import:\n  tools:\n    - exec\n    - ask_tool\n")
+                "import:\n  tools: [" + ", ".join(TOOLS) + "]\n")
         self.env = {
             "HOME": self.dir / "home", "PATH": os.environ["PATH"], "LANG": "C.UTF-8", "TERM": "xterm-256color",
             "LLAMACPP_BASE_URL": f"http://127.0.0.1:{port}/v1", "NO_PROXY": "127.0.0.1,localhost",
