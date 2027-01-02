@@ -1799,7 +1799,11 @@ void test_recovery_notes_fold() {
     store.upsertProtocol(2, note("[AUTO_CONTINUE] again"));
     check(store.rootRows.size() == 2 && store.rootRows[1].body.find("No usable") == 0, "a repeated event does not undo the fold");
     store.upsertProtocol(4, note("[ALT] Repeated stalls (3): switched engine to a/b for the rest of this turn."));
-    check(store.rootRows[1].body.rfind("Switched to a/b for this turn after 2 tries", 0) == 0, "a switch is what the line says next");
+    check(store.rootRows[1].body.rfind("Now on a/b after 2 tries", 0) == 0, "a switch is what the line says next");
+    store.upsertProtocol(8, note("[PRIMARY] alt a/b exhausted retries. rotated to c/d within the ring. reason: CURL error: Failure when receiving data from the peer"));
+    store.upsertProtocol(9, note("[FAILOVER_RING_RESET] no next tier available"));
+    check(store.rootRows.size() == 2 && store.rootRows[1].body.rfind("Now on c/d after 2 tries. Failure when receiving", 0) == 0,
+          "the whole ring stays one block");
     TimelineRow call{TimelineKind::Action, "grep", "{}", true};
     store.upsertProtocol(5, call);
     store.upsertProtocol(6, note("[AUTO-RETRY] x"));

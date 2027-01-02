@@ -133,7 +133,7 @@ struct TimelineStore {
     static constexpr const char* kRecovery = "recovering";
     static bool isRecoveryNote(const TimelineRow& r) {
         if (r.kind != TimelineKind::Status) return false;
-        for (const char* tag : {"[RETRY]", "[AUTO-RETRY]", "[AUTO_CONTINUE]", "[ALT]", "[FALLBACK]", "[NONFINAL]"})
+        for (const char* tag : {"[RETRY]", "[AUTO-RETRY]", "[AUTO_CONTINUE]", "[ALT]", "[FALLBACK]", "[PRIMARY]", "[FAILOVER", "[NONFINAL]"})
             if (r.body.rfind(tag, 0) == 0) return true;
         return false;
     }
@@ -150,16 +150,19 @@ struct TimelineStore {
             at = end + 1;
             if (line.rfind("[AUTO-RETRY]", 0) == 0 || line.rfind("[RETRY]", 0) == 0) ++tries;
             const size_t http = line.find("HTTP ");
+            const size_t curl = line.find("CURL error: ");
             if (http != std::string::npos) cause = line.substr(http);
-            const size_t to = line.find("switched engine to ");
-            if (to != std::string::npos) {
-                const size_t from = to + 19;
+            else if (curl != std::string::npos) cause = line.substr(curl + 12);
+            for (const char* said : {"switched engine to ", "rotated to "}) {
+                const size_t to = line.find(said);
+                if (to == std::string::npos) continue;
+                const size_t from = to + std::string(said).size();
                 engine = line.substr(from, line.find(' ', from) - from);
             }
         }
         const size_t dash = cause.find(" — ");
         if (dash != std::string::npos) cause.replace(dash, std::string(" — ").size(), ", ");
-        std::string out = engine.empty() ? "No usable answer" : "Switched to " + engine + " for this turn";
+        std::string out = engine.empty() ? "No usable answer" : "Now on " + engine;
         if (tries > 1) out += (engine.empty() ? ", " : " after ") + std::to_string(tries) + " tries";
         if (!cause.empty()) out += ". " + cause;
         return out;
