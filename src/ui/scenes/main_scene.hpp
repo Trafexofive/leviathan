@@ -189,6 +189,7 @@ class MainScene final : public BaseScene {
     // Draw panels — definitions in hub_draw.hpp
     void drawAppBar(inkcell::Surface& surface, const layout::HubFrame& frame) const;
     std::vector<components::KeyHint> pageHints() const;
+    std::string pageFacts() const;
     void drawContent(inkcell::Surface& surface, inkcell::Rect frame) const;
     void sectionHead(inkcell::Surface& surface, inkcell::Rect frame, const std::string& title,
                      const std::string& subtitle) const;
@@ -433,7 +434,8 @@ class MainScene final : public BaseScene {
     void resumeSelectedSession();
     void createSession();
     void submitHomePrompt();
-    void killLiveSession();
+    void stopSelectedTurn();
+    void deleteOpenSession();
     void forkSelectedSession();
     void retitleSelectedSession();
     void exportSelectedSession();

@@ -1121,7 +1121,7 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                [] { return std::string("j/k select · Enter read/drill · z collapse · y yank · p pipe · a ask · Space pick · v pick-mode · V range · P pin · e peek"); })
         .desc("Operators that act on the highlighted timeline block(s)");
     p.add_info("KEYS", "keys.sessions", "Sessions",
-               [] { return std::string("n new · r rename · i describe · f fork · d,d delete · k kill live · u subs · * favorite · / filter"); })
+               [] { return std::string("n new · r rename · i describe · f fork · d,d delete · x stop turn · u subs · * favorite · / filter"); })
         .desc("Sessions page actions");
     p.add_info("KEYS", "keys.pages", "Manifest pages",
                [] { return std::string("Ctrl-J/K cycle chat→workflows→tools→relics→feeds · j/k select · Enter open · Backspace back to kind list · p probe"); })

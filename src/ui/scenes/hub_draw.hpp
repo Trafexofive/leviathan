@@ -62,6 +62,22 @@ struct ScopedProbe {
 };
 }  // namespace detail
 
+// What the Sessions bar says when no message is up. Counted here, not in the
+// notice: a turn can end, and a message can expire, while the page is open.
+inline std::string MainScene::pageFacts() const {
+    const auto& d = model_->dashboard;
+    const std::string gap = "   ";
+    int armed = 0;
+    for (const auto& s : d.sessions) armed += s.id == d.armedSessionId && s.turnCount == 0;
+    std::string out = homeui::plural(static_cast<long long>(d.sessions.size()) - armed, "session");
+    if (armed) out += gap + "1 waiting for its first turn";
+    if (model_->running) out += gap + "1 live";
+    else if (!armed && !model_->activeSessionId.empty()) out += gap + "1 open";
+    if (!d.showSubSessions) out += gap + "sub-agents hidden";
+    if (d.showArchivedSessions) out += gap + "archive";
+    return out;
+}
+
 // One row, no box: where you are and what it is doing on the left, who answers
 // on the right. Edit prompts, errors and the search box take over the left.
 inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFrame& frame) const {
@@ -95,15 +111,11 @@ inline void MainScene::drawAppBar(inkcell::Surface& surface, const layout::HubFr
     } else if (!model_->launchError.empty()) {
         sub = model_->launchError;
         st = theme::red();
-    } else if (dash.searchMode || !dash.searchQuery.empty()) {
+    } else if (dash.searchMode || (!dash.searchQuery.empty() && dash.noticeExpireAtMs <= 0)) {
         sub = "/" + dash.searchQuery + (dash.searchMode ? "█" : "") + "   esc clears";
         st = theme::text();
-    } else if (dash.section == model::DashboardSection::Sessions && dash.noticeExpireAtMs == 0) {
-        // Counted here, not in the notice: a turn can end while the page is open,
-        // and a flashed message used to take the count with it when it went.
-        sub = homeui::plural(static_cast<long long>(dash.sessions.size()), "session");
-        if (!model_->activeSessionId.empty()) sub += model_->running ? " · 1 live" : " · 1 open";
-        sub += dash.showArchivedSessions ? " · archived" : dash.showSubSessions ? " · sub-agents nested" : " · sub-agents hidden";
+    } else if (dash.section == model::DashboardSection::Sessions && dash.noticeExpireAtMs <= 0) {
+        sub = pageFacts();
     } else if (!dash.notice.empty()) {
         sub = dash.notice;
     } else if (home) {

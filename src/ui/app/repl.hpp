@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "inkcell/app.hpp"
 #include "src/core/agent.hpp"
@@ -238,6 +239,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                 !workerBusy.load(std::memory_order_acquire)) {
                 std::string path = model.pendingLaunchManifest;
                 model.pendingLaunchManifest.clear();
+                const bool keepsSession = std::exchange(model.pendingLaunchKeepsSession, false);
                 // Kind-dispatch: only build an Agent for kind=agent. Other
                 // kinds route to their dedicated scene (tool →
                 // scenes::ToolScene) or show a notice until the matching scene
@@ -294,6 +296,7 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                         " — stop (x / Ctrl-C) before launching another agent");
                 } else {
                     joinWorker();
+                    model.drain(bridge);  // the old turn's ending goes to the old session
                     std::string err;
                     auto next = buildAgentFromManifest(path, bridge, err);
                     if (!next) {
@@ -303,6 +306,13 @@ inline int runInkcellRepl(const InkcellAppConfig &cfg, Agent &agent,
                     } else {
                         AgentConfig loaded = next->config();
                         slot->owned = std::move(next);
+                        // Another agent is another session. Keeping the id made its
+                        // first turn overwrite the file of the one that was open.
+                        if (model.pendingResumeSessionId.empty() && !keepsSession) {
+                            model.persistUiTimeline();
+                            model.activeSessionId.clear();
+                            session::activeSession().set("", session::activeSession().isEphemeral());
+                        }
                         applyLiveIdentity(loaded, path);
                         // Hub resume onto different agent: load session history
                         // + ui_timeline after rebuild (see pendingResumeSessionId).
