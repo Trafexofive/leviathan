@@ -164,6 +164,8 @@ struct ExprParser {
                     do {
                         ++at;
                         f->kids.push_back(filterArg());
+                        // The first one may well be a field called like a step.
+                        if (f->kids.size() == 2 && !out.words_.empty() && f->kids[1]->kind == ExprNode::Literal && toText(f->kids[1]->value) == out.words_.back()) out.words_.pop_back();
                     } while (at < s.size() && s[at] == ',');
                 }
                 a = f;
@@ -175,6 +177,7 @@ struct ExprParser {
 
     NodePtr filterArg() {
         if (at < s.size() && (s[at] == '\'' || s[at] == '"')) return quoted();
+        if (s.compare(at, 2, "${") == 0) return primary(false);
         if (at < s.size() && s[at] == '(') {
             ++at;
             NodePtr n = ternary();
@@ -188,8 +191,10 @@ struct ExprParser {
         double d = 0;
         if (asNumber(t, d) && std::floor(d) == d)
             n->value = (Json::Int64)d;
-        else
+        else {
             n->value = t;
+            out.words_.push_back(t);
+        }
         return n;
     }
 
@@ -374,7 +379,7 @@ static Json::Value arr(const std::vector<Json::Value>& v) {
 }
 static std::string linesOf(const std::vector<Json::Value>& v, const std::string& by) {
     std::string out;
-    for (size_t i = 0; i < v.size(); ++i) out += (i ? by : "") + toText(v[i]);
+    for (size_t i = 0; i < v.size(); ++i) out += (i ? by : "") + toText(plain(v[i]));
     return out;
 }
 
@@ -453,10 +458,10 @@ static const std::map<std::string, FilterFn>& filters() {
         {"group", LIST_FILTER(Json::Value o(Json::objectValue); for (const auto& e : l) o[toText(plain(descend(e, arg(a, 0))))].append(plain(e)); return o;)},
         {"count", LIST_FILTER(Json::Value o(Json::objectValue); for (const auto& e : l) { Json::Value& n = o[toText(plain(a.empty() ? e : descend(e, arg(a, 0))))];
                               n = (n.isNull() ? 0 : n.asInt()) + 1; } return o;)},
-        {"sum", LIST_FILTER(double n = 0; for (const auto& e : l) { double d = 0; if (asNumber(e, d)) n += d; }
+        {"sum", LIST_FILTER(double n = 0; for (const auto& e : l) { double d = 0; if (asNumber(plain(e), d)) n += d; }
                             return std::floor(n) == n ? Json::Value((Json::Int64)n) : Json::Value(n);)},
-        {"min", LIST_FILTER(return l.empty() ? Json::Value() : *std::min_element(l.begin(), l.end(), [](const auto& x, const auto& y) { return compare(x, y) < 0; });)},
-        {"max", LIST_FILTER(return l.empty() ? Json::Value() : *std::max_element(l.begin(), l.end(), [](const auto& x, const auto& y) { return compare(x, y) < 0; });)},
+        {"min", LIST_FILTER(return l.empty() ? Json::Value() : *std::min_element(l.begin(), l.end(), [](const auto& x, const auto& y) { return compare(plain(x), plain(y)) < 0; });)},
+        {"max", LIST_FILTER(return l.empty() ? Json::Value() : *std::max_element(l.begin(), l.end(), [](const auto& x, const auto& y) { return compare(plain(x), plain(y)) < 0; });)},
         // The value more than half of them share, else null.
         {"majority", LIST_FILTER(for (const auto& x : l) { size_t n = 0; for (const auto& y : l) n += looseEqual(x, y); if (n * 2 > l.size()) return plain(x); } return Json::Value();)},
     };

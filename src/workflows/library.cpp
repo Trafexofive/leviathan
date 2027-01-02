@@ -460,6 +460,8 @@ struct Reader {
         for (const auto& c : each("vars")) d.vars.emplace_back(c.key, json(c));
         Node typed;
         typed.shape = Shape::Map;
+        if (const auto* n = ManifestYaml::find(root, "output"); n && n->shape != Shape::Map)
+            bad(n->line, "output: needs names, as in `output: { result: \"" + n->value + "\" }`");
         for (const auto& c : each("output")) {
             const auto* value = c.shape == Shape::Map ? ManifestYaml::find(c, "value") : nullptr;
             if (value && ManifestYaml::find(c, "type")) typed.children.push_back(c);
@@ -874,7 +876,7 @@ struct Checker {
             return;
         }
         if (n == "run") {
-            static const Names fields = {"id", "dir", "date", "time", "started_by", "workflow"};
+            static const Names fields = {"id", "dir", "here", "date", "time", "started_by", "workflow"};
             if (!r.ref.path.empty() && !has(fields, first)) bad(line, who + "`run` has no `" + first + "`" + meant(first, fields));
             return;
         }
@@ -923,17 +925,15 @@ struct Checker {
         readingsOf(s, [&](const Reading& r) {
             if (!said.insert(r.source + "\n" + r.ref.name + "." + r.ref.path).second) return;
             path(&s, s.line, r, inner);
+            const std::string in = r.source.rfind("${", 0) == 0 && r.source.back() == '}' ? r.source.substr(2, r.source.size() - 3) : r.source;
+            if (!s.older)
+                for (const auto& w : Expr::compile(in)->words())
+                    if (inner.names.count(w) && said.insert("word " + w + in).second)
+                        note(s.line, s.id + ": in `" + trimmed(in) + "`, `" + w + "` is the word and not the value of `" + w + "`. Write `${" + w + "}` for that");
             if (r.raw && r.place == Place::Script && (r.ref.name == "input" || r.ref.name == "trigger")) rawInput = true;
         }, error);
         if (rawInput && !s.older) note(s.line, s.id + ": pastes an input into the script with `raw`, so who starts the workflow can run anything");
         (void)outer;
-        // `verdict == approve` where approve is a step reads as the word.
-        for (const auto* t : {&s.when, &s.repeat.until, s.verb == Verb::If ? &s.text : &s.when}) {
-            if (t->empty()) continue;
-            for (const auto& w : Expr::compile(*t)->words())
-                if (inner.names.count(w) && !s.older)
-                    note(s.line, s.id + ": in `" + trimmed(*t) + "`, `" + w + "` on the right is the word, not the step. Write `${" + w + "}` for the step");
-        }
     }
 
     void block(const Block& b, Scope sc) {

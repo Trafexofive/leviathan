@@ -4,7 +4,7 @@ summary: "Build and review a branch at the same time, ask, then merge, tag and p
 
 models:
   reader: nvidia/qwen/qwen3.8-27b
-  judge: deepseek/deepseek-v4-pro
+  judge: gemini/gemini-3.5-flash
 
 input:
   branch: string

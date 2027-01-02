@@ -24,7 +24,8 @@ struct Mismatch {
 
 // Fills in defaults and turns "5" into 5 where an integer is wanted.
 Json::Value fit(const Json::Value& v, const Json::Value& schema);
-std::vector<Mismatch> check(const Json::Value& v, const Json::Value& schema, const std::string& at = "");
+std::vector<Mismatch> check(const Json::Value& v, const Json::Value& schema, const std::string& at = "",
+                            bool files = true);  // false: a `path` need not exist
 std::string describe(const std::vector<Mismatch>& all);
 
 // "staging | production = staging"

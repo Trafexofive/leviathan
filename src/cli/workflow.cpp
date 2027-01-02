@@ -478,9 +478,11 @@ static std::string runId(const Args& a, size_t i) {
 static std::vector<Json::Value> endings(const std::string& id) {
     std::vector<Json::Value> out;
     std::map<std::string, size_t> at;
+    std::map<std::string, Json::Value> given;
     for (const auto& l : readLines(id)) {
         const std::string t = l["t"].asString(), key = l["key"].asString();
-        if (key.empty() || t == "note" || t == "round") continue;
+        if (t == "sent") given[key] = l["record"];
+        if (key.empty() || t == "note" || t == "round" || t == "sent") continue;
         if (!at.count(key)) {
             at[key] = out.size();
             out.push_back(l);
@@ -490,6 +492,8 @@ static std::vector<Json::Value> endings(const std::string& id) {
             else out[at[key]] = l;
         }
     }
+    for (auto& l : out)
+        if (auto it = given.find(l["key"].asString()); it != given.end()) l["given"] = it->second;
     return out;
 }
 
@@ -505,6 +509,11 @@ static int show(const Args& a) {
             any = true;
             if (a.json) { std::cout << toJson(l, true) << "\n"; continue; }
             std::cout << bold(l["key"].asString()) << " " << dim(l["verb"].asString() + "  " + formatDuration(l["ms"].asDouble())) << "\n";
+            for (const auto& k : l["given"].isObject() ? l["given"].getMemberNames() : Names{}) {
+                const std::string t = toText(l["given"][k]);
+                std::cout << dim(k + (t.find('\n') == std::string::npos ? ": " : ":\n") + t) << "\n";
+            }
+            if (l.isMember("given")) std::cout << "\n";
             if (l.isMember("text")) std::cout << (l["t"] == "fail" ? red(l["text"].asString()) : l["text"].asString()) << "\n";
             const Json::Value& rec = l["record"];
             if (rec.isMember("output") && rec["output"].isString() && !rec["output"].asString().empty()) std::cout << rec["output"].asString() << "\n";
@@ -526,7 +535,7 @@ static int show(const Args& a) {
     for (const auto& l : all) {
         const std::string t = l["t"].asString(), key = l["key"].asString();
         const std::string mark = l.isMember("undone") ? amber("⤺ ") : t == "ok" ? green("✓ ") : t == "fail" ? red("✗ ") : t == "reuse" ? dim("↺ ") : t == "skip" ? dim("– ") : t == "wait" ? amber("? ") : cyan("● ");
-        std::cout << std::string(depthOf(key) * 2, ' ') << mark << pad(leafOf(key), 20) << dim(pad(l["verb"].asString(), 9) + pad(t == "skip" ? "" : formatDuration(l["ms"].asDouble()), 8));
+        std::cout << std::string(depthOf(key) * 2, ' ') << mark << pad(leafOf(key), 20) << dim(pad(l["verb"].asString(), 9) + pad(t == "skip" ? "" : formatDuration((t == "reuse" ? l["record"]["ms"] : l["ms"]).asDouble()), 8));
         std::cout << (t == "fail" ? red(cut(l["text"].asString(), 80)) : dim(cut(l["record"].isNull() ? l["text"].asString() : toText(plain(l["record"])), 80))) << "\n";
     }
     if (!r.error.empty()) std::cout << "\n" << red(r.error) << "\n";

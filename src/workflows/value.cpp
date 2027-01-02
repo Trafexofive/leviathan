@@ -239,6 +239,12 @@ std::string formatDuration(double ms) {
     return b;
 }
 
+std::string exactDuration(long long ms) {
+    for (const auto& [unit, size] : {std::pair<const char*, long long>{"d", 86400000}, {"h", 3600000}, {"m", 60000}, {"s", 1000}})
+        if (ms && ms % size == 0) return std::to_string(ms / size) + unit;
+    return std::to_string(ms) + "ms";
+}
+
 long long parseCount(const std::string& raw) {
     const std::string s = trimmed(raw);
     char* end = nullptr;

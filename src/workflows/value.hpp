@@ -49,7 +49,8 @@ std::string trimmed(const std::string& s);
 
 // "90", "1.5s", "5m", "2h", "7d" in milliseconds; -1 when it is none of these.
 long long parseDuration(const std::string& s);
-std::string formatDuration(double ms);
+std::string formatDuration(double ms);       // for reading: 4m10s
+std::string exactDuration(long long ms);     // as a file writes it: 250s
 // "400k", "1.5M", "1200"; -1 when it is no count.
 long long parseCount(const std::string& s);
 

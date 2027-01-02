@@ -144,7 +144,7 @@ void readingsOf(const Step& s, const ReadFn& fn, const std::function<void(const 
     deep(s.env, Place::Params);
     for (const auto* t : {&s.cwd, &s.stdinText, &s.lock, &s.fallback}) templ(*t, Place::Input);
     for (const auto* t : {&s.system, &s.show, &s.session}) templ(*t, Place::Prompt);
-    for (const auto* l : {&s.files, &s.options, &s.cache.files}) for (const auto& t : *l) templ(t, Place::Input);
+    for (const auto* l : {&s.files, &s.options, &s.cache.files, &s.models}) for (const auto& t : *l) templ(t, Place::Input);
     expr(s.when, Place::Input);
     if (s.each.isString() && s.each.asString().find("${") == std::string::npos) expr(s.each.asString(), Place::Input);
     else deep(s.each, Place::Input);

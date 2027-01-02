@@ -7,11 +7,11 @@ workflows are all steps. The page, an agent and the command line run it through 
 ```yaml
 kind: Workflow
 name: fix-until-green
-summary: "Run the tests, let a small model fix what is red, stop when it is green or the money is"
+summary: "Run the tests, let a small model fix what is red, stop when it is green or the limits are"
 
 models:
   small: nvidia/qwen/qwen3.8-27b
-  big: deepseek/deepseek-v4-pro
+  big: gemini/gemini-3.5-flash
 
 input:
   path: path = .
@@ -36,12 +36,11 @@ steps:
         model: [small, big]          # the big one only gets what the small one failed
         session: fixer               # remembers what it tried last round
         prompt: |
-          Round ${round}. These tests fail. Fix the cause, never the test.
+          Round ${round}. `${input.test}` fails in ${input.path}. Work there. Fix the cause, never the test.
           ${tests.output|tail:120}
         returns:
           cause: string
           files: string[]
-          confident: boolean
 
 output:
   rounds: ${loop.rounds}
@@ -93,8 +92,11 @@ when: tests.ok and review.verdict != hold
 ```
 
 - **Names:** every step, `input`, `vars`, `secrets`, `state`, `env`, `run` (`id`, `dir`, `date`,
-  `started_by`), `trigger`, and inside a loop `round`, `matrix` or the name given by `as`.
+  `time`, `here` (the workflow's folder), `started_by`), `trigger`, and inside a loop `round`, `matrix` or the name given by `as`.
 - **Paths:** `a.b.c`, `a.0.b`, and `a.*.b` for that field of every item.
+- **Words:** to the right of a comparison, and in a filter's arguments, a bare word is text:
+  `env == staging`. Write `${name}` there for a value: `|where:model,${m}`. `-`, `/` and `%` need
+  spaces, because `build-dir` is a name.
 - **Operators:** `== != < <= > >=`, `and or not` (also `&& || !`), `+ - * / %`, `in`, `?? fallback`,
   `cond ? a : b`.
 - **Filters:** `|name:arg,arg`, left to right.
@@ -147,7 +149,7 @@ a list of those. Long form keys: `type enum default description min max pattern 
 |---|---|
 | `when: cond` | Skips the step. A skipped step reads as null. A step that names it in `needs:` is skipped too, unless it has its own `when` |
 | `each: list`, `as: name` | Runs the step once per item, in order. A number counts from 1. `at_once: 4` runs four at a time. The step's value is the list of answers |
-| `matrix: { cc: [gcc, clang], opt: [O0, O2] }` | Once per combination, read as `${matrix.cc}`. `except: [{ cc: clang, opt: O0 }]` |
+| `matrix: { cc: [gcc, clang], opt: [O0, O2] }` | Once per combination, read as `${matrix.cc}`. A number counts from 1. `except: [{ cc: clang, opt: O0 }]` |
 | `repeat: { until: cond, max: 10, every: 5s }` | Again until it holds. A round that fails counts as not yet. `repeat: 3` is a fixed number. `.rounds` and `.history` say how it went |
 
 They go on any step, so a group can be repeated and a whole branch can run per item.
@@ -231,7 +233,8 @@ on:
     input: { path: "${trigger.file}" }
 ```
 
-`leviathan workflow watch` is the process that listens. Nothing starts by itself without it.
+**Not built yet:** `on:` is read and checked, and nothing listens to it. `leviathan workflow watch`
+will be the process that does.
 
 ## Reuse
 
@@ -272,17 +275,22 @@ and has no mock fails the test. `workflow mock <run>` turns a real run into a te
 leviathan workflow list                     every workflow, with its inputs
 leviathan workflow check [name…]            load, and say what is wrong and where
 leviathan workflow plan ship commit=abc     what would run, in which order, calling nothing
-leviathan workflow run ship commit=abc      run it here (--json, --model small=…, --yes)
+leviathan workflow run ship commit=abc      run it here (--json, --model small=…, --answer approve=yes)
 leviathan workflow test [name…]
 leviathan workflow runs [name]              past runs
 leviathan workflow show <run> [step]        one of them
 leviathan workflow diff <run> <run>
 leviathan workflow resume <run> [--from step]
 leviathan workflow answer <run> [step=]value
-leviathan workflow watch [name…]
+leviathan workflow stop <run>                one that runs in another terminal
+leviathan workflow mock <run>                a run, printed as a test
+leviathan workflow migrate <file>            an older file, printed in this form
 ```
 
-Runs are in `~/.leviathan/workflows/runs/<run>/`: `run.json`, `events.jsonl`, `steps/`, `files/`.
+A run is named by its id, its last four letters, or `last`. They are in
+`~/.leviathan/workflows/runs/<run>/`: `run.json`, `workflow.yml` (the file as it was), `steps.jsonl`
+(what every step was sent and answered, times, tokens and cost) and `files/`. `LEVIATHAN_WORKFLOWS_DIR` moves the folder. Exit codes:
+0 good, 1 failed, 2 not run, 3 stopped, 4 waits for an answer.
 
 ## Older files
 
@@ -313,7 +321,7 @@ the same runner. `leviathan workflow migrate file.yml` prints it in this form.
 - **Loops in text templates.** `each` and filters build the text. A second language inside
   strings is where prompts stop being readable.
 - **Remote runners.** `ssh_run` is a tool. A cluster scheduler is a different program.
-- **Trace export.** `events.jsonl` has every span with its parent, times, tokens and cost. A
+- **Trace export.** `steps.jsonl` has every step with its parent, times, tokens and cost. A
   converter can come when something reads it.
 - **Worktrees as a key.** Agents' tools share the process's directory, so two agents cannot be in
   two trees yet. `run: git worktree add` covers scripts.

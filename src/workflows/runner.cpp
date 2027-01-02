@@ -101,6 +101,7 @@ long long Stop::msLeft() const {
 const char* kindName(Event::Kind k) {
     switch (k) {
         case Event::Kind::Start: return "start";
+        case Event::Kind::Sent: return "sent";
         case Event::Kind::Say: return "say";
         case Event::Kind::Round: return "round";
         case Event::Kind::Retry: return "retry";
@@ -260,12 +261,15 @@ class Run {
             std::error_code ec;
             fs::remove(log_->dir() + "/stop", ec);
             res_.id = log_->id();
+            // The file as it is now. A later edit must not change what this run was.
+            if (!fs::exists(log_->dir() + "/workflow.yml", ec)) fs::copy_file(d_.path, log_->dir() + "/workflow.yml", ec);
         }
         if (const std::string bad = takeSecrets(); !bad.empty()) return refuse(bad);
 
         started_ = before.started > 0 ? before.started : nowSeconds();
         run_["id"] = res_.id;
         run_["dir"] = log_ ? log_->dir() : "";
+        run_["here"] = fs::path(d_.path).parent_path().string();
         run_["workflow"] = d_.name;
         run_["date"] = isoTime(started_).substr(0, 10);
         run_["time"] = isoTime(started_);
@@ -343,7 +347,7 @@ class Run {
                         const std::string near = nearest(k, d_.input["properties"].getMemberNames());
                         return "there is no input `" + k + "`" + (near.empty() ? "" : ", did you mean `" + near + "`?");
                     }
-            const auto wrong = check(in, d_.input, "input");
+            const auto wrong = check(in, d_.input, "input", !opt_.test);
             if (!wrong.empty()) return describe(wrong);
             res_.input = in;
         } else if (!d_.older && !res_.input.empty()) {
@@ -397,6 +401,24 @@ class Run {
             std::lock_guard<std::mutex> g(tell_);
             opt_.onEvent(e);
         }
+    }
+
+    // What the step was given, as it went out.
+    void sent(const Call& c, const Step& s, const std::string& key, const std::string& path) {
+        Json::Value v(Json::objectValue);
+        auto put = [&](const char* k, const std::string& t) { if (!t.empty()) v[k] = t; };
+        put("to", c.target);
+        put("text", c.text);
+        put("system", c.system);
+        put("show", c.show);
+        put("cwd", c.cwd);
+        put("stdin", c.stdinText);
+        put("model", c.model);
+        if (!c.with.isNull() && !(c.with.isObject() && c.with.empty())) v["with"] = c.with;
+        if (c.env.isObject() && !c.env.empty()) v["env"] = c.env;
+        for (const auto& o : c.options) v["options"].append(o);
+        for (const auto& f : c.files) v["files"].append(f);
+        tell({Event::Kind::Sent, key, path, &s, "", 0, v});
     }
 
     void note(const std::string& text) {
@@ -930,14 +952,18 @@ class Run {
             Json::Value m = resolve(s.matrix, names(f), &problems), skip = resolve(s.except, names(f));
             std::vector<Json::Value> all{Json::Value(Json::objectValue)};
             for (const auto& k : s.matrix.getMemberNames()) {
-                const Json::Value list = plain(m[k]);
+                Json::Value list = plain(m[k]);
+                if (double n = 0; !list.isArray() && asNumber(list, n)) {  // 3: one, two, three
+                    list = Json::Value(Json::arrayValue);
+                    for (int i = 1; i <= (int)n; ++i) list.append(i);
+                }
                 std::vector<Json::Value> next;
                 for (const auto& sofar : all)
                     for (const auto& v : list.isArray() ? list : Json::Value(Json::arrayValue)) {
                         next.push_back(sofar);
                         next.back()[k] = v;
                     }
-                if (!list.isArray()) return Done::failed("matrix: `" + k + "` is not a list", s.id);
+                if (!list.isArray()) return Done::failed("matrix: `" + k + "` is neither a list nor a count", s.id);
                 all = std::move(next);
             }
             for (const auto& c : all) {
@@ -1369,6 +1395,8 @@ class Run {
             v = v.empty() ? Json::Value() : v[(Json::ArrayIndex)std::min<int>(n, (int)v.size() - 1)];
         }
         if (v.isObject() && v.isMember("fail") && v.size() == 1) return Done::failed(toText(v["fail"]), s.id);
+        if (v.isObject() && v["ok"].isBool() && !v["ok"].asBool() && !(s.returns.isObject() && s.returns["properties"].isMember("ok")))
+            return Done::failed(toText(v.get("error", "failed")), s.id);
         Done d;
         d.fresh = true;
         d.record = Json::Value(Json::objectValue);
@@ -1519,9 +1547,14 @@ class Run {
                 opt_.onEvent(e);
             };
 
-        if (s.verb == Verb::Ask) return ask(s, f, key, path, stop, c, end);
+        if (s.verb == Verb::Ask) {
+            sent(c, s, key, path);
+            return ask(s, f, key, path, stop, c, end);
+        }
 
         std::vector<std::string> models = ladder(s);
+        for (auto& m : models) m = text(m);
+        if (!problems.empty() && !s.older) return end(Done::failed(problems[0], s.id));
         if (models.empty()) models.push_back("");
         long long in = 0, out = 0;
         double cost = 0;
@@ -1534,6 +1567,7 @@ class Run {
             const std::string own = key + "~" + std::to_string(m);
             if (talks && s.session.empty()) c.session = own;
             c.again.clear();
+            sent(c, s, key, path);
             for (int fix = 0;; ++fix) {
                 try {
                     a = host_.perform(c);
@@ -1649,7 +1683,12 @@ class Run {
             return d;
         };
         for (const auto& k : {key, s.id, std::string()})
-            if (auto it = opt_.answers.find(k); it != opt_.answers.end()) return end(answered(it->second, "you"));
+            if (auto it = opt_.answers.find(k); it != opt_.answers.end()) {
+                Done d = answered(it->second, "you");
+                if (d.o == Outcome::Ok) return end(d);
+                note(d.error);  // not an answer: the question stands
+                break;
+            }
         auto fallback = [&]() {
             if (s.hasFallback) return end(answered(Template::compile(s.fallback)->value(names(f)), "default"));
             return end(Done::failed("nobody answered within " + formatDuration((double)s.timeoutMs), s.id));

@@ -304,6 +304,9 @@ struct ShellPen {
             const size_t nl = t.rfind('\n');
             line = nl == std::string::npos ? line + t : t.substr(nl + 1);
         }
+        // Backquotes take one layer of backslashes off before they parse what is inside.
+        for (const auto& l : levels)
+            if (l.tick) out = escaped(out, "\\$`");
         prev = 'x';
         return out;
     }

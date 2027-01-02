@@ -233,7 +233,7 @@ static std::string brief(const Json::Value& v) {
     return v.isString() ? "\"" + t + "\"" : t.empty() ? "nothing" : t;
 }
 
-std::vector<Mismatch> check(const Json::Value& v, const Json::Value& s, const std::string& at) {
+std::vector<Mismatch> check(const Json::Value& v, const Json::Value& s, const std::string& at, bool files) {
     std::vector<Mismatch> out;
     if (!s.isObject()) return out;
     const std::string type = s.get("type", "").isString() ? s.get("type", "").asString() : "";
@@ -266,7 +266,7 @@ std::vector<Mismatch> check(const Json::Value& v, const Json::Value& s, const st
             }
         }
         std::error_code ec;
-        if (s.get("format", "") == "path" && !std::filesystem::exists(v.asString(), ec))
+        if (files && s.get("format", "") == "path" && !std::filesystem::exists(v.asString(), ec))
             out.push_back({at, "there is no " + brief(v)});
     }
     if (v.isObject()) {
@@ -276,12 +276,12 @@ std::vector<Mismatch> check(const Json::Value& v, const Json::Value& s, const st
         if (s["properties"].isObject())
             for (const auto& k : v.getMemberNames())
                 if (s["properties"].isMember(k) && !(v[k].isNull()))
-                    for (auto& m : check(v[k], s["properties"][k], at.empty() ? k : at + "." + k))
+                    for (auto& m : check(v[k], s["properties"][k], at.empty() ? k : at + "." + k, files))
                         out.push_back(std::move(m));
     }
     if (v.isArray() && s["items"].isObject())
         for (Json::ArrayIndex i = 0; i < v.size(); ++i)
-            for (auto& m : check(v[i], s["items"], at + "[" + std::to_string(i) + "]")) out.push_back(std::move(m));
+            for (auto& m : check(v[i], s["items"], at + "[" + std::to_string(i) + "]", files)) out.push_back(std::move(m));
     return out;
 }
 
@@ -333,7 +333,11 @@ std::string shapeText(const Json::Value& s, int indent) {
 }
 
 bool readAnswer(const std::string& text, const Json::Value& schema, Json::Value& out, std::string& why) {
-    const auto names = propertyOrder(schema);
+    // The one field that has to be there can be the whole answer.
+    std::vector<std::string> names;
+    for (const auto& n : propertyOrder(schema))
+        if (isRequired(schema, n)) names.push_back(n);
+    if (names.empty()) names = propertyOrder(schema);
     auto accept = [&](const Json::Value& v) {
         const Json::Value fitted = fit(v, schema);
         const auto bad = check(fitted, schema);

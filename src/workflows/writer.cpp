@@ -1,7 +1,10 @@
 #include "writer.hpp"
 
+#include <cctype>
+#include <map>
 #include <sstream>
 
+#include "plan.hpp"
 #include "types.hpp"
 #include "value.hpp"
 
@@ -126,7 +129,7 @@ struct Out {
 
     void limits(int in, const Limits& l) {
         Json::Value v(Json::objectValue);
-        if (l.timeMs) v["time"] = formatDuration((double)l.timeMs);
+        if (l.timeMs) v["time"] = exactDuration(l.timeMs);
         if (l.tokens) v["tokens"] = (Json::Int64)l.tokens;
         if (l.cost > 0) v["cost"] = l.cost;
         if (l.turns) v["turns"] = l.turns;
@@ -160,7 +163,7 @@ struct Out {
             Json::Value r(Json::objectValue);
             if (!s.repeat.until.empty()) r["until"] = s.repeat.until;
             r["max"] = s.repeat.max;
-            if (s.repeat.everyMs) r["every"] = formatDuration((double)s.repeat.everyMs);
+            if (s.repeat.everyMs) r["every"] = exactDuration(s.repeat.everyMs);
             if (s.repeat.until.empty() && !s.repeat.everyMs) value(in, "repeat", s.repeat.max);
             else value(in, "repeat", r);
         }
@@ -214,14 +217,14 @@ struct Out {
         if (s.repair != 2) line(in, "repair: " + std::to_string(s.repair));
         limits(in, s.limits);
         if (!s.sandbox.isNull()) value(in, "sandbox", s.sandbox);
-        if (s.timeoutMs) line(in, "timeout: " + formatDuration((double)s.timeoutMs));
+        if (s.timeoutMs) line(in, "timeout: " + exactDuration(s.timeoutMs));
         if (s.hasFallback) string(in, "default", s.fallback);
         if (s.retry.times) {
             if (!s.retry.waitMs && s.retry.when.empty()) line(in, "retry: " + std::to_string(s.retry.times));
             else {
                 Json::Value r;
                 r["max"] = s.retry.times;
-                if (s.retry.waitMs) r["wait"] = formatDuration((double)s.retry.waitMs);
+                if (s.retry.waitMs) r["wait"] = exactDuration(s.retry.waitMs);
                 if (s.retry.backoff != 1) r["backoff"] = s.retry.backoff;
                 if (!s.retry.when.empty()) r["when"] = s.retry.when;
                 value(in, "retry", r);
@@ -233,7 +236,7 @@ struct Out {
             else {
                 Json::Value c;
                 for (const auto& f : s.cache.files) c["files"].append(f);
-                if (s.cache.forMs) c["for"] = formatDuration((double)s.cache.forMs);
+                if (s.cache.forMs) c["for"] = exactDuration(s.cache.forMs);
                 value(in, "cache", c);
             }
         }
@@ -242,7 +245,7 @@ struct Out {
             else {
                 Json::Value l;
                 l["name"] = s.lock;
-                l["wait"] = formatDuration((double)s.lockWaitMs);
+                l["wait"] = exactDuration(s.lockWaitMs);
                 value(in, "lock", l);
             }
         }
@@ -263,7 +266,7 @@ struct Out {
         block(in, "else", s.otherwise);
         if (!s.escalate.empty()) {
             line(in, "escalate:");
-            line(in + 1, "after: " + formatDuration((double)s.escalateMs));
+            line(in + 1, "after: " + exactDuration(s.escalateMs));
             block(in + 1, "steps", s.escalate);
         }
         block(in, "catch", s.onCatch);
@@ -286,7 +289,22 @@ std::string writeYaml(const std::string& key, const Json::Value& v) {
     return o.text;
 }
 
-std::string writeWorkflow(const Definition& d) {
+std::string writeWorkflow(const Definition& given) {
+    // An older file could read inputs it never declared, and name an answer twice.
+    Definition d = given;
+    std::map<std::string, std::string> aliases;
+    visitSteps(given, [&](const Step& s, const std::string&, int) {
+        if (!s.alias.empty() && s.alias != s.id) aliases[s.alias] = s.id;
+        readingsOf(s, [&](const Reading& r) {
+            if (!given.older || r.ref.name != "input" || r.ref.path.empty()) return;
+            const std::string k = r.ref.path.substr(0, r.ref.path.find('.'));
+            if (d.input["properties"].isMember(k)) return;
+            d.input["type"] = "object";
+            d.input["properties"][k]["type"] = "string";
+            d.input["required"].append(k);
+            if (d.input.isMember("order")) d.input["order"].append(k);
+        });
+    });
     Out o;
     o.line(0, "kind: Workflow");
     o.string(0, "name", d.name);
@@ -337,6 +355,9 @@ std::string writeWorkflow(const Definition& d) {
         o.line(0, "output:");
         for (const auto& [k, v] : d.output) o.value(1, k, v);
     }
+    for (const auto& [from, to] : aliases)
+        for (size_t at = 0; (at = o.text.find("${" + from, at)) != std::string::npos; at += 2)
+            if (const char next = o.text[at + 2 + from.size()]; !std::isalnum((unsigned char)next) && next != '_') o.text.replace(at + 2, from.size(), to);
     return o.text;
 }
 

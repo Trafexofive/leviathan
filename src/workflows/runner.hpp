@@ -108,14 +108,14 @@ class Host {
 };
 
 struct Event {
-    enum class Kind { Start, Say, Round, Retry, Ok, Fail, Skip, Reuse, Wait, Undone, Note, Run };
+    enum class Kind { Start, Sent, Say, Round, Retry, Ok, Fail, Skip, Reuse, Wait, Undone, Note, Run };
     Kind kind = Kind::Start;
     std::string key;    // "read[3]", "loop#2/tests"
     std::string path;   // "loop/tests": the step as the file has it
     const Step* step = nullptr;
     std::string text;   // streamed text, an error, a note, the item of a loop
     double ms = 0;
-    Json::Value record;
+    Json::Value record;  // the answer; for Sent, what the step was given
 };
 const char* kindName(Event::Kind k);
 

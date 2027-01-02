@@ -1,10 +1,10 @@
 kind: Workflow
 name: fix-until-green
-summary: "Run the tests, let a small model fix what is red, stop when it is green or the money is"
+summary: "Run the tests, let a small model fix what is red, stop when it is green or the limits are"
 
 models:
   small: nvidia/qwen/qwen3.8-27b
-  big: deepseek/deepseek-v4-pro
+  big: gemini/gemini-3.5-flash
 
 input:
   path: path = .
@@ -29,12 +29,11 @@ steps:
         model: [small, big]          # the big one only gets what the small one failed
         session: fixer               # remembers what it tried last round
         prompt: |
-          Round ${round}. These tests fail. Fix the cause, never the test.
+          Round ${round}. `${input.test}` fails in ${input.path}. Work there. Fix the cause, never the test.
           ${tests.output|tail:120}
         returns:
           cause: string
           files: string[]
-          confident: boolean
 
 output:
   rounds: ${loop.rounds}
@@ -50,11 +49,11 @@ tests:
   red, one fix, green:
     mock:
       tests: [{ fail: "1 failed" }, ok]
-      fix: { cause: "off by one", files: [a.c], confident: true }
+      fix: { cause: "off by one", files: [a.c] }
     expect: { status: succeeded, output: { rounds: 2, causes: ["off by one"] } }
   never green:
     input: { rounds: 2 }
     mock:
       tests: { fail: "1 failed" }
-      fix: { cause: "no idea", files: [], confident: false }
+      fix: { cause: "no idea", files: [] }
     expect: { status: failed }
