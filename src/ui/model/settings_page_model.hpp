@@ -1147,7 +1147,7 @@ inline void initSettingsPage(inkcell::widgets::SettingsPage& p, ShellModel& m) {
                [] { return std::string("Enter send/run · Shift+Enter newline · Tab complete (LCP) · ↑/↓ history/menu · Ctrl-C/X stop"); })
         .desc("Prompt box editing, completion and turn control");
     p.add_info("KEYS", "keys.toggles", "Chat toggles",
-               [] { return std::string("Ctrl-O view (stream/compact/alt) · Ctrl-T thoughts · Ctrl-R raw · Ctrl-F footer pane · Ctrl-Z pop exchange"); })
+               [] { return std::string("Ctrl-O view (stream/compact/alt) · Ctrl-T thoughts · Ctrl-R raw · Ctrl-F footer details · Ctrl-Z pop exchange"); })
         .desc("Per-chat presentation and history knobs");
     p.add_info("KEYS", "keys.blocks", "Block selection",
                [] { return std::string("j/k select · Enter read/drill · z collapse · y yank · p pipe · a ask · Space pick · v pick-mode · V range · P pin · e peek"); })
