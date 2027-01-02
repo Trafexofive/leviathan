@@ -118,7 +118,7 @@ def cards_act_in_every_view(t: s.Tui) -> None:
     for view in ("Outline", "Inspector"):
         t.keys("C-o")
         t.wait(f"{view} view", 3)
-        for line, want in ((r"fs_read.*app\.py", "def main"), (r"exec.*bad indent", "Run it again")):
+        for line, want in ((r"fs_read.*app\.py", "def main"), (r"✗ +exec", "Run it again")):
             for _ in range(20):
                 rows = [i + 1 for i, text in enumerate(t.text().splitlines()) if re.search(line, text[:60])]
                 if rows:
