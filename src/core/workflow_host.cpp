@@ -690,7 +690,10 @@ class AgentHost : public Host {
         std::lock_guard<std::mutex> one(askMu_);  // one question at a time
         const Json::Value r = o_.ask(p);
         if (!r.get("success", false).asBool()) {
-            a.error = r.get("timed_out", false).asBool() ? "nobody answered" : r.get("cancelled", false).asBool() ? "the question was closed without an answer" : toText(r["error"]);
+            // Closed is not answered: the run waits, and can be answered later.
+            if (r.get("cancelled", false).asBool()) c.stop->sleep(400);  // a stop takes the card down a moment before it gets here
+            a.nobody = r.get("cancelled", false).asBool() && !c.stop->stopped();
+            a.error = r.get("timed_out", false).asBool() ? "nobody answered" : r.get("cancelled", false).asBool() ? "the question was closed" : toText(r["error"]);
             a.final = true;
             return a;
         }
